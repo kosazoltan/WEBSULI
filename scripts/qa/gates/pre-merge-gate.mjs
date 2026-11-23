@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  STATUS, createGate, externalResult, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence,
+  STATUS, createGate, externalResult, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence, prodLineStats,
 } from './lib.mjs';
 import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
@@ -83,7 +83,7 @@ export function decideMainMoved({ base, mainSha, files = [], mainFiles, mainFile
   return { status: STATUS.WARN, note: `${moved}; a PR repó-szintű ellenőrzést érint (${wide}), de a main ${mainFiles.length} változott fájlja közül egyik sem esik a hatókörébe (pl. ${mainFiles.slice(0, 5).join(', ')})` };
 }
 
-export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false }) {
+export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null }) {
   const out = [];
   const add = (name, status, note = '') => out.push({ name, status, note });
 
@@ -105,7 +105,7 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
   const c61 = decideMainMoved({ base, mainSha, files, mainFiles, mainFilesTruncated, repoWideScopes });
   add('main elmozdulása a PR CI-ja óta (C-61)', c61.status, c61.note);
 
-  out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid) });
+  out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid, small) });
   out.push({ name: 'külső (Gemini) ellenőr — második vélemény', ...externalResult(external, pr.headRefOid) });
 
   if (guard.code === 0) add('futásőr (active-runs-guard.sh)', STATUS.PASS, guard.summary || 'nincs aktív futás');
@@ -399,6 +399,8 @@ export function mergeSteps({ data, evidence, external, guard, rt, cfg }) {
     pr: data.pr, required: data.required, checkRuns: data.checkRuns, statuses: data.statuses, threads: data.threads, mainSha: data.mainSha,
     ciBaseSha: data.ciBaseSha, files: (data.pr.files ?? []).map((f) => f.path), verdict, external, guard, rt,
     repoWideScopes: cfg?.repoWideScopes ?? [], mainFiles: data.mainFiles, mainFilesTruncated: data.mainFilesTruncated,
+    // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a kis javítást a GitHub fájllistájából számoljuk, a helyi bizonyítéktól függetlenül.
+    small: prodLineStats((data.pr.files ?? []).map((f) => ({ path: f.path, add: f.additions, del: f.deletions })), cfg?.smallFix),
   });
 }
 

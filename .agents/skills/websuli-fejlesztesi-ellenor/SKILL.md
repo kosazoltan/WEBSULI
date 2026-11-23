@@ -15,6 +15,8 @@ jellemzően csak az előző javítás apróságait kereste. Mérés és döntés
 
 - PR megnyitása előtt és minden javító push után, az új fejre (helyi, ingyenes — nincs „egy kötegben küldd” kényszer).
 - Előbb zöld `npm run gate:stage` és `npm run gate:push`: a determinisztikus kapu fogja az olcsó hibát.
+- **Kivétel — kis javítás** (tulajdonosi döntés 2026-11-23, megerősítve 2026-11-28): legfeljebb 30 sor éles kód (teszt és dokumentáció
+  nem számít) — az ellenőr futása nem kötelező; a `pre-pr-gate` és a `pre-merge-gate` ezt maga állapítja meg (`docs/minosegkapuk.md`, „Arányosság és kis javítás”).
 
 ## 2. Futtatás
 
