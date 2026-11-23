@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  STATUS, createGate, parseNumstat, parseUnifiedZero, prodLineStats, readEvidence, redact, resolveVerdict, verdictLine, verdictResult, writeEvidence, writeLog,
+  STATUS, createGate, parseNumstat, parseNumstatZ, parseUnifiedZero, prodLineStats, readEvidence, redact, resolveVerdict, verdictLine, verdictResult, writeEvidence, writeLog,
   loadConfig,
 } from './lib.mjs';
 
@@ -250,4 +250,41 @@ test('verdictResult kis javítással: ítélet nélkül PASS; NEM mindig WARN (2
   assert.match(fail.note, /40 éles sor > 30/);
   assert.match(verdictResult(null, h, prodLineStats([{ path: 'scripts/qa/x.mjs', add: 1 }], smallFix)).note, /kizárt útvonal: scripts\/qa\/x\.mjs/);
   assert.equal(verdictResult(null, h).status, STATUS.FAIL, 'a régi hívás (méret nélkül) változatlan');
+});
+
+// --- 1. vak kör (L2, L3): NUL-határolt numstat; csak éles kód, teszt és dokumentáció lehet kis javításban ---
+
+test('parseNumstatZ: a különleges / tabulátoros fájlnév sem esik ki; érvénytelen rekord nem számít nullának', async () => {
+  const z = (...recs) => recs.join('\0') + '\0';
+  assert.deepEqual(parseNumstatZ(z('31\t0\tsource/server/a\tb.ts', '-\t-\tsource/client/x.png')), [
+    { path: 'source/server/a\tb.ts', add: 31, del: 0, binary: false },
+    { path: 'source/client/x.png', add: 0, del: 0, binary: true },
+  ]);
+  const smallFix = loadConfig().smallFix;
+  assert.equal(prodLineStats(parseNumstatZ(z('31\t0\tsource/server/a\tb.ts')), smallFix).small, false, 'a 31 sor nem tűnik el');
+  assert.equal(prodLineStats(parseNumstatZ('szemét\0'), smallFix).small, false, 'érvénytelen rekord: fail-closed');
+  // Valódi git-kimenet: a nem -z alak idézi a különleges nevet — a -z alak nem.
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'numstat-'));
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'core.quotepath=true', ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'a');
+  mkdirSync(join(dir, 'source', 'server'), { recursive: true });
+  writeFileSync(join(dir, 'source', 'server', 'ékezet.ts'), Array.from({ length: 31 }, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'b');
+  const parsed = parseNumstatZ(git('diff', '--numstat', '-z', '--no-renames', 'HEAD~1', 'HEAD'));
+  assert.deepEqual(parsed, [{ path: 'source/server/ékezet.ts', add: 31, del: 0, binary: false }]);
+  assert.equal(prodLineStats(parsed, smallFix).small, false);
+});
+
+test('prodLineStats: éles kódon, teszten és dokumentáción kívüli útvonal (gyökérszintű kapukonfig) és az átnevezés régi útja kizárja a kis javítást', () => {
+  const smallFix = loadConfig().smallFix;
+  assert.equal(prodLineStats([{ path: '.agentic-qa-kit.json', add: 2, del: 2 }], smallFix).small, false, 'a ténylegesen olvasott kapukonfig nem kis javítás');
+  assert.equal(prodLineStats([{ path: 'source/server/a.ts', add: 1, del: 1 }, { path: '.gitattributes', add: 1, del: 0 }], smallFix).small, false);
+  assert.equal(prodLineStats([{ path: 'docs/a.md', add: 1 }, { path: 'README.md', add: 1 }, { path: 'source/server/a.ts', add: 3 }], smallFix).small, true, 'dokumentáció és éles kód: rendben');
+  const renamed = prodLineStats([{ path: 'source/server/regi-kapu.mjs', previous: 'scripts/qa/gates/regi.mjs', add: 0, del: 0 }], smallFix);
+  assert.equal(renamed.small, false, 'a kapu-fájl kiarchiválása átnevezéssel sem kis javítás');
+  assert.ok(renamed.never.includes('scripts/qa/gates/regi.mjs'));
 });

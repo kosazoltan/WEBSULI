@@ -367,6 +367,19 @@ export function transferReviewEvidence({ evDir, head, base = 'origin/main', exec
 }
 
 /** `git diff --numstat` kimenete → `[{ path, add, del, binary }]` (a bináris fájl sorai „-”). */
+
+/**
+ * `git diff --numstat -z --no-renames` kimenete → `[{ path, add, del, binary }]` (1. vak kör L2: NUL-határolt rekordok — a Git a különleges
+ * fájlnevet így nem idézi). Érvénytelen rekord: nagy sorszámú, ismeretlen útként (fail-closed — soha nem számít nullának).
+ */
+export function parseNumstatZ(text) {
+  return String(text ?? '').split('\0').filter(Boolean).map((rec) => {
+    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(rec.replace(/^\r?\n/, ''));
+    if (!m) return { path: '(érvénytelen numstat-rekord)', add: 1e9, del: 0, binary: true };
+    const binary = m[1] === '-' || m[2] === '-';
+    return { path: m[3], add: binary ? 0 : Number(m[1]), del: binary ? 0 : Number(m[2]), binary };
+  });
+}
 export function parseNumstat(text) {
   return String(text ?? '').split(/\r?\n/).filter(Boolean).map((line) => {
     const [a, d, ...rest] = line.split('\t');
@@ -385,12 +398,18 @@ export function prodLineStats(entries, smallFix) {
   const prod = re(smallFix?.prodPatterns);
   const exclude = re(smallFix?.prodExclude);
   const never = re(smallFix?.never);
+  const allowed = re(smallFix?.allowedNonProd);
   let lines = 0;
   let files = 0;
   let binary = false;
   const neverHits = [];
   for (const e of entries ?? []) {
-    if (never.some((r) => r.test(e.path))) neverHits.push(e.path);
+    // 1. vak kör L1, L3: a tiltott minták az átnevezés RÉGI útjára is; ami nem éles kód, nem teszt és nem dokumentáció (pl. gyökérszintű
+    // kapukonfig), az sem lehet kis javítás.
+    for (const p of [e.path, e.previous].filter(Boolean)) {
+      const isProd = prod.some((r) => r.test(p));
+      if (never.some((r) => r.test(p)) || (!isProd && !allowed.some((r) => r.test(p)))) neverHits.push(p);
+    }
     if (!prod.some((r) => r.test(e.path)) || exclude.some((r) => r.test(e.path))) continue;
     files += 1;
     if (e.binary) binary = true;
