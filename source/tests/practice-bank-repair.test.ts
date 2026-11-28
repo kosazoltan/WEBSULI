@@ -126,3 +126,17 @@ test("review #661: eltérő tanítási megoldás (solutions[].match === false) m
   assert.equal(run.lektorCalls, 1);
   assert.match(String(run.error), /A lektor javítást kér, az eredeti érintetlen/u);
 });
+
+// Spec 2026-11-28-p7c-regi-lazitas-orokles: a csak-bank javítás örökli az eredeti bankterv lazítását (mért: 120/165 régi lecke lazított;
+// a friss, szigorú bankterv az átvett régi csomagokon „nincs nyílt feladat” sémahibával buktatta a kifizetett futást).
+test("P7C: csak-bank javításnál a bankterv örökli a régi trimmedSections / limitRelaxed jelölést; máskor változatlan", async () => {
+  const { inheritLegacyRelaxation } = await import("../server/studio/experience-builder");
+  const plan = { units: [{ sectionIndex: 0, conceptIds: ["a"] }], taskRound: 4, quizRound: 6 } as Parameters<typeof inheritLegacyRelaxation>[0];
+  const previous = { bankPlan: { ...plan, trimmedSections: [0, 3], limitRelaxed: true } } as Parameters<typeof inheritLegacyRelaxation>[1];
+  const kept = inheritLegacyRelaxation(plan, previous, true);
+  assert.deepEqual(kept.trimmedSections, [0, 3]);
+  assert.equal(kept.limitRelaxed, true);
+  assert.equal(inheritLegacyRelaxation(plan, previous, false), plan, "teljes javítás / új gyártás: nincs öröklés");
+  assert.equal(inheritLegacyRelaxation(plan, { bankPlan: plan } as Parameters<typeof inheritLegacyRelaxation>[1], true), plan, "lazítatlan előzmény: változatlan");
+  assert.equal(inheritLegacyRelaxation(plan, undefined, true), plan, "nincs előzmény: változatlan");
+});
