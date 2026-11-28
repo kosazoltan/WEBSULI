@@ -129,3 +129,17 @@ test("SK2: comparableKinds — tesztek", () => {
   assert.deepStrictEqual(res.sequence, ["explain", "example", "check"]);
   assert.strictEqual(res.animates, 1);
 });
+
+// Review #674: fejezetszám-eltérés és a nyitóblokkok közé szúrt ábra.
+test("SK2b: elhagyott / terven felüli fejezet → probléma; nyitóblokkok közötti ábra nem eltérés", () => {
+  const missing = varietyGate({ lesson: { sections: [sec([{ kind: "explain" }])] } as any, visuals: [], planned: [{ blocks: ["explain"] }, { blocks: ["recap"] }] });
+  assert.strictEqual(missing.ok, false);
+  assert.ok(missing.problems.some((p) => p.includes("fejezetszám 1, a kiosztott 2")));
+  const extra = varietyGate({ lesson: { sections: [sec([{ kind: "explain" }]), sec([{ kind: "recap" }])] } as any, visuals: [], planned: [{ blocks: ["explain"] }] });
+  assert.strictEqual(extra.ok, false);
+  const opener = varietyGate({
+    lesson: { sections: [sec([{ kind: "explain" }, { kind: "animate", animKind: "a" }, { kind: "explain" }, { kind: "explain" }, { kind: "example" }])] } as any,
+    visuals: [], planned: [{ blocks: ["explain", "example"] }], openerBlocks: 2,
+  });
+  assert.strictEqual(opener.ok, true, opener.problems.join("; "));
+});

@@ -33,19 +33,36 @@ export function comparableKinds(blocks: ReadonlyArray<object>, plan: PlannedShap
   return { sequence: kinds.filter((k) => k !== "animate"), animates: kinds.filter((k) => k === "animate").length };
 }
 
+/**
+ * Az 1. fejezet nyitómese-blokkjai (célkártya + mini mese, `explain`) nélkül. Review #674: a nyitóblokkok közé szúrt ábra nem
+ * teszi eltérővé a fejezetet — az első nem-ábra, nem-`explain` blokk előtti első `opener` darab `explain` esik ki, az ábrák maradnak.
+ */
+export function withoutOpener(blocks: ReadonlyArray<object>, opener: number): ReadonlyArray<object> {
+  if (opener <= 0) return blocks;
+  const drop = new Set<number>();
+  for (let j = 0; j < blocks.length && drop.size < opener; j++) {
+    const kind = (blocks[j] as Block).kind;
+    if (kind === "explain") drop.add(j);
+    else if (kind !== "animate") break;
+  }
+  return drop.size === opener ? blocks.filter((_, j) => !drop.has(j)) : blocks;
+}
+
 export function varietyGate(input: VarietyGateInput): GateResult {
   const sections = input.lesson.sections as ReadonlyArray<Section>;
   const sourceIds = new Set(input.visuals.map((v) => v.id));
   const problems: string[] = [];
+  // Review #674: a kiosztott és az elkészült fejezetek száma is egyezzen (elhagyott zárófejezet / terven felüli fejezet).
+  if (input.planned && input.planned.length !== sections.length) {
+    problems.push(`a fejezetszám ${sections.length}, a kiosztott ${input.planned.length}`);
+  }
   let checked = 0;
   sections.forEach((s, i) => {
     const planned = input.planned?.[i];
     if (!planned?.blocks.length) return;
     checked++;
     const opener = i === 0 ? Math.max(0, input.openerBlocks ?? 0) : 0;
-    const head = s.blocks.slice(0, opener) as ReadonlyArray<Block>;
-    const openerOk = head.length === opener && head.every((b) => b.kind === "explain");
-    const got = comparableKinds(openerOk ? s.blocks.slice(opener) : s.blocks, planned);
+    const got = comparableKinds(withoutOpener(s.blocks, opener), planned);
     const want = planned.blocks.filter((k) => k !== "animate");
     const wantAnim = planned.blocks.length - want.length;
     if (got.sequence.join(",") !== want.join(",") || got.animates < wantAnim) {
