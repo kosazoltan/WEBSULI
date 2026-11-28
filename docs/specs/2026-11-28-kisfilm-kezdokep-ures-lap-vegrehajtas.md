@@ -15,4 +15,3 @@ Terv: docs/specs/2026-11-28-kisfilm-kezdokep-ures-lap.md
 - `CLIP_PROMPT_VERSION = 2`: a bukott sor `clip` mezője rögzíti az utasítás változatát; régebbi (vagy változat nélküli) bukott sor
   esetén a fejezet újra kap két próbálkozást, azonos változatnál nem. Ellenpróba: a változat-ellenőrzés nélkül a clip-worker teszt 38/1.
 - Ellenőrzés: `node --import tsx --test tests/clip-style.test.ts tests/lesson-clip-worker.test.ts` → 46/0; `npx tsc --noEmit` → 0.
-
