@@ -257,6 +257,10 @@ test("sikertelen fejezet legfeljebb két körben próbálkozik; a megváltozott 
   const block = changed.sections[1].blocks.find((b) => b.kind === "explain")!;
   if (block.kind === "explain") block.text += " Ez egy új mondat a fejezet végén.";
   assert.deepEqual(clipTodo(changed, rows).map((t) => [t.sectionIndex, t.attempts]), [[1, 0]]);
+  // #668 review: régebbi kezdőkép-utasítással (vagy változat nélkül) elhasznált próbálkozás → az új utasítás új esélyt kap.
+  const old = rows.map((r) => ({ ...r, clip: null }));
+  assert.deepEqual(clipTodo(twoChapterLesson(), old).map((t) => [t.sectionIndex, t.attempts]), [[0, 0], [1, 0]]);
+  assert.deepEqual(clipTodo(twoChapterLesson(), rows), [], "azonos változattal a kimerült fejezet nem indul újra");
 });
 
 test("memóriaőr és terhelés: egyszerre egy fejezet készül; túl nagy memóriafoglalásnál a kör kimarad", async () => {
