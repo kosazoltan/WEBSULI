@@ -3,7 +3,7 @@ import { lessonSchema, type Lesson } from "../shared/lesson-schema";
 import {
   animateBlockIndexes, clip2Schema, clipDraftProblems, clipDraftSchema, clipSource, type Clip2, type ClipDraft, type LessonClipsResponse,
 } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, clipBandFor, clipImagePrompt, type ClipBandStyle } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor, clipImagePrompt, type ClipBandStyle } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
 import { logger } from "./lib/logger";
@@ -118,6 +118,9 @@ export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRo
     const same = !!row && row.heading === e.heading && row.sourceHash === e.hash;
     if (!row || !same) return [{ ...e, attempts: 0 }];
     if (row.status === "ready") return clip2Schema.safeParse(row.clip).success ? [] : [{ ...e, attempts: 0 }];
+    // Régebbi kezdőkép-utasítással elhasznált próbálkozások nem számítanak: az új utasítás új esélyt kap (CLIP_PROMPT_VERSION).
+    const version = (row.clip as { promptVersion?: unknown } | null)?.promptVersion;
+    if (version !== CLIP_PROMPT_VERSION) return [{ ...e, attempts: 0 }];
     return row.attempts < CLIP_MAX_ATTEMPTS ? [{ ...e, attempts: row.attempts }] : [];
   });
 }
@@ -410,7 +413,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
         }
         // Leállítás közben a hiba többnyire az elvágott kérésé: a fejezet nem kap hibás sort (nem ég el próbálkozás; 2. vak kör L2).
         if (opts.shouldStop?.()) { stopped = true; return; }
-        await store.upsert({ ...base, status: "failed", clip: null });
+        await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION } });
         report.failed++;
         logger.warn(`[lesson-clips] nem készült el (${lesson.id} / ${section.sectionIndex + 1}. fejezet, ${base.attempts}. kör): ${result.problems.join(" | ").slice(0, 300)}`);
       });

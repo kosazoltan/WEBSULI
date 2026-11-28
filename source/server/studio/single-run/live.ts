@@ -12,6 +12,7 @@ import { createDrizzlePipelineStore } from "../pipeline-store";
 import { createLessonConversation, type ConversationState, type SingleRunEffort } from "./conversation";
 import { readSourceStation, runSingleLesson, SingleRunError, singleRunResumable, singleRunSystemPrompt, type SingleRunMap, type SingleRunPhase, type SingleRunResult } from "./engine";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
+import { ttsAudioStore } from "../../tts/audio-store";
 import { and, eq, or } from "drizzle-orm";
 import { SOURCE_VISUALS_SCHEMA_VERSION } from "../../../shared/source-visuals";
 import { sourceImagesEnabled } from "../../../shared/source-image";
@@ -181,6 +182,8 @@ async function singleRunDeps(ownerId: string, progress: (p: SingleRunProgress) =
     onPhase: (phase: SingleRunPhase, detail: string | null) => progress({ phase, detail }),
     onJob: (jobId: string, mapId: string) => progress({ phase: "pedagogue", jobId, mapId, detail: "A tananyagterv készül…" }),
     log: (m: string) => logger.info(m),
+    // SK4: a kiadás előtti kapu hangmeglét-ellenőrzése a TTS-tárból (csak olvas, szeletekben).
+    ttsHas: (ids: string[]) => ttsAudioStore().has(ids),
   };
 }
 
