@@ -1140,3 +1140,30 @@ test("TG-P4c: a közzétett job a végleges bank gyakorlati mérését is tartal
   assert.ok((out.practiceAudit?.quiz.total ?? 0) > 0, "a kvízbank mérve");
   assert.ok(["teljesul", "alacsony", "magas", "meta", "ures"].includes(out.practiceAudit!.quiz.status));
 });
+
+// SK4 (TGM terv): a bukó kiadási kapu → nincs közzététel, a lecke mentve, a modellhívások száma nem nő; report módban közzétesz.
+test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a lecke mentve, gateStop release, modellhívás nem nő", async () => {
+  const base = scriptedClient();
+  const baseMem = memoryStore();
+  await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(base, baseMem, []));
+  const client = scriptedClient();
+  const mem = memoryStore();
+  const failing = () => ({ gate: "release", ok: false, problems: ["tiltott minta (source-file) itt: lesson.x — „a forrás szerint”"], metrics: { forbiddenHits: 1, schemaOk: 1 } });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), releaseGate: failing }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, "kiadási kapu");
+    return true;
+  });
+  assert.equal(mem.published(), 0, "közzététel nincs");
+  assert.equal(mem.lessons.size, 1, "a lecke mentve marad");
+  assert.equal(client.calls.length, base.calls.length, "a modellhívások száma nem nő (nincs javító forduló)");
+  const last = mem.steps.at(-1)!;
+  assert.equal((last.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
+  // Review #667: a bank készítésekori szabály a futás állapotában (a kapu ezt veti össze, nem a mostani konstanst).
+  const { OPEN_ANSWER_RULES_VERSION } = await import("../shared/lesson-experience-score");
+  assert.equal((baseMem.steps.at(-1)!.output as { bankRules?: { version?: string } }).bankRules?.version, OPEN_ANSWER_RULES_VERSION);
+  const reportClient = scriptedClient();
+  const reportMem = memoryStore();
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
+  assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
+});
