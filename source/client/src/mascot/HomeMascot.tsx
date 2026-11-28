@@ -83,16 +83,17 @@ export default function HomeMascot<T extends MascotFile>({ picks, isNew, returni
     return () => { nearObserver.disconnect(); screenObserver.disconnect(); };
   }, []);
   const [sheetReady, setSheetReady] = useState(false);
+  // A képkocka-lapot a DOM-ban álló (rejtett) <img> tölti be EGYSZER, és ugyanez az elem jelenik meg — nincs külön előtöltő
+  // Image(), így a lap gyorsítótártól függetlenül egyetlen kéréssel jön (mért 2026-11-28: az előtöltő + a megjelenő <img>
+  // 2 × 240 KB, K6 bukás). Hiba esetén az álló kép marad (a buborék és a linkek működnek).
+  const wantSheet = animated && near;
   useEffect(() => {
-    if (!animated || !near || sheetReady) return;
+    const img = sheetRef.current;
+    if (!wantSheet || sheetReady || !img) return;
     let alive = true;
-    const image = new Image();
-    image.decoding = "async";
-    image.src = SHEET_URL;
-    // A dekódolás a háttérben történik; hiba esetén az álló kép marad (a buborék és a linkek működnek).
-    image.decode().then(() => { if (alive) setSheetReady(true); }, () => undefined);
+    img.decode().then(() => { if (alive) setSheetReady(true); }, () => undefined);
     return () => { alive = false; };
-  }, [animated, near, sheetReady]);
+  }, [wantSheet, sheetReady]);
   const moving = animated && sheetReady;
 
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState !== "hidden");
@@ -280,9 +281,10 @@ export default function HomeMascot<T extends MascotFile>({ picks, isNew, returni
             <span className="hm-shadow" aria-hidden />
             <span ref={liftRef} className="hm-lift" aria-hidden>
               <span className="hm-cell">
-                {moving ? (
-                  <img ref={sheetRef} className="hm-sheet" src={SHEET_URL} alt="" draggable={false} style={{ width: `${manifest.cols * 100}%`, height: `${rows * 100}%` }} data-testid="home-mascot-sheet" />
-                ) : (
+                {(wantSheet || moving) && (
+                  <img ref={sheetRef} className="hm-sheet" src={SHEET_URL} alt="" decoding="async" hidden={!moving} draggable={false} style={{ width: `${manifest.cols * 100}%`, height: `${rows * 100}%` }} data-testid={moving ? "home-mascot-sheet" : undefined} />
+                )}
+                {!moving && (
                   <img className="hm-poster" src={POSTER_URL} alt="" width={manifest.poster.width} height={manifest.poster.height} decoding="async" draggable={false} data-testid="home-mascot-poster" />
                 )}
               </span>
