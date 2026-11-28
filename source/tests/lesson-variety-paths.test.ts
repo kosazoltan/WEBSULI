@@ -369,6 +369,11 @@ test("S6a V15 a motorban: BE — a mentett terv és a szerzői kérés a kioszto
   assert.ok(request.includes("TANÍTÁSI TÖRZSÉNEK") && request.includes("nyitóblokkokat"), "L8: a sor a tanítás törzse, a nyitóblokkok előtte állnak");
   assert.equal(lastOutput(on).sectionShapes, true, "L7: a terv eredete a job állapotában");
   assert.equal(request.includes(quoted(original)), false, "a szerző nem a modell eredeti sorát kapja");
+  // SK2b: a kiosztásnál a változatossági kapu report módban mér — sora a telemetriában, a futás nem áll meg.
+  const varietyRows = ((lastOutput(on) as { telemetry?: { gateResults?: Array<{ gate: string; mode: string; metrics: Record<string, number> }> } }).telemetry?.gateResults ?? []).filter((r) => r.gate === "variety");
+  assert.equal(varietyRows.length, 1, "SK2b: egy változatossági kapusor");
+  assert.equal(varietyRows[0].mode, "report");
+  assert.ok(varietyRows[0].metrics.checkedSections >= 1, "a kiosztott fejezet mérve");
 
   // KI: a modell terve változatlanul megy tovább (csak a kéretlen sectionKind esik ki).
   request = "";
