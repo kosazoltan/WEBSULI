@@ -818,7 +818,8 @@ test("review J4: a különálló kinyerés lenyomata a leltár sémaverzióját 
 /* Spec 2026-11-18-tananyag-gyartas-minoseg, SK1: forrás-fedettségi kapu a végellenőrzésnél — `report` módban mér és ment, NEM állít meg;
    `enforce` módban (itt a futás felülírásával) bukásnál pontosan egy pótló forduló, ismételt bukásnál megállás. */
 type GateRow = { gate: string; mode: string; ok: boolean; problems: string[]; metrics: Record<string, number>; missingIds?: string[] };
-const gateResultsOf = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: RunTelemetry & { gateResults?: GateRow[] } }).telemetry.gateResults ?? [];
+// SK4 óta a kiadási kapu is sort ír — az SK1-tesztek a forrás-fedettségi kapu soraira szűrnek.
+const gateResultsOf = (mem: ReturnType<typeof memoryStore>) => ((mem.steps.at(-1)!.output as { telemetry: RunTelemetry & { gateResults?: GateRow[] } }).telemetry.gateResults ?? []).filter((r) => r.gate === "sourceCoverage");
 const STORED_STEPS = { ...VISUAL_STEPS, verified: "visual-only" } as SourceVisual;
 /** A hiányzó lépéssor hű ábrafoltja (a felirat megnevezi a fejezet fogalmát). */
 const coveragePatch = (steps: string[] = VISUAL_STEPS.data.steps) => JSON.stringify({ sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps }, caption: "A terület kiszámításának lépései", coversConceptIds: ["area"], sourceVisualId: "v2" }] }] });
@@ -1138,4 +1139,28 @@ test("TG-P4c: a közzétett job a végleges bank gyakorlati mérését is tartal
   assert.equal(out.practiceAudit?.version, PRACTICE_POLICY_VERSION);
   assert.ok((out.practiceAudit?.quiz.total ?? 0) > 0, "a kvízbank mérve");
   assert.ok(["teljesul", "alacsony", "magas", "meta", "ures"].includes(out.practiceAudit!.quiz.status));
+});
+
+// SK4 (TGM terv): a bukó kiadási kapu → nincs közzététel, a lecke mentve, a modellhívások száma nem nő; report módban közzétesz.
+test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a lecke mentve, gateStop release, modellhívás nem nő", async () => {
+  const base = scriptedClient();
+  const baseMem = memoryStore();
+  await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(base, baseMem, []));
+  const client = scriptedClient();
+  const mem = memoryStore();
+  const failing = () => ({ gate: "release", ok: false, problems: ["tiltott minta (source-file) itt: lesson.x — „a forrás szerint”"], metrics: { forbiddenHits: 1, schemaOk: 1 } });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), releaseGate: failing }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, "kiadási kapu");
+    return true;
+  });
+  assert.equal(mem.published(), 0, "közzététel nincs");
+  assert.equal(mem.lessons.size, 1, "a lecke mentve marad");
+  assert.equal(client.calls.length, base.calls.length, "a modellhívások száma nem nő (nincs javító forduló)");
+  const last = mem.steps.at(-1)!;
+  assert.equal((last.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
+  const reportClient = scriptedClient();
+  const reportMem = memoryStore();
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
+  assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
 });
