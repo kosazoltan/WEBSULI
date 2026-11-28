@@ -85,24 +85,19 @@ const cloudflareList = blockList(CLOUDFLARE_RANGES);
 const privateList = blockList(PRIVATE_RANGES);
 const family = (ip: string): "ipv4" | "ipv6" => (isIP(ip) === 6 ? "ipv6" : "ipv4");
 
-/** Az `X-Forwarded-For` lánc normalizált elemei (üres láncnál a `req.ip`); bármely érvénytelen elemnél null. */
-function forwardedChain(req: ClientIpRequest): string[] | null {
-  const raw = req.headers["x-forwarded-for"];
-  const joined = Array.isArray(raw) ? raw.join(",") : raw;
-  const parts = typeof joined === "string" && joined.trim() !== "" ? joined.split(",") : [req.ip];
-  const chain = parts.map((part) => normalizeIp(part));
-  return chain.every((ip): ip is string => ip !== null) ? chain : null;
-}
-
 /**
  * A kérés a Cloudflare-en át jött-e: a lánc jobbról első nem belső eleme Cloudflare-cím. A lánc jobb oldalát csak a Cloudflare és a
  * Render írja, így a kliens által a bal oldalra írt Cloudflare-cím nem kerülhet erre a helyre.
  */
 export function isFromCloudflare(req: ClientIpRequest): boolean {
-  const chain = forwardedChain(req);
-  if (!chain) return false;
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const ip = chain[i];
+  // Review #669: jobbról balra csak a hiteles végig olvasunk — a kliens által a bal oldalra írt (akár érvénytelen, pl. „unknown”)
+  // előtag nem érvénytelenítheti az igazolt Cloudflare-láncvéget (különben a korlát kulcsa a közbenső címre váltana).
+  const raw = req.headers["x-forwarded-for"];
+  const joined = Array.isArray(raw) ? raw.join(",") : raw;
+  const parts = typeof joined === "string" && joined.trim() !== "" ? joined.split(",") : [req.ip];
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const ip = normalizeIp(parts[i]);
+    if (ip === null) return false;
     if (privateList.check(ip, family(ip))) continue;
     return cloudflareList.check(ip, family(ip));
   }

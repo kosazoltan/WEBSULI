@@ -187,11 +187,16 @@ test("I1: Renderen a Cloudflare-t megkerülő hamis CF-Connecting-IP nem kulcs",
   assert.deepEqual(resolveClientIp({ headers: { "cf-connecting-ip": "198.51.100.77" }, ip: ATTACKER }, RENDER_ENV), { ip: ATTACKER, source: "socket" });
 });
 
-test("I2: a lánc bal oldalára írt Cloudflare-cím (privát elemekkel keverve) nem igazol; érvénytelen lánc sem", () => {
+test("I2: a lánc bal oldalára írt Cloudflare-cím (privát elemekkel keverve) nem igazol; a hiteles vég előtti érvénytelen előtag nem számít", () => {
   const spoof = (xff: string, ip: string) => resolveClientIp({ headers: { "cf-connecting-ip": "198.51.100.77", "x-forwarded-for": xff }, ip }, RENDER_ENV);
   assert.deepEqual(spoof(`172.70.9.9, 10.0.0.5, ${ATTACKER}`, ATTACKER), { ip: ATTACKER, source: "socket" });
   assert.deepEqual(spoof(`104.16.0.1, ${ATTACKER}, 10.1.2.3`, "10.1.2.3"), { ip: "10.1.2.3", source: "socket" });
-  assert.deepEqual(spoof(`unknown, ${CF_EDGE_V4}`, CF_EDGE_V4), { ip: CF_EDGE_V4, source: "socket" });
+  // Review #669: a kliens által a bal oldalra írt érvénytelen előtag („unknown”) NEM érvényteleníti a hiteles Cloudflare-láncvéget —
+  // különben a kulcs a (váltakozó) élszerver-címre esne, és a kimerített klienskeret megkerülhető lenne.
+  assert.deepEqual(spoof(`unknown, ${CF_EDGE_V4}`, CF_EDGE_V4), { ip: "198.51.100.77", source: "cloudflare" });
+  assert.deepEqual(spoof(`unknown, 198.51.100.77, ${CF_EDGE_V4}`, CF_EDGE_V4), { ip: "198.51.100.77", source: "cloudflare" });
+  // A hiteles végen (a Cloudflare-élszerver után) álló érvénytelen elem viszont igazolatlan lánc.
+  assert.deepEqual(spoof(`198.51.100.77, ${CF_EDGE_V4}, unknown`, "10.0.0.5"), { ip: "10.0.0.5", source: "socket" });
   // Csupa privát lánc (helyi futás, belső hívó): nincs Cloudflare-élszerver.
   assert.deepEqual(spoof("10.0.0.1, 192.168.1.2", "192.168.1.2"), { ip: "192.168.1.2", source: "socket" });
 });
