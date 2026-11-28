@@ -125,8 +125,13 @@ export function clipBandFor(classroom: number): DesignThemeId {
  * kisfilmek 11 bukott fejezete a kezdőkép minőségkapuján bukott, „text: true” okkal — írás / nyelvtan témájú jeleneteknél a képmodell a
  * tiltás ellenére írást rajzol a lapra. Ilyenkor a lapok, táblák kifejezetten ÜRESEK.
  */
-export const CLIP_WRITING_OBJECT = /\b(notebooks?|worksheets?|books?|pages?|papers?|sheets?|boards?|blackboards?|whiteboards?|chalkboards?|letters?|writ(?:e|es|ing|ten)|notes?|posters?|signs?|maps?|screens?|tablets?|laptops?|computers?|newspapers?|cards?|labels?|envelopes?|diary|textbooks?|exercise)\b/i;
-export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, card, sign and screen in the scene is completely blank (plain colour, no marks) or seen from behind; show the act of writing only as a pencil touching an empty page.";
+export const CLIP_WRITING_OBJECT = /\b(notebooks?|workbooks?|worksheets?|books?|pages?|papers?|sheets?|blackboards?|whiteboards?|chalkboards?|boards?(?! games?)|letters?|writ(?:e|es|ing|ten)|handwriting|notes?|messages?|posters?|signs?|maps?|screens?|tablets?|laptops?|computers?|phones?|newspapers?|magazines?|cards?(?! games?)|labels?|envelopes?|diary|diaries|textbooks?|exercise (?:books?|sheets?)|menus?|calendars?|charts?)\b/i;
+export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, card, sign, map and screen in the scene is completely blank (plain colour, no marks, no lines, no symbols) or seen from behind; if someone is writing, show it only as a pencil touching an empty page.";
+/**
+ * A kezdőkép-utasítás változata. A „failed” sor ezt rögzíti: régebbi változattal elhasznált próbálkozás után a fejezet az új utasítással
+ * újra kap esélyt (#668 review: a két próbálkozást elhasznált fejezetek különben soha nem kapnák meg a javított utasítást).
+ */
+export const CLIP_PROMPT_VERSION = 2;
 
 /** A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a figura + a sáv stílusa és szabálya + a közös tiltások. */
 export function clipImagePrompt(brief: string, band: DesignThemeId): string {

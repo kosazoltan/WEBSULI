@@ -87,4 +87,15 @@ test("írásos tárgy (füzet, munkalap, tábla) a jelenetben → a kép utasít
   }
   assert.equal(clipImagePrompt("A fox runs across a snowy meadow.", clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false);
   assert.equal(clipImagePrompt("A boy in a booth.", clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false, "szóhatár: a „booth” nem „book”");
+  // #668 review: további írásos tárgyak; a társasjáték / kártyajáték és a testmozgás nem írásos tárgy.
+  for (const brief of ["She reads a text message on her phone.", "A boy fills in his workbook.", "Neat handwriting in old diaries.", "A magazine lies on the sofa.", "The class studies a map of Europe."]) {
+    assert.ok(clipImagePrompt(brief, clipBandFor(3)).includes(CLIP_BLANK_SURFACES), brief);
+  }
+  for (const brief of ["Friends play a board game.", "Kids play a card game in the park.", "Children do a stretching exercise."]) {
+    assert.equal(clipImagePrompt(brief, clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false, brief);
+  }
+  // A szabály szövege valóban üres felületet ír elő (nem elég a nem üres érték), és nem ír elő írást.
+  assert.match(CLIP_BLANK_SURFACES, /completely blank/);
+  assert.match(CLIP_BLANK_SURFACES, /\bmap\b/);
+  assert.match(CLIP_BLANK_SURFACES, /if someone is writing/);
 });
