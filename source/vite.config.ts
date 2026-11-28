@@ -1,11 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { homeMascotOn, withHomeMascotFlag } from "./server/lib/home-flags";
 
 
 export default defineConfig({
   plugins: [
     react(),
+    // Review #671: a websuli.vip frontendjét a Vercel a statikus dist/public-ból szolgálja ki (az Express-kezelő nem fut), ezért a
+    // `HOME_MASCOT=on` kapcsolót a build is beégeti az index.html-be (Vercel környezeti változó + újratelepítés).
+    { name: "websuli-home-mascot-flag", transformIndexHtml: (html: string) => (homeMascotOn(process.env) ? withHomeMascotFlag(html) : html) },
   ],
   resolve: {
     alias: {

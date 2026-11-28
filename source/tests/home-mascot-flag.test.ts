@@ -36,3 +36,20 @@ test("K2: a szerver a kapcsoló nélkül a régi úton szolgál ki (a megjelölt
   assert.match(source, /const flaggedIndex = homeMascotOn\(\) \? withHomeMascotFlag\(/);
   assert.match(source, /if \(flaggedIndex\) app\.get\(\["\/", "\/index\.html"\]/);
 });
+
+// Review #671: a Vercel statikus frontendjén az Express-kezelő nem fut — a kapcsolót a Vite-build is beégeti.
+test("K2: a Vite-build index.html-átalakítója HOME_MASCOT=on mellett beteszi a meta-sort, kikapcsolva nem", async () => {
+  const config = (await import("../vite.config")).default as { plugins?: unknown[] };
+  const plugin = (config.plugins ?? []).flat().find((p) => (p as { name?: string })?.name === "websuli-home-mascot-flag") as { transformIndexHtml: (h: string) => string } | undefined;
+  assert.ok(plugin, "van websuli-home-mascot-flag Vite-bővítmény");
+  const html = "<html><head><title>x</title></head><body></body></html>";
+  const prev = process.env.HOME_MASCOT;
+  try {
+    process.env.HOME_MASCOT = "on";
+    assert.ok(plugin.transformIndexHtml(html).includes(HOME_MASCOT_META));
+    delete process.env.HOME_MASCOT;
+    assert.equal(plugin.transformIndexHtml(html), html);
+  } finally {
+    if (prev === undefined) delete process.env.HOME_MASCOT; else process.env.HOME_MASCOT = prev;
+  }
+});
