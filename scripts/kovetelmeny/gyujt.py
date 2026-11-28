@@ -369,7 +369,7 @@ def collect_specs(db: Db, repo: str, since: str, ok: dict, unavailable: list):
 
 def collect_docs(db: Db, repo: str, ok: dict, unavailable: list):
     docs = ["AGENTS.md", ".hermes/projekt/TUDAS.md", ".hermes/projekt/SZALAK.md", "docs/lesson-improvement.md",
-            "docs/agent-csapdak.md", "docs/websuli-potlasok.md"]
+            "docs/agent-csapdak.md", "docs/archiv/agent-csapdak-reszletek.md", "docs/websuli-potlasok.md"]
     try:
         retro = [f for f in run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "origin/main", "--",
                                  ".hermes/projekt/RETRO"]).splitlines() if f.endswith(".md")]
