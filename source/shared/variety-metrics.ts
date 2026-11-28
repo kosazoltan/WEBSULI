@@ -122,10 +122,14 @@ export function varietyReport(lessons: readonly VarietyLesson[]): VarietyReport 
 }
 
 /** Az állományszintű küszöbök (a három „kapu” mérőszám) — melyik nem teljesül. */
+/** Review #664: lebegőpontos tűrés — öt egyenlő minta Σp² = 0,20000000000000004, ami a 0,2-es határt teljesíti. */
+const EPS = 1e-9;
+export const exceeds = (value: number, limit: number): boolean => value > limit + EPS;
+
 export function failedThresholds(r: VarietyReport): string[] {
   const out: string[] = [];
-  if (r.topPatternShare > VARIETY_THRESHOLDS.topPatternShare) out.push("topPatternShare");
-  if (r.samePatternProbability > VARIETY_THRESHOLDS.samePatternProbability) out.push("samePatternProbability");
-  if (r.topFeedbackOpenerShare > VARIETY_THRESHOLDS.topFeedbackOpenerShare) out.push("topFeedbackOpenerShare");
+  if (exceeds(r.topPatternShare, VARIETY_THRESHOLDS.topPatternShare)) out.push("topPatternShare");
+  if (exceeds(r.samePatternProbability, VARIETY_THRESHOLDS.samePatternProbability)) out.push("samePatternProbability");
+  if (exceeds(r.topFeedbackOpenerShare, VARIETY_THRESHOLDS.topFeedbackOpenerShare)) out.push("topFeedbackOpenerShare");
   return out;
 }

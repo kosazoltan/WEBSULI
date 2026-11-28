@@ -68,3 +68,10 @@ test("review #664: a küszöbdöntés kerekítés nélkül — 1007-ből 101 azo
   assert.ok(r.topFeedbackOpenerShare > 0.1);
   assert.ok(failedThresholds(r).includes("topFeedbackOpenerShare"));
 });
+
+test("review #664: öt egyenlő gyakoriságú minta (Σp² = 0,2 lebegőpontos hibával) a határon MEGFELEL", () => {
+  const pats = [["explain"], ["example"], ["check"], ["try"], ["recap"]];
+  const lessons: VarietyLesson[] = Array.from({ length: 10 }, () => ({ sections: pats.map((p) => sec(...p)) }));
+  const r = varietyReport(lessons);
+  assert.ok(!failedThresholds(r).includes("samePatternProbability"), `Σp² = ${r.samePatternProbability}`);
+});
