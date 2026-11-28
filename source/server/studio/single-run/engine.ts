@@ -56,6 +56,8 @@ import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEna
 import { subjectKeyOf } from "../../../shared/subject-key";
 import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
+import { varietyGate } from "../gates/variety-gate";
+import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
@@ -1325,6 +1327,19 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const notes = withKindShareNotes(withTryShareNote(Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<{ reason?: unknown }> : [], publishable), publishable, sourceIds);
     const { qualityNotes: _notes, ...withoutNotes } = output;
     output = notes.length ? { ...withoutNotes, qualityNotes: notes } : withoutNotes;
+    // SK2b — leckeszintű változatossági kapu, `report` módban (a közzétett leckén mér; `enforce`-hoz a közzététel ELÉ kell kerülnie
+    // a célzott javító fordulóval együtt — az S10 záró mérése után). Csak a program kiosztásánál van mihez mérni.
+    const varietyMode = gateMode("variety", deps.gateModes);
+    if (varietyMode !== "off" && programAssigned) {
+      try {
+        const planned = outline.sections.map((s) => (s.plannedBlocks?.length ? { blocks: s.plannedBlocks, ...(typeof (s as { tryKind?: unknown }).tryKind === "string" ? { tryKind: (s as { tryKind: string }).tryKind } : {}) } : undefined));
+        const verdict = varietyGate({ lesson: publishable, visuals, planned, openerBlocks: lessonOpenerEnabled() ? 2 : 0 });
+        telemetry.recordGate({ gate: verdict.gate, mode: varietyMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      } catch (error) {
+        telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+        log(`[EGYFUTÁS] Változatossági kapu: a kapu hibázott — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+      }
+    }
   }
   // TG-P4c: a KIADOTT bank gyakorlati mérése (bankonként) a jobon; a sávon kívüli arány (kapcsolóval) látható jelzés, nem állít meg.
   const practice = finalPracticeReport(publishable.experience);
