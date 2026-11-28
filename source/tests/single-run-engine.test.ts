@@ -818,7 +818,8 @@ test("review J4: a különálló kinyerés lenyomata a leltár sémaverzióját 
 /* Spec 2026-11-18-tananyag-gyartas-minoseg, SK1: forrás-fedettségi kapu a végellenőrzésnél — `report` módban mér és ment, NEM állít meg;
    `enforce` módban (itt a futás felülírásával) bukásnál pontosan egy pótló forduló, ismételt bukásnál megállás. */
 type GateRow = { gate: string; mode: string; ok: boolean; problems: string[]; metrics: Record<string, number>; missingIds?: string[] };
-const gateResultsOf = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: RunTelemetry & { gateResults?: GateRow[] } }).telemetry.gateResults ?? [];
+// SK4 óta a kiadási kapu is sort ír — az SK1-tesztek a forrás-fedettségi kapu soraira szűrnek.
+const gateResultsOf = (mem: ReturnType<typeof memoryStore>) => ((mem.steps.at(-1)!.output as { telemetry: RunTelemetry & { gateResults?: GateRow[] } }).telemetry.gateResults ?? []).filter((r) => r.gate === "sourceCoverage");
 const STORED_STEPS = { ...VISUAL_STEPS, verified: "visual-only" } as SourceVisual;
 /** A hiányzó lépéssor hű ábrafoltja (a felirat megnevezi a fejezet fogalmát). */
 const coveragePatch = (steps: string[] = VISUAL_STEPS.data.steps) => JSON.stringify({ sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps }, caption: "A terület kiszámításának lépései", coversConceptIds: ["area"], sourceVisualId: "v2" }] }] });
