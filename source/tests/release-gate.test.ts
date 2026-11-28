@@ -15,7 +15,7 @@ function createValidLesson(): Lesson {
 
 test("releaseGate — sikeres átmenés érvényes leckével", async (t) => {
   const lesson = createValidLesson();
-  const result = releaseGate({
+  const result = releaseGate({ visuals: [],
     lesson,
     rulesVersion: OPEN_ANSWER_RULES_VERSION,
     rulesFingerprint: rulesFingerprint(),
@@ -30,7 +30,7 @@ test("releaseGate — sémahiba esetén bukás", async (t) => {
   // @ts-expect-error - szándékos hibás adat a teszthez
   invalidLesson.title = 123;
 
-  const result = releaseGate({ lesson: invalidLesson as any });
+  const result = releaseGate({ visuals: [], lesson: invalidLesson as any });
   assert.strictEqual(result.ok, false);
   assert.ok(result.problems.some(p => p.includes("séma")));
 });
@@ -87,7 +87,6 @@ test("forbiddenTextHits — tiltott minták ellenőrzése", async (t) => {
   {
     await t.test("megengedett kérdés mezőben", () => {
       const lesson = createValidLesson();
-      // @ts-expect-error
       lesson.sections[0].blocks[0] = {
         kind: "check",
         question: "Melyik a helyes? ___",
@@ -102,14 +101,12 @@ test("forbiddenTextHits — tiltott minták ellenőrzése", async (t) => {
 
     await t.test("megengedett try blokkban", () => {
       const lesson = createValidLesson();
-      // @ts-expect-error
       lesson.sections[0].blocks[0] = {
         kind: "try",
-        tryKind: "multipleChoice",
+        tryKind: "fillBlank",
         spec: {},
         coversConceptIds: ["c1"]
       };
-      // @ts-expect-error
       lesson.sections[0].blocks[0].spec.text = "Kitöltendő: ___";
       const hits = forbiddenTextHits(lesson);
       assert.strictEqual(hits.length, 0, "A try blokk specében a ___ megengedett");
@@ -140,7 +137,7 @@ test("releaseGate — szabályverzió és lenyomat ellenőrzése", async (t) => 
   const lesson = createValidLesson();
 
   await t.test("verzió eltérés", () => {
-    const result = releaseGate({
+    const result = releaseGate({ visuals: [],
       lesson,
       rulesVersion: "999-wrong-version",
       rulesFingerprint: rulesFingerprint(),
@@ -149,7 +146,7 @@ test("releaseGate — szabályverzió és lenyomat ellenőrzése", async (t) => 
   });
 
   await t.test("lenyomat eltérés", () => {
-    const result = releaseGate({
+    const result = releaseGate({ visuals: [],
       lesson,
       rulesVersion: OPEN_ANSWER_RULES_VERSION,
       rulesFingerprint: "wrong-hash",
@@ -158,7 +155,7 @@ test("releaseGate — szabályverzió és lenyomat ellenőrzése", async (t) => 
   });
 
   await t.test("hiányzó verzió, de megadott lenyomat", () => {
-    const result = releaseGate({
+    const result = releaseGate({ visuals: [],
       lesson,
       rulesFingerprint: rulesFingerprint(),
     } as any);
