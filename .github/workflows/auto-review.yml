@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Check if already reviewed in this push
         id: check
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const { data: comments } = await github.rest.issues.listComments({
@@ -61,7 +61,7 @@ jobs:
 
       - name: Post review trigger comment
         if: steps.check.outputs.already == 'false'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           STATE_KEY: ${{ steps.check.outputs.state_key }}
         with:
