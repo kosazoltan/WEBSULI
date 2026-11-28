@@ -86,7 +86,7 @@ test("a különálló kinyerés tartalmi lenyomata KI állapotban a főágéval 
 test("KI: a fedettségi kapu nem fut — nincs félrevezető 0 / 0 sor a telemetriában, a fedettség-kimenet a kapcsoló előtti alakú", async () => {
   for (const scenario of ["source", "map"] as const) {
     const off = await withEnv(undefined, () => run(scenario));
-    assert.equal("gateResults" in off.telemetry, false, `${scenario}: a telemetriában nincs kapu-eredmény`);
+    assert.equal(((off.telemetry.gateResults ?? []) as Array<{ gate: string }>).filter((r) => r.gate === "sourceCoverage").length, 0, `${scenario}: a telemetriában nincs fedettségi kapu-eredmény (SK4 óta a kiadási kapu sora lehet)`);
     assert.equal(off.logs.filter((l) => l.includes("Forrás-fedettségi kapu")).length, 0, `${scenario}: nincs kapu-naplósor`);
     assert.ok(off.published, "a futás közzétesz");
     assert.equal("visuals" in (off.published!.coverage as object), false, `${scenario}: a lessons.coverage nem kap visuals kulcsot`);
@@ -98,7 +98,7 @@ test("BE: a tárolt leltár a promptokba és a kapuhoz jut (ellenpróba), a kapu
   const on = await withEnv(undefined, () => run("map", { sourceVisuals: true }));
   assert.notEqual(on.fingerprint, MAIN.map, "a leltár a lejjebb lévő kérésekben megjelenik");
   for (const station of ["2. ÁLLOMÁS", "3. ÁLLOMÁS", "4. ÁLLOMÁS", "6. ÁLLOMÁS"]) assert.ok(on.prompts.some((p) => p.includes(station) && p.includes("A számolás lépései.")), `${station}: a leltár tétele a kérésben`);
-  const results = on.telemetry.gateResults as Array<{ gate: string; mode: string; metrics: { total: number } }>;
+  const results = (on.telemetry.gateResults as Array<{ gate: string; mode: string; metrics: { total: number } }>).filter((r) => r.gate === "sourceCoverage");
   assert.deepEqual(results.map((r) => [r.gate, r.mode, r.metrics.total]), [["sourceCoverage", "report", 2]]);
   assert.ok("visuals" in (on.published!.coverage as object));
   // A környezeti kapcsoló ugyanezt adja (nem csak a befecskendezés).
