@@ -120,8 +120,17 @@ export function clipBandFor(classroom: number): DesignThemeId {
   return designThemeForClassroom(classroom);
 }
 
+/**
+ * Írásos tárgy a jelenetben (füzet, munkalap, tábla, könyv, képernyő…). Élő mérés (Render-napló 2026-11-26–28): a seedance-2.0-mini
+ * kisfilmek 11 bukott fejezete a kezdőkép minőségkapuján bukott, „text: true” okkal — írás / nyelvtan témájú jeleneteknél a képmodell a
+ * tiltás ellenére írást rajzol a lapra. Ilyenkor a lapok, táblák kifejezetten ÜRESEK.
+ */
+export const CLIP_WRITING_OBJECT = /\b(notebooks?|worksheets?|books?|pages?|papers?|sheets?|boards?|blackboards?|whiteboards?|chalkboards?|letters?|writ(?:e|es|ing|ten)|notes?|posters?|signs?|maps?|screens?|tablets?|laptops?|computers?|newspapers?|cards?|labels?|envelopes?|diary|textbooks?|exercise)\b/i;
+export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, card, sign and screen in the scene is completely blank (plain colour, no marks) or seen from behind; show the act of writing only as a pencil touching an empty page.";
+
 /** A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a figura + a sáv stílusa és szabálya + a közös tiltások. */
 export function clipImagePrompt(brief: string, band: DesignThemeId): string {
   const style = CLIP_BAND_STYLE[band];
-  return [brief.trim(), style.cast, style.imageStyle, style.imageRule, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
+  const blank = CLIP_WRITING_OBJECT.test(brief) ? CLIP_BLANK_SURFACES : "";
+  return [brief.trim(), style.cast, style.imageStyle, style.imageRule, blank, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
 }
