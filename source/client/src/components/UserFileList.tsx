@@ -13,11 +13,8 @@ import HeroSection from "@/components/HeroSection";
 import SponsorBar from "@/components/SponsorBar";
 import HomePracticeGames from "@/components/HomePracticeGames";
 import WelcomeCard from "@/components/WelcomeCard";
-<<<<<<< HEAD
 import AdventHomeSlot from "@/components/AdventHomeSlot";
-=======
 import HomeMascotSlot, { useHomeMascot } from "@/components/HomeMascotSlot";
->>>>>>> 71c1dd38 (feat(kabala): a maki a főoldalon – eszközgyártó (képkocka-lap a modellből egy paranccsal), kiválasztó logika, feliratok, HOME_MASCOT kapcsoló, lusta sáv)
 import { displayTopic } from "@shared/daily-reminder";
 import { useClassroomGrade } from "@/lib/classroomStore";
 import { CLASSROOM_VALUES, classroomDisplayLabel, getClassroomLabel, normalizeClassroom } from "@shared/classrooms";
@@ -76,13 +73,9 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
   const { grade: learnerGrade } = useClassroomGrade();
   // Spec 2026-11-03-udvozlo-jatekkartyak-szulo: az admin (szülő) mindig az összes tananyaggal nyit — a tanulóhoz párosított
   // eszközön is (az eszköz évfolyama a gyereké).
-<<<<<<< HEAD
   const { isAdmin, user: authUser } = useAuth();
-=======
-  const { isAdmin } = useAuth();
   // Főoldali kabala (docs/specs/2026-11-18-kabala-fooldal.md): a HOME_MASCOT kapcsoló mögött; kikapcsolva semmi nem rajzolódik.
   const mascot = useHomeMascot();
->>>>>>> 71c1dd38 (feat(kabala): a maki a főoldalon – eszközgyártó (képkocka-lap a modellből egy paranccsal), kiválasztó logika, feliratok, HOME_MASCOT kapcsoló, lusta sáv)
   const hasGrade = (g: number | null) => g != null && files.some((f) => (f.classroom ?? 1) === g);
   const [selectedClassroom, setSelectedClassroom] = useState<number | null>(() => (!isAdmin && hasGrade(learnerGrade) ? learnerGrade : null));
   // Csak az évfolyam változására (és az első betöltésre) vált — a lista frissítése nem írja felül a tanuló „Mind” választását.

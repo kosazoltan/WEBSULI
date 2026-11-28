@@ -112,11 +112,9 @@ export function serveStatic(app: Express) {
   // Spec 2026-11-03-fooldal-sebesseg: a build által készített, tartalom-hash-es bélyegképek — immutable, egyéves gyorsítótár
   // (új kép = új fájlnév); a hiányzó fájl 404, nem a SPA index.html-je.
   app.use("/design-thumbs", express.static(path.resolve(distPath, "design-thumbs"), { immutable: true, maxAge: "1y", fallthrough: false }));
-<<<<<<< HEAD
   // Adventi naptár (terv 13.3, A41): a képek tartalom-hashes néven állnak (új kép = új fájlnév) — immutable, egyéves gyorsítótár;
   // a hiányzó fájl 404, nem a SPA index.html-je.
   app.use("/advent", express.static(path.resolve(distPath, "advent"), { immutable: true, maxAge: "1y", fallthrough: false }));
-=======
   // Főoldali kabala (docs/specs/2026-11-18-kabala-fooldal.md): a képkocka-lap tartalom-hash nevű → immutable, egyéves gyorsítótár.
   // A fejlécet itt kell kimondani: a globális gyorsítótár-szabály (server/index.ts) a .webp-re „no-store”-t tesz, és az
   // express.static a már beállított Cache-Control-t nem írja felül.
@@ -133,7 +131,6 @@ export function serveStatic(app: Express) {
   const flaggedIndex = homeMascotOn() ? withHomeMascotFlag(fs.readFileSync(path.resolve(distPath, "index.html"), "utf-8")) : null;
   const sendFlaggedIndex = (res: express.Response) => res.status(200).type("html").send(flaggedIndex); // a gyorsítótár-fejléc a globális szabályé (server/index.ts), mint a fájlból kiszolgált index.html-nél
   if (flaggedIndex) app.get(["/", "/index.html"], (_req, res) => { sendFlaggedIndex(res); });
->>>>>>> 71c1dd38 (feat(kabala): a maki a főoldalon – eszközgyártó (képkocka-lap a modellből egy paranccsal), kiválasztó logika, feliratok, HOME_MASCOT kapcsoló, lusta sáv)
   app.use(express.static(distPath));
 
   // CRITICAL: SPA catch-all route - serve index.html for all non-API routes
