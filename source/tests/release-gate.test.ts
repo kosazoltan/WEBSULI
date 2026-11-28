@@ -28,7 +28,7 @@ test("releaseGate — sikeres átmenés érvényes leckével", async (t) => {
 test("releaseGate — sémahiba esetén bukás", async (t) => {
   const invalidLesson = createValidLesson();
   // @ts-expect-error - szándékos hibás adat a teszthez
-  invalidLesson.title = 123; 
+  invalidLesson.title = 123;
 
   const result = releaseGate({ lesson: invalidLesson as any });
   assert.strictEqual(result.ok, false);
@@ -130,7 +130,7 @@ test("forbiddenTextHits — tiltott minták ellenőrzése", async (t) => {
     // @ts-expect-error
     lesson.sections[0].blocks[0].credit = "Szuper autor";
     // @ts-expect-error
-    lesson.sections[0].blocks[0].svg = "___"; 
+    lesson.sections[0].blocks[0].svg = "___";
     const hits = forbiddenTextHits(lesson);
     assert.strictEqual(hits.length, 0, "A gépi mezőkben az aláhúzások nem okoznak hibát");
   });
