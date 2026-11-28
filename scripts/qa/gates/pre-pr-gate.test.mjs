@@ -175,4 +175,3 @@ test('W4 (SQL #399, merge-kapu V1): a PR előtti kapu ítélete CSAK a helyi biz
   assert.match(src, /verdictResult\(\s*prVerdict\(/, 'a kapu lépése a prVerdict-et használja');
   assert.doesNotMatch(src, /texts: prTexts/);
 });
-
