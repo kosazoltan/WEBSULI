@@ -20,3 +20,15 @@ Terv: `docs/specs/2026-11-23-aranyos-kapuk.md`. Ág: `fix/aranyos-kapuk`, munkaf
 7. Dokumentáció: `docs/minosegkapuk.md` (kapu-táblázat és a kis javítás szabálya), `AGENTS.md` (Minőségkapuk 3. pont), a
    `websuli-fejlesztesi-ellenor` skill (`.agents` forrás → `.claude` tükör, `skills-sync-check`).
 8. `npm run gate:stage` → `gate:push` → vak kör (a PR maga NEM kis javítás: `scripts/qa/`) → `gate:pr` → PR.
+
+## Átvétel 2026-11-28 (tulajdonosi döntés: befejezni)
+
+- Az ág a 11-23-i `fix/aranyos-kapuk` hat commitjából, friss mainre cherry-pickkel készült (`-x`, a régi azonosítók a commitokban).
+- **A7 (ítélet-átvitel) kimarad:** a mainen azóta a K2 (`transferReviewEvidence`, kód-patch-id szerinti átvitel) fedi.
+- **KAPU-LR-JELZES (2026-11-27):** a NEM ítélet jelzés (WARN) — kis javításnál is; a teszt ehhez igazítva.
+- **AGENTS.md változatlan:** a diétás mag a független ellenőr szabályát már nem tartalmazza; a kivétel a
+  `docs/minosegkapuk.md` és a `websuli-fejlesztesi-ellenor` skill szövegébe került.
+- A merge-kapu a kis javítást a `pulls/<n>/files` REST-listából számolja (`prFilesForSmall` → `smallFromPullFiles`); a
+  `mergeSteps` `small` paraméterként kapja. Hiba esetén `null` → nincs kivétel (fail-closed). Teszt: ellenpróbával (passthrough
+  nélkül 30/1).
+- Ellenőrzés: `node --test scripts/qa/gates/*.test.mjs scripts/qa/hooks/*.test.mjs` → 262/0.

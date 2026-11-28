@@ -231,6 +231,9 @@ test('V2: a main() lépés-összerakása (mergeSteps) az ítéletet a helyi bizo
   assert.equal(st(ok, 'független ellenőr ítélete'), STATUS.PASS);
   assert.ok(!ok.some((r) => r.status === STATUS.FAIL && r.name !== 'külső (Gemini) ellenőr — második vélemény'), JSON.stringify(ok.filter((r) => r.status === STATUS.FAIL)));
   assert.equal(st(mergeSteps({ ...common, evidence: { head: HEAD, verdict: 'NEM' } }), 'független ellenőr ítélete'), STATUS.WARN);
+  // Arányos kapuk (2026-11-28 átvétel): a main() a REST fájllistából számolt kis javítást adja át — ítélet nélkül PASS, nagynál FAIL.
+  assert.equal(st(mergeSteps({ ...common, evidence: null, small: { small: true, lines: 4, max: 30, files: 1, never: [], binary: false } }), 'független ellenőr ítélete'), STATUS.PASS);
+  assert.equal(st(mergeSteps({ ...common, evidence: null, small: { small: false, lines: 99, max: 30, files: 3, never: [], binary: false } }), 'független ellenőr ítélete'), STATUS.FAIL);
 });
 
 test('W1: szigorú mód (blindReview.exclusive) a mergeSteps-en át — sima record-review rekord FAIL, a futtató rekordja PASS', () => {
