@@ -173,3 +173,9 @@ test("SK4 TTS: en-GB lecke egy hiányzó hanggal → hiba a megnevezett szóval;
   assert.equal(await releaseTtsCheck({ experience: { language: "hu", glossary: [{ word: "alma", example: "Almát eszem." }] } }, async () => new Set()), null);
   assert.deepEqual([GATE_MODES.release, GATE_MODES.ttsPresence], ["enforce", "report"]);
 });
+
+test("review #667: a forráskép sourceUrl mezője gépi mező (nem nyers URL a tananyagban)", () => {
+  const lesson = createValidLesson() as unknown as { sections: Array<{ blocks: Array<Record<string, unknown>> }> };
+  lesson.sections[0].blocks[0].sourceUrl = "https://example.org/kep.png";
+  assert.equal(forbiddenTextHits(lesson).filter((h) => h.pattern === "raw-url").length, 0);
+});

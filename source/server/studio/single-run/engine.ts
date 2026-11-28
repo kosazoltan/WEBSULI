@@ -17,7 +17,7 @@ import { visualKindCounts, withKindShareNotes } from "../../../shared/visual-kin
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
 import { checkLessonArc } from "../../../shared/lesson-arc";
-import { OPEN_ANSWER_RULES_HU } from "../../../shared/lesson-experience-score";
+import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
@@ -1045,6 +1045,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const label = extra.reviewFeedback?.length ? "Bankjavítás a lektor jelzései alapján" : "Gyakorlóbank";
     let progress = { done: 0, total: base.sections.length };
     teachingBase = base;
+    // SK4 (review #667): a bank KÉSZÍTÉSEKOR érvényes pontozási szabály a futás állapotába kerül — a kiadási kapu ezt veti össze a
+    // program mostani szabályával (folytatásnál a mentett érték számít, nem a mostani konstans).
+    output = { ...output, bankRules: { version: OPEN_ANSWER_RULES_VERSION, fingerprint: rulesFingerprint() } };
     // Spec 2026-10-19 (S6/S5, kapcsolós): a bank a katalógus-poolt és a bank-szerep memória-blokkját kapja; üresen semmi.
     const catalogPool = await ensureCatalogPool("animator");
     const memoryBlock = snapshotPromptBlock(await ensureSubjectMemory("animator"), "bank");
@@ -1279,7 +1282,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   if (releaseMode !== "off") {
     const problems: string[] = [];
     try {
-      const verdict = (deps.releaseGate ?? releaseGate)({ lesson: publishable, visuals, rulesVersion: telemetry.snapshot("").rulesVersion, rulesFingerprint: rulesFingerprint() });
+      // Review #667: a bank készítésekori szabály (mentett állapot). Ennél régebbi (jelölés nélküli) futásnál az őr nem ítél.
+      const bankRules = (output as { bankRules?: { version?: string; fingerprint?: string } }).bankRules;
+      const verdict = (deps.releaseGate ?? releaseGate)({ lesson: publishable, visuals, ...(bankRules ? { rulesVersion: bankRules.version, rulesFingerprint: bankRules.fingerprint } : {}) });
       telemetry.recordGate({ gate: verdict.gate, mode: releaseMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
       problems.push(...verdict.problems);
       const ttsMode = gateMode("ttsPresence", deps.gateModes);

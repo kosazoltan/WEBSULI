@@ -1159,6 +1159,9 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   assert.equal(client.calls.length, base.calls.length, "a modellhívások száma nem nő (nincs javító forduló)");
   const last = mem.steps.at(-1)!;
   assert.equal((last.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
+  // Review #667: a bank készítésekori szabály a futás állapotában (a kapu ezt veti össze, nem a mostani konstanst).
+  const { OPEN_ANSWER_RULES_VERSION } = await import("../shared/lesson-experience-score");
+  assert.equal((baseMem.steps.at(-1)!.output as { bankRules?: { version?: string } }).bankRules?.version, OPEN_ANSWER_RULES_VERSION);
   const reportClient = scriptedClient();
   const reportMem = memoryStore();
   const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
