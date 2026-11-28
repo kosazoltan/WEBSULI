@@ -17,7 +17,7 @@ import { visualKindCounts, withKindShareNotes } from "../../../shared/visual-kin
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
 import { checkLessonArc } from "../../../shared/lesson-arc";
-import { OPEN_ANSWER_RULES_HU } from "../../../shared/lesson-experience-score";
+import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
@@ -56,6 +56,7 @@ import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEna
 import { subjectKeyOf } from "../../../shared/subject-key";
 import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
+import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
 import { avoidSeriesRepeat, bossProblems, cardFormById, cardFormForLength, cardFormProblems, recapFlashcardProblems, wordGameById, wordGameProblems, exampleThemeById, placeVarietyCards, pickVarietyAxes, recapFormById, shapeSignature, type LengthBand, type SeriesPrevious } from "../../../shared/lesson-variety-axes";
@@ -135,6 +136,10 @@ export type SingleRunDeps = {
   gateModes?: Partial<Record<GateName, GateMode>>;
   /** A forrás-fedettségi kapu függvénye — csak a teszt cseréli (a kapu hibaága így mérhető); alapból a `sourceCoverageGate`. */
   coverageGate?: typeof sourceCoverageGate;
+  /** SK4: a kiadás előtti kapu — csak a teszt cseréli; alapból a `releaseGate`. */
+  releaseGate?: typeof releaseGate;
+  /** SK4: a TTS-tár meglévő kulcsai (az élő futás a `ttsAudioStore().has`-t adja; nélküle a hangmeglét nem mérhető, kimarad). */
+  ttsHas?: (ids: string[]) => Promise<Set<string>>;
   /** A forrás vizuális leltárának érvényesítője — csak a teszt cseréli (a hibaág így mérhető, P-066); alapból a `sanitizeSourceVisuals`. */
   visualsValidator?: typeof sanitizeSourceVisuals;
   /**
@@ -1040,6 +1045,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const label = extra.reviewFeedback?.length ? "Bankjavítás a lektor jelzései alapján" : "Gyakorlóbank";
     let progress = { done: 0, total: base.sections.length };
     teachingBase = base;
+    // SK4 (review #667): a bank KÉSZÍTÉSEKOR érvényes pontozási szabály a futás állapotába kerül — a kiadási kapu ezt veti össze a
+    // program mostani szabályával (folytatásnál a mentett érték számít, nem a mostani konstans).
+    output = { ...output, bankRules: { version: OPEN_ANSWER_RULES_VERSION, fingerprint: rulesFingerprint() } };
     // Spec 2026-10-19 (S6/S5, kapcsolós): a bank a katalógus-poolt és a bank-szerep memória-blokkját kapja; üresen semmi.
     const catalogPool = await ensureCatalogPool("animator");
     const memoryBlock = snapshotPromptBlock(await ensureSubjectMemory("animator"), "bank");
@@ -1268,6 +1276,38 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   }
   // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
   const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
+  // SK4 — kiadás előtti kapu (modell nélkül): séma, tiltott minták, szabály-lenyomat; en-GB leckénél a szószedet hangjai. Bukásnál
+  // a lecke mentve marad (fent), közzététel NINCS, javító forduló sincs (determinisztikus hiba vagy emberi döntés kell).
+  const releaseMode = gateMode("release", deps.gateModes);
+  if (releaseMode !== "off") {
+    const problems: string[] = [];
+    try {
+      // Review #667: a bank készítésekori szabály (mentett állapot). Ennél régebbi (jelölés nélküli) futásnál az őr nem ítél.
+      const bankRules = (output as { bankRules?: { version?: string; fingerprint?: string } }).bankRules;
+      const verdict = (deps.releaseGate ?? releaseGate)({ lesson: publishable, visuals, ...(bankRules ? { rulesVersion: bankRules.version, rulesFingerprint: bankRules.fingerprint } : {}) });
+      telemetry.recordGate({ gate: verdict.gate, mode: releaseMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      problems.push(...verdict.problems);
+      const ttsMode = gateMode("ttsPresence", deps.gateModes);
+      if (ttsMode !== "off" && deps.ttsHas) {
+        const tts = await releaseTtsCheck(publishable, deps.ttsHas);
+        if (tts) {
+          telemetry.recordGate({ gate: tts.gate, mode: ttsMode, ok: tts.ok, problems: tts.problems, metrics: tts.metrics });
+          if (!tts.ok && ttsMode === "enforce") problems.push(...tts.problems);
+          else if (!tts.ok) warnings.push(`Hiányzó hang a szószedetben: ${tts.metrics.missing} / ${tts.metrics.texts}.`);
+        }
+      }
+    } catch (error) {
+      telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+      log(`[EGYFUTÁS] Kiadási kapu: a kapu hibázott, a futás megy tovább — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+    }
+    if (problems.length) {
+      log(`[EGYFUTÁS] Kiadási kapu (${releaseMode}): ${problems.length} hiba — ${problems.slice(0, 3).join(" | ").slice(0, 300)}`);
+      if (releaseMode === "enforce") {
+        output = { ...output, gateStop: { gate: "release", problems: problems.slice(0, 20) } };
+        throw new SingleRunError("kiadási kapu", problems);
+      }
+    }
+  }
   const published = await store.publishLesson({
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
