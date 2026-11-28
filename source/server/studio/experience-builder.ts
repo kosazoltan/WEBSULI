@@ -28,7 +28,7 @@ import { memoryBlockVersion } from "../memory/subject-memory";
 import { answerKeyProblems, type AnswerKeyCases } from "../../shared/answer-key-tests";
 import { calibrateRubric, retainTightened, retainTightenedPhrases } from "../../shared/answer-key-calibrate";
 import type { QuizBlindItem } from "./quiz-blind-check";
-import type { OpenTask } from "../../shared/lesson-experience";
+import type { LessonBankPlan, OpenTask } from "../../shared/lesson-experience";
 import { isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaProblems, practiceRatioRepairIssues } from "../../shared/practice-policy";
 
 /**
@@ -484,8 +484,19 @@ export function sampleScoreProblem(t: OpenTask, reason: string, wordCount: numbe
     + (missingOrder(t.sample, t) ? ` A minta nem a requiredOrder sorrendjében említi a csoportokat: ${JSON.stringify(t.requiredOrder)}.` : "");
 }
 
+/**
+ * Spec 2026-11-28-p7c-regi-lazitas-orokles: a csak-bank javítás (`keepLegacy`) bankterve örökli az eredeti lazítását
+ * (`trimmedSections`, `limitRelaxed`) — az átvett régi csomagokra a javítás nem lehet szigorúbb a közzétett leckénél
+ * (mért: a 165 alacsony arányú régi leckéből 120 lazított; a friss bankterv „nincs nyílt feladat” hibával buktatta a futást).
+ */
+export function inheritLegacyRelaxation(plan: LessonBankPlan, previous: Pick<LessonExperience, "bankPlan"> | undefined, keepLegacy: boolean | undefined): LessonBankPlan {
+  const old = previous?.bankPlan;
+  if (!keepLegacy || !old || (!old.limitRelaxed && !old.trimmedSections?.length)) return plan;
+  return { ...plan, ...(old.trimmedSections?.length ? { trimmedSections: [...old.trimmedSections] } : {}), ...(old.limitRelaxed ? { limitRelaxed: true } : {}) };
+}
+
 export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept[], deps: ExperienceBuildDeps): Promise<LessonExperience> {
-  const plan = bankPlanSchema.parse(planLessonBank(lesson));
+  const plan = inheritLegacyRelaxation(bankPlanSchema.parse(planLessonBank(lesson)), deps.previous, deps.keepLegacy);
   const language = lessonLanguage(lesson.subject);
   const checkpoint = hydrateCheckpoint(deps.checkpoint);
   const taughtIds = new Set(plan.units.flatMap(u => u.conceptIds));
