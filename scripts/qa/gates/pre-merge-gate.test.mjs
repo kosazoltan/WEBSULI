@@ -467,3 +467,13 @@ test('smallFromPullFiles: bináris éles fájl, kapu-fájl átnevezése és cson
   assert.equal(smallFromPullFiles(Array.from({ length: 100 }, (_, i) => f(`docs/${i}.md`, 1, 0)), smallFix).small, false, 'csonka (100 elemű) lista');
   assert.equal(smallFromPullFiles(null, smallFix).small, false, 'hiányzó lista');
 });
+
+// Review #672: átnevezett éles fájl és törölt bináris éles fájl → nem kis javítás; törölt szöveges fájl a sorai szerint.
+test('smallFromPullFiles: átnevezés és bináris törlés fail-closed; szöveges törlés sorszám szerint', async () => {
+  const { smallFromPullFiles } = await import('./pre-merge-gate.mjs');
+  const smallFix = JSON.parse(readFileSync(new URL('./gates.config.json', import.meta.url), 'utf8')).smallFix;
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/b.ts', previous_filename: 'source/server/a.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@' }], smallFix).small, false);
+  assert.equal(smallFromPullFiles([{ filename: 'source/client/public/logo.png', status: 'removed', additions: 0, deletions: 0 }], smallFix).small, false);
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 12, patch: '@@' }], smallFix).small, true);
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 40, patch: '@@' }], smallFix).small, false);
+});

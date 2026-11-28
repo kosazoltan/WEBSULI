@@ -91,7 +91,9 @@ export function smallFromPullFiles(files, smallFix) {
   if (!Array.isArray(files) || files.length >= 100) return { lines: 0, files: 0, binary: true, never: ['(a GitHub fájllistája hiányzik vagy csonka)'], max: smallFix?.maxProdLines ?? null, small: false };
   return prodLineStats(files.map((f) => ({
     path: f.filename, previous: f.previous_filename, add: f.additions, del: f.deletions,
-    binary: f.patch === undefined && f.status !== 'removed',
+    // Review #672: az átnevezett éles fájl tartalmának mérete a REST-rekordból nem látszik (a helyi kapu --no-renames mellett a teljes
+    // fájlt számolja) → fail-closed; a törölt fájl csak akkor nem „bináris”, ha a törölt sorai látszanak (a bináris törlés 0/0, patch nélkül).
+    binary: f.status === 'renamed' || (f.patch === undefined && !(f.status === 'removed' && Number(f.deletions) > 0)),
   })), smallFix);
 }
 
