@@ -45,6 +45,17 @@ test("review #701: nagy nevezőnél a tört ÉRTÉKE változatlan — csak a raj
   assert.equal(fractionLayout(25, 100).improper, false, "25/100 nem áltört");
   assert.deepEqual([fractionLayout(5, 24).cells, fractionLayout(5, 25).cells], [24, 0]);
   assert.equal(fractionLayout(3, 1).wholes, 3, "3/1 = 3 egész");
+  // review #701 (2. kör): 1-es nevezőnél a körcikk-ív egy pontba esne — teljes, kitöltött kör kell.
+  const whole = render("fraction", { numerator: 3, denominator: 1 });
+  assert.match(whole, /<circle[^>]*class="vv-slice vv-slice-on"/u);
+  assert.doesNotMatch(whole, /<path[^>]*vv-slice/u);
+  // Negatív / nem egész érték sem torzul: a felirat a megadott számot mutatja, a rajz arányos.
+  const neg = fractionLayout(-17, 4);
+  assert.deepEqual([neg.numerator, neg.wholes, neg.remainder], [-17, 4, 1]);
+  assert.match(render("fraction", { numerator: -17, denominator: 4 }), /aria-label="\u221217\/4 = \u22124 egész 1\/4"/u);
+  const dec = fractionLayout(2.5, 4);
+  assert.deepEqual([dec.numerator, dec.cells, dec.improper], [2.5, 0, false]);
+  assert.match(render("fraction", { numerator: 2.5, denominator: 4 }), /vv-frac-num">2,5</u);
   const html = render("fraction", { numerator: 1, denominator: 100 });
   assert.match(html, /aria-label="1\/100"/u);
   assert.match(html, /vv-frac-den">100</u);
