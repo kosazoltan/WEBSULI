@@ -101,6 +101,15 @@ kódváltozásnál; teljes suite csak PR-kész állapotnál. Ha egy ellenőrzés
 javítsd az okot, vagy jelentsd a pontos blokkolót — ugyanazt a bukó parancsot
 változatlan bemenettel újrafuttatni tilos.
 
+### Élő próba deploy után (automatikus, 2026-11-29)
+
+A lánc a merge után magától futtatja a Hermes-agent `scripts/websuli-lanc/elo-proba.sh <merge-SHA>`-t: élő deploy = commit,
+health/revision, rt-állapot, lecke + kisfilm + média, pdf.js worker, Render-napló determinisztikus szabályokkal; bukásnál
+automatikus rollback az előző élő deployra, ismeretlen hibasornál GYANUS (rollback nélkül, a lánc megáll). Kézi élő
+ellenőrzés helyett ezt használd. Opcionális PR-onkénti próba: `docs/specs/<slug>-elo-proba.txt`, soronként
+`URL|várt részszöveg` (a `/`-rel kezdődő az API-hoszthoz) vagy `LOG|regex|N` (N percen belül megjelenik a naplóban).
+Részletek: `docs/specs/2026-11-29-elo-proba.md`.
+
 ## Git
 
 - Feature branch → PR → zöld CI → merge; közbenső commitok lokálisak.

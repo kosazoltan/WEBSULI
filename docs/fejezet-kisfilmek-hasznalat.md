@@ -9,7 +9,8 @@ figurával, képi stílussal, mondathosszal és hanggal. Terv: [`docs/specs/2026
 - A kisfilm 3–4 mozgó rajzolt jelenet (kb. 20–40 mp): a kép azt mutatja, amiről a mesélő beszél, a képre pedig pontos ábra úszik
   (cím, képlet, lépések, szembeállítás, grafikon, erőnyilak, vagy a fejezet saját ábrája). Szám és képlet csak az ábrán jelenik meg.
 - Korosztály: 1–2. mesekönyv Bodzával, a sünnel; 3–5. festett kaland Zsófival és Marcival; 6. évfolyamtól stilizált rajzfilm figura
-  nélkül. Hang: 1–5. évfolyam Vera, 6–12. Csaba.
+  nélkül. Hang (tulajdonosi döntés 2026-11-29): minden korosztálynak egy mesélő — Gemini TTS `Aoede`, tartalék OpenAI `nova`;
+  a sávonkénti Vera (1–5.) / Csaba (6–12.) ElevenLabs-hang csak harmadik tartalék.
 - Vezérlés: szünet, előző / következő jelenet, újra, felirat ki-be, bezárás (Esc). A Célkártya és a nyitómese nem kap kisfilmet.
 - Ha a hang vagy a mozgókép nem érhető el, a kisfilm a tartalék hanggal, illetve állóképpel megy végig.
 - Amíg a kisfilmek készülnek: „Készülnek a kisfilmek…”, és a gombok újratöltés nélkül megjelennek.
@@ -17,10 +18,10 @@ figurával, képi stílussal, mondathosszal és hanggal. Terv: [`docs/specs/2026
 ## Hogyan készül (a lecke közzététele után, a háttérben)
 
 Fejezetenként: forgatókönyv (szövegmodell, a korosztály szabályaival; kapuk: mondathossz, számhűség — új szám az ábrán sem születhet)
-→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → újrapróba) → hang (ElevenLabs; hangkapu:
+→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → újrapróba) → hang (Gemini Aoede → OpenAI nova → ElevenLabs; hangkapu:
 minden mondatot egy független beszédfelismerő visszaír, betűre összeveti, eltérésnél újragyártja) →
 mozgókép a kezdőképből (Seedance 2.0 Mini, 480p; a Seedance 1.5-öt az OpenRouter 2026-11-22-re megszüntette) → átkódolás kicsire (`ffmpeg`) → tárolás. Mért idő: kb. 2–2,5 perc fejezetenként (a Seedance 1.5-tel mérve; a 2.0 Mini 480p-vel még nem mérve — UNVERIFIED); egyszerre
-egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a kör (vagy a következő fejezet) kimarad (az 512 MB-os példány védelme). A lecke szövege érintetlen: a kisfilm a `lesson_clips`, a média a `lesson_clip_media` táblában él.
+egy fejezet és egy átkódolás készül, és 512 MB szervermemória fölött a kör (vagy a következő fejezet) kimarad (a 2 GB-os példány védelme; 2026-11-29 óta, előtte 320 MB / 512 MB-os példány). A lecke szövege érintetlen: a kisfilm a `lesson_clips`, a média a `lesson_clip_media` táblában él.
 
 ## Kapcsolók (Render → `websuli-api-eu` → Environment)
 
@@ -28,8 +29,11 @@ egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a
 |---|---|
 | *(semmi)* | Nem gyárt, nem költ; a már kész kisfilmeket kiszolgálja. |
 | `LESSON_CLIPS_AUTO=on` | A legfeljebb 3 napja közzétett leckékhez gyárt. Kell hozzá az `OPENROUTER_API_KEY` (megvan). |
-| `ELEVENLABS_API_KEY` | A mesélőhang. Nélküle a kisfilm a felolvasás tartalék (gépies) hangjával szól. |
-| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A jóváhagyott próba képmodellje ÉS a hangkapu független felismerője. Nélküle a leckeborító képmodellje rajzol, a hangot pedig az ElevenLabs saját (elnézőbb) felismerője ellenőrzi. |
+| `GEMINI_API_KEY` | A mesélőhang (fő): Gemini TTS, `Aoede` hang (tulajdonosi döntés 2026-11-29). |
+| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A mesélőhang tartaléka: `gpt-4o-mini-tts`, `nova` hang; a hangkapu felismerője is. |
+| `LESSON_CLIP_TTS_PRIMARY` | Elhagyható: `gemini` / `openai` / `elevenlabs` előre veszi az adott hangot, `off` kikapcsolja a szerveroldali hangot. Hangnév: `LESSON_CLIP_TTS_GEMINI_VOICE`, `LESSON_CLIP_TTS_OPENAI_VOICE`. |
+| `ELEVENLABS_API_KEY` | Elhagyható harmadik hang (a sáv saját Vera / Csaba hangja). Hang nélkül a kisfilm a felolvasás tartalék (gépies) hangjával szól. |
+| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A jóváhagyott próba képmodellje ÉS a hangkapu független felismerője. Nélküle a leckeborító képmodellje rajzol, a hangot pedig csak akkor ellenőrzi az ElevenLabs saját (elnézőbb) felismerője, ha az ElevenLabs a hangsor eleje (`LESSON_CLIP_TTS_PRIMARY=elevenlabs`). |
 | `LESSON_CLIP_VIDEO_MODEL` | A mozgókép-modell `szolgáltató/név` alakban (alap: `bytedance/seedance-2.0-mini`). Modellmegszűnéskor a naplóban „a mozgókép nem készült el … mozgókép: HTTP 404” (vagy „mozgókép: failed (model_not_found)”) áll — a napló szolgáltatói szöveget nem idéz; ekkor ezt kell átírni; érvénytelen érték → alapérték. |
 | `LESSON_CLIP_VIDEO_RESOLUTION` | `480p` (alap) vagy `720p`. Mérve 5 mp-re: 480p 0,177 USD, 720p 0,381 USD; a lejátszó 960 px-es képén szemre azonos. |
 | `LESSON_CLIP_DAILY_LIMIT` | Naponta legfeljebb ennyi lecke kap gyártást (alap: 2). |
@@ -42,9 +46,9 @@ egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a
 0. **Előfeltétel (a `LESSON_CLIPS_AUTO=on` ELŐTT, vak kör L10):** a tulajdonos írásban jóváhagyja és itt rögzíti a kikapcsolási
    feltételt: a mért metrikát (a Render-példány memóriája, nem a Node RSS-e), az egységet (MB), a küszöböt, mi számít tartósnak, és
    hogy ki kapcsol vissza `off`-ra. Jóváhagyás nélkül a gyártás NEM kapcsolható be. Két külön határ van:
-   - **automatikus memóriaőr** (a kódban, `CLIP_RSS_LIMIT_BYTES` = 320 MiB, a Node-folyamat RSS-e, az ffmpeg-gyerek nélkül): e fölött
+   - **automatikus memóriaőr** (a kódban, `CLIP_RSS_LIMIT_BYTES` = 512 MiB, a Node-folyamat RSS-e, az ffmpeg-gyerek nélkül): e fölött
      a kör, a következő fejezet és az átkódolás kimarad — ez nem állítja le a már futó lépést;
-   - **kézi kikapcsolási küszöb** (a Render memóriamérése, a gyerekfolyamatokkal együtt): a javaslat 480 MB — **jóváhagyásra vár**.
+   - **kézi kikapcsolási küszöb** (a Render memóriamérése, a gyerekfolyamatokkal együtt): 1,8 GB (a 2 GB-os példány közele; 2026-11-29).
 1. A PR összevonása és telepítése (a `0039` migráció magától lefut).
 1b. **Egyjelenetes próba — kötelező, a `LESSON_CLIPS_AUTO=on` ELŐTT** (`docs/specs/2026-11-22-kisfilm-videomodell.md` „Élesítés és
    visszavonás” 2. pont): a tényleges modell–felbontás párral egy jelenet, előre közölt várható árral és tulajdonosi jóváhagyással
@@ -56,13 +60,13 @@ egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a
    Ha „nincs ffmpeg a szerveren” sor jelenik meg, a kisfilmek állóképesek — ekkor szólni kell.
 4. A lecke megnyitása: a gombok megjelennek, ahogy a fejezetek elkészülnek.
 5. Kikapcsolási feltétel (PR #418): a bekapcsolás utáni első körben a Render memória- és eseménymérését figyelni kell. Ha a példány
-   újraindul, vagy a memória tartósan a 0. pontban jóváhagyott küszöböt (javaslat: 480 MB, az 512 MB-os korlát közele) súrolja, azonnal `LESSON_CLIPS_AUTO=off`, és szólni
+   újraindul, vagy a memória tartósan a 0. pontban jóváhagyott küszöböt (1,8 GB, a 2 GB-os korlát közele) súrolja, azonnal `LESSON_CLIPS_AUTO=off`, és szólni
    kell. A „memóriaőr miatt megállt” naplósor önmagában nem ok a kikapcsolásra: az a védelem működése.
 6. **Az első éles kör mérése — kötelező (tulajdonosi döntés, 2026-11-21: „Mérés az első éles körben (Javasolt)”).** A kód a már elindult
    átkódolást memória miatt nem állítja le, ezért az első kör teljes ideje alatt a Render memóriamérését (a példány teljes
-   használata, a gyerekfolyamatokkal együtt) figyelni és a csúcsot rögzíteni kell. Ha a csúcs **450 MB fölé** megy: azonnal
+   használata, a gyerekfolyamatokkal együtt) figyelni és a csúcsot rögzíteni kell. Ha a csúcs **1,6 GB fölé** megy: azonnal
    `LESSON_CLIPS_AUTO=off`, a mért csúcs és időpont a PR-ba / a kanbanra, és a futás közbeni memóriafigyelő külön PR-ban készül el,
-   mielőtt a gyártás újra bekapcsol. 450 MB alatt a gyártás maradhat, a mért csúcsot akkor is rögzíteni kell.
+   mielőtt a gyártás újra bekapcsol. 1,6 GB alatt a gyártás maradhat, a mért csúcsot akkor is rögzíteni kell.
 
 ## Költség és méret (mérve 2026-11-10, két automatikus fejezeten)
 

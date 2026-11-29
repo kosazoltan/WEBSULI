@@ -23,10 +23,13 @@ export const CLIP_MAX_ATTEMPTS = 2;
  */
 export const CLIP_PARALLEL = 1;
 /**
- * Ennyi saját memória fölött a kör (és a körön belül a következő fejezet) kimarad. A példány korlátja 512 MB; egy fejezet gyártása
- * ~50 MB, az átkódolás (külön folyamat, a Node RSS-ében nem látszik) mérve 75 MB — 320 + 50 + 75 ≈ 445 MB (független review M2).
+ * Ennyi saját memória fölött a kör (és a körön belül a következő fejezet) kimarad. A példány korlátja 2 GB (2026-11-29 óta; előtte 512 MB); egy fejezet gyártása
+ * ~50 MB, az átkódolás (külön folyamat, a Node RSS-ében nem látszik) mérve 75 MB — 512 + 50 + 75 ≈ 640 MB, bőven a 2 GB alatt (független review M2; tulajdonosi döntés: 512 MB).
+ * KISFILM-ELAKAD (2026-11-29, mérve): egy friss példány memóriája ~1 óra alatt 190 → 320–346 MB-ra nő és ott áll (Render-metrika);
+ * a korábbi 320 MB-os határ mellett ezután EGYETLEN kör sem futott, az új lecke kisfilmjei órákig „készültek”. A határnak a
+ * nyugalmi plató fölött kell lennie.
  */
-export const CLIP_RSS_LIMIT_BYTES = 320 * 1024 * 1024;
+export const CLIP_RSS_LIMIT_BYTES = 512 * 1024 * 1024;
 /** A memóriaőr kihagyás-figyelmeztetése legfeljebb ennyi időnként (a kör 3 percenként fut; review M3). */
 const RSS_WARN_EVERY_MS = 60 * 60_000;
 let lastRssWarn = 0;

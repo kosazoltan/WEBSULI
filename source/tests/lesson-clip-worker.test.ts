@@ -92,7 +92,7 @@ test("kapcsolók: vészfék, gyártás csak kapcsolóval és kulccsal; plafonok 
   assert.equal(clipMediaBudgetBytes({ LESSON_CLIP_MEDIA_MAX_MB: "50" }), 50 * 1024 * 1024);
   assert.equal(clipKeys({}), null);
   // docs/specs/2026-11-22-kisfilm-videomodell.md: a kulcsok mellett a mozgókép-modell és -felbontás is (alapérték: 2.0 Mini, 480p).
-  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", elevenLabs: "el", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p" });
+  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", gemini: undefined, elevenLabs: "el", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p", tts: { primary: undefined, geminiVoice: "Aoede", openAiVoice: "nova" } });
   assert.equal(clipKeys({ OPENROUTER_API_KEY: "or" })?.elevenLabs, undefined);
 });
 
@@ -816,4 +816,12 @@ test("mozgókép beküldése: a beállított modell és felbontás megy a kéré
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// KISFILM-ELAKAD (2026-11-29): a példány nyugalmi memóriája ~1 óra után 320–346 MB-on áll (Render-metrika) — a 320 MB-os határ
+// mellett egyetlen kör sem futott. A példány 2 GB-ra nőtt; a határ 512 MB (tulajdonosi döntés), a gyártással együtt is bőven a keret alatt.
+test("kisfilm memóriaőr: a határ a mért nyugalmi plató fölött van, és a gyártás a 2 GB-os példányba fér", () => {
+  const MB = 1024 * 1024;
+  assert.ok(CLIP_RSS_LIMIT_BYTES > 346 * MB, `a határ (${CLIP_RSS_LIMIT_BYTES / MB} MB) nem lehet a mért plató (346 MB) alatt`);
+  assert.ok(CLIP_RSS_LIMIT_BYTES + 50 * MB + 75 * MB <= 1024 * MB, "a határ + fejezet + átkódolás férjen bőven a 2 GB-os példányba (fél keret tartalék)");
 });
