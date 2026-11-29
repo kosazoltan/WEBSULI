@@ -114,6 +114,40 @@ export function riskyFiles(chunks) {
   return [...new Set(chunks.map((c) => c.file).filter((f) => !/\.(md|txt)$/i.test(f) && RISK.some((re) => re.test(f))))];
 }
 
+/**
+ * A repó külső (bot) review-szálainak visszatérő hibaosztályai (docs/specs/2026-11-29-lanc-gyokerok.md: 45 szál, #658–#682) —
+ * a helyi ellenőr ezekre KÜLÖN rákérdez, hogy a PR előtt kiderüljenek. Az ítéletszabály változatlan; a lista csak a figyelmet irányítja.
+ */
+export const REVIEW_CHECKLIST = Object.freeze([
+  'Regex / keyword heuristics: does the pattern also match ordinary text (false positive) or miss common variants (false negative)? Name a concrete string.',
+  'Comparisons and validations: are missing, extra, renamed, deleted and binary items checked too, not only the items present on one side? Do counts match?',
+  'Retry / attempt limits and multi-step writes: can a row stay stuck after the limit, or half-done if the process stops between two steps? Does an idempotency window rely on a field that later updates move?',
+  'Persisted state reuse (checkpoint resume, cache, hash / fingerprint, old workers during a deploy): can the current value overwrite a stored one, or a stale version be reused?',
+  'Thresholds: is rounding or floating-point summation applied before the threshold comparison?',
+  'Batches and external APIs: rate limits, client timeouts, sequential delays that exceed a caller timeout.',
+  'Trust boundaries: client-controlled headers (X-Forwarded-For etc.), auth checks, secrets or personal data in logs / URLs.',
+  'UI: text overflow at narrow mobile widths (nowrap, fixed padding); text colour contrast below 4.5:1 after a style change.',
+  'Deployment topology: does a server-side flag / env var also reach the static frontend build (Vercel) and every process that needs it?',
+  'Consumers of a moved / renamed file, format or marker (collectors, archives, readers) updated too? Are factual claims in docs backed by evidence?',
+  'git semantics: squash merges, whitespace-sensitive content, cherry / patch-id assumptions.',
+  'Tests: would the new test still pass if the implementation were wrong or the asserted value ineffective?',
+]);
+
+/** Javító újrakérdezés értelmezhetetlen válasz után (docs/specs/2026-11-29-lanc-gyokerok.md 5. pont): a determinisztikus
+ * (seed 42, temperature 0) azonos újrapróba ugyanazt a hibás választ adta — a 2. próba más kérés, a hibás válasz elejével. */
+export function buildReaskPrompt(chunk, previous) {
+  const prev = String(previous ?? '').replace(/<<<|>>>/g, '').slice(0, 300);
+  return [
+    'Your previous reply could not be parsed as the required JSON object.',
+    `Start of your previous reply (for reference only): ${JSON.stringify(prev)}`,
+    'Answer again with ONE JSON object only, no prose, no markdown fences, at most 10 findings, each "issue" one short sentence.',
+    '',
+    buildPrompt(chunk),
+  ].join('\n');
+}
+
+export const checklistEnabled = (env = process.env) => env.WEBSULI_LR_CHECKLIST === '1';
+
 export function buildPrompt(chunk) {
   return [
     'You are a strict, independent code reviewer. Review ONLY the unified diff below (one file of a larger change).',
@@ -126,6 +160,9 @@ export function buildPrompt(chunk) {
     'If the hunk header says "fragment i/n", this is a line-aligned slice of a larger hunk; the header states for each edge whether it is "cut" or the real "hunk start" / "hunk end".',
     'At an edge marked "cut" the code continues in the neighbouring slice: never report truncation, unterminated expressions or syntax errors caused by that cut edge.',
     'At an edge marked "hunk start" / "hunk end", and anywhere inside the slice, genuine syntax errors and unterminated constructs MUST be reported.',
+    // Alapból KI (tulajdonosi szabály 2026-11-29: helyi modell döntést / új viselkedést csak ≥ 95% mért pontossággal kap; a lista
+    // mért visszahívása 3/11 a bot-leletekre): WEBSULI_LR_CHECKLIST=1 kapcsolja be mérési / kísérleti futáshoz.
+    ...(checklistEnabled() ? ['Also check these defect classes that external reviewers repeatedly found in this repository (report only if the diff shows it):', ...REVIEW_CHECKLIST.map((c, i) => `${i + 1}. ${c}`)] : []),
     'Reply with JSON only: {"verdict":"PASS|CONCERNS|BLOCK","findings":[{"line":<new-file line or 0>,"severity":"high|medium|low","issue":"<one sentence: scenario and effect>"}]}',
     '',
     `FILE: ${chunk.file}`,
@@ -184,10 +221,10 @@ export function renderReport({ head, base, model, findings, verdict, risky, refu
 
 export class ModelUnavailable extends Error {}
 
-async function callModel(url, model, prompt) {
+async function callModel(url, model, prompt, opts = {}) {
   // Átmeneti Ollama-hiba (2026-11-23 élő futás: „fetch failed” a 15/50. darabnál) → legfeljebb 3 próbálkozás, növekvő várakozással.
   for (let attempt = 1; ; attempt++) {
-    try { return await callModelOnce(url, model, prompt); } catch (e) {
+    try { return await callModelOnce(url, model, prompt, opts); } catch (e) {
       if (e instanceof ModelUnavailable || attempt >= 3) throw e;
       process.stderr.write(`[local-review] átmeneti hiba (${e.message}) — újrapróba ${attempt + 1}/3\n`);
       await new Promise((r) => setTimeout(r, 5000 * attempt));
@@ -195,7 +232,7 @@ async function callModel(url, model, prompt) {
   }
 }
 
-async function callModelOnce(url, model, prompt) {
+async function callModelOnce(url, model, prompt, { seed = 42 } = {}) {
   const r = await fetch(`${url}/api/chat`, {
     method: 'POST',
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS), // elakadt Ollama / GPU nem tarthatja fel végtelenül a kaput (PR #541 Sourcery)
@@ -203,7 +240,7 @@ async function callModelOnce(url, model, prompt) {
     // 2026-11-24: a repeat_penalty kikerült — a Gemma a JSON-kulcsot („findings”) is kiírta tőle. num_predict: a 9B modell egy-egy darabon ismétlő hurokba eshet (2026-11-23: AdventHomeCard.tsx → 300 s fölött a Node fetch
     // fejléc-időkorlátja „fetch failed”); 1500 token bőven elég ~10 lelethez, és a hívás korlátos idejű marad. A repeat_penalty a
     // lelet-szövegen belüli ismétlő hurkot töri meg (2026-11-23, PR-C AdventCalendar.tsx: 1500 tokenes, lezáratlan „issue”).
-    body: JSON.stringify({ model, stream: false, think: false, format: 'json', options: { num_ctx: 32768, temperature: 0, num_predict: 1500, seed: 42 }, messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model, stream: false, think: false, format: 'json', options: { num_ctx: 32768, temperature: 0, num_predict: 1500, seed }, messages: [{ role: 'user', content: prompt }] }),
   });
   const out = classifyModelResponse(r.status, await r.text());
   if (out.kind === 'unavailable') throw new ModelUnavailable(`a modell nem érhető el: ${model} (ollama HTTP 404)`);
@@ -227,10 +264,14 @@ export function classifyModelResponse(status, body) {
 /** Egy darab ellenőrzése: 2 próbálkozás; ha a válasz így is értelmezhetetlen (a 9B modell nagy darabon ismétlő hurokba esik és a
  * korlát levágja), a darab hunk-határon felezve, legfeljebb 2 szintig (2026-11-23, PR-C: AdventCalendar.tsx). */
 export async function reviewChunk(url, model, chunk, depth) {
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const parsed = parseFindings(await callModel(url, model, buildPrompt(chunk)), chunk.file);
-    if (parsed !== null) return parsed;
-  }
+  const first = await callModel(url, model, buildPrompt(chunk));
+  const parsed = parseFindings(first, chunk.file);
+  if (parsed !== null) return parsed;
+  // 2. próba: javító újrakérdezés, más seed-del — az azonos kérés determinisztikusan ugyanazt a hibás választ adná.
+  const second = await callModel(url, model, buildReaskPrompt(chunk, first), { seed: 43 });
+  const reparsed = parseFindings(second, chunk.file);
+  if (reparsed !== null) { process.stderr.write(`[local-review] javító újrakérdezés sikeres (${chunk.file})\n`); return reparsed; }
+  process.stderr.write(`[local-review] értelmezhetetlen válasz kétszer (${chunk.file}): ${JSON.stringify(String(second).slice(0, 200))}\n`);
   if (depth >= 2 || chunk.text.length < 4000) return null;
   const halves = splitDiff(chunk.text, Math.ceil(chunk.text.length / 2) + 200);
   if (halves.length < 2) return null;
