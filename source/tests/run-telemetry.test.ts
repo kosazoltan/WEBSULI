@@ -67,5 +67,5 @@ test("S3a-1b: telemetry.visuals — legfeljebb 40 eldobott sor, ok ≤ 200 karak
   assert.equal(t.visuals!.failure!.length, 200);
   assert.deepEqual([t.visuals!.proposed, t.visuals!.kept, t.visuals!.fixRound], [50, 5, true]);
   assert.deepEqual(new TelemetryRecorder(t, () => 0).snapshot("claude-opus-5-5").visuals, t.visuals, "folytatásnál megmarad");
-  assert.ok(telemetryView(t).gates.includes("Ábrák: 50 javasolt, 5 beillesztve, 40 eldobva (javító fordulóval)"), JSON.stringify(telemetryView(t).gates));
+  assert.ok(telemetryView(t).gates.includes(`Ábrák: 50 javasolt, 5 beillesztve, 40 eldobva (javító fordulóval) — ${"y".repeat(200)}`), JSON.stringify(telemetryView(t).gates));
 });

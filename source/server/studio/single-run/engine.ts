@@ -49,7 +49,7 @@ import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, wor
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
 import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
-import { TelemetryRecorder, telemetryOf, timed } from "./telemetry";
+import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
 import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEnabled, type MemorySnapshot } from "../../memory/subject-memory";
@@ -176,10 +176,12 @@ export { undrawableDropNotes };
  * független review F8: az alá nem támasztott fogalom-címke lekerül, nem a teljes foltot buktatja) → séma → az ábrakészítő
  * szerződése (csak `animate` blokk változhat). `lesson: null`, ha a válasz nem illeszthető folt.
  */
-export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean): { lesson: Lesson | null; rejected: string[] } {
-  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds });
+export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean, sourceVisuals: ReadonlyArray<SourceVisual> = []): { lesson: Lesson | null; rejected: string[] } {
+  // S3a-1b: a leltárral a forráshoz kötött ábra a tétel szövegével mérődik, és a címke-tisztító sem tünteti el.
+  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds, ...(sourceVisuals.length ? { sourceVisuals } : {}) });
   if (!patched) return { lesson: null, rejected: [] };
-  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts).lesson);
+  const sourceBoundIds = new Set(sourceVisuals.map((v) => v.id));
+  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds }).lesson);
   // S5a vak kör 2 (L2): a modell kimenetének elfogadásakor a `variety` jelölő eldobva (a jelölőt csak a közzétételi mentés írja).
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
@@ -984,15 +986,48 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // ellenőrzőpont vagy kész bank mellett az ábrák már a mentett leckében vannak.
   await workflowPhase("animator");
   phase("animator", "Ábrák és gyakorlóbank készül…");
+  // S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): BE kapcsolónál, leltáras futásban az illesztő a leltárt kapja, az
+  // eredmény a `telemetry.visuals`-ba kerül, és az eldobott forráshoz kötött ábrákra EGY célzott javító forduló megy. KI-nél a főág útja.
+  const visualsReport = visualsOn && visuals.length > 0;
+  const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
+  const fitVisualPatch = (base: Lesson, replyText: string) => {
+    const patched = applyVisualPatch(base, parseModelJson(replyText).json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
+    const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
+    return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
+  };
   if (!pastAnimator) try {
     const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
     const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
-    const patched = applyVisualPatch(lesson, parseModelJson(reply.text).json, concepts, { sourceVisualKinds: visualsOn });
-    const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
-    if (patched && checked?.success && checkAnimatorResult(lesson, checked.data).ok) lesson = checked.data;
-    else log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább.");
-  } catch (error) { log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`); }
-  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts).lesson, concepts).lesson;
+    const first = fitVisualPatch(lesson, reply.text);
+    if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
+    if (first.lesson && first.patched) { lesson = first.lesson; runVisuals.kept += first.patched.added + first.patched.replaced; }
+    else { log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább."); runVisuals.failure = "Az ábrafolt nem illeszthető — az eredeti tanítás ment tovább."; }
+    const sourceDrops = runVisuals.dropped.filter((d) => d.sourceVisualId);
+    if (visualsReport && first.lesson && sourceDrops.length) {
+      runVisuals.fixRound = true;
+      const fixRequest = withRoleRunbook([text([
+        "A PROGRAM ELLENŐRZÉSE (ábrajavítás): az ábrafolt alábbi, a forrás vizuális tételéhez kötött ábrái nem illeszthetők:",
+        ...sourceDrops.slice(0, 12).map((d) => `- ${d.section + 1}. fejezet (index ${d.section}), ${d.sourceVisualId}${d.animKind ? ` (${d.animKind})` : ""}: ${d.reason.slice(0, 200)}`),
+        "Add vissza CSAK ezeknek a javított ábrafoltját, ugyanazzal a `sourceVisualId`-val, a 4. állomás alakjában (más ábra és más blokk nem változhat). Válaszolj kizárólag az ábrafolt JSON-jával.",
+      ].join("\n"))], "animator");
+      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
+      const second = fixReply.truncated ? { patched: null, lesson: null } : fitVisualPatch(lesson, fixReply.text);
+      if (second.patched) runVisuals.proposed += second.patched.proposed;
+      // A második eldobás végleges (nincs újabb forduló): a megjavított első körös sor helyére a javító folt kiesései lépnek.
+      if (second.lesson && second.patched) {
+        lesson = second.lesson;
+        runVisuals.kept += second.patched.added + second.patched.replaced;
+        runVisuals.dropped = [...runVisuals.dropped.filter((d) => !d.sourceVisualId), ...second.patched.dropped];
+      } else log("[EGYFUTÁS] Az ábrajavító folt nem illeszthető — a kiesett forrásábra kimarad.");
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
+    log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${reason}`);
+    runVisuals.failure = `Az ábra-forduló elmaradt: ${reason}`;
+  }
+  const sourceBoundIds = new Set(visuals.map((v) => v.id));
+  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts, { sourceBoundIds }).lesson, concepts).lesson;
+  if (!pastAnimator && visualsReport) telemetry.recordVisuals(runVisuals);
   // D1H-2 (docs/specs/2026-11-25-d1h-kivagott-kep.md): a fénykép / rajzzal vissza nem adott ábra kivágott képként, forrásmegjelöléssel —
   // csak forrásvizuál BE + `STUDIO_SOURCE_IMAGES=on` mellett; hibája nem állítja meg a gyártást.
   if (!pastAnimator && visualsOn && sourceImagesEnabled() && visuals.some((v) => v.crop)) {
@@ -1242,7 +1277,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       ].join("\n"))], "animator");
       try {
         const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true });
-        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn);
+        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn, visuals);
         const recheck = patched.lesson ? finalProblems(patched.lesson) : null;
         if (patched.lesson && recheck && !recheck.problems.length) { publishable = patched.lesson; coverage = recheck.coverage; }
         else log(`[EGYFUTÁS] A forráspótlás foltja nem illeszthető — a lecke változatlan${patched.rejected.length ? `: ${patched.rejected.join(" | ").slice(0, 300)}` : "."}`);
