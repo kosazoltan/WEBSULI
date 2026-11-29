@@ -50,3 +50,12 @@ Terv: docs/specs/2026-11-29-admin-dizajn.md
   `tsc` 0, `check:test` 0.
 - [x] `vision_analyze` önellenőrzés: talált és javított — stúdió „Haladó” lenyitó betűnként tört (`.p-0` négyzet), mentés-oldal
   narancs szöveg fehér kártyán (tónuskártya), fájlkártya-fejléc zsúfolt (fogantyú-sor), osztálycímke narancs (semleges lágy címke).
+
+## Review-javítás (#683)
+
+- Mobil fiókban a fülek kézi aktiválásúak (`activationMode="manual"` 1024 px alatt): a Fel/Le nyíl csak a fókuszt lépteti, a
+  fiók nyitva marad; Enter / Szóköz / koppintás választ. Asztalon az automatikus aktiválás (#578) változatlan.
+- A nyitott fiók modális: `role="dialog"` + `aria-modal`, a fő oszlop `inert` (layout-effectben, hogy az Escape utáni
+  fókusz-visszaadás előtt feloldódjon), Tab / Shift+Tab a fiókon belül körbejár.
+- Teszt: `admin-dizajn.spec.ts` V4 (390 / 768) — Le nyíl után nyitva marad és a következő fül fókuszált, 8× Tab / Shift+Tab után
+  a fókusz a fiókban, a háttér `inert`; érintett e2e 73/73.

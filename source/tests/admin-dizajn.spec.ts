@@ -290,6 +290,16 @@ for (const vp of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
     expect((await side.boundingBox())!.width).toBeLessThanOrEqual(Math.min(320, vp.width * 0.88) + 1);
     await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="admin-side-nav"]'))).toBe(true);
     await save(page, `${vp.width}-fiok-nyitva`);
+    // review #683: arrow keys only move focus in the drawer (it stays open); Tab cycles inside it, the page behind is inert
+    await page.keyboard.press("ArrowDown");
+    await expect(burger).toHaveAttribute("aria-expanded", "true");
+    await expect(side.getByTestId("tab-pdf-upload")).toBeFocused();
+    await expect(page.getByTestId("admin-page-title")).toHaveText("Fájlok");
+    for (let i = 0; i < 8; i++) await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="admin-side-nav"]')), "Tab a fiókban marad").toBe(true);
+    for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="admin-side-nav"]')), "Shift+Tab a fiókban marad").toBe(true);
+    expect(await page.evaluate(() => document.querySelector(".ws-admin-main")!.hasAttribute("inert")), "a háttér inert").toBe(true);
     await side.getByTestId("tab-users").click();
     await expect(burger).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByTestId("admin-page-title")).toHaveText("Felhasználók");

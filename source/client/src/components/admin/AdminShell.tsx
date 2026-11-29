@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -105,6 +105,7 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
   const [drawerOpen, setDrawerOpen] = useState(false);
   const burgerRef = useRef<HTMLButtonElement>(null);
   const sideRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
   const meta = adminTabMeta(value);
 
   useEffect(() => {
@@ -119,6 +120,15 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
   useEffect(() => {
     if (desktop) setDrawerOpen(false);
   }, [desktop]);
+
+  // The open mobile drawer is modal (review #683): the page behind it is inert, so Tab cannot reach the dimmed header / content.
+  // Layout effect: the inert flag must be gone before closeDrawer's rAF returns focus to the hamburger in the header.
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    if (!desktop && drawerOpen) main.setAttribute("inert", "");
+    else main.removeAttribute("inert");
+  }, [desktop, drawerOpen]);
 
   const closeDrawer = useCallback((returnFocus: boolean) => {
     setDrawerOpen(false);
@@ -143,6 +153,26 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
       if (e.key === "Escape") {
         e.preventDefault();
         closeDrawer(true);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // Focus trap: Tab / Shift+Tab cycle inside the drawer (the roving tab list exposes one tabbable item).
+      const root = sideRef.current;
+      if (!root) return;
+      const items = [...root.querySelectorAll<HTMLElement>('button, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"));
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !root.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -165,6 +195,9 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
       value={value}
       onValueChange={change}
       orientation="vertical"
+      // Review #683: in the mobile drawer the arrow keys only move focus (Enter / Space / tap selects) — automatic activation
+      // would switch the tab and close the drawer on the first arrow press.
+      activationMode={desktop ? "automatic" : "manual"}
       className="ws-admin"
       data-collapsed={isCollapsed ? "true" : "false"}
       data-drawer={drawerOpen ? "open" : "closed"}
@@ -176,6 +209,8 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
         id={ADMIN_SIDEBAR_ID}
         className="ws-admin-sidebar"
         aria-label="Admin menü"
+        role={desktop ? undefined : "dialog"}
+        aria-modal={!desktop && drawerOpen ? true : undefined}
         data-testid="admin-side-nav"
         data-collapsed={isCollapsed ? "true" : "false"}
         // Off-canvas and closed (< 1024 px): admin.css hides it with visibility — not focusable, not announced.
@@ -218,7 +253,7 @@ export function AdminShell({ value, onValueChange, footer, title, children }: Ad
         </TabsList>
         {footer && <div className="ws-admin-sidebar-footer">{footer}</div>}
       </aside>
-      <div className="ws-admin-main">
+      <div className="ws-admin-main" ref={mainRef}>
         <header className="ws-admin-header" data-testid="admin-header">
           {!desktop && (
             <button
