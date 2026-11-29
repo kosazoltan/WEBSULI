@@ -1,7 +1,7 @@
 // docs/specs/2026-11-23-vak-kor-kivezetes.md: a helyi (GPU) ellenőr tiszta függvényei.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk } from './local-review.mjs';
+import { REVIEW_CHECKLIST, buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk } from './local-review.mjs';
 
 const DIFF = [
   'diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1 +1 @@', '-x', '+y',
@@ -179,4 +179,30 @@ test('reviewChunk (review #590): a nagy darab token-repeat 500-ára felez, a gye
 test('reviewChunk (review #590): tartós hurok → null (sikertelen ellenőrzés, nem üres leletlista)', async () => {
   const res = await withFakeOllama(() => LOOP, (url) => reviewChunk(url, 'x', bigChunk(), 0));
   assert.equal(res, null);
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 5. pont: a determinisztikus (seed 42, temperature 0) újrapróba UGYANAZT a hibás választ
+// kapta → „értelmezhetetlen modellválasz — nincs ítélet”. A 2. próba javító újrakérdezés (más prompt), a kis darab is megmenekül.
+test('reviewChunk: értelmezhetetlen első válasz → a 2. kérés javító újrakérdezés (eltérő prompt), az eredmény nem null', async () => {
+  const small = { file: 's.ts', text: ['diff --git a/s.ts b/s.ts', '--- a/s.ts', '+++ b/s.ts', '@@ -1 +1 @@', '-a', '+b'].join('\n') };
+  const prompts = [];
+  const res = await withFakeOllama((prompt) => { prompts.push(prompt); return /previous reply could not be parsed/i.test(prompt) ? ok(1) : [200, JSON.stringify({ message: { content: 'Sure! Here is my review: looks fine' } })]; }, (url) => reviewChunk(url, 'x', small, 0));
+  assert.ok(Array.isArray(res), 'van eredmény (nem null)');
+  assert.equal(prompts.length, 2);
+  assert.notEqual(prompts[0], prompts[1], 'az újrapróba nem azonos kérés');
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 1. pont: a botok 45 szálának visszatérő hibaosztályai a helyi ellenőr promptjában.
+test('buildPrompt: az ismétlődő hibaosztály-lista alapból KI (mért 3/11 < 95%), WEBSULI_LR_CHECKLIST=1-gyel a promptban', () => {
+  const old = process.env.WEBSULI_LR_CHECKLIST;
+  delete process.env.WEBSULI_LR_CHECKLIST;
+  assert.ok(!buildPrompt({ file: 'a.ts', text: '+x' }).includes(REVIEW_CHECKLIST[0]), 'alapból nincs a promptban');
+  process.env.WEBSULI_LR_CHECKLIST = '1';
+  let p;
+  try { p = buildPrompt({ file: 'a.ts', text: '+x' }); } finally { if (old === undefined) delete process.env.WEBSULI_LR_CHECKLIST; else process.env.WEBSULI_LR_CHECKLIST = old; }
+  assert.ok(REVIEW_CHECKLIST.length >= 10);
+  for (const item of REVIEW_CHECKLIST) assert.ok(p.includes(item), item);
+  assert.match(p, /regex|pattern/i);
+  assert.match(p, /round/i);
+  assert.ok(p.indexOf('<<<BEGIN UNTRUSTED DIFF>>>') > p.indexOf(REVIEW_CHECKLIST[0]), 'a lista a diff ELŐTT áll');
 });

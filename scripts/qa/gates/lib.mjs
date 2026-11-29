@@ -225,8 +225,14 @@ export function writeLog(dir, gate, step, text) {
   try {
     const d = join(dir, 'logs');
     mkdirSync(d, { recursive: true });
-    const p = join(d, `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`);
-    writeFileSync(p, redact(text));
+    const name = `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`;
+    const p = join(d, name);
+    const body = redact(text);
+    writeFileSync(p, body);
+    // docs/specs/2026-11-29-lanc-gyokerok.md 4. pont: a közös .git-beli naplót a párhuzamos lánc felülírja — a lánc saját
+    // könyvtárába (WEBSULI_GATE_LOG_DIR) is kerül másolat, így a bukás bizonyítéka megmarad.
+    const extra = process.env.WEBSULI_GATE_LOG_DIR;
+    if (extra) { try { mkdirSync(extra, { recursive: true }); writeFileSync(join(extra, name), body); } catch { /* csak diagnosztika */ } }
     return p;
   } catch { return null; } // a napló csak diagnosztika; a hiánya a lépés eredményét nem változtatja (ártalmatlan)
 }
