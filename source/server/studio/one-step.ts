@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { SOURCE_KINDS } from "../../shared/knowledge-map-schema";
+import { AUTHENTIC_TEXT_MAX_CHARS } from "./gates/quote-gate";
 
 /* ---------------------------- request schema ---------------------------- */
 
@@ -19,6 +20,8 @@ export const oneStepRequestSchema = z.object({
   title: z.string().trim().min(1).max(255).optional(),
   // Spec 2026-09-23: the teacher's free-text request to the agent (normalised by normalizeOwnerInstruction).
   instructions: z.string().max(4000).optional(),
+  // IRODALOM-IDEZET-KAPU: irodalmi leckénél a mű hiteles, teljes szövege — az idézet-kapu ehhez mér (nem a feltöltött forráshoz).
+  authenticText: z.string().max(AUTHENTIC_TEXT_MAX_CHARS).optional(),
   scope: scopeSchema.optional(), // legacy metadata accepted; never used to select grade
   // docs/specs/2026-10-15-hiba-gombok.md (E3): kifejezett újragyártás — a megszakadt piszkozat helyett új gyártás (a régi félretéve).
   forceNew: z.boolean().optional(),

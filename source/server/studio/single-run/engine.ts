@@ -59,6 +59,8 @@ import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
+  quoteRepairRequest, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
 import { avoidSeriesRepeat, bossProblems, cardFormById, cardFormForLength, cardFormProblems, recapFlashcardProblems, wordGameById, wordGameProblems, exampleThemeById, placeVarietyCards, pickVarietyAxes, recapFormById, shapeSignature, type LengthBand, type SeriesPrevious } from "../../../shared/lesson-variety-axes";
@@ -138,6 +140,8 @@ export type SingleRunDeps = {
   gateModes?: Partial<Record<GateName, GateMode>>;
   /** A forrás-fedettségi kapu függvénye — csak a teszt cseréli (a kapu hibaága így mérhető); alapból a `sourceCoverageGate`. */
   coverageGate?: typeof sourceCoverageGate;
+  /** IRODALOM-IDEZET-KAPU: az idézet-kapu üzemmódja a futásra (teszt, mérőharness); hiányában `STUDIO_QUOTE_GATE` (alap `report`). */
+  quoteGateMode?: QuoteGateMode;
   /** SK4: a kiadás előtti kapu — csak a teszt cseréli; alapból a `releaseGate`. */
   releaseGate?: typeof releaseGate;
   /** SK4: a TTS-tár meglévő kulcsai (az élő futás a `ttsAudioStore().has`-t adja; nélküle a hangmeglét nem mérhető, kimarad). */
@@ -511,6 +515,11 @@ export type SingleRunInput = { files: ExtractorFile[]; instruction?: string; tit
   targetHtmlFileId?: string;
   /** A régi anyag tartalmának lenyomata az indításkor — a publikálás csak változatlan anyagot cserél (review #349). */
   targetBaseline?: string;
+  /**
+   * IRODALOM-IDEZET-KAPU: az admin által csatolt hiteles műszöveg (szöveg vagy `{ title, author, text, source }`) — az idézet-kapu ehhez
+   * (és a gondozott korpuszhoz) mér, SOHA nem a feltöltött forráshoz. A job kimenetén marad (a folytatás is ismeri).
+   */
+  authenticText?: string | { title?: string; author?: string; text: string; source?: string };
   /** J5: a megszakadt egyfutásos job folytatása a mentett kimenetéből (a hívó a beszélgetést a mentett állapotból állítja vissza). */
   resume?: { jobId: string; output: Record<string, unknown> } };
 
@@ -691,7 +700,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   deps.onJob?.(jobId, mapId);
   // J5: folytatásnál a mentett kimenet megmarad (a helyreállítási jelzők és a régi pillanatképek nélkül); a job újra fut.
   const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, ...kept } = input.resume?.output ?? {};
-  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
+  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
   const resumeStep = { plan: "pedagogue", author: "author", animator: "animator", bank: "animator", lektor: "lektor", bankRepair: "lektor" } as const;
   // A mentett bank (és benne az ábrák) már kész: a lektorálás vagy a félkész lektori bankjavítás folytatódik.
   const pastBank = resumed?.stage === "lektor" || resumed?.stage === "bankRepair";
@@ -1345,8 +1354,16 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   if (Array.isArray(output.answerKeyArchive)) {
     output = { ...output, answerKeyArchive: finalizeAnswerKeyArchive(output.answerKeyArchive as Array<{ sectionIndex: number; q: string } & Record<string, unknown>>, publishable.experience?.tasks ?? []) };
   }
+  // IRODALOM-IDEZET-KAPU (docs/specs/2026-11-29-irodalom-idezet-kapu.md): az irodalmi lecke idézetei a mű HITELES szövegéhez (csatolt
+  // szöveg + gondozott korpusz) mérve, sosem a feltöltött forráshoz. `report`: jelzés (qualityNotes, warnings, telemetria), közzétesz.
+  // `enforce`: PONTOSAN EGY célzott javító forduló; ha utána is bukik (vagy nincs hiteles szöveg), a lecke piszkozat marad (lent).
+  const quoteStop = await runQuoteGate();
   // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
   const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
+  if (quoteStop) {
+    output = { ...output, lesson: publishable, gateStop: { gate: "quote", problems: quoteStop.slice(0, 20) } };
+    throw new SingleRunError("irodalmi idézet-kapu", quoteStop);
+  }
   // SK4 — kiadás előtti kapu (modell nélkül): séma, tiltott minták, szabály-lenyomat; en-GB leckénél a szószedet hangjai. Bukásnál
   // a lecke mentve marad (fent), közzététel NINCS, javító forduló sincs (determinisztikus hiba vagy emberi döntés kell).
   const releaseMode = gateMode("release", deps.gateModes);
@@ -1424,5 +1441,58 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   phase("done", "A tananyag elkészült és közzétéve.");
   log(`[EGYFUTÁS] Kész: lecke ${lessonId} → html_files ${published.htmlFileId}, modell: ${conversation.model}`);
   return { mapId, jobId, lessonId, htmlFileId: published.htmlFileId, model: conversation.model, warnings };
+
+  /** Az idézet-kapu futása (a `produce` állapotán: `publishable`, `output`, `warnings`); visszaad: megállási okok (`enforce`) vagy null. */
+  async function runQuoteGate(): Promise<string[] | null> {
+    const mode = deps.quoteGateMode ?? quoteGateMode();
+    if (mode === "off") return null;
+    const noteOut = (reason: string, note: string) => {
+      warnings.push(note);
+      const prev = Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<Record<string, unknown>> : [];
+      output = { ...output, qualityNotes: [...prev.filter((n) => n.reason !== reason), { reason, note }] };
+    };
+    try {
+      const titles = [publishable.title, map!.meta.title];
+      const attached = attachedAuthenticText(output.authenticText, map!.meta.title);
+      const authentic = [...(attached ? [attached] : []), ...corpusTextsFor(titles)];
+      if (!attached && !isLiteratureLesson({ subject: map!.meta.subject || publishable.subject, titles })) return null;
+      if (!authentic.length) {
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [AUTHENTIC_TEXT_MISSING_NOTE], metrics: { noAuthentic: 1 } });
+        log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
+        noteOut("authentic_text_missing", AUTHENTIC_TEXT_MISSING_NOTE);
+        return mode === "enforce" ? [AUTHENTIC_TEXT_MISSING_NOTE] : null;
+      }
+      let verdict = quoteGate({ lesson: publishable, authentic });
+      // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
+      const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
+      if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
+        phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
+        try {
+          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true });
+          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json);
+          const patched = patch ? applyQuoteRepair(publishable, patch) : null;
+          const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;
+          if (parsed?.success && !finalProblems(parsed.data).problems.length) publishable = parsed.data;
+          else log("[EGYFUTÁS] Az idézet-javítás foltja nem illeszthető — a lecke változatlan.");
+        } catch (error) {
+          if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+          log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+        }
+        verdict = quoteGate({ lesson: publishable, authentic });
+      }
+      telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),
+        structural: verdict.structural.slice(0, 20), authentic: authentic.map((t) => ({ title: t.title, ...(t.author ? { author: t.author } : {}), origin: t.origin ?? "admin", ...(t.source ? { source: t.source } : {}) })) } };
+      log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): ${verdict.metrics.verified} hiteles, ${verdict.metrics.badUnique} hibás idézet, ${verdict.metrics.structural} szerkezeti hiba.`);
+      if (verdict.ok) return null;
+      noteOut("quote_gate", quoteGateNote(verdict));
+      return mode === "enforce" ? verdict.problems : null;
+    } catch (error) {
+      if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+      telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+      log(`[EGYFUTÁS] Irodalmi idézet-kapu: a kapu hibázott, a futás megy tovább — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+      return null;
+    }
+  }
   }
 }

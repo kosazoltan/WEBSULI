@@ -18,4 +18,7 @@ Terv: docs/specs/2026-11-29-irodalom-idezet-kapu.md
 
 ## Eltérés a tervtől
 
-- Nincs (a terv ebben a PR-ben készült).
+- A „Hiteles műszöveg” mező csak a feltöltéses úton (Studio űrlap → `POST /api/studio/lessons/one-step`) van; a meglévő térképről
+  indított újragyártás és a régi anyag átalakítása a gondozott korpuszt használja (a Családi kör régi anyaga így is mérve van).
+- Mért eredmény (helyben, élő DB-ből mentett leckéken): hiteles 3ceb55ca → 25 egyező idézet, 0 hiba; kitalált f2266bb7 → 23 egyedi
+  hibás idézet + 2 szerkezeti hiba; irodalmi lecke felismerése a 267 publikált leckén 10 találat, 0 téves.
