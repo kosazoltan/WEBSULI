@@ -179,7 +179,8 @@ Mezők jelenetenként:
   Képletet, jelet, mértékegység-rövidítést SZAVAKKAL írj ("méter per másodperc", "a sebesség az út és az idő hányadosa"). A mennyiség
   állhat számjeggyel ("120 méter", "9,8"), a sorszám viszont szavakkal ("második törvény"); zárójel és emoji nincs benne.
 - "image": a jelenet KEZDŐKÉPÉNEK angol leírása (1–2 mondat): konkrét, lerajzolható helyzet a fejezet szövegéből. Stílust NE írj (automatikusan hozzáadódik).
-  A képen soha nincs szöveg, szám, betű, felirat, képlet. ${style.cast ? "A képen mindig szerepeljenek a kisfilm állandó szereplői (\"the two children\" / a megadott figura) — a leírásuk automatikusan hozzáadódik." : "Kabala, rajzfilmfigura nincs; ember legfeljebb hátulról vagy távolról."}
+  A képen soha nincs szöveg, szám, betű, felirat, képlet — és írásfelület sem (tábla, füzet, plakát, címke, számkártya, számológép); mennyiséget
+  tárgyakkal mutass (kockák, almák, pénzérmék), a számok az ábrára (overlay) kerülnek. ${style.cast ? "A képen mindig szerepeljenek a kisfilm állandó szereplői (\"the two children\" / a megadott figura) — a leírásuk automatikusan hozzáadódik." : "Kabala, rajzfilmfigura nincs; ember legfeljebb hátulról vagy távolról."}
 - "motion": angolul, 1–2 mondat: mi MOZOG a képen a jelenet alatt (a szereplők, a tárgy, a kamera). A mozgás azt mutassa meg, amiről a "say" szól.
 - "alt": a kép rövid magyar leírása látássérülteknek.
 - "overlay": a képre úszó pontos ábra — minden szám, képlet és szakszó ITT jelenik meg. Pontosan az alábbiak egyike (elhagyható, de az első jelenetnél kötelező):
