@@ -1167,3 +1167,108 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
   assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
 });
+
+/* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomáson eldobott forrásábra → PONTOSAN EGY célzott javító
+   forduló (az `ábrák` állomás javító fordulójaként mérve); az eredmény a `telemetry.visuals`-ban. KI kapcsolónál nincs ilyen. */
+const animatorPatch = (coversConceptIds: string[]) => JSON.stringify({ sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps: VISUAL_STEPS.data.steps }, caption: "A forrás lépései", coversConceptIds, sourceVisualId: "v2" }] }] });
+function animatorRun(first: string, fix: string) {
+  const client = withOverride(scriptedClient(), (station) => (station === "4" ? first : station === "ábrajavítás" ? fix : null));
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS]);
+  return { client, mem };
+}
+type VisualsTelemetry = RunTelemetry & { visuals?: { proposed: number; kept: number; fixRound: boolean; failure?: string; dropped: Array<{ section: number; animKind?: string; sourceVisualId?: string; reason: string }> } };
+const runTelemetryOf = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: VisualsTelemetry }).telemetry;
+
+test("S3a-1b E5: eldobott forrásábra → pontosan egy ábrajavító forduló → a javított ábra a leckében, a dropped üres", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["area"]));
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(client.calls.filter((c) => c === "ábrajavítás").length, 1, JSON.stringify(client.calls));
+  const t = runTelemetryOf(mem);
+  assert.deepEqual([t.stations["ábrák"].turns, t.stations["ábrák"].fixTurns], [2, 1], "az ábrák állomás javító fordulójaként mérve");
+  assert.deepEqual(t.visuals, { proposed: 2, kept: 1, dropped: [], fixRound: true });
+  const lesson = mem.lessons.get("lesson1") as { sections: Array<{ blocks: Array<{ kind: string; sourceVisualId?: string; params?: { steps?: string[] } }> }> };
+  const bound = lesson.sections.flatMap((s) => s.blocks).filter((b) => b.sourceVisualId === "v2");
+  assert.deepEqual(bound.map((b) => b.params?.steps), [VISUAL_STEPS.data.steps], "a meg nem nevezett fogalmú forrásábra a címke-tisztító után is megmarad");
+});
+
+test("S3a-1b E5: ismételt eldobásnál is csak egy javító forduló; a végleges ok a telemetriában", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["nincs-ilyen"]));
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(client.calls.filter((c) => c === "ábrajavítás").length, 1);
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.proposed, v.kept, v.fixRound, v.dropped.length], [2, 0, true, 1]);
+  assert.deepEqual([v.dropped[0].section, v.dropped[0].animKind, v.dropped[0].sourceVisualId], [0, "process", "v2"]);
+  assert.match(v.dropped[0].reason, /nem tanított fogalom: nincs-ilyen/);
+});
+
+test("S3a-1b E5: nem illeszthető ábrafoltnál nincs javító forduló, az ok a telemetriában (failure)", async () => {
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS]);
+  const client = scriptedClient();
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.ok(!client.calls.includes("ábrajavítás"));
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.proposed, v.kept, v.fixRound, v.dropped], [0, 0, false, []]);
+  assert.match(v.failure ?? "", /nem illeszthető/);
+});
+
+test("S3a-1b E6: KI kapcsolónál ugyanazzal a válasszal nincs ábrajavító forduló és nincs telemetry.visuals", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["area"]));
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, deps(client, mem));
+  assert.ok(!client.calls.includes("ábrajavítás"), JSON.stringify(client.calls));
+  assert.equal(runTelemetryOf(mem).visuals, undefined);
+});
+
+/* Review #688 (S3a-1b): a javító forduló az aktuális blokksort kapja; csak a ténylegesen pótolt kiesés tűnik el; a nem kért ábra
+   kimarad; a sikertelen javítás oka a telemetriában. */
+const STEPS_B = ["Írd fel a képletet.", "Helyettesíts be."];
+const STORED_STEPS_B = { ...STORED_STEPS, id: "v3", data: { steps: STEPS_B } } as SourceVisual;
+const twoSourcePatch = (v2: string[], v3: string[]) => JSON.stringify({ sections: [{ index: 0, visuals: [
+  { after: 0, animKind: "process", params: { steps: VISUAL_STEPS.data.steps }, caption: "A forrás lépései", coversConceptIds: v2, sourceVisualId: "v2" },
+  { after: 0, animKind: "process", params: { steps: STEPS_B }, caption: "A képlet lépései", coversConceptIds: v3, sourceVisualId: "v3" }] }] });
+
+test("review #688: részleges javítás — a pótolt v2 kikerül, a v3 az eredeti okkal marad, a nem kért ábra kimarad; az aktuális blokksor a kérésben", async () => {
+  const fix = JSON.stringify({ sections: [{ index: 0, visuals: [
+    { after: 0, animKind: "process", params: { steps: VISUAL_STEPS.data.steps }, caption: "A forrás lépései", coversConceptIds: ["area"], sourceVisualId: "v2" },
+    { after: 0, animKind: "process", params: { steps: ["Kitalált lépés.", "Még egy."] }, caption: "A terület kiszámítása", coversConceptIds: ["area"] }] }] });
+  const asked: string[] = [];
+  const client = withOverride(scriptedClient(), (station, turns) => {
+    if (station === "4") return twoSourcePatch(["nincs-ilyen"], ["nincs-ilyen"]);
+    if (station === "ábrajavítás") { asked.push(lastUserText(turns)); return fix; }
+    return null;
+  });
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS, STORED_STEPS_B]);
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /AKTUÁLIS blokksorszámra/);
+  assert.match(asked[0], /"blocks":\[\{"i":0,"kind":/);
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.proposed, v.kept, v.fixRound], [4, 1, true]);
+  assert.deepEqual(v.dropped.map((d) => [d.sourceVisualId, /nem tanított fogalom/.test(d.reason), /nem kért ábra/.test(d.reason)]), [["v3", true, false], [undefined, false, true]]);
+  const lessonOut = mem.lessons.get("lesson1") as { sections: Array<{ blocks: Array<{ kind: string; sourceVisualId?: string; params?: { steps?: string[] } }> }> };
+  const steps = lessonOut.sections.flatMap((s) => s.blocks).filter((b) => b.kind === "animate").map((b) => b.params?.steps?.[0]);
+  assert.ok(!steps.includes("Kitalált lépés."), "a nem kért ábra nem került a leckébe");
+});
+
+test("review #688: a nem illeszthető javító válasz oka a telemetriában (failure), a kiesés megmarad", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), "nem json");
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.fixRound, v.kept, v.dropped.map((d) => d.sourceVisualId)], [true, 0, ["v2"]]);
+  assert.match(v.failure ?? "", /ábrajavító forduló sikertelen/);
+});
+
+test("review #688: a forráspótló illesztő a base-ben már elfogadott, fogalomnevet nem tartalmazó forrásábrát nem tünteti el", async () => {
+  const { coveragePatchedLesson } = await import("../server/studio/single-run/engine");
+  const base = structuredClone(fixture);
+  const earlier = { kind: "animate", animKind: "process", params: { steps: STEPS_B }, caption: "A képlet lépései", coversConceptIds: ["area"], sourceVisualId: "v3" };
+  (base.sections[0].blocks as unknown[]).splice(1, 0, earlier);
+  const ids = (lesson: { sections: Array<{ blocks: object[] }> } | null) => (lesson?.sections ?? []).flatMap((s) => s.blocks).map((b) => (b as { sourceVisualId?: string }).sourceVisualId).filter(Boolean);
+  const result = coveragePatchedLesson(base, JSON.parse(coveragePatch()), concepts, true, [STORED_STEPS, STORED_STEPS_B]);
+  assert.deepEqual(ids(result.lesson).sort(), ["v2", "v3"]);
+  // Leltár nélkül (KI-út) a régi viselkedés: a meg nem nevezett fogalmú korábbi blokk eltűnik.
+  assert.deepEqual(ids(coveragePatchedLesson(base, JSON.parse(coveragePatch()), concepts, true).lesson), ["v2"]);
+});

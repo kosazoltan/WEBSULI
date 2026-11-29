@@ -51,3 +51,21 @@ test("J3: a JobMonitor nézete — összegzés, állomás-sorok, csak a megtört
   assert.deepEqual(v.rows, [{ station: "lektorálás", turns: "1", input: "2.50 M", cachedPct: "80%", output: "12 e", time: "61 s" }]);
   assert.deepEqual(v.gates, ["A Tananyag lap a szókeret fölött maradt"]);
 });
+
+/* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): az ábrafolt eredménye (`telemetry.visuals`) — vágva, folytatásnál
+   megmarad, a felületen egy sor. */
+test("S3a-1b: telemetry.visuals — legfeljebb 40 eldobott sor, ok ≤ 200 karakter, nézetsor; nélküle nincs mező", async () => {
+  const { RUN_VISUALS_LIMITS } = await import("../shared/run-telemetry");
+  assert.deepEqual(RUN_VISUALS_LIMITS, { dropped: 40, reasonChars: 200 });
+  const rec = new TelemetryRecorder(null, () => 0);
+  assert.equal(rec.snapshot("claude-opus-5-5").visuals, undefined, "ábrafolt-eredmény nélkül nincs mező (KI futás bájtra a régi)");
+  const dropped = Array.from({ length: 45 }, (_, i) => ({ section: i, animKind: "table", sourceVisualId: "v1", reason: "x".repeat(300) }));
+  rec.recordVisuals({ proposed: 50, kept: 5, dropped, fixRound: true, failure: "y".repeat(300) });
+  const t = rec.snapshot("claude-opus-5-5");
+  assert.equal(t.visuals!.dropped.length, 40);
+  assert.equal(t.visuals!.dropped[0].reason.length, 200);
+  assert.equal(t.visuals!.failure!.length, 200);
+  assert.deepEqual([t.visuals!.proposed, t.visuals!.kept, t.visuals!.fixRound], [50, 5, true]);
+  assert.deepEqual(new TelemetryRecorder(t, () => 0).snapshot("claude-opus-5-5").visuals, t.visuals, "folytatásnál megmarad");
+  assert.ok(telemetryView(t).gates.includes(`Ábrák: 50 javasolt, 5 beillesztve, 40 eldobva (javító fordulóval) — ${"y".repeat(200)}`), JSON.stringify(telemetryView(t).gates));
+});
