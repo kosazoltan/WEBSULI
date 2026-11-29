@@ -500,6 +500,11 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
   const experience = lesson?.success ? lesson.data.experience : undefined;
   if (!experience) return res.status(404).json({ message: "Ez a lecke nem érhető el." });
   const body = parsed.data;
+  // EMAIL-FELBESZAKADT 2. PR (docs/specs/2026-11-29-eredmeny-email-gepi-kliens.md): gépi kliens (HeadlessChrome / robot UA, vagy a
+  // QA-futás `X-Websuli-QA` jelölője) beküldése semmilyen mellékhatást nem indít — se pontozás-rögzítést, se párosítást, se levelet.
+  if (isAutomatedClient(req.get("user-agent")) || !!req.get("x-websuli-qa")?.trim()) {
+    return res.status(202).json({ queued: false, ...(body.kind === "quiz" && body.partial ? { partial: true } : {}), automated: true });
+  }
   // B5a-0: a pillanatkép (`partial: true`) SOHA nem végleges beküldés — a „félbehagyva” út (B5a-1, kapcsoló mögött) nélkül csak nyugtázzuk:
   // nem pontozódik, nem foglal kör-kulcsot, levél nem megy (a kliens 2xx után nem küldi újra; a végleges beküldés ettől függetlenül megy).
   const partialOn = body.kind === "quiz" && body.partial === true && resultPartialEmailEnabled();
@@ -552,8 +557,6 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
   const roundKey = roundKeyOf(who, body.kind, body.roundId);
   const lockKey = `${req.params.lessonId}|${body.roundId}`;
   if (partialOn) {
-    // EMAIL-FELBESZAKADT (3. pont): gépi kliens (saját Playwright-QA, robot) pillanatképe nem indít „félbehagyva” levelet.
-    if (isAutomatedClient(req.get("user-agent"))) return res.status(202).json({ queued: false, partial: true, automated: true });
     // B5a-1: a pillanatkép — (P4 / R18) véglegesített körre nem ütemeződik; (R6) kiment „félbehagyva” levél után sem; különben (R7) ütemez.
     const partialAliases = body.legacyRoundId && body.legacyRoundId !== body.roundId ? [body.legacyRoundId] : [];
     for (const id of [body.roundId, ...partialAliases]) if (await roundFinalized(req.params.lessonId, id)) return res.status(202).json({ queued: false, partial: true, finalized: true });
