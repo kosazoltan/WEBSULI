@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { STATUS, loadConfig, resolveVerdict } from './lib.mjs';
 import {
   COMPARE_FILE_LIMIT, checkRunsFromPages, collectMergeData, compareFiles, decideMainMoved, decideMerge, flattenPages, prFromRest, requiredChecks,
-  GRAPHQL_MAX_PAGES, invalidateMergeEvidence, mergeSteps, publishMergeEvidence, startMergeRun, mergeVerdict, rootReviewComments, threadsFromCcr,
+  GRAPHQL_MAX_PAGES, fetchRtWithFallback, invalidateMergeEvidence, mergeSteps, publishMergeEvidence, startMergeRun, mergeVerdict, rootReviewComments, threadsFromCcr,
 } from './pre-merge-gate.mjs';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -476,4 +476,26 @@ test('smallFromPullFiles: átnevezés és bináris törlés fail-closed; szöveg
   assert.equal(smallFromPullFiles([{ filename: 'source/client/public/logo.png', status: 'removed', additions: 0, deletions: 0 }], smallFix).small, false);
   assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 12, patch: '@@' }], smallFix).small, true);
   assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 40, patch: '@@' }], smallFix).small, false);
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 2. pont: a websuli.vip erről a gépről elérhetetlen (UND_ERR_CONNECT_TIMEOUT) — ugyanaz a
+// végpont az eredeten (vercel.json átírás) csak HÁLÓZATI hibánál; HTTP-hiba nem vált hosztot.
+test('fetchRtWithFallback: hálózati hiba → tartalék hoszt (jegyzetben), HTTP-hiba → nincs tartalék, mind hálózati → hiba', async () => {
+  const urls = ['https://websuli.vip/api/rt/status', 'https://websuli-api-eu.onrender.com/api/rt/status'];
+  const calls = [];
+  const net = (u) => { calls.push(u); if (u.includes('websuli.vip')) throw new TypeError('fetch failed'); return { ok: true, status: 200, json: async () => ({ mode: 'on', activeMatches: 0 }) }; };
+  const a = await fetchRtWithFallback(urls, net);
+  assert.equal(a.json.activeMatches, 0);
+  assert.equal(a.via, 'websuli-api-eu.onrender.com');
+  assert.match(a.note, /websuli\.vip: fetch failed/);
+  assert.deepEqual(calls, urls);
+  const http = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  const b = await fetchRtWithFallback(urls, http);
+  assert.equal(b.error, 'HTTP 503');
+  const allNet = async () => { throw new TypeError('fetch failed'); };
+  const c = await fetchRtWithFallback(urls, allNet);
+  assert.match(c.error, /fetch failed/);
+  assert.equal(c.json, undefined);
+  const d = decideMerge(base({ rt: { json: { mode: 'on', activeMatches: 0 }, via: 'websuli-api-eu.onrender.com' } }));
+  assert.match(d.find((r) => r.name.includes('rt/status')).note, /websuli-api-eu\.onrender\.com/);
 });
