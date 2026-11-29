@@ -103,6 +103,7 @@ módosítása nélkül — így minden repo a saját AGENTS.md-tiltásait kódol
   pass/fail, kockázatok.
 - **Aktív követés:** háttérmunka, CI, alügynök alatt passzív várakozás tilos.
 - **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); a méretkorlát őre: `source/tests/context-diet-guard.test.ts`.
+- **Folytonosság:** kérés → `inbox.py triage` → feladat-DB.
 
 ## Review guidelines (AI-reviewerek: Codex, Copilot, Vercel Agent)
 
