@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { SUBJECT_KIND_HINTS, describedKinds, kindShareProblems, subjectKindHintLine, visualKindCounts, withKindShareNotes } from "../shared/visual-kind-plan";
-import { VISUAL_PARAMS_CONTRACT } from "../shared/lesson-visual-params";
+import { VARIETY_VISUAL_PARAMS_CONTRACT, VISUAL_PARAMS_CONTRACT } from "../shared/lesson-visual-params";
 import { PROMPT_ANIM_KINDS } from "../shared/lesson-schema";
 import { CATALOG_SUBJECTS } from "../shared/catalog-taxonomy";
 
@@ -62,7 +62,10 @@ test("V23: az ábrakészítő kérése a FUTÁS állapotát követi — KI bájt
     process.env.STUDIO_LESSON_VARIETY = "on";
     const on = buildAnimatorPrompt(fixture, map);
     assert.match(on, /TANTÁRGYI ÁBRA-AJÁNLÁS \(matematika\)/u);
-    assert.equal(on.replace(`\n${subjectKindHintLine("matematika", VISUAL_PARAMS_CONTRACT)}`, ""), off, "BE: egyetlen sorral több, a szerződés szövege változatlan");
+    // S6c-2b: BE állapotban a négy változatossági fajta alakja is a szerződésben, és az ajánlósor a fraction-t is ajánlja.
+    const hint = subjectKindHintLine("matematika", `${VISUAL_PARAMS_CONTRACT}\n${VARIETY_VISUAL_PARAMS_CONTRACT}`);
+    assert.match(hint, /— fraction, numberLine/u);
+    assert.equal(on.replace(`\n${VARIETY_VISUAL_PARAMS_CONTRACT}`, "").replace(`\n${hint}`, ""), off, "BE: a változatossági szerződés és az ajánlósor, a többi változatlan");
     assert.equal(await runWithLessonVariety(false, async () => buildAnimatorPrompt(fixture, map)), off, "KI futás BE környezetben");
     delete process.env.STUDIO_LESSON_VARIETY;
     assert.equal(await runWithLessonVariety(true, async () => buildAnimatorPrompt(fixture, map)), on, "BE futás KI környezetben");
