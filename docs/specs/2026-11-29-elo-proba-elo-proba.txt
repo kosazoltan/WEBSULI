@@ -1,0 +1,4 @@
+# Élő próba ehhez a PR-hez (konvenció: docs/specs/<slug>-elo-proba.txt). Sorok: URL|várt részszöveg  vagy  LOG|regex|N
+/api/rt/status|"enabled":true
+/api/health|"status":"ok"
+https://websuli.vip/pdfjs/pdf.worker.min.js|@licstart
