@@ -403,7 +403,7 @@ test("rubric repair names the exact missing short-word group and preserves the g
   assert.deepEqual(missingAnswerConcepts("GYÖKÉR és MAG", task), []);
   const corrected = { ...task, required: [["gyökér"], ["mag", "magra"]] };
   let calls = 0;
-  const result = await buildLessonExperience(lesson, [], { call: async (_system, user) => {
+  const result = await buildLessonExperience(lesson, [], { call: async (_system, _user) => {
     if (++calls === 1) return { methods: e.methods, tasks: [task, ...e.tasks.slice(1)], quiz: e.quiz, glossary: [] };
     return { tasks: [corrected] };
   } });

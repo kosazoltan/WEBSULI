@@ -449,7 +449,6 @@ test("M2: rögzüléskor mindhárom kapuhoz szabad út vezet — 400 útpozíci�
       }
     }
   }
-  // eslint-disable-next-line no-console
   console.log(`[tornado-junctions] M2: rögzült ${frozen}, tovább vár ${waiting}, elzárt kapu ${blocked}`);
   assert.equal(blocked, 0, "elzárt kapu rögzült elágazásban");
   assert.ok(frozen >= 300, `kevés rögzülés: ${frozen}/400`);

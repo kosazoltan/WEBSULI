@@ -13,7 +13,7 @@ export function acquireRunLock(dir: string, now: Date = new Date()): () => void 
     fd = openSync(file, "wx");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    let holder = "";
+    let holder: string;
     try { holder = readFileSync(file, "utf8").trim(); } catch { holder = "ismeretlen"; }
     throw new Error(`Már fut egy generálás erre a készletre (${holder}). Ha biztosan nem fut, töröld a zárfájlt: ${file}`);
   }

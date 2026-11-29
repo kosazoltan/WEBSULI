@@ -9,7 +9,7 @@ import { StepModelError } from "../server/studio/run-step";
 
 test("titok soha nem kerül az orkesztrátor promptjába", () => {
   // Álkulcsok futásidőben összerakva (a forrásban ne legyen kulcs-alakú literál — gitleaks).
-  const fakeRouter = ["sk", "or", "v1", "q".repeat(26)].join("-"), fakeXai = ["xai", "Q".repeat(20)].join("-"), fakeTest = ["sk", "test", "9".repeat(20)].join("-");
+  const fakeRouter = ["sk", "or", "v1", "q".repeat(26)].join("-"), fakeXai = ["xai", "Q".repeat(20)].join("-");
   const leaked = redactSecrets(`kulcs: ${fakeRouter} és Bearer: abc.def.ghi és ${fakeXai}`);
   assert.doesNotMatch(leaked, /q{26}|abc\.def\.ghi|Q{20}/);
   // S4b (docs/specs/2026-10-16-egy-futas.md): buildOrchestratorPrompt (workflows/orchestrator.ts) removed with the old multi-agent pipeline; its prompt-redaction assertion went with it.
