@@ -14,3 +14,18 @@
 ## Elfogadás
 
 - A régi kódon a teszt bukik, javítva zöld; élesben a deploy után a kör lefut (`[lesson-clips] kör: … kisfilm kész`).
+
+## Nem cél
+
+- A kész kisfilmek újragyártása; a Render-példány méretének kódból állítása (a `render.yaml` `plan` csak a valós csomagot rögzíti).
+
+## Szélső esetek
+
+- Kisebb (512 MB-os) példányra visszaállás: a `render.yaml` `plan: standard` rögzíti a 2 GB-ot; ha mégis visszaállna, a memóriaőrt vissza kell venni (TRAP).
+- Átkódolás közbeni RSS-növekedés: a sorból kivételkor újramérés (meglévő).
+
+## Elfogadás (EARS)
+
+- HA a folyamat RSS-e ≤ 512 MiB, AKKOR a kisfilm-kör lefut.
+- HA a folyamat RSS-e > 512 MiB, AKKOR a kör kimarad, és óránként legfeljebb egy figyelmeztetés kerül a naplóba.
+- AMIKOR a deploy él, AKKOR a Render-naplóban `[lesson-clips] kör:` sor jelenik meg (élő ellenőrzés a merge után, a feladat-DB-ben rögzítve).
