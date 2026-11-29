@@ -190,3 +190,17 @@ for (const [file, table, name] of [["0038_lesson_clips.sql", lessonClips, "lesso
     assert.deepEqual(inSql, Object.values(getTableColumns(table)).map((c) => c.name).sort());
   });
 }
+
+// Tulajdonosi kérés 2026-11-29: a szereplők ne mutatkozzanak be minden kisfilm elején.
+test("kisfilm-forgatókönyv: a szereplők bemutatkozása / bemutatása hiba, a sima megszólítás nem", async () => {
+  const { CLIP_SELF_INTRO } = await import("../shared/lesson-clip");
+  for (const bad of ["Szia, én Bodza vagyok, és ma a számokról beszélgetünk!", "Ő itt Zsófi és Marci, a két felfedező.", "A nevem Marci, gyere velem!", "Bemutatom nektek a barátaimat.", "Ismerjétek meg Bodzát!", "Zsófi és Marci vagyunk, két felfedező."]) {
+    assert.ok(CLIP_SELF_INTRO.test(bad), bad);
+  }
+  for (const ok of ["Bodza rácsodálkozik: hány alma van a kosárban?", "Zsófi és Marci a patak partján állnak.", "Gyere, nézzük meg együtt!", "Nagyon ügyes vagy!", "Most már biztos vagyok benne, hogy érted a törteket.", "Kíváncsi vagyok, hány alma fér a kosárba.", "Boldog vagyok!"]) {
+    assert.ok(!CLIP_SELF_INTRO.test(ok), ok);
+  }
+  const intro = draft();
+  intro.scenes[0] = { ...intro.scenes[0], say: "Szia, én Bodza vagyok!" };
+  assert.ok(clipDraftProblems(intro, "laboratory", SOURCE, "A mozgás leírása", []).some((p) => p.includes("ne mutatkozzanak be")));
+});

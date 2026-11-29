@@ -194,6 +194,7 @@ ${style.narration.rules.map((rule) => `- ${rule}`).join("\n")}
 Közös szabályok:
 - CSAK a kapott fejezetszöveg állításait, fogalmait és számadatait használd. Új tény, új példa, új szám nem szerepelhet — az ábrán sem.
 - A jelenetek egyetlen összefüggő helyzetet alkossanak (ugyanaz a helyszín és szereplők), ne különálló diákat.
+- A szereplők NE mutatkozzanak be, és a mesélő se mutassa be őket („Szia, én … vagyok”, „Ő itt …”) — a nézők már ismerik őket; kezdd rögtön a helyzettel.
 - Nincs markdown, HTML, webcím.`;
 }
 
