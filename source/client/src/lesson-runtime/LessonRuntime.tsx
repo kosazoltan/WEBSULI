@@ -31,7 +31,7 @@ import { balancedLayouts, choiceSeed, displayOrder } from "@shared/option-order"
 import "./triangle-lab.css";
 import "./decision-story.css";
 import { LessonExperienceView } from "./LessonExperienceView";
-import { ClipChapterButton, ClipProvider } from "./clips/ClipContext";
+import { ClipChapterBanner, ClipChapterButton, ClipHeroButton, ClipProvider } from "./clips/ClipContext";
 import type { LessonClipsResponse } from "@shared/lesson-clip";
 import type { ArbiterSource } from "./arbiter";
 import "./lesson-grade.css";
@@ -411,6 +411,7 @@ function LessonSection({
         <ClipChapterButton sectionIndex={sectionIdx} />
         <SectionMascot firstKind={section.blocks[0]?.kind} />
       </h2>
+      <ClipChapterBanner sectionIndex={sectionIdx} />
       {section.blocks.map((block, bi) => (
         <LessonBlock
           key={bi}
@@ -605,6 +606,7 @@ export function LessonRuntime({
               <span className="lesson-chip">{subjectIconSrc && <img className="ws-subject-ico" src={subjectIconSrc} alt="" aria-hidden="true" decoding="async" onError={() => { if (dbIcon) setFailedDbIcon(dbIcon); }} />}{lesson.subject}</span>
               <span className="lesson-chip">{lessonHeaderGradeLabel(lesson.classroom, categoryClassroom)}</span>
             </div>
+            <ClipHeroButton />
           </div>
           {/* Review #273: mindig renderel — kép híján a LessonArt a rajzos tartalékot (LessonCoverArt) adja. */}
           <LessonArt art={art} theme={designTheme} subject={lesson.subject} />

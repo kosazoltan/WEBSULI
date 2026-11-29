@@ -1,6 +1,6 @@
 # Spec: Kisfilm feltűnőbb megjelenítés
 
-> Dátum: 2026-11-29 · Állapot: TERVEZETT  
+> Dátum: 2026-11-29 · Állapot: TERVEZETT
 > Tulajdonosi döntés 2026-11-29: „legyen feltűnőbb, pl. nagy gomb a fejezet elején / a lecke fejlécében"
 
 ## 1. Cél
