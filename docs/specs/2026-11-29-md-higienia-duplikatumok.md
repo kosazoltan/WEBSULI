@@ -23,7 +23,8 @@ duplikált vezérlőfájlt rendezi.
 - WHEN valaki a `memory/projects/websuli/BACKLOG.md`-t olvassa THEN nem talál benne nyitott (`- [ ]`) tételt, csak a
   feladat-DB parancsát; a régi lista változatlanul a `docs/archive/agent-vezerles-2026-11-29/backlog.md`-ben.
 - WHEN a `docs/agent-csapdak.md` index 12 KB fölé nő THEN a kontextus-diéta őr bukik (az 1. szelet határa gépi őrt kap).
-- Gépi őr: `source/tests/context-diet-guard.test.ts` (a `gate:stage` minden futáskor futtatja).
+- Gépi ellenőrzés: `source/tests/md-higienia-mutatok.test.ts` (szándékosan nem `*-guard`: csak három rögzített fájlt olvas,
+  így a main elmozdulása nem kényszerít új CI-kört — C-61).
 
 ## Nem-cél
 
