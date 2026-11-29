@@ -72,3 +72,23 @@ test("S4a ellenpróba: valódi kivonás és osztás a kérdésben továbbra is �
   assert.equal(referenceValueProblems({ id: "t1", q: "Mennyi 84 : 4?", typedAnswers: [num("20")] }).length, 1);
   assert.deepEqual(referenceValueProblems({ id: "t1", q: "Mennyi 84 : 4?", typedAnswers: [num("21")] }), []);
 });
+
+// Review #709 (Vercel + Codex P2): a kis tizedes alap hatványa („0,01^4”) exponenciális szöveg lenne, amit a közös kiértékelő
+// „1 − 8”-ként olvas — a nem tizedes alakban ábrázolható hatványt a lánc nem ítéli meg.
+test("S4a review #709: kis hatványérték nem ad hamis riasztást", () => {
+  assert.deepEqual(falseArithmeticClaims("0,01^4 = 0,00000001"), []);
+  assert.deepEqual(falseArithmeticClaims("0,1² = 0,01"), []);
+  assert.deepEqual(falseArithmeticClaims("0,5³ = 0,125"), []);
+  assert.equal(falseArithmeticClaims("0,5³ = 0,25").length, 1, "valódi hiba marad");
+});
+
+// Review #709 (Codex P2): az „a” lehet valódi változó is („a +2(x + 1)”) — kétértelmű esetben az ellenőrzés tartózkodik: csak akkor
+// hiba, ha sem a névelős, sem a változós olvasat nem egyezik a referenciával.
+const poly = (value: string): TypedAnswer => ({ part: "a", kind: "polynomial", value, form: "expanded" });
+test("S4a review #709: a változóként írt „a” nem tűnik el", () => {
+  assert.deepEqual(referenceValueProblems({ id: "t1", q: "Egyszerűsítsd: a +2(x + 1)", typedAnswers: [poly("a + 2x + 2")] }), []);
+});
+test("S4a review #709 ellenpróba: egyik olvasattal sem egyező referencia hibás marad", () => {
+  assert.equal(referenceValueProblems({ id: "t1", q: "Bontsd fel a zárójelet a −3(x − 4) kifejezésben", typedAnswers: [poly("−3x − 12")] }).length, 1);
+  assert.equal(referenceValueProblems({ id: "t1", q: "Egyszerűsítsd: a +2(x + 1)", typedAnswers: [poly("a + 2x + 3")] }).length, 1);
+});
