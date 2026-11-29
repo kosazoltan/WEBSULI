@@ -18,7 +18,7 @@ figurával, képi stílussal, mondathosszal és hanggal. Terv: [`docs/specs/2026
 ## Hogyan készül (a lecke közzététele után, a háttérben)
 
 Fejezetenként: forgatókönyv (szövegmodell, a korosztály szabályaival; kapuk: mondathossz, számhűség — új szám az ábrán sem születhet)
-→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → újrapróba) → hang (Gemini Aoede → OpenAI nova → ElevenLabs; hangkapu:
+→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → képlétra, legfeljebb 4 kép: célzott javítás → átírt helyzet → írásfelület nélküli tartalék; KISFILM-KEPKAPU-GYOKEROK) → hang (Gemini Aoede → OpenAI nova → ElevenLabs; hangkapu:
 minden mondatot egy független beszédfelismerő visszaír, betűre összeveti, eltérésnél újragyártja) →
 mozgókép a kezdőképből (Seedance 2.0 Mini, 480p; a Seedance 1.5-öt az OpenRouter 2026-11-22-re megszüntette) → átkódolás kicsire (`ffmpeg`) → tárolás. Mért idő: kb. 2–2,5 perc fejezetenként (a Seedance 1.5-tel mérve; a 2.0 Mini 480p-vel még nem mérve — UNVERIFIED); egyszerre
 egy fejezet és egy átkódolás készül, és 512 MB szervermemória fölött a kör (vagy a következő fejezet) kimarad (a 2 GB-os példány védelme; 2026-11-29 óta, előtte 320 MB / 512 MB-os példány). A lecke szövege érintetlen: a kisfilm a `lesson_clips`, a média a `lesson_clip_media` táblában él.
