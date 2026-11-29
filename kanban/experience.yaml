@@ -94,8 +94,8 @@ cards:
     fix: "#695: 3 próba; egyszeri pótlásnál vegyes kisfilm egészben nova"
     rule: "új szolgáltatónál előbb éles kulccsal mérj üres/hibás válasz-arányt mondatonként, a tartalék-arányt a PR-ban add meg"
   - id: 16
-    status: rule
+    status: observed
     date: "2026-11-29"
-    observed: "Eredménylevél-panasz (félbehagyva) mérés nélkül csak feltételezés lett volna (képernyőzár/visibilitychange gyanú) — a mérés mást mutatott: körcsere + QA-bot"
-    fix: "Render request-napló (UA, path) + lesson_result_emails egyedüli kézbesített kvízsorai + 15:00 perces párosítás"
-    rule: "Levél-/értesítés-panasznál előbb élő mérés (napló UA + DB-sor párosítás), csak utána hipotézis és javítás"
+    observed: "irodalmi audit: 5/11 publikált irodalmi lecke kitalált tartalmú, a hiba a feltöltött forrásból öröklődik; egy második régi Családi kör példány (f2266bb7) is publikus"
+    fix: "IRODALOM-JAV-* feladatok (5), esemény a IRODALOM-IDEZET-KAPU-n, jelentés D:/tmp/irodalom-audit/JELENTES.md"
+    rule: "irodalmi idézet-kapu a hiteles szöveghez mérjen; azonos című lecke-duplikátumokat (más html_file) javításkor is keresd"
