@@ -115,7 +115,7 @@ export default function PdfView() {
   const pdfUrl = `/api/pdf/${id}`;
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="h-screen h-dvh flex flex-col bg-background text-foreground" data-testid="pdf-page">
       <PdfViewHeader
         title={material.title}
         description={material.description}
@@ -145,7 +145,7 @@ export default function PdfView() {
       />
 
       {/* PDF Viewer - Responsive container optimized for all screen sizes */}
-      <div className="w-full mx-auto px-0 sm:px-2 tablet:px-4 xl:px-6 py-2 sm:py-4 h-[calc(100dvh-7rem)] sm:h-[calc(100vh-5rem)] tablet:h-[calc(100vh-6rem)]">
+      <div className="w-full mx-auto px-0 sm:px-2 tablet:px-4 xl:px-6 py-2 sm:py-4 flex-1 min-h-0" data-testid="pdf-viewer-area">
         <ReactPdfViewer 
           pdfUrl={pdfUrl} 
           title={material.title}
