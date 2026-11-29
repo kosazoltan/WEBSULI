@@ -8,7 +8,7 @@
 
 ## Megoldás
 
-- `CLIP_RSS_LIMIT_BYTES` 320 → 512 MB. Költségvetés: 360 + fejezet ~50 + átkódolás ~75 ≈ 485 MB < 512 MB.
+- `CLIP_RSS_LIMIT_BYTES` 320 → 512 MB. A példány 2026-11-29-én 2 GB-ra nőtt (tulajdonosi döntés): 512 + fejezet ~50 + átkódolás ~75 ≈ 640 MB ≪ 2 GB.
 - Teszt: a határ a mért plató (346 MB) fölött, és határ + 125 MB ≤ 1 GB.
 
 ## Elfogadás
