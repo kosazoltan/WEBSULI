@@ -447,6 +447,8 @@ test.describe("prepared audio", () => {
   test("B2: görgetés és hosszú nyomás után (koppintás nélkül) nincs kimondás; az első valódi koppintásra a rangsor legjobb brit hangja szól", async ({ page }) => {
     const { log, say, spoken, requests } = await preparedAudioPage(page, { manifest: "none" });
     await page.goto("/__lesson-runtime-probe?candidate=1&tab=pronounce");
+    // Készenlét (e2e-readiness-guard): a gesztusok a kiejtés-fülön, ne a lusta „Betöltés…” képernyőn fussanak.
+    await expect(page.getByTestId("pronounce-entry")).toBeVisible();
     await page.mouse.wheel(0, 300);
     await page.mouse.move(200, 300);
     await page.mouse.down();

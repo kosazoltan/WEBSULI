@@ -47,6 +47,16 @@ determinisztikus emlékeztető került a preflightba (`botClassHints`, WARN, nem
 A jelzés csak emlékeztető (WARN): a szerző a PR előtt nézi meg; döntést nem hoz, így a pontossági küszöb nem vonatkozik rá.
 A helyi modellt ebben a feladatban új döntésre nem kötöttük be.
 
+## E2E készenléti őr (a vezérlő gyökérok-lelete alapján)
+
+A lesson-design „billentyűs fókusz” bukásának gyökéroka (hibakép, 2026-11-29): a Tab-ciklus a lusta „Betöltés…” képernyőn
+futott — a `document.fonts.ready` nem készenléti jel; terhelés alatt (teljes soros UI-futás) a megjelenés később jön. A konkrét
+javítás a #683-ban (feat/admin-dizajn). Általánosítás: `source/tests/e2e-readiness-guard.test.ts` (minden stage-kapuban fut,
+`-guard`): `page.goto` után az első billentyű- / egérművelet vagy fókusz- / stílusmérés előtt auto-váró lépés kell. A teljes
+spec-készleten egy további találat: `lesson-fusion.spec.ts` B2 (gesztusok a megjelenés előtt → a „nincs kimondás” állítás
+terhelés alatt üresen teljesült) — javítva `pronounce-entry` láthatóságra várással. A lesson-design ideiglenesen kivétel
+(`PENDING`), a #683 beolvadása után törlendő.
+
 ## Eltérés a tervtől
 
 - A 3. kategória (időkeretes lépés terhelés alatt) javítása a lánc-oldalon van (Hermes-agent `nehez.sh` `NEHEZ_KIZAR`, egyszeri

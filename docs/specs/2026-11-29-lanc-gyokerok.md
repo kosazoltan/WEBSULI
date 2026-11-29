@@ -27,7 +27,8 @@ gyökerokot, hogy a továbbiakban ne bukjon el.” Feladat-DB: `LANC-GYOKEROK`.
 | 10 | Naplózási hiba: rossz / üres bukásüzenet a tapasztalat-SQL-ben | 39 sorból 23 szennyezett, 7 üres | „lánc kliprss rc=2: #33157 … klipszoveg rc=5” | a bukásüzenet a TELJES napló első illeszkedő sora — ez a lánc elején kiírt csapda-visszaolvasás (régi bukás); a `gate:merge BUKOTT:` után a FAIL sor új sorban jön | lépésjelzők (`LANC-LEPES`), az utolsó bukássor a visszaolvasás kizárásával, lépésnévvel |
 | 11 | CI bukás (E2E rész 2) | 16 futás (11-26 … 11-28) | „CI BUKOTT: E2E rész (2)” | CI-oldali flake, a #650 / #653 FLAKE-PR-ok kezelték; 11-28 18:30 óta 0 | nem a lánc hibája — figyelés |
 | 12 | Kódütközés a main beolvasztásakor | 3 futás | FileCard.tsx | valódi párhuzamos módosítás | tervezett megállás |
-| 13 | Teljes egységteszt (gate:push) nem a szelet fájlján | 4 futás | scorer-corpus, source-visuals-flag | terhelés alatti időzítés (a 3. kategória rokona) | a 4. pont naplója + a 3. pont kizárólagos újrafutása a következő esetben mér |
+| 13 | Teljes egységteszt (gate:push) nem a szelet fájlján | 4 futás | scorer-corpus, source-visuals-flag | valódi függés: a szelet (S7a #663, SK4 #667) a közös szabályt / kaput változtatta, a célzott leképezés ezeket nem futtatja — a teljes futás a helyes fogás (game-quiz-contract-cache: terhelés, #655 javította) | nincs új javítás; a 4. pont naplója |
+| 15 | E2E készenlét: interakció a lusta betöltőképernyőn | ma 1 (b) + 1 rejtett | lesson-design fókusz; lesson-fusion B2 | a `fonts.ready` nem készenléti jel; terhelés alatt a megjelenés késik | #683 (konkrét) + `e2e-readiness-guard.test.ts` (általános őr) |
 | 14 | „Binary file … matches” az lr-hurokban (d) | ma 1 | grep nem-UTF-8 bájton | `grep` bináris módra vált | már javítva (`grep -a`), mindkét példányban ellenőrizve |
 | — | Beolvadt / rendben | 49 futás | | | |
 | — | Azonos-bukás-őr, folyamatban / megszakadt | 10 futás | | | |
