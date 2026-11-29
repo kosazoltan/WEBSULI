@@ -456,6 +456,9 @@
 [data-ws-theme] .vv-bar { display: grid; grid-template-columns: repeat(var(--vv-cells, 2), minmax(0, 1fr)); gap: 2px; height: 22px; max-width: 420px; }
 [data-ws-theme] .vv-cell { border-radius: 4px; background: color-mix(in srgb, var(--lesson-ink) 9%, var(--lesson-surface)); }
 [data-ws-theme] .vv-cell-on { background: var(--sv-tone); }
+/* Nagy nevező (> 24): egyetlen arányos kitöltés a cellák helyett (a 701-es PR review-ja — a tört értéke nem torzul). */
+[data-ws-theme] .vv-bar-solid { display: block; position: relative; border-radius: 4px; background: color-mix(in srgb, var(--lesson-ink) 9%, var(--lesson-surface)); }
+[data-ws-theme] .vv-bar-solid > .vv-cell-on { display: block; height: 100%; }
 [data-ws-theme] .vv-more { font-weight: 700; color: var(--lesson-muted); }
 [data-ws-theme] .vv-map {
   position: relative; width: 100%; max-width: 640px; aspect-ratio: 5 / 3; border-radius: 12px; overflow: hidden;

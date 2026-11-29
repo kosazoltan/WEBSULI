@@ -38,6 +38,12 @@ function slicePath(i: number, n: number): string {
   return `M50 50 L${p(a0)} A44 44 0 0 1 ${p(a1)} Z`;
 }
 
+function arcPath(share: number): string {
+  const a1 = share * 2 * Math.PI - Math.PI / 2;
+  const end = `${(50 + 44 * Math.cos(a1)).toFixed(2)} ${(50 + 44 * Math.sin(a1)).toFixed(2)}`;
+  return `M50 50 L50 6 A44 44 0 ${share > 0.5 ? 1 : 0} 1 ${end} Z`;
+}
+
 export function FractionVisual({ params, caption }: Props) {
   const f = fractionLayout(params.numerator, params.denominator);
   const mixed = f.improper ? (f.remainder ? `${f.wholes} egész ${f.remainder}/${f.denominator}` : `${f.wholes} egész`) : "";
@@ -45,9 +51,19 @@ export function FractionVisual({ params, caption }: Props) {
     <figure className={`${FRAME} sv-tone-a`} data-anim="fraction">
       <div className="vv-fraction">
         <svg viewBox="0 0 100 100" className="vv-pie" role="img" aria-label={`${f.numerator}/${f.denominator}${mixed ? ` = ${mixed}` : ""}`}>
-          {Array.from({ length: f.denominator }, (_, i) => (
-            <path key={i} d={slicePath(i, f.denominator)} className={i < f.pieFilled ? "vv-slice vv-slice-on" : "vv-slice"} />
-          ))}
+          {f.cells > 0
+            ? Array.from({ length: f.cells }, (_, i) => (
+              <path key={i} d={slicePath(i, f.cells)} className={i < f.pieFilled ? "vv-slice vv-slice-on" : "vv-slice"} />
+            ))
+            : (
+              // Nagy nevező (> FRACTION_MAX_DENOMINATOR): arányos körcikk, a tört értéke változatlan (a 701-es PR review-ja).
+              <>
+                <circle cx="50" cy="50" r="44" className="vv-slice" />
+                {f.pieFilled >= f.denominator
+                  ? <circle cx="50" cy="50" r="44" className="vv-slice vv-slice-on" />
+                  : f.pieFilled > 0 && <path d={arcPath(f.pieFilled / f.denominator)} className="vv-slice vv-slice-on" />}
+              </>
+            )}
         </svg>
         <div className="vv-fraction-number" aria-hidden="true">
           <Frac top={f.numerator} bottom={f.denominator} />
@@ -67,9 +83,17 @@ export function FractionVisual({ params, caption }: Props) {
           <Fragment key={b}>
             {/* A sávként meg nem jelenített egészek a teljes sávok UTÁN, a maradék sávja előtt — a sorrend a vegyes szám olvasata. */}
             {b === f.wholes - f.hiddenWholes && f.hiddenWholes > 0 && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}
-            <div className="vv-bar" style={{ "--vv-cells": f.denominator } as CSSProperties}>
-              {Array.from({ length: f.denominator }, (_, i) => <span key={i} className={i < filled ? "vv-cell vv-cell-on" : "vv-cell"} />)}
-            </div>
+            {f.cells > 0
+              ? (
+                <div className="vv-bar" style={{ "--vv-cells": f.cells } as CSSProperties}>
+                  {Array.from({ length: f.cells }, (_, i) => <span key={i} className={i < filled ? "vv-cell vv-cell-on" : "vv-cell"} />)}
+                </div>
+              )
+              : (
+                <div className="vv-bar vv-bar-solid">
+                  <span className="vv-cell vv-cell-on" style={{ width: `${Math.round((filled / f.denominator) * 1000) / 10}%` }} />
+                </div>
+              )}
           </Fragment>
         ))}
         {f.hiddenWholes > 0 && f.remainder === 0 && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}

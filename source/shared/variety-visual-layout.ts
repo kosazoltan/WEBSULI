@@ -12,37 +12,42 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /* ------------------------------------------------------------------ tört (L3) */
 
+/** Ennyi cikkig / celláig rajzolunk darabonként; nagyobb nevezőnél a kitöltés arányos (folytonos), a tört ÉRTÉKE nem változik. */
 export const FRACTION_MAX_DENOMINATOR = 24;
 export const FRACTION_MAX_BARS = 5;
 
 export type FractionLayout = {
+  /** a megadott számláló és nevező — a felirat és az akadálymentes szöveg ezt mutatja (review #701: az érték nem torzulhat) */
   numerator: number;
   denominator: number;
+  /** darabonként rajzolt cikkek / cellák száma egy egészben; 0 = arányos, folytonos kitöltés (nevező > FRACTION_MAX_DENOMINATOR) */
+  cells: number;
   /** valódi egészrész (17/4 → 4) */
   wholes: number;
   /** maradék számláló (17/4 → 1) */
   remainder: number;
   improper: boolean;
-  /** sávonként a kitöltött cellák száma (legfeljebb FRACTION_MAX_BARS teljes sáv + a maradék sávja) */
+  /** sávonként a kitöltött rész a nevezőhöz mérve (legfeljebb FRACTION_MAX_BARS teljes sáv + a maradék sávja) */
   bars: number[];
-  /** a sávként meg nem jelenített teljes egészek száma (szövegesen: „+ N egész”) */
+  /** a sávként meg nem jelenített teljes egészek száma (szövegesen) */
   hiddenWholes: number;
-  /** a körből kitöltött cikkek: a maradék; maradék nélküli áltörtnél a teljes kör */
+  /** a kör kitöltött része a nevezőhöz mérve: a maradék; maradék nélküli áltörtnél a teljes kör */
   pieFilled: number;
 };
 
 export function fractionLayout(rawNumerator: unknown, rawDenominator: unknown): FractionLayout {
   const d = finite(rawDenominator);
-  const denominator = clamp(Math.round(d ?? 2), 2, FRACTION_MAX_DENOMINATOR);
+  const denominator = d !== null && Math.round(d) >= 1 ? Math.round(d) : 2;
   const n = finite(rawNumerator);
-  const numerator = clamp(Math.round(n ?? 1), 0, denominator * 99);
+  const numerator = n !== null && n >= 0 ? Math.round(n) : 1;
   const wholes = Math.floor(numerator / denominator);
   const remainder = numerator - wholes * denominator;
   const shownWholes = Math.min(wholes, FRACTION_MAX_BARS);
   const bars = [...Array.from({ length: shownWholes }, () => denominator), ...(remainder > 0 || wholes === 0 ? [remainder] : [])];
   return {
-    numerator, denominator, wholes, remainder, improper: numerator >= denominator,
-    bars, hiddenWholes: wholes - shownWholes, pieFilled: remainder > 0 || wholes === 0 ? remainder : denominator,
+    numerator, denominator, cells: denominator <= FRACTION_MAX_DENOMINATOR ? denominator : 0, wholes, remainder,
+    improper: numerator >= denominator, bars, hiddenWholes: wholes - shownWholes,
+    pieFilled: remainder > 0 || wholes === 0 ? remainder : denominator,
   };
 }
 
@@ -67,7 +72,7 @@ export function spreadMapSpots(raw: unknown): MapSpot[] {
     .slice(0, MAP_MAX_SPOTS)
     .map((s, i) => ({ label: s.label, x: clamp(s.x ?? 15 + i * 11, ...MAP_X), y: clamp(s.y ?? 50, ...MAP_Y) }));
   const gap = MAP_MIN_GAP + 0.05;
-  for (let iter = 0; iter < 400; iter++) {
+  for (let iter = 0; iter < 2000; iter++) {
     let moved = false;
     for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
       const a = spots[i], b = spots[j];
@@ -80,7 +85,10 @@ export function spreadMapSpots(raw: unknown): MapSpot[] {
         dx = Math.cos(angle); dy = Math.sin(angle); dist = 1;
       }
       const push = (gap - Math.min(dist, gap)) / 2 + 0.01;
-      const ux = dx / dist, uy = dy / dist;
+      // Review #701: egy egyenesre eső pontok (azonos x vagy y) csak az egyenes mentén tolódnának, és kevés helynél egymásra
+      // csúsznának — a tolás iránya párosként váltakozó, kis szöggel elfordul, így a pontok két dimenzióban szétterülnek.
+      const turn = ((i + j) % 2 === 0 ? 1 : -1) * 0.5;
+      const ux = (dx * Math.cos(turn) - dy * Math.sin(turn)) / dist, uy = (dx * Math.sin(turn) + dy * Math.cos(turn)) / dist;
       a.x = clamp(a.x - ux * push, ...MAP_X); a.y = clamp(a.y - (uy * push) / MAP_Y_SCALE, ...MAP_Y);
       b.x = clamp(b.x + ux * push, ...MAP_X); b.y = clamp(b.y + (uy * push) / MAP_Y_SCALE, ...MAP_Y);
       moved = true;
