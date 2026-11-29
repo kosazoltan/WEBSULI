@@ -362,6 +362,17 @@ export async function downloadAndShrink(download: () => Promise<Response>, ffmpe
   }
 }
 
+/**
+ * A kezdőkép minőségkapujának ítélete. Mért 2026-11-28 (Render-napló): egy kisfilm-fejezet „nincs válasz” ítélettel bukott —
+ * a kapumodell válasza üres / csonka (nem JSON) volt, ez nem a kép hibája. Olvashatatlan válasznál a kérdés egyszer megismétlődik;
+ * csak két olvashatatlan válasz után bukik.
+ */
+export async function frameQaVerdict(ask: () => Promise<string>): Promise<{ ok: boolean; note: string }> {
+  let qa: Record<string, unknown> | null = null;
+  for (let i = 0; i < 2 && !qa; i++) qa = parseJsonObject(await ask());
+  return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120) };
+}
+
 function parseJsonObject(text: string): Record<string, unknown> | null {
   const start = text.indexOf("{"), end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -404,10 +415,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       if (!img?.b64_json || !/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error("kép: üres vagy nem képtípusú válasz");
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
-    async check(image, scene) {
-      const qa = parseJsonObject(await orChat(QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 500));
-      return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120) };
-    },
+    check: (image, scene) =>
+      frameQaVerdict(() => orChat(QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {
