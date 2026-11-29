@@ -46,4 +46,13 @@ időzítője ettől nem áll le, 15 perc múlva „félbehagyva” levél megy. 
 
 ## 3. Eredmény
 
-(kitöltés a merge után)
+- PR #700 beolvadt (`203e4539`), Render-deploy `dep-dc6699gae00c73ffmi7g` élő 2026-11-29 17:47:18Z (revision = `203e45394f7c`),
+  élő próba 8/8 OK. Kapulánc: 2 kör (az 1. kör 4 review-szála — régi kör véglegesének ismétlése, aszinkron kapu, elvetett kör
+  újraütemezése — javítva, 82/82 eredménylevél-DB-integrációs teszt).
+- Deploy előtt, ugyanazon a napon még 5 „félbehagyva” levél ugyanazzal a mintával (`16950f8f`, Android, 15:43–16:05Z: 1 kör a
+  15:36-os véglegesítés előtt, 4 egymást váltó kör ~25 perc alatt) — az új szabályokkal ebből legfeljebb 1 maradt volna.
+- Élő próba a deploy után: HeadlessChrome UA-jú pillanatkép → `202 {"queued":false,"partial":true,"automated":true}` (nem
+  ütemeződött, levél nem ment).
+- Élő forgalom a deploy után 18:21Z-ig: 0 valódi kvízbeküldés, 0 „félbehagyva” levél — a tanulói elnyomás valós forgalmon
+  mért igazolása a következő tanulói munkamenetnél: `python D:/tmp/ef/elo-meres.py 2026-11-29T17:47:18Z`.
+- Folytatás: gépi kliens VÉGLEGES beküldése is levelet / parkoló sort hozott létre → `2026-11-29-eredmeny-email-gepi-kliens.md`.
