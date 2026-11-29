@@ -204,3 +204,17 @@ test("kisfilm-forgatókönyv: a szereplők bemutatkozása / bemutatása hiba, a 
   intro.scenes[0] = { ...intro.scenes[0], say: "Szia, én Bodza vagyok!" };
   assert.ok(clipDraftProblems(intro, "laboratory", SOURCE, "A mozgás leírása", []).some((p) => p.includes("ne mutatkozzanak be")));
 });
+
+// KISFILM-MATEK-KEP (2026-11-29): írást / számot / írásfelületet leíró kezdőkép a képkapun bukik — már a forgatókönyvben hiba.
+test("kisfilm-forgatókönyv: írásfelületet vagy számot leíró kezdőkép hiba, a tárgyas kép nem", async () => {
+  const { CLIP_IMAGE_WRITING } = await import("../shared/lesson-clip");
+  for (const bad of ["The two children stand at a chalkboard showing 4726.", "Two children write 6 above 3 in a notebook.", "A boy holds number cards in front of a poster.", "Kids point at a whiteboard with an equation.", "A child holds a wooden tile with 4726 carved into it.", "Two children hold cards showing 47 and 26.", "A sign by the road.", "Two whiteboards in a classroom."]) {
+    assert.ok(CLIP_IMAGE_WRITING.test(bad), bad);
+  }
+  for (const ok of ["The two children stack wooden blocks into four tall towers on a sunny meadow.", "The children count shiny coins into two baskets.", "A girl reads a book under a tree.", "The two children crouch by a creek looking at a pebble.", "A big round clock face without numbers on the wall."]) {
+    assert.ok(!CLIP_IMAGE_WRITING.test(ok), ok);
+  }
+  const d = draft();
+  d.scenes[1] = { ...d.scenes[1], image: "The children stand at a blackboard." };
+  assert.ok(clipDraftProblems(d, "laboratory", SOURCE, "A mozgás leírása", []).some((p) => p.includes("írásfelületet")));
+});
