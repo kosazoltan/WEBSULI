@@ -308,6 +308,20 @@ function withoutArticles(text: string): string {
   return text.replace(/(\p{L}{2,}[.,:]?\s+)(az?|Az?)(\s+)(?=[+\-−–]?[\d(])/gu, (_m: string, pre: string, article: string, gap: string) => `${pre}${" ".repeat(article.length)}${gap}`);
 }
 
+/** Egy polinom-olvasat (a kérdés betűs jelöltjei) ítélete a betűs részek referenciáival szemben. */
+function polynomialReadingProblems(id: string | undefined, polyParts: readonly TypedAnswer[], asked: ReturnType<typeof polynomialCandidates>): string[] {
+  const problems: string[] = [];
+  polyParts.forEach((a, i) => {
+    const ref = parsePolynomial(a.value);
+    // Csak a valódi átalakítás (zárójeles kérdés → kifejtett válasz, kifejtett kérdés → szorzat) ítélhető; a „Melyik kifejezés
+    // négyzete az x² + 10x + 25?” jellegű kérdés referenciája szándékosan nem azonos a kérdés kifejezésével.
+    const form = a.form ?? "expanded";
+    const transform = form === "expanded" ? asked[i].parsed.parens : form === "factored" ? isExpanded(asked[i].parsed) : false;
+    if (ref && transform && !polyEquals(ref.poly, asked[i].parsed.poly)) problems.push(`${id ?? "feladat"}: a(z) ${a.part} rész referenciája (${a.value}) nem egyenlő a kérdés kifejezésével (${asked[i].text} = ${formatPolynomial(asked[i].parsed.poly)}).`);
+  });
+  return problems;
+}
+
 /**
  * A REFERENCIA igazsága (Astra 4–6. kör: a típusos mező nem javítja a hibás számítást — determinisztikus újraszámolás kell):
  * ha a kérdésben egyértelmű, `=` nélküli kifejezés áll, annak értéke egyezzen a megadott válaszértékkel. Több részfeladat:
@@ -332,17 +346,13 @@ export function referenceValueProblems(task: { id?: string; q: string; typedAnsw
   // betűs rész, azok sorrendben egyezzenek a referenciával (a hibás kifejtés csomaghiba).
   const polyParts = answers.filter((a) => a.kind === "polynomial");
   for (const a of polyParts) if (!isValidReference(a)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész referenciaértéke („${a.value}”) nem értelmezhető polinom.`);
-  const asked = polynomialCandidates(withoutArticles(task.q)).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text));
-  if (polyParts.length && asked.length === polyParts.length) {
-    polyParts.forEach((a, i) => {
-      const ref = parsePolynomial(a.value);
-      // Csak a valódi átalakítás (zárójeles kérdés → kifejtett válasz, kifejtett kérdés → szorzat) ítélhető; a „Melyik kifejezés
-      // négyzete az x² + 10x + 25?” jellegű kérdés referenciája szándékosan nem azonos a kérdés kifejezésével.
-      const form = a.form ?? "expanded";
-      const transform = form === "expanded" ? asked[i].parsed.parens : form === "factored" ? isExpanded(asked[i].parsed) : false;
-      if (ref && transform && !polyEquals(ref.poly, asked[i].parsed.poly)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész referenciája (${a.value}) nem egyenlő a kérdés kifejezésével (${asked[i].text} = ${formatPolynomial(asked[i].parsed.poly)}).`);
-    });
-  }
+  // Review #709: a névelő-maszk („a −3(x − 4)”) és a nyers olvasat („a +2(x + 1)”, ahol az „a” változó) is lehet helyes — kétértelmű
+  // esetben csak akkor hiba, ha EGYIK olvasat sem egyezik a referenciával (a maszkolt olvasat üzenete az elsődleges).
+  const readings = [...new Set([withoutArticles(task.q), task.q])]
+    .map((q) => polynomialCandidates(q).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text)))
+    .filter((asked) => polyParts.length && asked.length === polyParts.length)
+    .map((asked) => polynomialReadingProblems(task.id, polyParts, asked));
+  if (readings.length && readings.every((r) => r.length)) problems.push(...readings[0]);
   const numeric = answers.filter((a) => a.kind !== "polynomial");
   for (const a of numeric) {
     if (a.form === "intermediate-step") { if (!isExpressionText(a.value)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész kért köztes alakja („${a.value}”) nem a kifejezésnyelv mondata.`); continue; }

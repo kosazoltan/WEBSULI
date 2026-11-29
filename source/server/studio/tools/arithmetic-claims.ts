@@ -30,15 +30,19 @@ const POWER_EXPR = `(?:${SIGN}(?=\\d))?(?:${POWER_ATOM})(?:\\s*[${OPS}]\\s*(?:${
 const CHAIN = new RegExp(`(${POWER_EXPR})((?:\\s*=\\s*${POWER_EXPR})+)(?!\\d|[.,]\\d)`, "g");
 const POWER_TERM = new RegExp(`(${NUM})${POWER}`, "g");
 
-/** A kitevős tagok helyére az értékük („7²” → „49”); null, ha egy hatvány nem pontosan ábrázolható. */
+/**
+ * A kitevős tagok helyére az értékük („7²” → „49”); null, ha egy hatvány nem ábrázolható a kiértékelő tizedes alakjában. Review
+ * #709: a kis érték (`0,01^4` → `1e-8`) exponenciális szövege „1 − 8”-ként olvasódna, a kerekítés pedig nullát adna — kihagyjuk.
+ */
 function resolvePowers(expr: string): string | null {
   let exact = true;
   const out = expr.replace(POWER_TERM, (whole: string, base: string) => {
     const expText = whole.slice(base.length).replace(/[\s^]/g, "");
     const exponent = Number([...expText].map((c) => (SUPERSCRIPT.includes(c) ? String(SUPERSCRIPT.indexOf(c)) : c)).join(""));
     const value = Number(base.replace(/[ \u00a0\u202f]/g, "").replace(",", ".")) ** exponent;
-    if (!Number.isFinite(value) || Math.abs(value) > 1e15) { exact = false; return whole; }
-    return String(Math.round(value * 1e9) / 1e9);
+    const decimal = String(value);
+    if (!Number.isFinite(value) || Math.abs(value) > 1e15 || /e/i.test(decimal)) { exact = false; return whole; }
+    return decimal;
   });
   return exact ? out : null;
 }
