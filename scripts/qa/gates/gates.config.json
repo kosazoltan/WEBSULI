@@ -3,6 +3,7 @@
   "base": "origin/main",
   "sharedFiles": [
     "docs/agent-csapdak.md",
+    "docs/archiv/agent-csapdak-reszletek.md",
     "AGENTS.md",
     ".claude/settings.json",
     ".github/workflows/ci.yml",

@@ -369,7 +369,7 @@ def collect_specs(db: Db, repo: str, since: str, ok: dict, unavailable: list):
 
 def collect_docs(db: Db, repo: str, ok: dict, unavailable: list):
     docs = ["AGENTS.md", ".hermes/projekt/TUDAS.md", ".hermes/projekt/SZALAK.md", "docs/lesson-improvement.md",
-            "docs/agent-csapdak.md", "docs/websuli-potlasok.md"]
+            "docs/agent-csapdak.md", "docs/archiv/agent-csapdak-reszletek.md", "docs/websuli-potlasok.md"]
     try:
         retro = [f for f in run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "origin/main", "--",
                                  ".hermes/projekt/RETRO"]).splitlines() if f.endswith(".md")]
@@ -387,8 +387,19 @@ def collect_docs(db: Db, repo: str, ok: dict, unavailable: list):
             dm = re.search(r"(20\d\d-\d\d-\d\d)", head) or re.search(r"(20\d\d-\d\d-\d\d)", f)
             db.source("doc", f"{f}#{k}", dm.group(1) if dm else None, f"{f}: {head.lstrip('# ')}", cut(sec, 3000))
             n += 1
+    # MD-HIGIENIA (review #666): a TRAP.md régi sorai a TRAP-archívumban vannak — a forrás-kulcs a sor szövegének hash-e, így a
+    # mozgatott sor ugyanazzal a kulccsal kerül be (nincs duplikátum); a hiányzó archívum (régi commit) nem hiba.
     try:
-        for ln in git_show(repo, ".hermes/projekt/TRAP.md").splitlines():
+        trap_text = git_show(repo, ".hermes/projekt/TRAP.md")
+    except Exception as e:  # noqa: BLE001
+        trap_text = ""
+        unavailable.append(f"TRAP.md: {e}")
+    try:
+        trap_text += "\n" + git_show(repo, ".hermes/projekt/archiv/TRAP-archiv.md")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for ln in trap_text.splitlines():
             if not ln.startswith("|") or ln.startswith("|---") or "Dátum" in ln[:20]:
                 continue
             cells = [c.strip() for c in ln.strip("|").split("|")]
