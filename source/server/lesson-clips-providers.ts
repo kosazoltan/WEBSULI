@@ -464,9 +464,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   const speakers: Partial<Record<ClipTtsName, { voice: (fallback: string) => string; speak: NonNullable<ClipDeps["speech"]> }>> = {};
   if (keys.gemini) {
     const key = keys.gemini;
-    const geminiOnce = async (text: string) => {
+    const geminiOnce = async (text: string, budget: AbortSignal) => {
       const json = await geminiQueue(async () => {
-        const budget = signal(TTS_BUDGET_MS);
         // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
         const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
         // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
@@ -477,9 +476,11 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
       // Hang nélküli 200-as válasz (finishReason OTHER) átmeneti: ugyanaz a mondat újra, mielőtt a tartalékhang (nova) jönne — így
       // egy kisfilmen belül ritkábban keveredik a két hang (mérve: 11 kérésből 3 üres).
+      // Egy közös 90 s-os keret a mondat minden kérésére (HTTP- és üres-válasz-újrapróba együtt — review #695).
+      const budget = signal(TTS_BUDGET_MS);
       for (let attempt = 1; ; attempt++) {
         try {
-          const { pcm, rate } = await geminiOnce(text);
+          const { pcm, rate } = await geminiOnce(text, budget);
           return await toMp3(pcm, rate);
         } catch (error) {
           if (!(error instanceof GeminiNoAudioError) || attempt >= GEMINI_NO_AUDIO_ATTEMPTS) throw error;
