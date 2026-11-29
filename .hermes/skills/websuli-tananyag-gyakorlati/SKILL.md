@@ -49,3 +49,9 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
 - A kemény arány-kapu élesben megállította a gyártást (2026-11-27, `d241d7fa`): arányhiány az utolsó kísérlet után **jelzés**, nem megállás; meta-tétel viszont mindig javítandó.
 - Meta-gyanús, de tanítási tartalom: sportpontszám, geometriai „pont”, versenypontos szöveges feladat — a mérce negatív kontrolljai; ne szigoríts úgy, hogy ezek kiessenek.
 - A kanonikus Stúdió-bankot a játékok olvassák; a régi `game_quiz_items` sor fúziós leckénél nem él — ne generálj mellé.
+- Kézi (szkriptes) újragyártás költsége a térkép KÖTELEZŐ fogalmaival arányos (~0,3 USD/fogalom; 18 fogalom ≈ 6,9 USD,
+  37 fogalom ≈ 17 USD) — keret előtt a fogalomszámot nézd; hosszú hiteles forrásnál a térképet ~18 kötelezőre gondozd
+  (`exam_weight = 'extra'` a többinek) és a meglévő térképről gyárts (runSingleFromMap); plafonnál J5-folytatás a mentett jobból.
+- Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
+  `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
+  különben az active-runs-guard aktív futást lát.

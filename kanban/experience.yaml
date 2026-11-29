@@ -99,3 +99,9 @@ cards:
     observed: "irodalmi audit: 5/11 publikált irodalmi lecke kitalált tartalmú, a hiba a feltöltött forrásból öröklődik; egy második régi Családi kör példány (f2266bb7) is publikus"
     fix: "IRODALOM-JAV-* feladatok (5), esemény a IRODALOM-IDEZET-KAPU-n, jelentés D:/tmp/irodalom-audit/JELENTES.md"
     rule: "irodalmi idézet-kapu a hiteles szöveghez mérjen; azonos című lecke-duplikátumokat (más html_file) javításkor is keresd"
+  - id: 17
+    status: rule
+    date: "2026-11-29"
+    observed: "IRODALOM-JAV: 3 irodalmi lecke újragyártása a hiteles teljes szövegből 26–37 fogalmas térképet adott; az audit 3–6,5 USD/lecke becslése 18 fogalomra szólt, a 22 USD-s plafon 1 leckére sem volt elég teljes terjedelemben"
+    fix: "2 lecke célzott kézi javítás hiteles szövegből (idézet-kapu 0 hibás), a népmese a 18 fogalomra gondozott térképről + J5-folytatással; a 7/8 bankjavításnál a plafon miatt blokkolt"
+    rule: "Költségbecslés fogalomszámból (~0,3 USD/kötelező fogalom), hosszú forrásnál térkép-gondozás ~18 fogalomra indítás előtt"
