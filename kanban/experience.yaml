@@ -99,3 +99,9 @@ cards:
     observed: "irodalmi audit: 5/11 publikált irodalmi lecke kitalált tartalmú, a hiba a feltöltött forrásból öröklődik; egy második régi Családi kör példány (f2266bb7) is publikus"
     fix: "IRODALOM-JAV-* feladatok (5), esemény a IRODALOM-IDEZET-KAPU-n, jelentés D:/tmp/irodalom-audit/JELENTES.md"
     rule: "irodalmi idézet-kapu a hiteles szöveghez mérjen; azonos című lecke-duplikátumokat (más html_file) javításkor is keresd"
+  - id: 17
+    status: rule
+    date: "2026-11-29"
+    observed: "Értesítés-panaszra a gyanított ok (képernyőzár/visibilitychange) helyett a mérés körcserét + saját QA-botot mutatott; a közös TRAP/experience fájl a kód-PR-ban kétszer ütközött (DIRTY)"
+    fix: "Render request-napló UA + DB-sor párosítás; a TRAP/experience külön kis docs-PR-ban"
+    rule: "Panasznál előbb élő mérés, utána hipotézis; TRAP.md / kanban/experience.yaml ne a hosszú CI-jű kód-PR-ba kerüljön"
