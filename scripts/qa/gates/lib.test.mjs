@@ -288,3 +288,18 @@ test('prodLineStats: éles kódon, teszten és dokumentáción kívüli útvonal
   assert.equal(renamed.small, false, 'a kapu-fájl kiarchiválása átnevezéssel sem kis javítás');
   assert.ok(renamed.never.includes('scripts/qa/gates/regi.mjs'));
 });
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 4. pont: a közös .git-beli napló párhuzamos láncnál felülíródott (a learning-db bukás
+// bizonyítéka elveszett) — a WEBSULI_GATE_LOG_DIR könyvtárba is kerül másolat.
+test('writeLog: WEBSULI_GATE_LOG_DIR megadásakor oda is ír (ugyanaz a maszkolt tartalom)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wl-'));
+  const extra = mkdtempSync(join(tmpdir(), 'wl-extra-'));
+  const old = process.env.WEBSULI_GATE_LOG_DIR;
+  process.env.WEBSULI_GATE_LOG_DIR = extra;
+  try {
+    const p = writeLog(dir, 'pre-pr-gate', 'learning-db', 'kimenet postgres://u:titok@h/db');
+    const copy = readFileSync(join(extra, 'pre-pr-gate-learning-db.log'), 'utf8');
+    assert.equal(copy, readFileSync(p, 'utf8'));
+    assert.ok(!copy.includes('titok'));
+  } finally { if (old === undefined) delete process.env.WEBSULI_GATE_LOG_DIR; else process.env.WEBSULI_GATE_LOG_DIR = old; }
+});
