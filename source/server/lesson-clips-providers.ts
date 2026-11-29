@@ -9,6 +9,7 @@ import sharp from "sharp";
 import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
+import { clipTtsOrder, piperInstall, piperSpeech, type PiperInstall, type PiperRun } from "./lesson-clips-piper";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -379,7 +380,11 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   try { const v = JSON.parse(text.slice(start, end + 1)); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 
-export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}): ClipDeps {
+/** A Piper-hang beállítása (spec 2026-11-29-kisfilm-piper-hang): telepítés (`null`: nem elérhető), futtató, `LESSON_CLIP_TTS`. */
+export type ClipPiperSetup = { install: PiperInstall | null; run?: PiperRun; mode?: string };
+let warnedNoPiper = false;
+
+export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, piper: ClipPiperSetup = { install: piperInstall(), mode: process.env.LESSON_CLIP_TTS }): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
   const fail = (what: string, status: number) => new Error(`${what}: HTTP ${status}`);
@@ -441,16 +446,29 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg);
     },
   };
+  // Hangszolgáltatók sorrendje: alapból Piper (Berta, saját szerver) → ElevenLabs (csak kulccsal); `LESSON_CLIP_TTS` felülírja.
+  const ttsOrder = clipTtsOrder(piper.mode, { piper: !!piper.install, elevenLabs: !!keys.elevenLabs });
+  if (!piper.install && piper.mode?.trim().toLowerCase() !== "off" && !warnedNoPiper) {
+    warnedNoPiper = true;
+    logger.info(`[lesson-clips] a Piper-hang nem érhető el (nincs letöltött .piper/ bináris és modell) — hangsorrend: ${ttsOrder.join(" → ") || "nincs (tartalék hang)"}`);
+  }
+  const speakers: Partial<Record<"piper" | "elevenlabs", NonNullable<ClipDeps["speech"]>>> = {};
+  if (piper.install) {
+    const install = piper.install;
+    // Egy narrátor: a sávonkénti ElevenLabs-hang (Vera / Csaba) a Pipernél nem számít, minden jelenet Berta hangján szól.
+    speakers.piper = (text) => piperSpeech(text, install, { run: piper.run, ffmpeg: keys.ffmpeg, signal: shutdown.signal });
+  }
   if (keys.elevenLabs) {
     const key = keys.elevenLabs;
-    deps.speech = async (text, voice) => {
+    speakers.elevenlabs = async (text, voice) => {
       const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: voice.model, language_code: "hu" }) })));
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("hang", res.status); }
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
     };
-    // Hangkapu tartaléka: az ElevenLabs saját felismerője. Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben
+    // Hangkapu tartaléka: az ElevenLabs saját felismerője — csak ha az ElevenLabs az első hang (Piper-hangra nem ő ítél: kvóta,
+    // és a Piper-hang ellenőrzése nem bukhat az ElevenLabs elérhetetlenségén). Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben
     // hallja (egy érthetetlen mondatot hibátlannak írt vissza), ezért csak akkor ez a kapu, ha nincs OpenAI-kulcs.
-    deps.hear = async (audio) => {
+    if (ttsOrder[0] === "elevenlabs") deps.hear = async (audio) => {
       const body = () => {
         const form = new FormData();
         form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }), "hang.mp3");
@@ -463,6 +481,18 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
   }
+  const chain = ttsOrder.map((name) => ({ name, speak: speakers[name]! }));
+  if (chain.length) deps.speech = async (text, voice) => {
+    let last: unknown;
+    for (const [i, { name, speak }] of chain.entries()) {
+      try { return await speak(text, voice); } catch (error) {
+        if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
+        last = error;
+        if (i < chain.length - 1) logger.warn(`[lesson-clips] a(z) ${name} hang nem készült el, a következő hangszolgáltató jön: ${clipLogDetail(error).slice(0, 160)}`);
+      }
+    }
+    throw last;
+  };
   if (keys.openAi) {
     const key = keys.openAi;
     // Hangkapu: FÜGGETLEN beszédfelismerő (a jóváhagyott hangokat hibátlanul, a rosszakat rosszul írja vissza — spec 9e).

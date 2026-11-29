@@ -114,7 +114,9 @@ test("clipProviders: elérhető Piper mellett a Piper szól, az ElevenLabs nem h
     // Egy narrátor: minden sáv hangja ugyanaz a Piper-hívás (Berta).
     await deps.speech!("Szia!", CLIP_BAND_STYLE.explorer.voice);
     const piperCalls = log.filter((c) => c.file === INSTALL.bin);
-    assert.deepEqual(piperCalls[0].args, piperCalls[1].args);
+    const model = (args: string[]) => args[args.indexOf("--model") + 1];
+    assert.equal(piperCalls.length, 2);
+    assert.equal(model(piperCalls[0].args), model(piperCalls[1].args));
   } finally { globalThis.fetch = realFetch; }
 });
 

@@ -25,6 +25,13 @@ magyar `hu_HU-berta-medium` hangja; az ElevenLabs csak akkor szól, ha van kulcs
     — `dfab34c778ca19b3c8aa9a87dc1f542def96810419920f51330567093068478b` (63 221 984 bájt).
   - ugyanott `….onnx.json` — `82683edde9a71a9779660bfa5b06e277236d8c196dc75141d363a00c8aac8efa`.
   A HF-cím commit-hashre rögzített (nem `main`), a tartalom a `main` alatti fájlokkal bájtra egyezik.
+- Docker-próba (Debian 12, `node:22-bookworm-slim`, 2026-11-29): a 2023.11.14-2-es C++ Piper a Berta-modell konfigurációján
+  ELHASAL („"aɪ" is not a single codepoint”, SIGABRT) — a modell új tanítóval (piper 1.5.0) készült, a magánhangzó-párokat
+  (`vowel_clusters`: aɪ, aʊ, eɪ, oʊ, ɔɪ) egy-egy azonosítóra vonja össze. A magyar tanítóadatban ezek nem fordulnak elő
+  (`phoneme_counts`), ezért a telepítő a letöltött (hash-ellenőrzött) konfigurációból a többkarakteres kulcsokat és a
+  `vowel_clusters`-t elhagyja — utána a próba OK.
+- Sebesség Dockerben: 24 magon 4,3 s hang 1,7 s (0,4× valós idő); egy magra korlátozva (`--cpuset-cpus=0`) 7,3 s
+  (≈ 1,7× valós idő, ebből ~0,9 s a modellbetöltés) → a Render 1 CPU-ján várhatóan 1,5–3× valós idő; élőben mérjük.
 
 ## Terv
 
@@ -39,7 +46,7 @@ magyar `hu_HU-berta-medium` hangja; az ElevenLabs csak akkor szól, ha van kulcs
      Piper → ElevenLabs. `elevenlabs`: ElevenLabs → Piper. `off`: nincs szerveroldali hang (kliens tartalék). Csak az
      elérhető szolgáltatók maradnak a sorban.
    - `piperSpeech(text, install, opt)`: EGYSZERRE EGY Piper-folyamat (sor), a szöveg stdin-en, `--output_file` wav,
-     majd `ffmpeg` → mp3 (44,1 kHz, 128 kbit/s mono, a `CLIP_AUDIO_FORMAT`-tal egyező minőség). Időkorlát (Piper 60 s,
+     majd `ffmpeg` → mp3 (44,1 kHz, 128 kbit/s mono, a `CLIP_AUDIO_FORMAT`-tal egyező minőség). Időkorlát (Piper 120 s,
      ffmpeg 30 s), SIGKILL; a leállítás jele (shutdown) megöli a futó folyamatot. Ideiglenes mappa mindig törölve.
      Naplósor: `[lesson-clips] Piper-hang: szintézis X ms, hang Y ms (Z× valós idő)` — ezzel mérjük a Render-CPU-t.
 3. `clipProviders`: a `deps.speech` a sorrend szerint próbál; egy szolgáltató hibája után a következő jön (figyelmeztetés a

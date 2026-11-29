@@ -6,3 +6,6 @@ design-assets/candidates/
 
 # Spec 2026-11-03-fooldal-sebesseg: a build generálja (scripts/build-design-thumbs.mjs)
 client/public/design-thumbs/
+
+# Spec 2026-11-29-kisfilm-piper-hang: a build tölti le (scripts/piper-setup.mjs)
+.piper/
