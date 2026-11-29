@@ -23,10 +23,13 @@ export const CLIP_MAX_ATTEMPTS = 2;
  */
 export const CLIP_PARALLEL = 1;
 /**
- * Ennyi saját memória fölött a kör (és a körön belül a következő fejezet) kimarad. A példány korlátja 512 MB; egy fejezet gyártása
- * ~50 MB, az átkódolás (külön folyamat, a Node RSS-ében nem látszik) mérve 75 MB — 320 + 50 + 75 ≈ 445 MB (független review M2).
+ * Ennyi saját memória fölött a kör (és a körön belül a következő fejezet) kimarad. A példány korlátja 2 GB (2026-11-29 óta; előtte 512 MB); egy fejezet gyártása
+ * ~50 MB, az átkódolás (külön folyamat, a Node RSS-ében nem látszik) mérve 75 MB — 512 + 50 + 75 ≈ 640 MB, bőven a 2 GB alatt (független review M2; tulajdonosi döntés: 512 MB).
+ * KISFILM-ELAKAD (2026-11-29, mérve): egy friss példány memóriája ~1 óra alatt 190 → 320–346 MB-ra nő és ott áll (Render-metrika);
+ * a korábbi 320 MB-os határ mellett ezután EGYETLEN kör sem futott, az új lecke kisfilmjei órákig „készültek”. A határnak a
+ * nyugalmi plató fölött kell lennie.
  */
-export const CLIP_RSS_LIMIT_BYTES = 320 * 1024 * 1024;
+export const CLIP_RSS_LIMIT_BYTES = 512 * 1024 * 1024;
 /** A memóriaőr kihagyás-figyelmeztetése legfeljebb ennyi időnként (a kör 3 percenként fut; review M3). */
 const RSS_WARN_EVERY_MS = 60 * 60_000;
 let lastRssWarn = 0;
@@ -179,7 +182,8 @@ Mezők jelenetenként:
   Képletet, jelet, mértékegység-rövidítést SZAVAKKAL írj ("méter per másodperc", "a sebesség az út és az idő hányadosa"). A mennyiség
   állhat számjeggyel ("120 méter", "9,8"), a sorszám viszont szavakkal ("második törvény"); zárójel és emoji nincs benne.
 - "image": a jelenet KEZDŐKÉPÉNEK angol leírása (1–2 mondat): konkrét, lerajzolható helyzet a fejezet szövegéből. Stílust NE írj (automatikusan hozzáadódik).
-  A képen soha nincs szöveg, szám, betű, felirat, képlet. ${style.cast ? "A képen mindig szerepeljenek a kisfilm állandó szereplői (\"the two children\" / a megadott figura) — a leírásuk automatikusan hozzáadódik." : "Kabala, rajzfilmfigura nincs; ember legfeljebb hátulról vagy távolról."}
+  A képen soha nincs szöveg, szám, betű, felirat, képlet — és írásfelület sem (tábla, füzet, plakát, címke, számkártya, számológép); mennyiséget
+  tárgyakkal mutass (kockák, almák, pénzérmék), a számok az ábrára (overlay) kerülnek. ${style.cast ? "A képen mindig szerepeljenek a kisfilm állandó szereplői (\"the two children\" / a megadott figura) — a leírásuk automatikusan hozzáadódik." : "Kabala, rajzfilmfigura nincs; ember legfeljebb hátulról vagy távolról."}
 - "motion": angolul, 1–2 mondat: mi MOZOG a képen a jelenet alatt (a szereplők, a tárgy, a kamera). A mozgás azt mutassa meg, amiről a "say" szól.
 - "alt": a kép rövid magyar leírása látássérülteknek.
 - "overlay": a képre úszó pontos ábra — minden szám, képlet és szakszó ITT jelenik meg. Pontosan az alábbiak egyike (elhagyható, de az első jelenetnél kötelező):
