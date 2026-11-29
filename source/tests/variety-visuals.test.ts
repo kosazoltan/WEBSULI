@@ -37,8 +37,20 @@ test("L3: tűrés — hibás nevező / számláló ésszerű határok közé ker
   assert.equal(f.numerator, 1, "hiányzó / hibás számláló → 1 (a régi alapérték)");
   assert.deepEqual(f.bars, [1]);
   assert.deepEqual(fractionLayout(0, 5).bars, [0], "0/5: egy üres sáv");
-  assert.equal(fractionLayout(5, 400).denominator, 24);
-  assert.ok(fractionLayout(10_000, 3).numerator <= 3 * 99);
+});
+
+test("review #701: nagy nevezőnél a tört ÉRTÉKE változatlan — csak a rajz arányos (1/100, 25/100)", () => {
+  const f = fractionLayout(1, 100);
+  assert.deepEqual([f.numerator, f.denominator, f.cells, f.improper, f.wholes, f.remainder], [1, 100, 0, false, 0, 1]);
+  assert.equal(fractionLayout(25, 100).improper, false, "25/100 nem áltört");
+  assert.deepEqual([fractionLayout(5, 24).cells, fractionLayout(5, 25).cells], [24, 0]);
+  assert.equal(fractionLayout(3, 1).wholes, 3, "3/1 = 3 egész");
+  const html = render("fraction", { numerator: 1, denominator: 100 });
+  assert.match(html, /aria-label="1\/100"/u);
+  assert.match(html, /vv-frac-den">100</u);
+  assert.match(html, /vv-bar vv-bar-solid/u, "arányos sáv a 100 cella helyett");
+  assert.match(html, /width:1%/u);
+  assert.equal((html.match(/vv-slice/gu) ?? []).length <= 3, true, "nem rajzol 100 körcikket");
 });
 
 test("L4: a térképjelölők páronként legalább MAP_MIN_GAP távolságra, a dobozon belül — 8 azonos pontnál is", () => {
@@ -46,6 +58,10 @@ test("L4: a térképjelölők páronként legalább MAP_MIN_GAP távolságra, a 
     Array.from({ length: 8 }, (_, i) => ({ label: `P${i + 1}`, x: 50, y: 50 })),
     Array.from({ length: 8 }, (_, i) => ({ label: `S${i + 1}`, x: 2, y: 3 })),
     [{ label: "Budapest", x: 50, y: 40 }, { label: "Szentendre", x: 51, y: 38 }, { label: "Vác", x: 52, y: 35 }],
+    // review #701: egy függőleges / vízszintes egyenesre eső pontok (a függőleges sorba nem fér el 8 pont MAP_MIN_GAP-pel)
+    Array.from({ length: 8 }, (_, i) => ({ label: `V${i + 1}`, x: 50, y: 30 + i * 3 })),
+    Array.from({ length: 8 }, (_, i) => ({ label: `H${i + 1}`, x: 44 + i * 2, y: 50 })),
+    Array.from({ length: 8 }, (_, i) => ({ label: `E${i + 1}`, x: 94, y: 10 + i * 10 })),
   ];
   for (const spots of cases) {
     const out = spreadMapSpots(spots);
