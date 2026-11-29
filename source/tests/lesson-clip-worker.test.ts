@@ -92,7 +92,7 @@ test("kapcsolók: vészfék, gyártás csak kapcsolóval és kulccsal; plafonok 
   assert.equal(clipMediaBudgetBytes({ LESSON_CLIP_MEDIA_MAX_MB: "50" }), 50 * 1024 * 1024);
   assert.equal(clipKeys({}), null);
   // docs/specs/2026-11-22-kisfilm-videomodell.md: a kulcsok mellett a mozgókép-modell és -felbontás is (alapérték: 2.0 Mini, 480p).
-  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", elevenLabs: "el", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p" });
+  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", gemini: undefined, elevenLabs: "el", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p", tts: { primary: undefined, geminiVoice: "Aoede", openAiVoice: "nova" } });
   assert.equal(clipKeys({ OPENROUTER_API_KEY: "or" })?.elevenLabs, undefined);
 });
 

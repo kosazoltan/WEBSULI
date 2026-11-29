@@ -1,0 +1,103 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+/**
+ * Kisfilm-narráció hangszolgáltatói (spec docs/specs/2026-11-29-kisfilm-gemini-hang.md). Tulajdonosi döntés 2026-11-29: fő hang a
+ * Gemini TTS `Aoede`, tartalék az OpenAI `gpt-4o-mini-tts` `nova`, az ElevenLabs csak kulccsal, a sor végén. A Piper elvetve (#686).
+ */
+export type ClipTtsName = "gemini" | "openai" | "elevenlabs";
+export const CLIP_TTS_DEFAULT_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
+/** A jóváhagyott hangminta utasítása szó szerint (D:/tmp/hangminta/gen.py) — a modell nem olvassa fel, csak a stílust adja. */
+export const CLIP_TTS_INSTRUCTIONS = "Kedves, nyugodt, közepes tempójú magyar mesélő, általános iskolás gyerekeknek. Tiszta, természetes magyar kiejtés.";
+export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+export const GEMINI_TTS_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`;
+export const OPENAI_TTS_MODEL = "gpt-4o-mini-tts";
+export const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
+/** A Gemini PCM-kimenetének alap mintavétele (a `mimeType` `rate=` része felülírja). */
+export const GEMINI_PCM_RATE = 24000;
+
+export type ClipTtsSettings = { primary?: string; geminiVoice: string; openAiVoice: string };
+export function clipTtsSettings(env: Record<string, string | undefined> = process.env): ClipTtsSettings {
+  return {
+    primary: env.LESSON_CLIP_TTS_PRIMARY?.trim() || undefined,
+    geminiVoice: env.LESSON_CLIP_TTS_GEMINI_VOICE?.trim() || "Aoede",
+    openAiVoice: env.LESSON_CLIP_TTS_OPENAI_VOICE?.trim() || "nova",
+  };
+}
+
+/** A hangszolgáltatók sorrendje: a `primary` előre kerül (a többi sorrendje marad), `off`: nincs szerveroldali hang; csak az elérhető. */
+export function clipTtsOrder(primary: string | undefined, available: Record<ClipTtsName, boolean>): ClipTtsName[] {
+  const wanted = primary?.trim().toLowerCase();
+  if (wanted === "off") return [];
+  const head = CLIP_TTS_DEFAULT_ORDER.find((name) => name === wanted);
+  const order = head ? [head, ...CLIP_TTS_DEFAULT_ORDER.filter((name) => name !== head)] : [...CLIP_TTS_DEFAULT_ORDER];
+  return order.filter((name) => available[name]);
+}
+
+export function geminiTtsBody(text: string, voice: string): string {
+  return JSON.stringify({
+    contents: [{ parts: [{ text: `${CLIP_TTS_INSTRUCTIONS} Olvasd fel: ${text}` }] }],
+    generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+  });
+}
+
+export function openAiTtsBody(text: string, voice: string): string {
+  return JSON.stringify({ model: OPENAI_TTS_MODEL, voice, input: text, instructions: CLIP_TTS_INSTRUCTIONS, response_format: "mp3" });
+}
+
+/** A Gemini HTTP 200-zal, de hang nélkül válaszolt (mérve: `finishReason: "OTHER"`, üres `parts`) — átmeneti, újrapróbálható. */
+export class GeminiNoAudioError extends Error {
+  constructor(readonly finishReason: string) { super(`gemini-hang: a válaszban nincs hang (finishReason: ${finishReason})`); }
+}
+/** Egy mondatra legfeljebb ennyi Gemini-kérés hang nélküli válasznál (spec 2026-11-29-kisfilm-gemini-ures-valasz). */
+export const GEMINI_NO_AUDIO_ATTEMPTS = 3;
+
+/** A Gemini-válaszból a PCM-hang és a mintavétel; hang nélküli válasznál `GeminiNoAudioError` (a törzs nem kerül a hibába). */
+export function geminiPcm(json: unknown): { pcm: Buffer; rate: number } {
+  const candidate = (json as { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ inlineData?: { data?: unknown; mimeType?: unknown } }> } }> })?.candidates?.[0];
+  const parts = candidate?.content?.parts ?? [];
+  const inlines = parts.map((part) => part?.inlineData).filter((inline) => typeof inline?.data === "string");
+  const inline = inlines[0];
+  const pcm = Buffer.concat(inlines.map((item) => Buffer.from(String(item!.data), "base64")));
+  if (pcm.length < 2) throw new GeminiNoAudioError(String(candidate?.finishReason ?? "nincs").replace(/[^A-Z_]/gi, "").slice(0, 24) || "ismeretlen");
+  const rate = Number(/rate=(\d+)/.exec(String(inline?.mimeType ?? ""))?.[1]) || GEMINI_PCM_RATE;
+  return { pcm, rate };
+}
+
+/** PCM s16le mono → mp3 44,1 kHz 128 kbit/s mono (az ElevenLabs `mp3_44100_128` megfelelője), egy szálon. */
+export const PCM_MP3_ARGS = (input: string, output: string, rate: number): string[] => ["-y", "-v", "error", "-threads", "1", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", input, "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-map_metadata", "-1", output];
+export type TtsExec = (file: string, args: string[], options: { timeout: number; killSignal: NodeJS.Signals }, callback: (error: Error | null) => void) => { kill(signal?: NodeJS.Signals): boolean };
+const realExec: TtsExec = (file, args, options, callback) => execFile(file, args, options, (error) => callback(error));
+/** Saját előtag: a kisfilm-munkamappák söprése (`websuli-clip-`) nem érinti a futó átalakítást; a mappa mindig törlődik. */
+export const TTS_TMP_PREFIX = "websuli-tts-";
+export const PCM_MP3_TIMEOUT_MS = 30_000;
+
+/** `signal`: a szerver leállításakor (abort) az ffmpeg azonnal SIGKILL-t kap, és az átalakítás hibával zárul (review #691). */
+export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+  if (opt.signal?.aborted) throw new Error("gemini-hang: megszakítva");
+  const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
+  try {
+    const input = path.join(dir, "be.pcm"), output = path.join(dir, "ki.mp3");
+    await writeFile(input, pcm);
+    await new Promise<void>((resolve, reject) => {
+      let onAbort: (() => void) | undefined;
+      const done = (error: Error | null) => {
+        if (onAbort) opt.signal?.removeEventListener("abort", onAbort);
+        if (error) reject(new Error(`gemini-hang: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
+      };
+      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", PCM_MP3_ARGS(input, output, rate), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
+      if (opt.signal) {
+        onAbort = () => { child.kill("SIGKILL"); };
+        opt.signal.addEventListener("abort", onAbort, { once: true });
+        if (opt.signal.aborted) onAbort();
+      }
+    });
+    const mp3 = await readFile(output);
+    if (!mp3.length) throw new Error("gemini-hang: az mp3-átalakítás üres kimenetet adott");
+    return mp3;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}

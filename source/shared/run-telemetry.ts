@@ -49,6 +49,14 @@ export type RunGates = {
  */
 export type RunGateResult = { gate: string; mode: string; ok: boolean; problems: string[]; metrics: Record<string, number>; missingIds?: string[] };
 export const RUN_GATE_RESULT_LIMITS = { results: 20, problems: 20, problemChars: 200, missingIds: 60 } as const;
+/**
+ * S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomás ábrafoltjának eredménye (BE kapcsolónál, nem üres
+ * leltárnál). `proposed` / `kept`: a két forduló javasolt / beillesztett ábráinak összege; `dropped`: a végleges kiesések okkal;
+ * `fixRound`: volt-e célzott javító forduló; `failure`: a „nem illeszthető” / „elmaradt” ág oka.
+ */
+export type RunVisuals = { proposed: number; kept: number; fixRound: boolean; failure?: string;
+  dropped: Array<{ section: number; animKind?: string; sourceVisualId?: string; reason: string }> };
+export const RUN_VISUALS_LIMITS = { dropped: 40, reasonChars: 200 } as const;
 
 export type RunTelemetry = {
   version: 1;
@@ -64,6 +72,8 @@ export type RunTelemetry = {
   gateResults?: RunGateResult[];
   /** S7a: a nyílt válasz szabályszövegének verziója a futáskor (régi telemetriában hiányzik). */
   rulesVersion?: string;
+  /** S3a-1b: az ábrafolt eredménye (csak BE kapcsolós, leltáras futásban). */
+  visuals?: RunVisuals;
 };
 
 /** A mentett telemetria biztonságos kiolvasása (régi jobnál nincs). */
@@ -109,6 +119,7 @@ export function telemetryView(t: RunTelemetry): TelemetryView {
       ...(g.visualsConceptRefsRemoved ? [`A vizuális leltárból törölt, nem létező fogalom-hivatkozás: ${g.visualsConceptRefsRemoved}`] : []),
       ...(g.visualsCellsTruncated ? [`A vizuális leltár csonkolt (túl hosszú) cellái: ${g.visualsCellsTruncated}`] : []),
       ...(g.visualsMissing ? ["A forrás-állomás válaszából hiányzott a vizuális leltár"] : []),
+      ...(t.visuals ? [`Ábrák: ${t.visuals.proposed} javasolt, ${t.visuals.kept} beillesztve, ${t.visuals.dropped.length} eldobva${t.visuals.fixRound ? " (javító fordulóval)" : ""}${t.visuals.failure ? ` — ${t.visuals.failure}` : ""}`] : []),
       ...(sourceCoverage && sourceCoverage.metrics.total ? [`Forrás-fedettség (${sourceCoverage.mode === "enforce" ? "éles kapu" : "csak mérés"}): ${sourceCoverage.metrics.shown}/${sourceCoverage.metrics.total - sourceCoverage.metrics.skipped} vizuális tétel jelent meg${sourceCoverage.ok ? "" : " — a kapu szerint hiányos"}`] : []),
       ...(g.gateErrors ? [`Gyártási kapu hibája (a futás ment tovább): ${g.gateErrors}`] : []),
       ...(g.visualsValidatorError ? ["A forrás vizuális leltárának érvényesítője hibázott — a vizuális ellenőrzés elmaradt"] : []),
