@@ -73,3 +73,21 @@ test("ha minden fejezetben van ábra, ugyanaz az objektum jön vissza", () => {
   assert.equal(result.lesson, withVisuals);
   assert.deepEqual(result.added, []);
 });
+
+/* S3a-1b E4 (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a forráshoz kötött ábrát a címke-tisztító nem tünteti el, így a
+   fejezet nem kap pótló `process` ábrát a forrás ábrája helyett. */
+test("S3a-1b E4: forráshoz kötött ábra mellett nincs pótló process; opció nélkül a mai viselkedés", async () => {
+  const { stripUngroundedAnimateLabels } = await import("../server/studio/grounding");
+  const concepts = [{ localId: "sorrend", term: "műveleti sorrend", examWeight: "core" as const }];
+  const first = base.sections[0];
+  const table = { kind: "animate", animKind: "table", params: { headers: ["Jel", "Erő"], rows: [["·", "erős"], ["+", "gyenge"]] }, caption: "A forrás táblája", coversConceptIds: ["sorrend"], sourceVisualId: "v1" };
+  const withTable = { ...base, sections: [{ ...first, blocks: [first.blocks[0], table, ...first.blocks.slice(1)] }, ...base.sections.slice(1)] } as unknown as Lesson;
+  const kept = ensureSectionVisuals(stripUngroundedAnimateLabels(withTable, concepts, { sourceBoundIds: new Set(["v1"]) }).lesson, concepts);
+  assert.ok(!kept.added.includes(0), "a forrásábrás fejezet nem kap pótló ábrát");
+  const animates = kept.lesson.sections[0].blocks.filter((b) => b.kind === "animate") as Array<{ animKind: string; sourceVisualId?: string }>;
+  assert.deepEqual(animates.map((b) => [b.animKind, b.sourceVisualId]), [["table", "v1"]]);
+  // Mutáció / mai viselkedés: opció nélkül a meg nem nevezett címke lekerül, a blokk eltűnik, és a pótló process megjelenik.
+  const legacy = ensureSectionVisuals(stripUngroundedAnimateLabels(withTable, concepts).lesson, concepts);
+  assert.ok(legacy.added.includes(0));
+  assert.deepEqual((legacy.lesson.sections[0].blocks.filter((b) => b.kind === "animate") as Array<{ animKind: string }>).map((b) => b.animKind), ["process"]);
+});

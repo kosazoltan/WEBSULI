@@ -1167,3 +1167,56 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
   assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
 });
+
+/* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomáson eldobott forrásábra → PONTOSAN EGY célzott javító
+   forduló (az `ábrák` állomás javító fordulójaként mérve); az eredmény a `telemetry.visuals`-ban. KI kapcsolónál nincs ilyen. */
+const animatorPatch = (coversConceptIds: string[]) => JSON.stringify({ sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps: VISUAL_STEPS.data.steps }, caption: "A forrás lépései", coversConceptIds, sourceVisualId: "v2" }] }] });
+function animatorRun(first: string, fix: string) {
+  const client = withOverride(scriptedClient(), (station) => (station === "4" ? first : station === "ábrajavítás" ? fix : null));
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS]);
+  return { client, mem };
+}
+type VisualsTelemetry = RunTelemetry & { visuals?: { proposed: number; kept: number; fixRound: boolean; failure?: string; dropped: Array<{ section: number; animKind?: string; sourceVisualId?: string; reason: string }> } };
+const runTelemetryOf = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: VisualsTelemetry }).telemetry;
+
+test("S3a-1b E5: eldobott forrásábra → pontosan egy ábrajavító forduló → a javított ábra a leckében, a dropped üres", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["area"]));
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(client.calls.filter((c) => c === "ábrajavítás").length, 1, JSON.stringify(client.calls));
+  const t = runTelemetryOf(mem);
+  assert.deepEqual([t.stations["ábrák"].turns, t.stations["ábrák"].fixTurns], [2, 1], "az ábrák állomás javító fordulójaként mérve");
+  assert.deepEqual(t.visuals, { proposed: 2, kept: 1, dropped: [], fixRound: true });
+  const lesson = mem.lessons.get("lesson1") as { sections: Array<{ blocks: Array<{ kind: string; sourceVisualId?: string; params?: { steps?: string[] } }> }> };
+  const bound = lesson.sections.flatMap((s) => s.blocks).filter((b) => b.sourceVisualId === "v2");
+  assert.deepEqual(bound.map((b) => b.params?.steps), [VISUAL_STEPS.data.steps], "a meg nem nevezett fogalmú forrásábra a címke-tisztító után is megmarad");
+});
+
+test("S3a-1b E5: ismételt eldobásnál is csak egy javító forduló; a végleges ok a telemetriában", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["nincs-ilyen"]));
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(client.calls.filter((c) => c === "ábrajavítás").length, 1);
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.proposed, v.kept, v.fixRound, v.dropped.length], [2, 0, true, 1]);
+  assert.deepEqual([v.dropped[0].section, v.dropped[0].animKind, v.dropped[0].sourceVisualId], [0, "process", "v2"]);
+  assert.match(v.dropped[0].reason, /nem tanított fogalom: nincs-ilyen/);
+});
+
+test("S3a-1b E5: nem illeszthető ábrafoltnál nincs javító forduló, az ok a telemetriában (failure)", async () => {
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS]);
+  const client = scriptedClient();
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.ok(!client.calls.includes("ábrajavítás"));
+  const v = runTelemetryOf(mem).visuals!;
+  assert.deepEqual([v.proposed, v.kept, v.fixRound, v.dropped], [0, 0, false, []]);
+  assert.match(v.failure ?? "", /nem illeszthető/);
+});
+
+test("S3a-1b E6: KI kapcsolónál ugyanazzal a válasszal nincs ábrajavító forduló és nincs telemetry.visuals", async () => {
+  const { client, mem } = animatorRun(animatorPatch(["nincs-ilyen"]), animatorPatch(["area"]));
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, deps(client, mem));
+  assert.ok(!client.calls.includes("ábrajavítás"), JSON.stringify(client.calls));
+  assert.equal(runTelemetryOf(mem).visuals, undefined);
+});
