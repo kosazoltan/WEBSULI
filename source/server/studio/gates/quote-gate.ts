@@ -302,8 +302,10 @@ export function distinctAuthenticTexts(texts: ReadonlyArray<AuthenticText>): Aut
   for (const t of texts) {
     const title = normalizeQuoteText(t.title);
     const norm = normalizeQuoteText(t.text);
-    const same = out.some((o) => o.title === title || (norm.length >= 40 && (o.norm.includes(norm.slice(0, 80)) || norm.includes(o.norm.slice(0, 80)))));
-    if (!same) out.push({ t, title, norm });
+    const same = out.find((o) => o.title === title || (norm.length >= 40 && (o.norm.includes(norm.slice(0, 80)) || norm.includes(o.norm.slice(0, 80)))));
+    // Review #710: az elhagyott példány helyesírási változatai (korpusz) és szerzője a megtartott példányra kerülnek.
+    if (same) same.t = { ...same.t, ...(same.t.author || !t.author ? {} : { author: t.author }), ...(t.variants ? { variants: { ...t.variants, ...(same.t.variants ?? {}) } } : {}) };
+    else out.push({ t, title, norm });
   }
   return out.map((o) => o.t);
 }

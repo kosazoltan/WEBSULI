@@ -174,7 +174,13 @@ test("review #710: a csatolt és a korpuszbeli példány egy műnek számít —
   const [ck] = csaladiKor();
   const attached = { title: "Családi kör (csatolt)", text: ck.text, origin: "admin" as const };
   assert.equal(distinctAuthenticTexts([attached, ck]).length, 1);
-  assert.equal(distinctAuthenticTexts([attached, ck])[0], attached, "a csatolt szöveg marad");
+  const merged = distinctAuthenticTexts([attached, ck])[0];
+  assert.equal(merged.text, attached.text, "a csatolt szöveg marad");
+  assert.equal(merged.origin, "admin");
+  assert.deepEqual(merged.variants, ck.variants, "a korpusz helyesírási változatai megmaradnak");
+  assert.equal(merged.author, "Arany János");
+  const modern = { sections: [{ blocks: [{ kind: "explain", text: "A vers első sora: „Este van, este van: kiki nyugalomba!”" }] }] };
+  assert.equal(quoteGate({ lesson: modern, authentic: [attached, ck] }).ok, true, "a „nyugalomba” változat a csatolt szöveg mellett is elfogadott");
   assert.equal(distinctAuthenticTexts([ck, { title: "Más vers", text: "Egészen más sorok\nitt állnak most\n\nés még egy versszak\nzárja" }]).length, 2);
   const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
   assert.deepEqual(quoteGate({ lesson, authentic: [attached, ck] }).structural.map((s) => s.claim), ["7 versszakból"]);
