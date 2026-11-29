@@ -766,7 +766,6 @@ for (const g of GAMES) {
     const cpus = MEASURE ? [1, 4, 6] : [1];
     for (const cpu of cpus) {
       const m = await measureGame(page, g, cpu);
-      // eslint-disable-next-line no-console
       console.log(`JOY_RESULT ${JSON.stringify({ game: g.case.id, cpu, ...m })}`);
       if (cpu === 1) assertAccepted(g, m);
     }

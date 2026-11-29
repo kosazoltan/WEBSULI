@@ -13,7 +13,7 @@ function createValidLesson(): Lesson {
   return fusionFixture();
 }
 
-test("releaseGate — sikeres átmenés érvényes leckével", async (t) => {
+test("releaseGate — sikeres átmenés érvényes leckével", async () => {
   const lesson = createValidLesson();
   const result = releaseGate({ visuals: [],
     lesson,
@@ -25,7 +25,7 @@ test("releaseGate — sikeres átmenés érvényes leckével", async (t) => {
   assert.strictEqual(result.metrics.schemaOk, 1);
 });
 
-test("releaseGate — sémahiba esetén bukás", async (t) => {
+test("releaseGate — sémahiba esetén bukás", async () => {
   const invalidLesson = createValidLesson();
   // @ts-expect-error - szándékos hibás adat a teszthez
   invalidLesson.title = 123;
