@@ -155,9 +155,9 @@ export type ClipDraft = z.infer<typeof clipDraftSchema>;
 
 /**
  * A kezdőkép (angol) leírásában írás / szám / írásfelület: ezeket a képmodell felirattal rajzolja meg, a képkapu (text:false) pedig
- * elveti. Szándékosan szűk: a puszta „book”, „paper” nem, csak a szöveget hordozó helyzetek.
+ * elveti. Szándékosan szűk: a puszta „book”, „paper”, „clock” nem (számlap nélkül is rajzolható), csak a szöveget hordozó helyzetek.
  */
-export const CLIP_IMAGE_WRITING = /\b(?:chalk ?board|black ?board|white ?board|blackboards?|notebook page|worksheet|poster|sign ?board|signpost|label(?:s|led)?|price tags?|number (?:cards?|line|tags?|signs?)|digits?|numerals?|numbers? (?:written|on|drawn)|writ(?:e|es|ing|ten)|equations?|formula|calculator|scoreboard|clock face|\d)\b/i;
+export const CLIP_IMAGE_WRITING = /\b(?:chalk ?boards?|black ?boards?|white ?boards?|notebooks?|notebook pages?|worksheets?|posters?|signs?|sign ?boards?|signposts?|labels?|labelled|price tags?|number (?:cards?|lines?|tags?|signs?)|digits?|numerals?|numbers? (?:written|drawn|showing)|showing (?:the )?numbers?|writ(?:e|es|ing|ten)|equations?|formulas?|calculators?|scoreboards?|screens? (?:showing|with|displaying)|\d+)\b/i;
 
 /** Bemutatkozó / bemutató mondat a visszatérő szereplőkről (Bodza, Zsófi, Marci): „Szia, én Bodza vagyok”, „Ő itt Zsófi”, „a nevem …”,
  * „Ismerjétek meg …”. A hétköznapi „vagyok” („Kíváncsi vagyok…”) NEM bemutatkozás. */
