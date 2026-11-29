@@ -9,6 +9,7 @@ import sharp from "sharp";
 import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
+import { GEMINI_TTS_URL, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -145,17 +146,19 @@ export const CLIP_HEAR_MODEL = "scribe_v1";
 export const CLIP_HEAR_MODEL_OPENAI = "gpt-4o-transcribe";
 const VIDEO_POLL_MS = 6000, VIDEO_TIMEOUT_MS = 6 * 60_000;
 
-export type ClipKeys = { openRouter: string; openAi?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution };
+export type ClipKeys = { openRouter: string; openAi?: string; gemini?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution; tts?: ClipTtsSettings };
 export function clipKeys(env: Record<string, string | undefined> = process.env): ClipKeys | null {
   const openRouter = env.OPENROUTER_API_KEY?.trim();
   if (!openRouter) return null;
   return {
     openRouter,
     openAi: env.OPENAI_API_KEY?.trim() || env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() || undefined,
+    gemini: env.GEMINI_API_KEY?.trim() || undefined,
     elevenLabs: env.ELEVENLABS_API_KEY?.trim() || undefined,
     ffmpeg: env.FFMPEG_PATH?.trim() || undefined,
     videoModel: clipVideoModel(env),
     videoResolution: clipVideoResolution(env),
+    tts: clipTtsSettings(env),
   };
 }
 
@@ -206,11 +209,17 @@ export function limiter(limit: number): <T>(work: () => Promise<T>) => Promise<T
   };
 }
 const elevenLabsQueue = limiter(ELEVENLABS_PARALLEL);
-/** Torlódásnál (HTTP 429) rövid várakozás után újrapróbál, legfeljebb háromszor. */
-async function fetchPatiently(send: () => Promise<Response>, waitMs = 2500): Promise<Response> {
+/** Egyszerre legfeljebb ennyi Gemini-hangkérés (lassú: ~11 s / kérés, mérve 2026-11-29 a hangmintán). */
+export const GEMINI_TTS_PARALLEL = 2;
+const geminiQueue = limiter(GEMINI_TTS_PARALLEL);
+const RETRY_429 = (status: number) => status === 429;
+/** Átmeneti szolgáltatói hiba: torlódás vagy 5xx — a Gemini-előzetes modell gyakran 500/503-at ad terhelésnél. */
+const RETRY_TRANSIENT = (status: number) => status === 429 || status >= 500;
+/** Torlódásnál (HTTP 429; `retryOn` szerint 5xx-nél is) rövid várakozás után újrapróbál, legfeljebb háromszor. */
+async function fetchPatiently(send: () => Promise<Response>, waitMs = 2500, retryOn: (status: number) => boolean = RETRY_429): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     const res = await send();
-    if (res.status !== 429 || attempt >= 3) return res;
+    if (!retryOn(res.status) || attempt >= 3) return res;
     await res.body?.cancel().catch(() => undefined);
     // A várakozás a leállítás jelére azonnal megszakad (I/O-osztály leltár).
     await pause(waitMs * attempt);
@@ -379,7 +388,10 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   try { const v = JSON.parse(text.slice(start, end + 1)); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 
-export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}): ClipDeps {
+/** Tesztben befecskendezhető hangbeállítás: PCM→mp3 átalakító és az újrapróba várakozása. */
+export type ClipTtsOptions = { toMp3?: (pcm: Buffer, rate: number) => Promise<Buffer>; retryWaitMs?: number };
+
+export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
   const fail = (what: string, status: number) => new Error(`${what}: HTTP ${status}`);
@@ -441,16 +453,49 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg);
     },
   };
+  // Hangszolgáltatók sorrendje (spec 2026-11-29-kisfilm-gemini-hang): Gemini Aoede → OpenAI nova → ElevenLabs (csak kulccsal);
+  // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
+  const tts = keys.tts ?? clipTtsSettings({});
+  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs });
+  const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
+  const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
+  /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
+  const TTS_BUDGET_MS = 90_000;
+  const speakers: Partial<Record<ClipTtsName, { voice: (fallback: string) => string; speak: NonNullable<ClipDeps["speech"]> }>> = {};
+  if (keys.gemini) {
+    const key = keys.gemini;
+    speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
+      const json = await geminiQueue(async () => {
+        const budget = signal(TTS_BUDGET_MS);
+        // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
+        const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+        // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
+        return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
+      });
+      const { pcm, rate } = geminiPcm(json);
+      return toMp3(pcm, rate);
+    } };
+  }
+  if (keys.openAi) {
+    const key = keys.openAi;
+    speakers.openai = { voice: () => tts.openAiVoice, speak: async (text) => {
+      const budget = signal(TTS_BUDGET_MS);
+      const res = await fetchPatiently(() => fetch(OPENAI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: openAiTtsBody(text, tts.openAiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("openai-hang", res.status); }
+      return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+    } };
+  }
   if (keys.elevenLabs) {
     const key = keys.elevenLabs;
-    deps.speech = async (text, voice) => {
+    speakers.elevenlabs = { voice: (fallback) => fallback, speak: async (text, voice) => {
       const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: voice.model, language_code: "hu" }) })));
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("hang", res.status); }
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
-    };
-    // Hangkapu tartaléka: az ElevenLabs saját felismerője. Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben
-    // hallja (egy érthetetlen mondatot hibátlannak írt vissza), ezért csak akkor ez a kapu, ha nincs OpenAI-kulcs.
-    deps.hear = async (audio) => {
+    } };
+    // Hangkapu tartaléka: az ElevenLabs saját felismerője — csak ha az ElevenLabs a sor eleje (más hangra nem ő ítél: a kvótahiánya
+    // nem terhelheti a jelenetet). Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben hallja (egy érthetetlen
+    // mondatot hibátlannak írt vissza), ezért csak akkor ez a kapu, ha nincs OpenAI-kulcs.
+    if (ttsOrder[0] === "elevenlabs") deps.hear = async (audio) => {
       const body = () => {
         const form = new FormData();
         form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }), "hang.mp3");
@@ -463,6 +508,26 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
   }
+  const chain = ttsOrder.flatMap((name) => { const speaker = speakers[name]; return speaker ? [{ name, ...speaker }] : []; });
+  if (chain.length) deps.speech = async (text, voice) => {
+    let last: unknown;
+    for (const [i, step] of chain.entries()) {
+      const started = Date.now();
+      try {
+        const bytes = await step.speak(text, voice);
+        // Üres / hang nélküli 200-as válasz nem számít hangnak: a következő szolgáltató jön (review #691).
+        if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
+        // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
+        logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
+        return bytes;
+      } catch (error) {
+        if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
+        last = error;
+        logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < chain.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
+      }
+    }
+    throw last;
+  };
   if (keys.openAi) {
     const key = keys.openAi;
     // Hangkapu: FÜGGETLEN beszédfelismerő (a jóváhagyott hangokat hibátlanul, a rosszakat rosszul írja vissza — spec 9e).

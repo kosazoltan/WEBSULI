@@ -554,7 +554,7 @@ app.use((req, res, next) => {
       }, (error) => logger.error("[STARTUP] A leckeborító-háttérfolyamat nem indult:", error));
       // Spec 2026-11-10-fejezet-kisfilmek-v2: a fejezetek kisfilmjeinek háttérgyártása — csak LESSON_CLIPS_AUTO=on és OpenRouter-kulcs
       // mellett (napi plafon: LESSON_CLIP_DAILY_LIMIT, tárkeret: LESSON_CLIP_MEDIA_MAX_MB). Vészfék: LESSON_CLIPS=0.
-      if (process.env.NODE_ENV === "production" && !isE2eMode()) void Promise.all([import("./lesson-clips"), import("./lesson-clips-db"), import("./lesson-clips-providers")]).then(([{ startLessonClipWorker }, { dbClipStore }, { clipKeys, clipProviders, sweepStaleClipDirs, CLIP_VIDEO_MODEL_DEFAULT }]) => {
+      if (process.env.NODE_ENV === "production" && !isE2eMode()) void Promise.all([import("./lesson-clips"), import("./lesson-clips-db"), import("./lesson-clips-providers"), import("./lesson-clips-tts")]).then(([{ startLessonClipWorker }, { dbClipStore }, { clipKeys, clipProviders, sweepStaleClipDirs, CLIP_VIDEO_MODEL_DEFAULT }, { clipTtsOrder }]) => {
         const keys = clipKeys();
         if (!keys) return;
         // 2. vak kör L3: a félbemaradt munkamappák söprése csak gyártó módban, minden kör előtt (kikapcsolva nincs fájlrendszer-munka).
@@ -562,7 +562,7 @@ app.use((req, res, next) => {
           const swept = sweepStaleClipDirs();
           if (swept) log(`[lesson-clips] ${swept} félbemaradt munkamappa törölve`);
         } }));
-        if (mode === "auto") log(`[lesson-clips] a kisfilm-háttérgyártás elindult (hang: ${keys.elevenLabs ? "ElevenLabs" : "tartalék"}, kép: ${keys.openAi ? "OpenAI" : "OpenRouter"})`);
+        if (mode === "auto") log(`[lesson-clips] a kisfilm-háttérgyártás elindult (hang: ${clipTtsOrder(keys.tts?.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs }).join(" → ") || "tartalék"}, kép: ${keys.openAi ? "OpenAI" : "OpenRouter"})`);
       }, (error) => logger.error("[STARTUP] A kisfilm-háttérfolyamat nem indult:", error));
 
       // #168 — az előző folyamat halálakor árván maradt one-step futások hibára
