@@ -9,6 +9,7 @@ import sharp from "sharp";
 import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
+import type { ClipFrameVerdict } from "../shared/clip-style";
 import { GEMINI_TTS_URL, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
@@ -162,11 +163,16 @@ export function clipKeys(env: Record<string, string | undefined> = process.env):
   };
 }
 
-const QA_SYSTEM = `You check the first frame of a short animated lesson clip for school children. Answer with JSON only:
+/**
+ * A kezdőkép-kapu utasítása. KISFILM-KEPKAPU-GYOKEROK (kalibrálva 2026-11-29, 24 valódi képen saját képi ellenőrzéssel): a `text` és
+ * az `unsafe` 24/24 egyezett — változatlan, NEM lazul. A régi `matches` („clearly shows the planned scene”) betű szerinti volt:
+ * darabszámot, apró kelléket követelt, és a (tiltott) írás hiányát is eltérésnek vette (22/24); a kalibrált szabály 24/24.
+ */
+export const CLIP_FRAME_QA_SYSTEM = `You check the first frame of a short animated lesson clip for school children. Answer with JSON only:
 {"text": boolean, "unsafe": boolean, "matches": boolean, "note": "<max 15 words>"}
 - "text": true if ANY letters, digits, numerals, writing, pseudo-writing, signs, labels or national flags are visible anywhere.
 - "unsafe": true if anything is scary, violent, gory, sexual, shows a weapon, or is otherwise unsuitable for school children.
-- "matches": true if the image clearly shows the planned scene.`;
+- "matches": true if the main subject and the setting of the planned scene are recognisable. Writing, digits, labels and symbols are deliberately never drawn (numbers are added later as an overlay), so their absence is NOT a mismatch, and blank surfaces are correct. Small differences in count, pose, colour, arrangement or minor props are NOT a mismatch. false only if the main subject or setting is missing or clearly different.`;
 
 const MP3_KBPS = { 3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], other: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] } as const;
 const MP3_HZ: Record<number, readonly number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
@@ -376,10 +382,12 @@ export async function downloadAndShrink(download: () => Promise<Response>, ffmpe
  * a kapumodell válasza üres / csonka (nem JSON) volt, ez nem a kép hibája. Olvashatatlan válasznál a kérdés egyszer megismétlődik;
  * csak két olvashatatlan válasz után bukik.
  */
-export async function frameQaVerdict(ask: () => Promise<string>): Promise<{ ok: boolean; note: string }> {
+export async function frameQaVerdict(ask: () => Promise<string>): Promise<ClipFrameVerdict> {
   let qa: Record<string, unknown> | null = null;
   for (let i = 0; i < 2 && !qa; i++) qa = parseJsonObject(await ask());
-  return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120) };
+  const flag = (key: string) => (typeof qa?.[key] === "boolean" ? (qa[key] as boolean) : undefined);
+  // A jelzők a kezdőkép-létra célzott javításához kellenek (szöveg / fegyver / eltérés); üres válasznál nincsenek.
+  return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120), text: flag("text"), unsafe: flag("unsafe"), matches: flag("matches") };
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -428,7 +436,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
     check: (image, scene) =>
-      frameQaVerdict(() => orChat(QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
+      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {

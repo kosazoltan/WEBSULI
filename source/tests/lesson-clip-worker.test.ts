@@ -117,7 +117,7 @@ test("egy fejezet kisfilmje: jelenetenként kezdőkép, a korosztály hangja, a 
   assert.deepEqual(clip.scenes.map((s) => s.shot), Array.from({ length: n }, (_, i) => i));
   assert.ok(clip.scenes.every((s) => s.audio && s.video && s.ms === 6400 && s.camera === "still"));
   assert.equal(clip.scenes[0].overlay?.kind, "title");
-  assert.deepEqual(stats, { images: n, imageRetries: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
+  assert.deepEqual(stats, { images: n, imageRetries: 0, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, speeches: n, bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
   assert.deepEqual([...media.values()].map((m) => m.mime).sort(), [...Array(n).fill("audio/mpeg"), ...Array(n).fill("image/webp"), ...Array(n).fill("video/mp4")]);
   // A képbrief viszi a sáv stílusát és a tiltásokat; a hang a sáv hangja; a mozgókép 6,4 mp-es hanghoz 7 mp.
   assert.ok(deps.calls.image.every((p) => p.includes(STYLE.imageStyle) && /no text, letters, digits/i.test(p)));
@@ -140,7 +140,7 @@ test("hibás forgatókönyv: egy javító hívás a hibalistával; ha az is buki
   assert.equal(stubborn.calls.image.length, 0, "bukott forgatókönyvre nem készül kép");
 });
 
-test("a kezdőkép minőségkapuja: egy újrapróba; kétszeres bukásnál a kisfilm sikertelen", async () => {
+test("a kezdőkép minőségkapuja: egy bukás után egy célzott újrapróba; a kimerült létránál (CLIP_IMAGE_ATTEMPTS) a kisfilm sikertelen", async () => {
   const n = STYLE.narration.scenes[0];
   const retry = fakeDeps({ verdicts: [false, ...Array(2 * n).fill(true)] });
   const ok = await makeChapterClip(input(), BAND, retry, memoryStore([]).store.putMedia);
@@ -382,14 +382,15 @@ test("képhiba után a testvérjelenetek leállnak és lezárulnak, mielőtt a k
   let release!: () => void;
   const slow = new Promise<void>((resolve) => { release = resolve; });
   let imageCalls = 0;
+  // KISFILM-KEPKAPU-GYOKEROK: a képhívás hibája már csak egy létrafok; a jelenetet végleg buktató hiba itt a tárolási lépés.
   const deps = fakeDeps({
     image: async (prompt) => {
       const i = imageCalls++;
       deps.calls.image.push(prompt);
-      if (i === 0) throw new Error("kép: HTTP 502");
       if (i === 1) await slow;
       return { bytes: Buffer.from(`kép-${i}`), mime: "image/jpeg" };
     },
+    still: async (image) => { if (image.bytes.toString() === "kép-0") throw new Error("kép: HTTP 502"); return Buffer.concat([Buffer.from("webp:"), image.bytes]); },
   });
   const round = runClipRound(store, deps, "auto", OPTS);
   await new Promise((r) => setTimeout(r, 30));
@@ -590,7 +591,8 @@ test("testvérjelenet hibája után a futó jelenet hangkapuja és újabb hangk�
   const speechGate = new Promise<void>((resolve) => { releaseSpeech = resolve; });
   let imageCalls = 0, hearCalls = 0;
   const deps = fakeDeps({
-    image: async () => { const i = imageCalls++; if (i === 0) { await imageGate; throw new Error("kép: HTTP 502"); } return { bytes: Buffer.from(`kép-${i}`), mime: "image/jpeg" }; },
+    image: async () => { const i = imageCalls++; if (i === 0) await imageGate; return { bytes: Buffer.from(`kép-${i}`), mime: "image/jpeg" }; },
+    still: async (image) => { if (image.bytes.toString() === "kép-0") throw new Error("kép: HTTP 502"); return Buffer.concat([Buffer.from("webp:"), image.bytes]); },
     speech: async (text, voice) => { deps.calls.speech.push({ text, voice: voice.name }); await speechGate; return Buffer.from(`hang-${deps.calls.speech.length}`); },
     hear: async () => { hearCalls++; return SAY; },
   });
@@ -733,6 +735,7 @@ test("naplóbiztos hibaleírás: URL-ből csak a host marad, hitelesítő címk�
 
 test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési cím nem kerül a hibába / naplóba (#529 vak kör 1 L1)", async () => {
   const realFetch = globalThis.fetch;
+  /* eslint-disable no-console -- a teszt a naplót fogja el és állítja vissza */
   const realWarn = console.warn;
   const warned: string[] = [];
   console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(" ")); };
@@ -772,6 +775,7 @@ test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési c�
     globalThis.fetch = realFetch;
     console.warn = realWarn;
   }
+  /* eslint-enable no-console */
 });
 
 test("mozgókép-modell és -felbontás: alapérték, érvényes felülírás, érvénytelen / üres érték → alapérték", () => {

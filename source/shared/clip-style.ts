@@ -32,7 +32,7 @@ export type ClipBandStyle = {
 };
 
 /** Minden sávban érvényes képi tiltások (a leckeborító szabályaival egyezően). */
-export const CLIP_IMAGE_COMMON = "Wide 16:9 scene with calm empty space in the lower third for an overlay. Absolutely no text, letters, digits, numerals, symbols, equations, labels, signs, logos, watermarks or UI elements anywhere in the image. No brands or copyrighted characters. Gender-neutral and inclusive, no stereotypes. Safe for school children: nothing scary, violent or sad. Original artwork.";
+export const CLIP_IMAGE_COMMON = "Wide 16:9 scene with calm empty space in the lower third for an overlay. Absolutely no text, letters, digits, numerals, symbols, equations, labels, signs, logos, watermarks or UI elements anywhere in the image. No brands or copyrighted characters. Gender-neutral and inclusive, no stereotypes. Safe for school children: nothing scary, violent or sad, and no weapons anywhere (no spears, swords, bows, guns, not even on racks or walls). No flags, emblems or crests. Original artwork.";
 
 /**
  * A hangmodell hangonként más (mérve 2026-11-10, független beszédfelismerővel, 12–12 felolvasáson): Csaba a flash modellel 12/12
@@ -133,11 +133,38 @@ export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, ca
  */
 // 3 (2026-11-29, KISFILM-MATEK-KEP): írásfelület-tilalom — a 2-es verzióval elbukott (kimerült) fejezetek új esélyt kapnak;
 // a kész (ready) kisfilmek NEM gyártódnak újra.
-export const CLIP_PROMPT_VERSION = 3;
+// 4 (2026-11-29, KISFILM-KEPKAPU-GYOKEROK): kezdőkép-létra (célzott javítás → átírás → tartalék), fegyvertilalom, kalibrált képkapu.
+export const CLIP_PROMPT_VERSION = 4;
 
-/** A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a figura + a sáv stílusa és szabálya + a közös tiltások. */
-export function clipImagePrompt(brief: string, band: DesignThemeId): string {
+/**
+ * A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a képkapu bukására célzott javítás + a figura + a sáv stílusa
+ * és szabálya + a közös tiltások. Az üres-felület kiegészítés csak a helyzet szövegétől függ (a javítás szövegétől nem).
+ */
+export function clipImagePrompt(brief: string, band: DesignThemeId, fix = ""): string {
   const style = CLIP_BAND_STYLE[band];
   const blank = CLIP_WRITING_OBJECT.test(brief) ? CLIP_BLANK_SURFACES : "";
-  return [brief.trim(), style.cast, style.imageStyle, style.imageRule, blank, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
+  return [brief.trim(), fix.trim(), style.cast, style.imageStyle, style.imageRule, blank, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
 }
+
+/** A képkapu ítélete: `ok` és a megjegyzés; a jelzők (ha a kapu megadta) a célzott javításhoz. */
+export type ClipFrameVerdict = { ok: boolean; note: string; text?: boolean; unsafe?: boolean; matches?: boolean };
+
+/**
+ * KISFILM-KEPKAPU-GYOKEROK (mérve 2026-11-29, 100 bukás): az újrapróba korábban UGYANAZT az utasítást küldte, ezért ugyanúgy bukott.
+ * A következő kép a bukás okára célzott kiegészítést kap: szövegnél minden írható / jelet hordozó tárgy elmarad, fegyvernél
+ * semmilyen fegyver, eltérésnél a fő tárgy nagy és egyértelmű. Ismeretlen ok (képhiba, üres kapuválasz): mindhárom, röviden.
+ */
+export function clipImageFix(verdict: ClipFrameVerdict): string {
+  const known = verdict.text !== undefined || verdict.unsafe !== undefined || verdict.matches !== undefined;
+  const parts: string[] = [];
+  if (verdict.text || !known) parts.push("The previous picture failed because writing or symbols appeared: leave out every object that could carry writing (paper, books, boards, cards, signs, screens, packaging, flags, labels) — every surface is plain and unmarked.");
+  if (verdict.unsafe || !known) parts.push("No weapons at all (no spears, swords, bows, shields), nothing threatening: people hold everyday objects in a calm, friendly moment.");
+  if (verdict.matches === false) parts.push("Make the main subject of the situation large, centred and unmistakable, with a simple uncluttered background.");
+  return parts.join(" ");
+}
+
+/**
+ * A létra utolsó foka: írható felület, jel és fegyver nélküli, nyugodt szabadtéri kompozíció (a sáv figurája / szereplői a
+ * `clipImagePrompt`-tal kerülnek bele). Itt csak a szöveg és a biztonság számít — a kisfilm ábrája és hangja viszi a tartalmat.
+ */
+export const CLIP_FALLBACK_SCENE = "A calm, sunny outdoor moment on a grassy meadow with a few trees, smooth round pebbles and wild flowers under a clear blue sky.";
