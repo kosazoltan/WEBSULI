@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fixture from "./fixtures/irodalom-idezet-csaladi-kor.json";
 import {
   applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MAX_CHARS, corpusTextsFor, corpusWorks, isLiteratureLesson, lessonStrings, normalizeQuoteText,
-  parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote, quoteRepairRequest, quoteRepairTargets, verseStructure,
+  distinctAuthenticTexts, introducedAsNotTheWork, parseQuoteRepair, QUOTE_MAX_CHARS, quoteGate, quoteGateMode, quoteGateNote, quoteRepairRequest, quoteRepairTargets, verseStructure,
 } from "../server/studio/gates/quote-gate";
 import { parseOneStepRequest } from "../server/studio/one-step";
 
@@ -157,4 +157,33 @@ test("Studio kérés: az opcionális hiteles műszöveg (authenticText) elfogadv
   assert.equal(ok.ok, true);
   if (ok.ok) assert.equal(ok.data.authenticText, "Este van, este van");
   assert.equal(parseOneStepRequest({ files, authenticText: "x".repeat(AUTHENTIC_TEXT_MAX_CHARS + 1) }).ok, false);
+});
+
+test("review #710: „A költő ezt írja:” bevezetésű kitalált idézet bukik; a tanulói mondat továbbra sem műidézet", () => {
+  const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A költő ezt írja: „S az asszonyok rokkolni, fonni / Házunk előtt ülének össze”." }] }] };
+  const v = quoteGate({ lesson, authentic: csaladiKor() });
+  assert.equal(v.ok, false);
+  assert.equal(v.badQuotes.length, 1);
+  assert.equal(introducedAsNotTheWork("Egy tanuló ezt írja: "), true);
+  assert.equal(introducedAsNotTheWork("A költő ezt írja: "), false);
+  assert.equal(introducedAsNotTheWork("Egy tanuló a vers sorát idézi: "), false, "a tanuló a VERSET idézi");
+  assert.equal(introducedAsNotTheWork("Ezt mondja: "), false, "a puszta „ezt mondja” nem más beszélő");
+});
+
+test("review #710: a csatolt és a korpuszbeli példány egy műnek számít — a szerkezet így is mérődik", () => {
+  const [ck] = csaladiKor();
+  const attached = { title: "Családi kör (csatolt)", text: ck.text, origin: "admin" as const };
+  assert.equal(distinctAuthenticTexts([attached, ck]).length, 1);
+  assert.equal(distinctAuthenticTexts([attached, ck])[0], attached, "a csatolt szöveg marad");
+  assert.equal(distinctAuthenticTexts([ck, { title: "Más vers", text: "Egészen más sorok\nitt állnak most\n\nés még egy versszak\nzárja" }]).length, 2);
+  const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
+  assert.deepEqual(quoteGate({ lesson, authentic: [attached, ck] }).structural.map((s) => s.claim), ["7 versszakból"]);
+});
+
+test("review #710: a 400 karakternél hosszabb (versszaknyi) kitalált idézet is mérődik", () => {
+  const long = Array.from({ length: 12 }, (_, i) => `S az asszonyok rokkolni fonni ülnek ${i}. este a tornácon`).join(" / ");
+  assert.ok(long.length > 400 && long.length < QUOTE_MAX_CHARS);
+  const v = quoteGate({ lesson: { sections: [{ blocks: [{ kind: "explain", text: `A vers 2. versszaka: „${long}”` }] }] }, authentic: csaladiKor() });
+  assert.equal(v.ok, false);
+  assert.equal(v.badQuotes.length, 1);
 });

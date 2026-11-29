@@ -59,7 +59,7 @@ import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
-import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
+import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
@@ -1454,7 +1454,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     try {
       const titles = [publishable.title, map!.meta.title];
       const attached = attachedAuthenticText(output.authenticText, map!.meta.title);
-      const authentic = [...(attached ? [attached] : []), ...corpusTextsFor(titles)];
+      // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
+      const authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor(titles)]);
       if (!attached && !isLiteratureLesson({ subject: map!.meta.subject || publishable.subject, titles })) return null;
       if (!authentic.length) {
         telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [AUTHENTIC_TEXT_MISSING_NOTE], metrics: { noAuthentic: 1 } });
