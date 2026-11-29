@@ -295,3 +295,41 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 844, height: 390 }
     });
   }
 }
+
+// ── Feltűnőbb kisfilm-megjelenítés (docs/specs/2026-11-29-kisfilm-feltunobb.md) ──
+
+test("kész kisfilmnél fejezet-banner jelenik meg a fejezetcím után", async ({ page }) => {
+  await serveV2(page, "adventure");
+  await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
+  const banner = page.getByTestId("clip-banner-0");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("Nézd meg a fejezet kisfilmjét");
+  // Az előnézetben kép van
+  await expect(banner.locator("img")).toBeVisible();
+});
+
+test("a fejezet-banner kattintásra megnyitja a lejátszót", async ({ page }) => {
+  await serveV2(page, "adventure");
+  await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
+  await page.getByTestId("clip-banner-0").click();
+  await expect(player(page)).toBeVisible();
+});
+
+test("kisfilm nélkül nincs fejezet-banner és nincs hős-gomb", async ({ page }) => {
+  await page.goto("/__lesson-runtime-probe?fusion=1");
+  await expect(page.getByTestId("lesson-runtime")).toBeVisible();
+  await expect(page.getByTestId("clip-banner-0")).toHaveCount(0);
+  await expect(page.getByTestId("clip-hero-play")).toHaveCount(0);
+});
+
+test("hős-gomb a lecke fejlécében, kész kisfilm száma és kattintás", async ({ page }) => {
+  const two = { clips: [{ sectionIndex: 1, clip: { ...v2Clip("adventure"), title: "Második" } }, { sectionIndex: 0, clip: v2Clip("adventure") }], pending: false };
+  await serveV2(page, "adventure");
+  await page.route("**/tmp/lesson-clips2.json", (route) => route.fulfill({ json: two }));
+  await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
+  const heroBtn = page.getByTestId("clip-hero-play");
+  await expect(heroBtn).toBeVisible();
+  await expect(heroBtn).toContainText("Kisfilmek megnézése (2)");
+  await heroBtn.click();
+  await expect(player(page)).toBeVisible();
+});
