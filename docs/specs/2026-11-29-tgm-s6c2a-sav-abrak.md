@@ -31,8 +31,8 @@ Szülőterv: `docs/specs/2026-11-20-tgm-valtozatossag-abrak.md` 14. szakasz („
    szerepcímkével; azonos szerep = azonos tónus). Szín KIZÁRÓLAG CSS-osztályból (`.vv-*`, `lesson-design.css`), a sáv tokenjeiből
    (`--ws-accent`, `--ws-accent-2`, `--ws-accent-3`, `--ws-mark-*`, `--lesson-*`).
 2. Tiszta elrendezés-logika `shared/variety-visual-layout.ts`-ben (node-teszttel mérhető):
-   - L3 `fractionLayout(numerator, denominator)`: valódi egészrész és maradék (17/4 → 4 egész + 1/4); legfeljebb 3 teljes sáv,
-     a többi egész szövegesen („+ 1 egész”); a kör a maradékot mutatja.
+   - L3 `fractionLayout(numerator, denominator)`: valódi egészrész és maradék (17/4 → 4 egész + 1/4); legfeljebb 5 teljes sáv,
+     a többi egész szövegesen („… és még 2 egész”, a teljes sávok után); a kör a maradékot mutatja.
    - L4 `spreadMapSpots(spots)`: a jelölők a doboz arányában mérve legalább `MAP_MIN_GAP` távolságra kerülnek (determinisztikus
      széttolás, a dobozon belül), legfeljebb 8 pont.
    - L2 `wordBuilderView(params)`: összeolvasott szót a program NEM képez (a magyar illeszkedés — „kéz + -vel = kézzel” — miatt hamis
@@ -52,6 +52,6 @@ Szülőterv: `docs/specs/2026-11-20-tgm-valtozatossag-abrak.md` 14. szakasz („
 - **V21b** — THE `?kinds=1|max` mérőleckén a négy nézetben SHALL NOT oldalszintű vízszintes görgetés, blokkból kilógó ábra, levágott
   szöveg vagy egymást fedő térképjelölő lenni.
 - **L2** — WHEN nincs `result`, THE szóépítő SHALL NOT összeolvasott szót mutatni; WHEN van, SHALL azt mutatni.
-- **L3** — WHEN a tört áltört (pl. 17/4), THE ábra SHALL a valódi egészrészt (4) és a maradékot (1/4) mutatni.
+- **L3** — WHEN a tört áltört (pl. 17/4), THE ábra SHALL a valódi egészrészt (4) és a maradékot (1/4) mutatni; 5 egész fölött a többit szövegesen.
 - **L4** — THE széttolt jelölők páronkénti távolsága SHALL ≥ `MAP_MIN_GAP` lenni (8 azonos koordinátájú pontnál is).
 - **Tűrés** — WHEN a paraméter hibás (szám helyett szöveg, hiányzó tömb), THE megjelenítő SHALL NOT kivételt dobni.
