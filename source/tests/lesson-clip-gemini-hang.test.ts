@@ -168,3 +168,19 @@ test("review #691: pcmToMp3 a megszakítás jelére SIGKILL-lel leállítja az f
   await assert.rejects(pending, /mp3-átalakítás/);
   assert.deepEqual(killed, ["SIGKILL"]);
 });
+
+test("hang nélküli Gemini-válasz (finishReason OTHER) újrapróba: a második hangos válasz Gemini-hang, OpenAI nem hívódik; háromszor üres → nova", async () => {
+  const empty = () => new Response(JSON.stringify({ candidates: [{ finishReason: "OTHER", content: { parts: [] } }] }), { status: 200 });
+  let n = 0;
+  await withFetch((call) => call.url.includes("generativelanguage") ? (++n === 1 ? empty() : geminiOk()) : new Response(mp3("NOVA"), { status: 200 }), async (calls) => {
+    const deps = clipProviders(keys(), {}, { toMp3: async () => mp3("GEMINI"), retryWaitMs: 0 });
+    assert.equal(tagOf(await deps.speech!("Szia!", VOICE)), "GEMINI");
+    assert.equal(calls.filter((c) => c.url.includes("generativelanguage")).length, 2);
+    assert.equal(calls.filter((c) => c.url.includes("api.openai.com")).length, 0);
+  });
+  await withFetch((call) => call.url.includes("generativelanguage") ? empty() : new Response(mp3("NOVA"), { status: 200 }), async (calls) => {
+    const deps = clipProviders(keys(), {}, { toMp3: async () => mp3("GEMINI"), retryWaitMs: 0 });
+    assert.equal(tagOf(await deps.speech!("Szia!", VOICE)), "NOVA");
+    assert.equal(calls.filter((c) => c.url.includes("generativelanguage")).length, 3);
+  });
+});
