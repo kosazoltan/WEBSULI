@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fixture from "./fixtures/irodalom-idezet-csaladi-kor.json";
 import {
   applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MAX_CHARS, corpusTextsFor, corpusWorks, isLiteratureLesson, lessonStrings, normalizeQuoteText,
-  parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote, quoteRepairRequest, verseStructure,
+  parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote, quoteRepairRequest, quoteRepairTargets, verseStructure,
 } from "../server/studio/gates/quote-gate";
 import { parseOneStepRequest } from "../server/studio/one-step";
 
@@ -140,6 +140,11 @@ test("javító folt: csak a megjelenő mezők cserélődnek, a gépi mezők éri
   assert.equal(out.id, "rokkolni, fonni");
   assert.equal(out.sections[0].blocks[0].text, "„S az asszonyok Feketén bólingat az eperfa lombja”");
   const v = quoteGate({ lesson: bad, authentic: csaladiKor() });
+  // Célzott folt: csak a kifogásolt idézetet / állítást érintő csere marad (rövid, általános szövegrész nem írható át).
+  const targets = quoteRepairTargets(v);
+  assert.ok(targets.includes("7 versszakból"));
+  assert.equal(parseQuoteRepair({ replacements: [{ from: "a", to: "b" }, { from: "Arany János", to: "X" }] }, targets), null);
+  assert.equal(parseQuoteRepair({ replacements: [{ from: "7 versszakból", to: "14 versszakból" }] }, targets)?.replacements.length, 1);
   const request = quoteRepairRequest(v, csaladiKor());
   assert.match(request, /^A PROGRAM ELLENŐRZÉSE \(irodalmi idézet-kapu\)/u);
   assert.match(request, /"replacements"/u);

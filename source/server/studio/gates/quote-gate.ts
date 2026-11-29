@@ -226,12 +226,22 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
 /** Célzott javító forduló foltja: pontos szövegcserék a lecke megjelenő mezőiben (`from` szó szerint előfordul). */
 export type QuoteRepairPatch = { replacements: Array<{ from: string; to: string }> };
 
-export function parseQuoteRepair(json: unknown): QuoteRepairPatch | null {
+/**
+ * A folt értelmezése. `allowed`: a kifogásolt idézetek / szerkezeti állítások — megadásakor csak az a csere marad, amelynek `from`-ja
+ * ezek egyikét tartalmazza vagy azon belül van (legalább 8 karakter), így a folt nem írhat át tetszőleges rövid szövegrészt a leckében.
+ */
+export function parseQuoteRepair(json: unknown, allowed?: ReadonlyArray<string>): QuoteRepairPatch | null {
   const list = (json as { replacements?: unknown } | null)?.replacements;
   if (!Array.isArray(list)) return null;
+  const targeted = (from: string) => !allowed || (from.trim().length >= 8 && allowed.some((a) => a.includes(from) || from.includes(a)));
   const replacements = list.filter((r): r is { from: string; to: string } => !!r && typeof (r as { from?: unknown }).from === "string" && typeof (r as { to?: unknown }).to === "string"
-    && !!(r as { from: string }).from.trim()).slice(0, 80);
+    && !!(r as { from: string }).from.trim() && targeted((r as { from: string }).from)).slice(0, 80);
   return replacements.length ? { replacements } : null;
+}
+
+/** A javító forduló által cserélhető szövegrészek: a hibás idézetek és a hibás szerkezeti állítások. */
+export function quoteRepairTargets(verdict: QuoteVerdict): string[] {
+  return [...new Set([...verdict.badQuotes.map((b) => b.quote), ...verdict.structural.map((s) => s.claim)])];
 }
 
 /** A folt alkalmazása a lecke megjelenő szövegeire (a gépi mezők érintetlenek); a cserék száma is visszajön. */

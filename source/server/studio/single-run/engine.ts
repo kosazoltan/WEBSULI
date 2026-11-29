@@ -60,7 +60,7 @@ import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
-  quoteRepairRequest, type QuoteGateMode } from "../gates/quote-gate";
+  quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
 import { avoidSeriesRepeat, bossProblems, cardFormById, cardFormForLength, cardFormProblems, recapFlashcardProblems, wordGameById, wordGameProblems, exampleThemeById, placeVarietyCards, pickVarietyAxes, recapFormById, shapeSignature, type LengthBand, type SeriesPrevious } from "../../../shared/lesson-variety-axes";
@@ -1469,7 +1469,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
         try {
           const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true });
-          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json);
+          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
           const patched = patch ? applyQuoteRepair(publishable, patch) : null;
           const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;
           if (parsed?.success && !finalProblems(parsed.data).problems.length) publishable = parsed.data;
