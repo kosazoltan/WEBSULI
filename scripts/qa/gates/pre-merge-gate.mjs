@@ -131,8 +131,8 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
     : 'nem indít telepítést (nincs source/ változás)');
 
   if (rt.error) add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `a végpont nem olvasható (${rt.error}) — hálózati hiba = bukás`);
-  else if (String(rt.json?.mode ?? '').toLowerCase() === 'off') add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, 'MP_MODE=off');
-  else if (Number(rt.json?.activeMatches) === 0) add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `mode=${rt.json?.mode}, activeMatches=0`);
+  else if (String(rt.json?.mode ?? '').toLowerCase() === 'off') add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `MP_MODE=off${rt.via ? ` (tartalék hoszt: ${rt.via})` : ''}`);
+  else if (Number(rt.json?.activeMatches) === 0) add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `mode=${rt.json?.mode}, activeMatches=0${rt.via ? ` (tartalék hoszt: ${rt.via}; ${rt.note})` : ''}`);
   else add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `mode=${rt.json?.mode}, activeMatches=${rt.json?.activeMatches} — várd meg a meccsek végét`);
 
   return out;
@@ -290,17 +290,32 @@ export function ghJson(exec, root, args) {
   return JSON.parse(r.stdout || 'null');
 }
 
-async function fetchRt(url) {
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 20_000);
-    const res = await fetch(url, { signal: ctl.signal, headers: { accept: 'application/json' } });
-    clearTimeout(t);
-    if (!res.ok) return { error: `HTTP ${res.status}` };
-    return { json: await res.json() };
-  } catch (e) {
-    return { error: String(e?.message ?? e).split('\n')[0] };
+/**
+ * Az élő `/api/rt/status` lekérése hoszt-tartalékkal (docs/specs/2026-11-29-lanc-gyokerok.md 2. pont). Mérve: a websuli.vip
+ * (Vercel-élcím) erről a gépről időszakosan elérhetetlen (`fetch failed` / UND_ERR_CONNECT_TIMEOUT), az eredet (a vercel.json
+ * az `/api/*`-ot ide írja át) igen. Tartalék CSAK hálózati hibánál (kivétel); HTTP-hibánál nincs hosztváltás. A válaszadó hoszt
+ * (`via`) és a korábbi hosztok hibája (`note`) a kapu jegyzetébe kerül.
+ */
+export async function fetchRtWithFallback(urls, fetchImpl = fetch) {
+  const errors = [];
+  for (const [i, url] of urls.filter(Boolean).entries()) {
+    const host = (() => { try { return new URL(url).host; } catch { return String(url); } })();
+    let res;
+    try {
+      res = await fetchImpl(url, { signal: AbortSignal.timeout(20_000), headers: { accept: 'application/json' } });
+    } catch (e) {
+      errors.push(`${host}: ${String(e?.message ?? e).split('\n')[0]}`);
+      continue;
+    }
+    if (!res.ok) return { error: `HTTP ${res.status}`, ...(errors.length ? { note: errors.join('; ') } : {}) };
+    try {
+      const json = await res.json();
+      return { json, ...(i > 0 ? { via: host, note: errors.join('; ') } : {}) };
+    } catch (e) {
+      return { error: `érvénytelen JSON (${host})` };
+    }
   }
+  return { error: errors.join('; ') || 'nincs rt/status cím' };
 }
 
 const sleepSync = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
@@ -440,7 +455,7 @@ async function main() {
     const head = pr.headRefOid;
     const g = exec('bash', [join(root, 'scripts', 'qa', 'active-runs-guard.sh')], { cwd: root, timeoutMs: 90_000 });
     const summary = redact(`${g.stdout}\n${g.stderr}`).split('\n').filter((l) => /^(GUARD|AKTIV)/.test(l)).join(' ').trim();
-    const rt = await fetchRt(process.env.WEBSULI_RT_STATUS_URL || cfg.rtStatusUrl);
+    const rt = await fetchRtWithFallback(process.env.WEBSULI_RT_STATUS_URL ? [process.env.WEBSULI_RT_STATUS_URL] : [cfg.rtStatusUrl, ...(cfg.rtStatusFallbackUrls ?? [])]);
     for (const r of mergeSteps({
       data: d, evidence: readEvidence(ctx.evDir, `review-${head}`) ?? transferReviewEvidence({ evDir: ctx.evDir, head, base: 'origin/main', exec, cwd: root, accept: (ev) => mergeVerdict({ headRefOid: ev.head }, ev, cfg?.blindReview ?? null) !== null }), external: readEvidence(ctx.evDir, `external-${head}`),
       guard: { code: g.code, summary }, rt, cfg,
