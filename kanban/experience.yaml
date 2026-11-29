@@ -93,3 +93,9 @@ cards:
     observed: "Gemini TTS egyes mondatokra determinisztikusan üres választ ad; a gyártott kisfilmben Aoede és nova keveredhet"
     fix: "#695: 3 próba; egyszeri pótlásnál vegyes kisfilm egészben nova"
     rule: "új szolgáltatónál előbb éles kulccsal mérj üres/hibás válasz-arányt mondatonként, a tartalék-arányt a PR-ban add meg"
+  - id: 16
+    status: observed
+    date: "2026-11-29"
+    observed: "irodalmi audit: 5/11 publikált irodalmi lecke kitalált tartalmú, a hiba a feltöltött forrásból öröklődik; egy második régi Családi kör példány (f2266bb7) is publikus"
+    fix: "IRODALOM-JAV-* feladatok (5), esemény a IRODALOM-IDEZET-KAPU-n, jelentés D:/tmp/irodalom-audit/JELENTES.md"
+    rule: "irodalmi idézet-kapu a hiteles szöveghez mérjen; azonos című lecke-duplikátumokat (más html_file) javításkor is keresd"
