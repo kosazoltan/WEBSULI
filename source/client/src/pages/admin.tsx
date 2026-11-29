@@ -65,7 +65,7 @@ import { format } from "date-fns";
 import { hu } from "date-fns/locale";
 import { Link } from "wouter";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { TabsContent } from "@/components/ui/tabs";
 import { WorkflowHistory } from "@/components/studio/WorkflowMonitor";
 import ExtraEmailsManager from "@/components/ExtraEmailsManager";
 import EmailDiagnosticsPanel from "@/components/EmailDiagnosticsPanel";
@@ -80,9 +80,8 @@ import TagManager from "@/components/TagManager";
 import FileEditDialog from "@/components/FileEditDialog";
 import type { HtmlFileApi } from "@/components/AdminFileDashboard";
 import EmailSendDialog from "@/components/EmailSendDialog";
-import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { resolveAdminTab } from "@/lib/admin-tabs";
-import { ADMIN_TABS_LAYOUT, AdminTabBar, useAdminTabsOrientation } from "@/components/AdminTabBar";
+import { AdminNavAction, AdminShell } from "@/components/admin/AdminShell";
 import { TrackAssignmentsCard } from "@/components/TrackAssignmentsCard";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { AuthStatus } from "@/components/AuthStatus";
@@ -387,7 +386,6 @@ export default function Admin() {
   
   // URL query paraméter kezelés: /admin?tab=emails
   const [activeTab, setActiveTab] = useState(() => resolveAdminTab(new URLSearchParams(window.location.search).get("tab")));
-  const tabsOrientation = useAdminTabsOrientation();
   // A ?tab=knowledge-maps hívás a haladó blokkot NYITVA nyissa meg.
   const [studioAdvancedInitial] = useState(
     () => new URLSearchParams(window.location.search).get("tab") === "knowledge-maps",
@@ -680,89 +678,59 @@ export default function Admin() {
     </Card>
   );
 
+  const downloadSource = async () => {
+    try {
+      toast({
+        title: "Forráskód letöltése…",
+        description: "A ZIP-fájl generálása folyamatban…",
+      });
+
+      const response = await fetch('/api/admin/download-source', {
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        throw new Error(`Letöltési hiba: ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `anyagok-profiknak-source-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+      toast({
+        title: "Forráskód letöltve",
+        description: "A teljes forráskód sikeresen letöltve.",
+      });
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Letöltési hiba",
+        description: error instanceof Error ? error.message : "Nem sikerült letölteni a forráskódot",
+      });
+    }
+  };
+
   return (
     <>
-      {/* Admin háttér - sötét amber/narancs téma */}
-      <div className="fixed inset-0 bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 dark:from-gray-950 dark:via-amber-950/20 dark:to-gray-950 -z-10" />
-
-      {/* docs/specs/2026-10-19-admin-reszponzivitas.md (1): a 640 px fölötti `sm:py-2` felülírta a `pb-20`-at — széthajtott
-          kijelzőn az alsó menü takarta a legalsó gombokat. A felső és az alsó kitöltés külön, a gesztussávval együtt. */}
-      <div className={`container mx-auto px-2 pt-1.5 sm:px-3 sm:pt-2 max-w-full ${isMobile ? 'pb-[calc(5rem+env(safe-area-inset-bottom))]' : 'pb-1.5 sm:pb-2'} relative z-10`} data-testid="admin-panel">
-        <div className="flex items-center justify-between gap-1.5 mb-2">
-          <div className="flex items-center gap-2">
-            <Link href="/">
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 h-11 min-w-11 lg:h-7 lg:min-w-0 px-2 text-xs border-orange-300 dark:border-orange-800 hover:bg-orange-100 dark:hover:bg-orange-900/30"
-                data-testid="button-back-to-home"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                <span className="hidden sm:inline">Vissza</span>
-              </Button>
-            </Link>
-            <h1 className="text-sm sm:text-base font-bold leading-tight text-orange-900 dark:text-orange-200">Admin</h1>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 h-11 min-w-11 lg:h-7 lg:min-w-0 px-2 text-xs border-orange-300 dark:border-orange-800 hover:bg-orange-100 dark:hover:bg-orange-900/30"
-              data-testid="button-download-source"
-              onClick={async () => {
-                try {
-                  toast({
-                    title: "Forráskód letöltése…",
-                    description: "A ZIP-fájl generálása folyamatban…",
-                  });
-
-                  const response = await fetch('/api/admin/download-source', {
-                    credentials: 'include',
-                  });
-
-                  if (!response.ok) {
-                    throw new Error(`Letöltési hiba: ${response.status}`);
-                  }
-
-                  const blob = await response.blob();
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `anyagok-profiknak-source-${new Date().toISOString().slice(0, 10)}.zip`;
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  window.URL.revokeObjectURL(url);
-
-                  toast({
-                    title: "Forráskód letöltve",
-                    description: "A teljes forráskód sikeresen letöltve.",
-                  });
-                } catch (error) {
-                  toast({
-                    variant: "destructive",
-                    title: "Letöltési hiba",
-                    description: error instanceof Error ? error.message : "Nem sikerült letölteni a forráskódot",
-                  });
-                }
-              }}
-            >
-              <Download className="h-3 w-3" />
-              <span className="hidden sm:inline">Forrás</span>
-            </Button>
-            <Link href="/admin/help">
-              <Button variant="outline" size="sm" className="gap-1 h-11 min-w-11 lg:h-7 lg:min-w-0 px-2 text-xs border-orange-300 dark:border-orange-800 hover:bg-orange-100 dark:hover:bg-orange-900/30" data-testid="button-help">
-                <HelpCircle className="h-3 w-3" />
-              </Button>
-            </Link>
-            <AuthStatus />
-          </div>
-        </div>
-
-        <Tabs value={activeTab} onValueChange={setActiveTab} orientation={tabsOrientation} className={ADMIN_TABS_LAYOUT}>
-          {/* Spec 2026-10-18-admin-korszerusites: csoportos menü egyetlen forrásból (lib/admin-tabs.ts). */}
-          <AdminTabBar hidden={isMobile} />
-
+      {/* docs/specs/2026-11-29-admin-dizajn.md: Websuli admin shell — sticky collapsible sidebar (drawer below 1024 px), minimal
+          header (title + user + logout). The former header actions (home, source, help) live in the sidebar footer. */}
+      <AdminShell
+        value={activeTab}
+        onValueChange={setActiveTab}
+        footer={
+          <>
+            <AdminNavAction icon={ArrowLeft} label="Vissza a főoldalra" href="/" testId="button-back-to-home" />
+            <AdminNavAction icon={Download} label="Forráskód letöltése" onClick={downloadSource} testId="button-download-source" />
+            <AdminNavAction icon={HelpCircle} label="Súgó" href="/admin/help" testId="button-help" />
+          </>
+        }
+      >
           <TabsContent value="files" className="space-y-2">
             {activeTab === "files" && <AdminFilesTab onOpenStudio={() => { setActiveTab("lesson-studio"); window.scrollTo({ top: 0 }); }} />}
           </TabsContent>
@@ -1118,11 +1086,7 @@ export default function Admin() {
           </CardContent>
         </Card>
       </TabsContent>
-    </Tabs>
-    
-    {/* Mobil Bottom Navigation kategóriákkal */}
-    {isMobile && <MobileBottomNav activeTab={activeTab} onTabChange={setActiveTab} />}
-  </div>
+      </AdminShell>
 
   <AlertDialog open={!!deleteUserId} onOpenChange={() => setDeleteUserId(null)}>
         <AlertDialogContent className="max-w-[95%] sm:max-w-md">

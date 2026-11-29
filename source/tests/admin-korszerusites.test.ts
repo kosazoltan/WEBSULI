@@ -110,9 +110,13 @@ test("review #287: a prototípus-kulcsok nem fül-azonosítók", () => {
   for (const p of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assert.equal(resolveAdminTab(p), "files", p);
 });
 
-test("spec 2026-10-19-admin-menu-nevek: a mobil gombok neve a funkciókat mondja, a testid a csoport-id-ből", () => {
-  const nav = readFileSync(new URL("../client/src/components/MobileBottomNav.tsx", import.meta.url), "utf8");
-  assert.match(nav, /SHORT_LABEL: Record<string, string> = \{ materials: "Tananyagok", authoring: "Készítés", communication: "Tanulók", system: "Rendszer" \}/);
-  assert.match(nav, /data-testid=\{`mobile-nav-\$\{category\.value\}`\}/);
-  assert.doesNotMatch(nav, /Üzenetek/);
+// SPEC-VÁLTOZÁS 2026-11-29 (docs/specs/2026-11-29-admin-dizajn.md V4, tulajdonosi döntés): a 4 gombos mobil alsó menü
+// (2026-10-19-admin-menu-nevek) helyett a teljes csoportos oldalmenü a hamburger mögötti fiókban; a csoport- és fül-azonosítók
+// ugyanabból a forrásból (lib/admin-tabs.ts) épülnek, mobilon és asztalon egyetlen elemként.
+test("spec 2026-11-29-admin-dizajn: az oldalmenü és a mobil fiók egy komponens, testid a csoport- és fül-id-ből", () => {
+  const nav = readFileSync(new URL("../client/src/components/admin/AdminShell.tsx", import.meta.url), "utf8");
+  assert.match(nav, /ADMIN_TAB_GROUPS\.map/);
+  assert.match(nav, /data-testid=\{`admin-tab-group-\$\{group\.id\}`\}/);
+  assert.match(nav, /data-testid=\{`tab-\$\{v\}`\}/);
+  assert.doesNotMatch(read("client/src/pages/admin.tsx"), /MobileBottomNav/);
 });

@@ -216,8 +216,12 @@ test.describe("V1–V3 asztal 1366", () => {
     expect(before.x).toBeGreaterThanOrEqual(s.x + s.width - 1);
     await page.mouse.wheel(0, 1500);
     await page.waitForTimeout(200);
-    expect((await side.boundingBox())!.y, "ragadós oldalmenü").toBeGreaterThanOrEqual(-1);
+    const stuck = (await side.boundingBox())!;
+    expect(Math.abs(stuck.y), "ragadós oldalmenü").toBeLessThanOrEqual(1);
+    expect(stuck.height, "a menü a nézet magasságában, saját görgetéssel").toBeLessThanOrEqual(768 + 1);
+    await side.getByTestId("tab-database").scrollIntoViewIfNeeded();
     await expect(side.getByTestId("tab-database")).toBeInViewport();
+    await expect(side.getByTestId("button-help")).toBeInViewport();
 
     const toggle = page.getByTestId("admin-nav-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");

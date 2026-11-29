@@ -21,7 +21,7 @@ export default function ClassroomBadge({ classroom, warnMissing = false, classNa
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] sm:text-xs font-semibold leading-tight ${
         warn
           ? "border-amber-500 bg-amber-100 text-amber-900 dark:border-amber-400 dark:bg-amber-900/40 dark:text-amber-100"
-          : "border-orange-300 bg-orange-50 text-orange-900 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-100"
+          : "border-border bg-secondary text-secondary-foreground"
       } ${className}`}
       title={warn ? "Az évfolyam hiányzik vagy érvénytelen — a szerkesztővel vagy az „Áthelyezés” művelettel pótolható" : undefined}
       data-testid="badge-classroom"
