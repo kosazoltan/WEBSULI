@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { Clapperboard } from "lucide-react";
+import { Clapperboard, Play } from "lucide-react";
 import { clipMediaUrl, type LessonClipsResponse } from "@shared/lesson-clip";
 import type { Section } from "@shared/lesson-schema";
 import { ttsAudioUrl } from "@shared/speech-fallback";
@@ -60,4 +60,31 @@ export function ClipPlayAllButton() {
     </button>}
     {clips.pending && <span className="clip-pending" role="status" data-testid="clip-pending">Készülnek a kisfilmek…</span>}
   </div>;
+}
+
+/** Feltűnő banner a fejezet elején: előnézeti kép + „Nézd meg a fejezet kisfilmjét!" — csak kész kisfilmnél. */
+export function ClipChapterBanner({ sectionIndex }: { sectionIndex: number }) {
+  const clips = useContext(ClipContext);
+  const clip = clips?.clips.get(sectionIndex);
+  if (!clip) return null;
+  const first = clip.shots[0]?.image;
+  return <button type="button" className="clip-chapter-banner" data-testid={`clip-banner-${sectionIndex}`} aria-label={`Kisfilm a fejezethez: ${clip.title}`} onClick={() => clips!.open([sectionIndex])}>
+    {first && <img className="clip-banner-thumb" src={clipMediaUrl(first)} alt="" aria-hidden loading="lazy" decoding="async" />}
+    <span className="clip-banner-text">
+      <strong>🎬 Nézd meg a fejezet kisfilmjét!</strong>
+      <span className="clip-banner-title">{clip.title}</span>
+    </span>
+    <Play size={28} className="clip-banner-play" aria-hidden />
+  </button>;
+}
+
+/** Feltűnő hős-gomb a lecke fejlécében: „Kisfilmek megnézése (N)" — csak ha van kész kisfilm. */
+export function ClipHeroButton() {
+  const clips = useContext(ClipContext);
+  if (!clips?.clips.size) return null;
+  const indexes = [...clips.clips.keys()].sort((a, b) => a - b);
+  return <button type="button" className="clip-hero-btn" data-testid="clip-hero-play" aria-label="Az összes kisfilm lejátszása" onClick={() => clips.open(indexes)}>
+    <Clapperboard size={20} aria-hidden />
+    <span>Kisfilmek megnézése ({indexes.length})</span>
+  </button>;
 }
