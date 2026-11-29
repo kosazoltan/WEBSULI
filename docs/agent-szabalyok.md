@@ -128,3 +128,14 @@ kész-jelzések általában NEM érkeznek meg:
 - Elakadni, megállni, a munkát "várakozásra" hivatkozva felfüggeszteni tilos:
   amíg VAN futtatható következő lépés, azt kell csinálni, és a várakozási
   időt párhuzamos érdemi munkával kitölteni.
+
+## Folytonos működés (tulajdonosi törvény 2026-11-29)
+
+Cél: felejtés, lustaság, hallucináció és lost-in-the-middle nélküli folyamatos fejlesztés. Teljes eljárás: Hermes-skill `folytonos-mukodes`.
+
+- **Utasítás-inbox:** a `folytonossag` Hermes-plugin minden valódi tulajdonosi üzenetet rögzít (`%LOCALAPPDATA%/hermes/projekt-tudas/utasitas-inbox.db`), és minden fordulóba beírja a triázsolatlanokat. A válasz előtt mindet feladathoz kell kötni (`inbox.py triage ID --feladat KÓD`; hiányzó feladat: `feladat.py uj`) vagy indokkal jelölni (`--nem-feladat`).
+- **Egyetlen backlog:** a feladat-DB (`scripts/kovetelmeny/feladat.py`); tulajdonosi utasítás-napló: `memoria.py utasitas`.
+- **Bizonyíték:** `kesz` / `elesitve` csak `--bizonyitek`-kal (PR + merge SHA, teszteredmény, élő lekérdezés vagy Playwright). Élő állapotról csak friss lekérdezés után lehet állítani.
+- **Dizájn-kérés** (kinézet, esztétika) mindig saját feladat vizuális elfogadási feltételekkel és előtte/utána képernyőképpel; funkcionális PR nem zárhatja le (csapda: ADMIN-DIZAJN, 2026-11-29).
+- **Napi őr** (Hermes cron, LLM nélkül, `inbox.py orszem`): triázsolatlan utasítás, feladat nélküli utasítás, >3 napja álló feladat, élőben nem ellenőrzött élesítés, bizonyíték nélküli lezárás.
+- **Session-váltás:** nagy, lezárt szakasz (lint, merge, push, deploy) után `session-valtas.sh` → handoff → új, tiszta kontextusú session.
