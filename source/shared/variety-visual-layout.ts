@@ -36,19 +36,30 @@ export type FractionLayout = {
 };
 
 export function fractionLayout(rawNumerator: unknown, rawDenominator: unknown): FractionLayout {
+  // A megadott érték változatlan (review #701): negatív vagy nem egész szám sem kerekítődik / fordul át; a rajz a nagyságot
+  // mutatja, nem egész értéknél arányos (folytonos) kitöltéssel. Csak a hiányzó / érvénytelen érték kap alapértéket.
   const d = finite(rawDenominator);
-  const denominator = d !== null && Math.round(d) >= 1 ? Math.round(d) : 2;
+  const denominator = d !== null && d > 0 ? d : 2;
   const n = finite(rawNumerator);
-  const numerator = n !== null && n >= 0 ? Math.round(n) : 1;
-  const wholes = Math.floor(numerator / denominator);
-  const remainder = numerator - wholes * denominator;
+  const numerator = n ?? 1;
+  const size = Math.abs(numerator);
+  const wholes = Math.floor(size / denominator + 1e-9);
+  const remainder = Math.max(0, size - wholes * denominator);
+  const exact = Number.isInteger(numerator) && Number.isInteger(denominator);
   const shownWholes = Math.min(wholes, FRACTION_MAX_BARS);
-  const bars = [...Array.from({ length: shownWholes }, () => denominator), ...(remainder > 0 || wholes === 0 ? [remainder] : [])];
+  const hasRest = remainder > 1e-9;
+  const bars = [...Array.from({ length: shownWholes }, () => denominator), ...(hasRest || wholes === 0 ? [remainder] : [])];
   return {
-    numerator, denominator, cells: denominator <= FRACTION_MAX_DENOMINATOR ? denominator : 0, wholes, remainder,
-    improper: numerator >= denominator, bars, hiddenWholes: wholes - shownWholes,
-    pieFilled: remainder > 0 || wholes === 0 ? remainder : denominator,
+    numerator, denominator, cells: exact && denominator <= FRACTION_MAX_DENOMINATOR ? denominator : 0, wholes, remainder,
+    improper: size >= denominator, bars, hiddenWholes: wholes - shownWholes,
+    pieFilled: hasRest || wholes === 0 ? remainder : denominator,
   };
+}
+
+/** Szám magyar írásmóddal (tizedesvessző, valódi mínuszjel) a tört feliratához. */
+export function fractionNumberText(v: number): string {
+  const t = String(Math.round(Math.abs(v) * 1000) / 1000).replace(".", ",");
+  return v < 0 ? `−${t}` : t;
 }
 
 /* ------------------------------------------------------------------ térkép (L4) */

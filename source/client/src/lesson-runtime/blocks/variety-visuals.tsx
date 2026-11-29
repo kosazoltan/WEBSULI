@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties } from "react";
 
-import { fractionLayout, sentencePartsView, spreadMapSpots, wordBuilderView, type VarietyTone } from "@shared/variety-visual-layout";
+import { fractionLayout, fractionNumberText, sentencePartsView, spreadMapSpots, wordBuilderView, type VarietyTone } from "@shared/variety-visual-layout";
 
 /**
  * TGM S6c-2a (docs/specs/2026-11-29-tgm-s6c2a-sav-abrak.md): a négy leíratlan ábrafajta — tört, térkép, szóépítés, mondatrészek —
@@ -22,9 +22,9 @@ function Caption({ text, fallback }: { text: string; fallback: string }) {
 function Frac({ top, bottom }: { top: number; bottom: number }) {
   return (
     <span className="vv-frac">
-      <span className="vv-frac-num">{top}</span>
+      <span className="vv-frac-num">{fractionNumberText(top)}</span>
       <span className="vv-frac-line" aria-hidden="true" />
-      <span className="vv-frac-den">{bottom}</span>
+      <span className="vv-frac-den">{fractionNumberText(bottom)}</span>
     </span>
   );
 }
@@ -46,12 +46,16 @@ function arcPath(share: number): string {
 
 export function FractionVisual({ params, caption }: Props) {
   const f = fractionLayout(params.numerator, params.denominator);
-  const mixed = f.improper ? (f.remainder ? `${f.wholes} egész ${f.remainder}/${f.denominator}` : `${f.wholes} egész`) : "";
+  const sign = f.numerator < 0 ? "\u2212" : "";
+  const hasRest = f.remainder > 1e-9;
+  const mixed = f.improper ? `${sign}${f.wholes} egész${hasRest ? ` ${fractionNumberText(f.remainder)}/${fractionNumberText(f.denominator)}` : ""}` : "";
   return (
     <figure className={`${FRAME} sv-tone-a`} data-anim="fraction">
       <div className="vv-fraction">
-        <svg viewBox="0 0 100 100" className="vv-pie" role="img" aria-label={`${f.numerator}/${f.denominator}${mixed ? ` = ${mixed}` : ""}`}>
-          {f.cells > 0
+        <svg viewBox="0 0 100 100" className="vv-pie" role="img" aria-label={`${fractionNumberText(f.numerator)}/${fractionNumberText(f.denominator)}${mixed ? ` = ${mixed}` : ""}`}>
+          {f.cells === 1
+            ? <circle cx="50" cy="50" r="44" className={f.pieFilled >= 1 ? "vv-slice vv-slice-on" : "vv-slice"} />
+            : f.cells > 0
             ? Array.from({ length: f.cells }, (_, i) => (
               <path key={i} d={slicePath(i, f.cells)} className={i < f.pieFilled ? "vv-slice vv-slice-on" : "vv-slice"} />
             ))
@@ -71,8 +75,8 @@ export function FractionVisual({ params, caption }: Props) {
             <>
               <span className="vv-eq">=</span>
               <span className="vv-mixed">
-                <span className="vv-whole">{f.wholes}</span>
-                {f.remainder > 0 && <Frac top={f.remainder} bottom={f.denominator} />}
+                <span className="vv-whole">{sign}{f.wholes}</span>
+                {hasRest && <Frac top={f.remainder} bottom={f.denominator} />}
               </span>
             </>
           )}
@@ -96,7 +100,7 @@ export function FractionVisual({ params, caption }: Props) {
               )}
           </Fragment>
         ))}
-        {f.hiddenWholes > 0 && f.remainder === 0 && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}
+        {f.hiddenWholes > 0 && !hasRest && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}
       </div>
       <Caption text={caption} fallback="Tört" />
     </figure>
