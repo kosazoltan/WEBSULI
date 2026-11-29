@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import ReactPdfViewer from "@/components/ReactPdfViewer";
 import LikeButton from "@/components/LikeButton";
+import { PdfViewHeader } from "./pdf-view-header";
 import type { HtmlFile } from "@shared/schema";
 import { getClassroomLabel } from "@shared/classrooms";
 
@@ -58,7 +59,7 @@ export default function PdfView() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="w-12 h-12 animate-spin text-primary" />
           <p className="text-sm text-muted-foreground">Anyag betöltése…</p>
@@ -70,7 +71,7 @@ export default function PdfView() {
   // Error state
   if (error || !material) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="flex flex-col items-center gap-4 max-w-md text-center">
           <AlertCircle className="w-12 h-12 text-destructive" />
           <h2 className="text-xl font-semibold">Hiba történt</h2>
@@ -89,7 +90,7 @@ export default function PdfView() {
   // Check if it's actually a PDF
   if (material.contentType !== 'pdf') {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="flex flex-col items-center gap-4 max-w-md text-center">
           <AlertCircle className="w-12 h-12 text-destructive" />
           <h2 className="text-xl font-semibold">Nem PDF anyag</h2>
@@ -114,59 +115,37 @@ export default function PdfView() {
   const pdfUrl = `/api/pdf/${id}`;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header - Responsive padding */}
-      <div className="border-b bg-card sticky top-0 z-10">
-        <div className="max-w-full mx-auto px-2 sm:px-4 tablet:px-6 xl:px-8 py-2 sm:py-3">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="flex items-center gap-3 flex-1 min-w-0">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleBack}
-                data-testid="button-back"
-              >
-                <ArrowLeft className="w-4 h-4 mr-2" />
-                Vissza
-              </Button>
+    <div className="h-screen h-dvh flex flex-col bg-background text-foreground" data-testid="pdf-page">
+      <PdfViewHeader
+        title={material.title}
+        description={material.description}
+        onBack={handleBack}
+        actions={
+          <>
+            <Badge
+              className={`${classroomColor.bg} ${classroomColor.text}`}
+              data-testid="badge-classroom"
+            >
+              {classroomColor.name}
+            </Badge>
 
-              <div className="flex-1 min-w-0">
-                <h1 className="text-lg sm:text-xl font-bold truncate" data-testid="text-pdf-title">
-                  {material.title}
-                </h1>
-                {material.description && (
-                  <p className="text-sm text-muted-foreground truncate" data-testid="text-pdf-description">
-                    {material.description}
-                  </p>
-                )}
-              </div>
-            </div>
+            <LikeButton materialId={id!} />
 
-            <div className="flex items-center gap-2">
-              <Badge 
-                className={`${classroomColor.bg} ${classroomColor.text}`}
-                data-testid="badge-classroom"
-              >
-                {classroomColor.name}
-              </Badge>
-
-              <LikeButton materialId={id!} />
-
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleShare}
-                data-testid="button-share"
-              >
-                <Share2 className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={handleShare}
+              aria-label="Megosztás"
+              data-testid="button-share"
+            >
+              <Share2 className="w-4 h-4" />
+            </Button>
+          </>
+        }
+      />
 
       {/* PDF Viewer - Responsive container optimized for all screen sizes */}
-      <div className="w-full mx-auto px-0 sm:px-2 tablet:px-4 xl:px-6 py-2 sm:py-4 h-[calc(100vh-4rem)] sm:h-[calc(100vh-5rem)] tablet:h-[calc(100vh-6rem)]">
+      <div className="w-full mx-auto px-0 sm:px-2 tablet:px-4 xl:px-6 py-2 sm:py-4 flex-1 min-h-0" data-testid="pdf-viewer-area">
         <ReactPdfViewer 
           pdfUrl={pdfUrl} 
           title={material.title}
