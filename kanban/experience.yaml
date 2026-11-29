@@ -105,3 +105,9 @@ cards:
     observed: "IRODALOM-JAV: 3 irodalmi lecke újragyártása a hiteles teljes szövegből 26–37 fogalmas térképet adott; az audit 3–6,5 USD/lecke becslése 18 fogalomra szólt, a 22 USD-s plafon 1 leckére sem volt elég teljes terjedelemben"
     fix: "2 lecke célzott kézi javítás hiteles szövegből (idézet-kapu 0 hibás), a népmese a 18 fogalomra gondozott térképről + J5-folytatással; a 7/8 bankjavításnál a plafon miatt blokkolt"
     rule: "Költségbecslés fogalomszámból (~0,3 USD/kötelező fogalom), hosszú forrásnál térkép-gondozás ~18 fogalomra indítás előtt"
+  - id: 18
+    status: rule
+    date: "2026-11-29"
+    observed: "Generált irodalmi lecke: a 'javítsd ki' feladatok szándékosan hamis állításait az idézet-kapu hibának jelöli; 1 valódi tényhiba (szolgák mélysége) csak kézi forrás-visszakereséssel derült ki"
+    fix: "kivetel.json indokkal + tényállítások grep-visszakeresése a forras.txt-ben, engedélyezett-útvonalas kézi javítás publikáláskor"
+    rule: "Közzététel előtt a kapu jelzéseit egyenként sorold be (szándékos hamis állítás / valódi hiba), és a megoldás-mintákat is vesd össze a forrással"
