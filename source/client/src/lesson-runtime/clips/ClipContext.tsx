@@ -67,9 +67,9 @@ export function ClipChapterBanner({ sectionIndex }: { sectionIndex: number }) {
   const clips = useContext(ClipContext);
   const clip = clips?.clips.get(sectionIndex);
   if (!clip) return null;
-  const thumbUrl = clipMediaUrl(clip.shots[0].image);
+  const first = clip.shots[0]?.image;
   return <button type="button" className="clip-chapter-banner" data-testid={`clip-banner-${sectionIndex}`} aria-label={`Kisfilm a fejezethez: ${clip.title}`} onClick={() => clips!.open([sectionIndex])}>
-    <img className="clip-banner-thumb" src={thumbUrl} alt="" aria-hidden loading="lazy" decoding="async" />
+    {first && <img className="clip-banner-thumb" src={clipMediaUrl(first)} alt="" aria-hidden loading="lazy" decoding="async" />}
     <span className="clip-banner-text">
       <strong>🎬 Nézd meg a fejezet kisfilmjét!</strong>
       <span className="clip-banner-title">{clip.title}</span>
