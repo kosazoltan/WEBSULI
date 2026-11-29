@@ -293,6 +293,43 @@ export const VISUAL_PARAMS_CONTRACT = [
 ].join("\n");
 
 /**
+ * TGM S3a-1a (docs/specs/2026-11-29-tgm-s3a1a-forras-fajtak-hirdetese.md): one valid example per source-visual kind. The contract
+ * below embeds them verbatim and a test parses each one with the strict renderer schema, so the shape the model is shown is always
+ * a shape the renderer accepts (independent review B1: never advertise a kind without its shape).
+ */
+const EXAMPLE_SVG = '<svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg"><circle cx="40" cy="40" r="20" fill="#f4b942"/><text x="70" y="45" font-size="14">Nap</text></svg>';
+export const SOURCE_VISUAL_PARAM_EXAMPLES = {
+  table: { caption: "Hosszúság-mértékegységek", headers: ["mm", "cm", "dm"], rows: [["10", "1", "0,1"], ["100", "10", "1"]], headerTones: ["a", "b", "c"] },
+  ruleBox: { tone: "rule", heading: "Jegyezd meg!", items: ["1 cm = 10 mm", "1 dm = 10 cm"] },
+  compareCards: { cards: [{ title: "Páros szám", tone: "a", lines: ["2-vel osztható"], example: "4, 10" }, { title: "Páratlan szám", tone: "b", lines: ["2-vel osztva 1 a maradék"] }] },
+  decisionTree: { root: { text: "Osztható 2-vel?", branches: [{ label: "igen", node: { text: "páros" } }, { label: "nem", node: { text: "páratlan" } }] } },
+  pictureCards: { cards: [{ label: "Nap", svg: EXAMPLE_SVG, caption: "A Nap világít." }, { label: "Hold", svg: EXAMPLE_SVG.replace("Nap", "Hold") }] },
+} as const;
+const ex = (kind: keyof typeof SOURCE_VISUAL_PARAM_EXAMPLES) => JSON.stringify(SOURCE_VISUAL_PARAM_EXAMPLES[kind]);
+
+/**
+ * The parameter shapes of the source-visual kinds (S2a/S2b renderers) for the producer prompts — sent ONLY with a drawable source
+ * inventory (`visualParamsContract(true)`). Rules from the S2a reviews: no `**bold**` inside cells / items / card lines (J8, the
+ * renderer draws them as raw text); split a big table (J11, phone height); a source table longer than `SOURCE_TABLE_BLOCK_ROWS`
+ * goes into several blocks with the same `sourceVisualId` (the coverage gate adds the referencing blocks up).
+ */
+export const SOURCE_VISUAL_PARAMS_CONTRACT = [
+  "A FORRÁS ÁBRÁINAK FAJTÁI (a forrás vizuális leltárának tételeihez; a blokk/ábra sourceVisualId mezője a tétel id-je):",
+  `table — táblázat: ${ex("table")} 1–8 oszlop, fejléc ≤ 80, cella ≤ 120 karakter; MINDEN sor pontosan annyi cellás, ahány oszlopos a fejléc (üres cella: ""); legfeljebb ${SOURCE_TABLE_BLOCK_ROWS} sor egy blokkban — a hosszabb forrástáblát bontsd több table blokkra UGYANAZZAL a sourceVisualId-val, mindegyikben a fejléccel; headerTones oszloponként egy tónus (a|b|c|neutral).`,
+  `ruleBox — szabály / figyelem / tipp doboz: ${ex("ruleBox")} tone: rule|warning|tip; 1–8 pont, pontonként ≤ 240 karakter.`,
+  `compareCards — 2–3 összehasonlító kártya egymás mellett: ${ex("compareCards")} kártyánként 1–8 sor (≤ 200 karakter), cím ≤ 80, példa ≤ 160.`,
+  `decisionTree — döntési fa: ${ex("decisionTree")} legfeljebb 3 szint, csomópontonként 2–4 ág, összesen legfeljebb 13 csomópont; csomópont ≤ 160, ágfelirat ≤ 60 karakter; a levélnek nincs branches mezője.`,
+  `pictureCards — 2–8 képes kártya: ${ex("pictureCards")} kártyánként felirat ≤ 60, egyszerű SVG-rajz (≤ 6000 karakter, felirattal), képaláírás ≤ 120, példa ≤ 160.`,
+  "A táblázat celláiban, a doboz pontjaiban és a kártyák soraiban NINCS **kiemelés** jelölés (a csillagok betűre megjelennének) — sima szöveg.",
+  "Nagy tábla (sok oszlop és hosszú cellák) helyett több kisebb táblát vagy kártyát adj: a széles, hosszú cellás tábla telefonon nagyon magas és nehezen olvasható.",
+].join("\n");
+
+/** The parameter contract of one run: OFF → exactly `VISUAL_PARAMS_CONTRACT` (byte-identical prompts). */
+export function visualParamsContract(sourceVisuals: boolean): string {
+  return sourceVisuals ? `${VISUAL_PARAMS_CONTRACT}\n${SOURCE_VISUAL_PARAMS_CONTRACT}` : VISUAL_PARAMS_CONTRACT;
+}
+
+/**
  * Spec 2026-09-24 (élő mérés, „időszámítás” lecke): a címke-őr (grounding.blockText) animate blokknál csak
  * a captiont és a process lépéseit látta — az új fajták KIRAJZOLT szövegét (idővonal-események, fázisnevek,
  * halmaznevek, illusztráció-feliratok) nem, ezért 8 fogalomcímkét levett és egy ábra kiesett. Ez a függvény

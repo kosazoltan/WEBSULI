@@ -70,6 +70,18 @@ export const PROMPT_ANIM_KINDS = [
   "cycle", "labeledShape", "barChart", "venn", "illustration", "scene3d",
 ] as const satisfies ReadonlyArray<(typeof ANIM_KINDS)[number]>;
 
+/**
+ * TGM S3a-1a (docs/specs/2026-11-29-tgm-s3a1a-forras-fajtak-hirdetese.md): the source-visual kinds advertised to the producer ONLY
+ * when the prompt map carries a drawable source-visual inventory (STUDIO_SOURCE_VISUALS on) — together with their parameter shapes
+ * (`SOURCE_VISUAL_PARAMS_CONTRACT`). `sourceImage` is never advertised: the program fills it from the source crop.
+ */
+export const PROMPT_SOURCE_ANIM_KINDS = ["table", "ruleBox", "compareCards", "decisionTree", "pictureCards"] as const satisfies ReadonlyArray<(typeof ANIM_KINDS)[number]>;
+
+/** The advertised kind list of one run: OFF → exactly `PROMPT_ANIM_KINDS` (prompts byte-identical to before S3a-1a). */
+export function promptAnimKinds(sourceVisuals: boolean): ReadonlyArray<(typeof ANIM_KINDS)[number]> {
+  return sourceVisuals ? [...PROMPT_ANIM_KINDS, ...PROMPT_SOURCE_ANIM_KINDS] : PROMPT_ANIM_KINDS;
+}
+
 /** Hands-on interactions (LS-4 implements them). */
 export const TRY_KINDS = ["dragSort", "fillBlank", "match", ...V2_TRY_KINDS, ...V3_TRY_KINDS, ...V5_TRY_KINDS] as const;
 /** A modellnek hirdetett feladatfajták (a szerzői katalógus és a vázlat `tryKind`-ja): V2b óta az öt új gyakorlófajta is; a kártyák (V3) a V3b-ben. */
