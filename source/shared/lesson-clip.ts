@@ -153,6 +153,10 @@ export const clipDraftSchema = z.object({
 }).strict();
 export type ClipDraft = z.infer<typeof clipDraftSchema>;
 
+/** Bemutatkozó / bemutató mondat a visszatérő szereplőkről (Bodza, Zsófi, Marci): „Szia, én Bodza vagyok”, „Ő itt Zsófi”, „a nevem …”,
+ * „Ismerjétek meg …”. A hétköznapi „vagyok” („Kíváncsi vagyok…”) NEM bemutatkozás. */
+export const CLIP_SELF_INTRO = /(?:^|[^\p{L}])(?:(?:én\s+)?(?:Bodza|Zs[oó]fi|Marci)\s+(?:és\s+(?:Bodza|Zs[oó]fi|Marci)\s+)?vagy(?:ok|unk)(?!\p{L})|a\s+nev(?:em|ünk)|bemutatkoz\p{L}*|bemutatom|(?:ő|ők)\s+itt\s+(?:Bodza|Zs[oó]fi|Marci)|ismerj(?:ed|étek)\s+meg|ismerkedj(?:etek|ünk)?\s+meg)/iu;
+
 /** A forgatókönyv kapui a korosztály szerint: jelenetszám, mondathossz, összhossz, majd a közös tartalmi kapuk. Üres lista: rendben. */
 export function clipDraftProblems(draft: ClipDraft, band: DesignThemeId, source: string, heading: string, animateIndexes: readonly number[]): string[] {
   const { scenes, sayMax, totalMax } = CLIP_BAND_STYLE[band].narration;
@@ -164,6 +168,8 @@ export function clipDraftProblems(draft: ClipDraft, band: DesignThemeId, source:
   const total = draft.scenes.reduce((sum, scene) => sum + scene.say.length, 0);
   if (total > totalMax) problems.push(`Az elmondott szöveg összesen legfeljebb ${totalMax} karakter lehet (most ${total}).`);
   if (draft.scenes[0].overlay?.kind !== "title") problems.push("Az első jelenet ábrája a kisfilm címe legyen (kind: \"title\").");
+  // Tulajdonosi kérés 2026-11-29 (a gyerekek kérték): a szereplők NE mutatkozzanak be minden kisfilm elején — a nézők ismerik őket.
+  draft.scenes.forEach((scene, i) => { if (CLIP_SELF_INTRO.test(scene.say)) problems.push(`A(z) ${i + 1}. jelenet: a szereplők ne mutatkozzanak be, és a mesélő se mutassa be őket — kezdd rögtön a helyzettel.`); });
   return [...problems, ...clip2ContentProblems(draft, source, heading, animateIndexes)];
 }
 
