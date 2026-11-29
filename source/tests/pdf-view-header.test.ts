@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -37,6 +40,9 @@ test("E1: the header carries its own card foreground colour; the title does not 
   assert.ok(root.includes("bg-card"), "card background");
   assert.ok(root.includes("text-card-foreground"), "explicit card foreground colour");
   assert.ok(html.includes(TITLE));
+  const title = classesOf(html, 'data-testid="text-pdf-title"');
+  const colour = title.filter((c) => /^text-(white|black|foreground|background|muted|card|primary|secondary|accent|inherit|current|transparent|[a-z]+-\d{2,3})/.test(c));
+  assert.deepEqual(colour, [], "the title inherits the header's card foreground, no colour override");
   const desc = classesOf(html, 'data-testid="text-pdf-description"');
   assert.ok(desc.includes("text-muted-foreground"));
 });
@@ -52,4 +58,14 @@ test("E2: on mobile the title block takes a full row and the actions wrap right;
   assert.ok(actions.includes("ml-auto"), "actions aligned right after wrapping");
   assert.ok(html.includes('data-testid="actions-slot"'), "actions slot rendered");
   assert.ok(!html.includes('data-testid="text-pdf-description"'), "no empty description line");
+});
+
+test("E5: the page is a viewport-high column; the viewer fills the rest (no header-height arithmetic)", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const src = readFileSync(path.join(root, "client", "src", "pages", "pdf-view.tsx"), "utf8");
+  assert.match(src, /className="h-screen h-dvh flex flex-col[^"]*text-foreground"/, "100vh fallback, then 100dvh");
+  assert.match(src, /className="[^"]*flex-1 min-h-0" data-testid="pdf-viewer-area"/);
+  assert.doesNotMatch(src, /calc\(100d?vh-/, "no fixed header-height subtraction");
+  const statesWithoutColour = [...src.matchAll(/className="min-h-screen bg-background(?! text-foreground)/g)];
+  assert.equal(statesWithoutColour.length, 0, "every page state sets its own foreground colour");
 });
