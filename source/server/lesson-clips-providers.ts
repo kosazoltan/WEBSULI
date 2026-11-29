@@ -530,9 +530,12 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     };
   }
   const chain = ttsOrder.flatMap((name) => { const speaker = speakers[name]; return speaker ? [{ name, ...speaker }] : []; });
-  if (chain.length) deps.speech = async (text, voice) => {
-    let last: unknown;
-    for (const [i, step] of chain.entries()) {
+  deps.ttsOrder = chain.map((step) => step.name);
+  if (chain.length) deps.speech = async (text, voice, opts) => {
+    let last: unknown = new Error(`hang: a(z) ${opts?.only} szolgáltató nem elérhető`);
+    // KISFILM-HANG-EGYSEG: `only` — a vegyes hangú fejezet egységesítésekor csak a megadott szolgáltató szólhat.
+    const steps = opts?.only ? chain.filter((step) => step.name === opts.only) : chain;
+    for (const [i, step] of steps.entries()) {
       const started = Date.now();
       try {
         const bytes = await step.speak(text, voice);
@@ -540,11 +543,11 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
         if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
         // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
         logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
-        return bytes;
+        return Object.assign(bytes, { tts: step.name });
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;
-        logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < chain.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
+        logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < steps.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
       }
     }
     throw last;

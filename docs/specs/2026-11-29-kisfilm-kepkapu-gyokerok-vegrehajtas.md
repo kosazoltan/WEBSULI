@@ -40,4 +40,7 @@ Terv: docs/specs/2026-11-29-kisfilm-kepkapu-gyokerok.md
   kanyonba tette → `matches:false`), a sávstílus javítása után a 3. fokon átment; feliratos bolti polc → elsőre átment.
 - Költség: OpenRouter (szöveg + képkapu) ≈ 0,15 USD saját; OpenAI kép 135 db × ~0,05 USD ≈ 6,8 USD (becslés). Összesen
   ≈ 7 USD a 15 USD-s keretből. (Az OpenRouter-egyenleg két ugrása — 0,23 és 0,84 USD — a párhuzamosan futó éles workeré.)
+- Hozzácsatolt kis szelet (tulajdonosi döntés, KISFILM-HANG-EGYSEG, külön commit): egy kisfilmben egy narrátorhang — ha egy jelenet
+  hangja a Gemini (Aoede) hibája miatt az OpenAI (nova) tartalékból jön, a fejezet minden jelenete nova hangon készül újra
+  (`unifyVoice`, a szolgáltató `speech(…, { only })` és `ttsOrder`); teszt: `tests/lesson-clip-hang-egyseg.test.ts`.
 - Eltérés a tervtől: a kalandos sáv `imageStyle` kiegészült („a classroom stays a classroom”) — a létra-próba mérte gyökerokként.

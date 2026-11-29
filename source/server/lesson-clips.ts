@@ -148,7 +148,13 @@ export type ClipDeps = {
   check(image: { bytes: Buffer; mime: string }, scene: string): Promise<ClipFrameVerdict>;
   /** A tárolásra szánt kép (1280×720 WebP). */
   still(image: { bytes: Buffer; mime: string }): Promise<Buffer>;
-  speech?: (text: string, voice: ClipBandStyle["voice"]) => Promise<Buffer>;
+  /**
+   * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "gemini", "openai"). `only`: csak ez a szolgáltató
+   * (KISFILM-HANG-EGYSEG: vegyes hangú fejezet egységesítése).
+   */
+  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string }>;
+  /** A hangszolgáltatók sorrendje (elöl a fő narrátor); a vegyes hangú fejezet a sorban leghátsó használt szolgáltatóra egységesül. */
+  ttsOrder?: readonly string[];
   /** A kész hang visszaírása szöveggé (a hangkapuhoz); hiányában a hang ellenőrzés nélkül megy tovább. */
   hear?: (audio: Buffer) => Promise<string>;
   /** A hang hossza ezredmásodpercben (0: nem megállapítható). */
@@ -429,12 +435,13 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
       const still = await deps.still(image);
       alive();
       const imageId = await put("image", "image/webp", still);
-      let audio: string | undefined, ms: number | undefined;
+      let audio: string | undefined, ms: number | undefined, tts: string | undefined;
       alive();
       if (deps.speech) {
         try {
           const spoken = await speakChecked(scene.say, style.voice, deps, alive);
           const bytes = spoken.bytes;
+          tts = (bytes as Buffer & { tts?: string }).tts;
           stats.audioRetries += spoken.attempts - 1;
           stats.speeches += spoken.attempts;
           if (spoken.distance) { stats.audioImperfect++; logger.warn(`[lesson-clips] a hang ${spoken.attempts} próbálkozás után sem egyezik betűre (eltérés: ${spoken.distance} betű): „${scene.say.slice(0, 60)}”`); }
@@ -465,10 +472,11 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
           logger.warn(`[lesson-clips] a mozgókép nem készült el, a jelenet állóképes: ${describe(error)}`);
         }
       }
-      return { imageId, alt: frame.alt ?? scene.alt, say: scene.say, audio, ms, video, overlay: scene.overlay };
+      return { imageId, alt: frame.alt ?? scene.alt, say: scene.say, audio, ms, tts, video, overlay: scene.overlay };
     } catch (error) { failure ??= { error }; throw error; } }));
     if (failure) throw (failure as { error: unknown }).error;
     const scenes = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    await unifyVoice(scenes, style.voice, deps, put, stats);
     const clip = clip2Schema.safeParse({
       v: 2, band, title: written.draft.title,
       shots: scenes.map((s) => ({ image: s.imageId, alt: s.alt })),
@@ -481,6 +489,42 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
     // A bukott fejezet költsége is a naplóba kerül (a már lezárult jelenetek és a forgatókönyv hívásai alapján).
     return { problems: [describe(error), `eddig ≈${clipChapterCostUsd(stats)} USD (${stats.chats} szöveghívás, ${stats.checks} képkapu)`] };
   }
+}
+
+/**
+ * KISFILM-HANG-EGYSEG (tulajdonosi döntés): egy kisfilmben EGY narrátorhang szól. Ha egy jelenet hangja a fő szolgáltató (Gemini Aoede)
+ * hibája miatt a tartalékból (OpenAI nova) jött, a fejezet MINDEN jelenete újra elkészül azon a tartalékhangon (a sorrendben
+ * leghátsó használt szolgáltatón). Ha az egységesítés egy jelenetnél nem sikerül, a régi hang marad (figyelmeztetéssel).
+ */
+export async function unifyVoice(
+  scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder">,
+  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries">,
+): Promise<string | null> {
+  const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
+  const kinds = [...new Set(used)];
+  if (kinds.length < 2 || !deps.speech) return null;
+  const order = deps.ttsOrder ?? [];
+  const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : -1);
+  // Ismert sorrendnél a leghátsó (a tartalék); ismeretlennél a legkevesebb jelenetben használt (a tartalék tipikusan kisebbség).
+  const target = order.length ? [...kinds].sort((a, b) => rank(b) - rank(a))[0] : [...kinds].sort((a, b) => used.filter((u) => u === a).length - used.filter((u) => u === b).length)[0];
+  logger.warn(`[lesson-clips] vegyes hang a fejezetben (${kinds.join(", ")}) — az egész kisfilm ${target} hangon készül`);
+  const speech = deps.speech;
+  for (const scene of scenes) {
+    if (!scene.tts || scene.tts === target) continue;
+    try {
+      const spoken = await speakChecked(scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
+      stats.speeches += spoken.attempts;
+      stats.audioRetries += spoken.attempts - 1;
+      const length = deps.audioMs(spoken.bytes);
+      scene.audio = await put("audio", "audio/mpeg", spoken.bytes);
+      scene.ms = length >= 500 ? Math.min(60_000, length) : undefined;
+      scene.tts = target;
+    } catch (error) {
+      if (error instanceof ClipAbortError) throw error;
+      logger.warn(`[lesson-clips] a hang egységesítése nem sikerült, a jelenet a régi hangon marad: ${describe(error)}`);
+    }
+  }
+  return target;
 }
 
 async function inBatches<T>(items: readonly T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
