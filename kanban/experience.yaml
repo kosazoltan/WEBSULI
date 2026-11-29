@@ -87,3 +87,9 @@ cards:
     observed: "2026-11-27: egy nap alatt 4 felesleges teljes kapukör saját folyamathibából + 2 CI-infrahiba + review-körök"
     fix: "láncgenerátor, LR jelzés, 2 párhuzamos hely, alacsony súlyú szálak gyűjtése, CI auto-rerun, feladatonként 1 PR"
     rule: "WEBSULI szelet: 1 PR/feladat, lánc csak lanc-general.sh-ból"
+  - id: 15
+    status: fixed
+    date: "2026-11-29"
+    observed: "Gemini TTS egyes mondatokra determinisztikusan üres választ ad; a gyártott kisfilmben Aoede és nova keveredhet"
+    fix: "#695: 3 próba; egyszeri pótlásnál vegyes kisfilm egészben nova"
+    rule: "új szolgáltatónál előbb éles kulccsal mérj üres/hibás válasz-arányt mondatonként, a tartalék-arányt a PR-ban add meg"
