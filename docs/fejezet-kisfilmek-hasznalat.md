@@ -28,7 +28,10 @@ egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a
 |---|---|
 | *(semmi)* | Nem gyárt, nem költ; a már kész kisfilmeket kiszolgálja. |
 | `LESSON_CLIPS_AUTO=on` | A legfeljebb 3 napja közzétett leckékhez gyárt. Kell hozzá az `OPENROUTER_API_KEY` (megvan). |
-| `ELEVENLABS_API_KEY` | A mesélőhang. Nélküle a kisfilm a felolvasás tartalék (gépies) hangjával szól. |
+| `GEMINI_API_KEY` | A mesélőhang (fő): Gemini TTS, `Aoede` hang (tulajdonosi döntés 2026-11-29). |
+| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A mesélőhang tartaléka: `gpt-4o-mini-tts`, `nova` hang; a hangkapu felismerője is. |
+| `LESSON_CLIP_TTS_PRIMARY` | Elhagyható: `gemini` / `openai` / `elevenlabs` előre veszi az adott hangot, `off` kikapcsolja a szerveroldali hangot. Hangnév: `LESSON_CLIP_TTS_GEMINI_VOICE`, `LESSON_CLIP_TTS_OPENAI_VOICE`. |
+| `ELEVENLABS_API_KEY` | Elhagyható harmadik hang (a sáv saját Vera / Csaba hangja). Hang nélkül a kisfilm a felolvasás tartalék (gépies) hangjával szól. |
 | `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A jóváhagyott próba képmodellje ÉS a hangkapu független felismerője. Nélküle a leckeborító képmodellje rajzol, a hangot pedig az ElevenLabs saját (elnézőbb) felismerője ellenőrzi. |
 | `LESSON_CLIP_VIDEO_MODEL` | A mozgókép-modell `szolgáltató/név` alakban (alap: `bytedance/seedance-2.0-mini`). Modellmegszűnéskor a naplóban „a mozgókép nem készült el … mozgókép: HTTP 404” (vagy „mozgókép: failed (model_not_found)”) áll — a napló szolgáltatói szöveget nem idéz; ekkor ezt kell átírni; érvénytelen érték → alapérték. |
 | `LESSON_CLIP_VIDEO_RESOLUTION` | `480p` (alap) vagy `720p`. Mérve 5 mp-re: 480p 0,177 USD, 720p 0,381 USD; a lejátszó 960 px-es képén szemre azonos. |
