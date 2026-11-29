@@ -297,9 +297,9 @@ test('writeLog: WEBSULI_GATE_LOG_DIR megadásakor oda is ír (ugyanaz a maszkolt
   const old = process.env.WEBSULI_GATE_LOG_DIR;
   process.env.WEBSULI_GATE_LOG_DIR = extra;
   try {
-    const p = writeLog(dir, 'pre-pr-gate', 'learning-db', 'kimenet postgres://u:titok@h/db');
+    const p = writeLog(dir, 'pre-pr-gate', 'learning-db', `kimenet ${fakeDb}`);
     const copy = readFileSync(join(extra, 'pre-pr-gate-learning-db.log'), 'utf8');
     assert.equal(copy, readFileSync(p, 'utf8'));
-    assert.ok(!copy.includes('titok'));
+    assert.ok(!copy.includes('titok123'));
   } finally { if (old === undefined) delete process.env.WEBSULI_GATE_LOG_DIR; else process.env.WEBSULI_GATE_LOG_DIR = old; }
 });
