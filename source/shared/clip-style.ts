@@ -59,7 +59,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
     look: { radius: "28px", stroke: "5px", panel: "#FFFDF2", ink: "#174A39", accent: "#17865F", accent2: "#F2B705", font: "rounded", captionPx: 22 },
   },
   adventure: {
-    imageStyle: "Painterly adventure illustration for children aged nine to eleven, warm sand, apricot and orange tones with turquoise accents, sense of expedition and discovery, lively but uncluttered, soft hand-painted brushwork.",
+    imageStyle: "Painterly adventure illustration for children aged nine to eleven, warm sand, apricot and orange tones with turquoise accents, sense of expedition and discovery, lively but uncluttered, soft hand-painted brushwork. The place is exactly the one the scene names (a classroom stays a classroom, a shop stays a shop); the expedition mood comes from colour and light, never from an added desert or canyon backdrop.",
     cast: "Recurring characters in every image: two child explorers about ten years old, Zsofi with short dark curly hair, a turquoise jacket and a small orange backpack, and Marci with light brown hair, a mustard yellow sweater and binoculars around his neck; friendly simple faces, shown from a little distance.",
     imageRule: "The children observe or point at the phenomenon; the landscape or object of the lesson is the main subject.",
     narration: {

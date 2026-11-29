@@ -253,9 +253,10 @@ export type ChapterStats = {
 
 /**
  * Egységárak a fejezetenkénti költségnaplóhoz (USD). Mozgókép: Seedance 2.0 Mini 480p, mérve 0,035 USD/mp (2026-11-22-kisfilm-
- * videomodell.md); a többi a KISFILM-KEPKAPU-GYOKEROK mérésből (OpenRouter-egyenleg különbsége / hívásszám; a kép OpenAI-becslés).
+ * videomodell.md). Szöveg és képkapu: KISFILM-KEPKAPU-GYOKEROK mérés (2026-11-29, OpenRouter-egyenleg különbsége: 46 szöveg- és
+ * 144 kapuhívás ≈ 0,09 USD). Kép (OpenAI, közepes minőség) és hang: felső becslés — a szolgáltató hívásonként árat nem ad vissza.
  */
-export const CLIP_UNIT_USD = { chat: 0.01, check: 0.0006, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
+export const CLIP_UNIT_USD = { chat: 0.001, check: 0.0004, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
 /** Egy fejezet becsült szolgáltatói költsége a hívásszámokból. */
 export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds"> & { images: number; imageRetries: number }): number {
   const u = CLIP_UNIT_USD;

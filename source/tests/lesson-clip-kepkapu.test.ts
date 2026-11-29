@@ -152,6 +152,8 @@ test("képutasítás és képkapu: fegyver- és zászlótilalom; a kalibrált eg
   assert.match(CLIP_IMAGE_COMMON, /no weapons/i);
   assert.match(CLIP_IMAGE_COMMON, /flags/i);
   assert.equal(CLIP_PROMPT_VERSION, 4);
+  // Élő létra-próbán mérve: a kalandos sáv stílusa a tantermi jelenetet is sivatagi kanyonba tette → matches:false.
+  assert.match(CLIP_BAND_STYLE.adventure.imageStyle, /classroom stays a classroom/);
   assert.ok(clipImagePrompt("A calm meadow.", BAND, "EXTRA FIX.").includes("A calm meadow. EXTRA FIX."));
   assert.match(CLIP_FRAME_QA_SYSTEM, /absence is NOT a mismatch/);
   assert.match(CLIP_FRAME_QA_SYSTEM, /"text": true if ANY letters, digits/);
