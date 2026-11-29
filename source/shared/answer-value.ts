@@ -8,7 +8,7 @@
  *
  * Szándékosan import-szegény (csak a közös kifejezés-kiértékelő): a kliens és a szerver ugyanezt futtatja.
  */
-import { ATOM, OPS, SIGN, atomValue, evaluateExpression } from "./arithmetic-expression";
+import { ATOM, NUM, OPS, SIGN, atomValue, evaluateExpression } from "./arithmetic-expression";
 import { formatPolynomial, isExpanded, isFactored, parsePolynomial, polyEquals, polynomialCandidates } from "./polynomial";
 
 /** A lecke pontozási szerződésének verziója (`experience.scoringVersion`); hiányzó mező = 1 (régi kulcsszó-pontozó). */
@@ -286,6 +286,29 @@ function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade:
 }
 
 /**
+ * P-029 S4a (spec 2026-11-18-tananyag-gyartas-minoseg 3.4, mérve szintetikus bemenettel): a kérdés számai közti jel nem mindig
+ * művelet. Nem ítélt „lánc”: (a) arány / méretarány a kérdésben („méretaránya 1 : 50 000”), (b) vegyes szám tört része
+ * („4 2/7” → a „2/7” nem önálló kifejezés), (c) szóköz nélküli nagykötőjeles növekvő tartomány („10–11 cm”). A szóközös
+ * „20 – 7” és a csökkenő „20–7” kivonás marad. Lookbehind nélkül (megosztott modul, régebbi Safari).
+ */
+function isNonOperationChain(chain: string, before: string): boolean {
+  const n = `(?:${NUM})`;
+  if (new RegExp(`^${n}(?:\\s*:\\s*${n})+$`).test(chain) && /arány/iu.test(before)) return true;
+  if (/^\d+\s*\/\s*\d+$/.test(chain) && /\d[ \t\u00a0]+$/.test(before)) return true;
+  const range = chain.match(new RegExp(`^(${n})–(${n})$`));
+  return range !== null && atomValue(range[1]) < atomValue(range[2]);
+}
+
+/**
+ * P-029 S4a: a kifejezés előtt álló magyar névelő („a −3(x − 4) kifejezésben”, „az 5(x + 1)”) nem ismeretlen — csak próza-szó
+ * után, és ha közvetlenül szám, nyitó zárójel vagy számhoz/zárójelhez tapadó előjel követi (a „a − 3” kivonás marad).
+ * Hosszmegtartó (szóközre cseréli), így a jelöltek pozíciója nem tolódik.
+ */
+function withoutArticles(text: string): string {
+  return text.replace(/(\p{L}{2,}[.,:]?\s+)(az?|Az?)(\s+)(?=[+\-−–]?[\d(])/gu, (_m: string, pre: string, article: string, gap: string) => `${pre}${" ".repeat(article.length)}${gap}`);
+}
+
+/**
  * A REFERENCIA igazsága (Astra 4–6. kör: a típusos mező nem javítja a hibás számítást — determinisztikus újraszámolás kell):
  * ha a kérdésben egyértelmű, `=` nélküli kifejezés áll, annak értéke egyezzen a megadott válaszértékkel. Több részfeladat:
  * a kérdés kifejezései sorrendben a részekhez. Nem értelmezhető/több-értelmű kérdés: nincs ítélet (a bank-ellenőr dolga).
@@ -301,14 +324,15 @@ export function referenceValueProblems(task: { id?: string; q: string; typedAnsw
       const before = task.q.slice(0, m.index ?? 0), after = task.q.slice((m.index ?? 0) + m[0].length);
       // review #186: CSAK a kifejezéshez tapadó zárójel számít — közvetlenül nyitó zárójel előtte, vagy záró zárójel + művelet;
       // utána művelet + nyitó zárójel, vagy közvetlenül záró zárójel. Az „a) 5-8” jelölés és az „5-8 (indokold)” megjegyzés nem.
-      return !/\(\s*$|\)\s*[+\-−–·×*:÷/]\s*$/.test(before) && !/^\s*[+\-−–·×*:÷/]\s*\(|^\s*\)/.test(after);
+      if (/\(\s*$|\)\s*[+\-−–·×*:÷/]\s*$/.test(before) || /^\s*[+\-−–·×*:÷/]\s*\(|^\s*\)/.test(after)) return false;
+      return !isNonOperationChain(m[0], before);
     })
     .map((m) => m[0]).filter((c) => !/=/.test(c));
   // Spec 2026-10-19-algebrai-referencia: a betűs rész referenciája polinom; ha a kérdésben pontosan annyi betűs kifejezés áll, ahány
   // betűs rész, azok sorrendben egyezzenek a referenciával (a hibás kifejtés csomaghiba).
   const polyParts = answers.filter((a) => a.kind === "polynomial");
   for (const a of polyParts) if (!isValidReference(a)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész referenciaértéke („${a.value}”) nem értelmezhető polinom.`);
-  const asked = polynomialCandidates(task.q).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text));
+  const asked = polynomialCandidates(withoutArticles(task.q)).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text));
   if (polyParts.length && asked.length === polyParts.length) {
     polyParts.forEach((a, i) => {
       const ref = parsePolynomial(a.value);
