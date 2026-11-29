@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
 import { knowledgeMaps, lessonResultEmails, lessons } from "../shared/schema";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
@@ -358,4 +359,36 @@ test("review #700: az elvetett (lecserélt) kör később újra küldött pillan
     await sleep(500);
   } finally { setPartialDelay(delay); }
   assert.equal(partialMails().length, 0);
+});
+
+// ---- EMAIL-FELBESZAKADT 2. PR (docs/specs/2026-11-29-eredmeny-email-gepi-kliens.md): gépi kliens eredménybeküldése levél nélkül ----
+const HEADLESS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.7499.4 Safari/537.36";
+const postWith = async (roundId: string, body: Record<string, unknown>, headers: Record<string, string>) => {
+  const res = await fetch(`${base}/api/lessons/partial-lesson/results`, { method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ kind: "quiz", roundId, ...body }) });
+  return { status: res.status, json: await res.json() as Record<string, unknown> };
+};
+test("gépi kliens: HeadlessChrome VÉGLEGES kvízbeküldése sem küld levelet és nem foglal kört", async () => {
+  sent.length = 0;
+  assert.deepEqual((await postWith("g-final", { picks: picksOf(25), fingerprint: "fp-g1" }, { "user-agent": HEADLESS_UA })).json, { queued: false, automated: true });
+  await sleep(300);
+  assert.equal(sent.length, 0);
+  const flag = await db.select().from(lessonResultEmails).where(eq(lessonResultEmails.roundKey, finalRoundKeyOf("g-final", "quiz")));
+  assert.equal(flag.length, 0, "a gépi beküldés nem rögzít véglegesítés-jelzőt");
+});
+
+test("gépi kliens: X-Websuli-QA fejléc (valódi böngésző UA mellett) pillanatképe és véglegese is levél nélküli", async () => {
+  sent.length = 0;
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36";
+  const delay = setPartialDelay(200);
+  try {
+    assert.deepEqual((await postWith("g-qa", { picks: picksOf(2), partial: true, fingerprint: "fp-g2" }, { "user-agent": chrome, "x-websuli-qa": "1" })).json,
+      { queued: false, partial: true, automated: true });
+    assert.deepEqual((await postWith("g-qa-2", { picks: picksOf(25), fingerprint: "fp-g2" }, { "user-agent": chrome, "x-websuli-qa": "1" })).json, { queued: false, automated: true });
+    await sleep(450);
+  } finally { setPartialDelay(delay); }
+  assert.equal(sent.length, 0);
+  assert.deepEqual((await postWith("g-human", { picks: picksOf(25), fingerprint: "fp-g3" }, { "user-agent": chrome })).json, { queued: true }, "valódi böngésző változatlan");
+  await waitFor(() => finalMails().length === 2);
+  assert.equal(finalMails().length, 2);
 });
