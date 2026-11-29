@@ -1,0 +1,299 @@
+/*
+ * Admin — Websuli Design (docs/specs/2026-11-29-admin-dizajn.md). Light office/SaaS dashboard in the Websuli "laboratory" blue
+ * family with the Websuli amber focus ring. Everything is scoped under `.ws-admin`; the public site is untouched.
+ * Measured contrast (white unless noted): ink 11.5, text 10.3, muted 7.4 (6.9 on --wa-bg), white on primary 6.3,
+ * active nav ink on primary-soft 10.0, white on danger 7.8.
+ */
+.ws-admin {
+  --wa-bg: #F4F7FA;
+  --wa-surface: #FFFFFF;
+  --wa-line: #DCE6ED;
+  --wa-line-strong: #C9D6E0;
+  --wa-ink: #143B62;
+  --wa-text: #24435D;
+  --wa-muted: #3D5873;
+  --wa-primary: #226493;
+  --wa-primary-hover: #173C62;
+  --wa-primary-soft: #E6F3FC;
+  --wa-neutral-soft: #EAF0F6;
+  --wa-danger: #9C213A;
+  --wa-danger-hover: #7D1A2E;
+  --wa-danger-soft: #FBE9EC;
+  --wa-ok: #146B44;
+  --wa-ok-soft: #E0F6EC;
+  --wa-warn-ink: #6D4800;
+  --wa-warn-soft: #FFF3CF;
+  --wa-brand: #A4561D;
+  --wa-shadow: 0 1px 2px rgba(16, 35, 60, 0.06), 0 1px 3px rgba(16, 35, 60, 0.08);
+  --wa-shadow-hover: 0 6px 16px rgba(16, 35, 60, 0.10), 0 1px 3px rgba(16, 35, 60, 0.08);
+  --wa-sidebar-w: 256px;
+  --wa-sidebar-rail: 64px;
+  --wa-header-h: 64px;
+
+  /* shadcn variables → Websuli tokens: every admin sub-panel re-themes without code changes. */
+  --background: 210 37% 97%;
+  --foreground: 210 66% 23%;
+  --card: 0 0% 100%;
+  --card-foreground: 210 66% 23%;
+  --primary: 205 62% 35%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 40% 94%;
+  --secondary-foreground: 207 44% 25%;
+  --muted: 210 40% 94%;
+  --muted-foreground: 210 31% 35%;
+  --accent: 205 79% 95%;
+  --accent-foreground: 210 62% 24%;
+  --destructive: 348 65% 37%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 205 32% 90%;
+  --input: 206 27% 83%;
+  --ring: 205 62% 35%;
+  --radius: 0.5rem;
+
+  display: flex;
+  align-items: flex-start;
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--wa-bg);
+  color: var(--wa-text);
+  font-family: "Inter", "Noto Sans", Roboto, "Droid Sans", "DejaVu Sans", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  position: relative;
+  z-index: 10;
+}
+.dark .ws-admin {
+  --wa-bg: #0F1E33; --wa-surface: #16283F; --wa-line: #2A4260; --wa-line-strong: #35506E; --wa-ink: #EFF8FF; --wa-text: #DCE9F5;
+  --wa-muted: #BCD0E4; --wa-primary: #5BB4E5; --wa-primary-hover: #8ACBEE; --wa-primary-soft: #1D3A5C; --wa-neutral-soft: #1F3450;
+  --wa-danger: #F48FA3; --wa-danger-hover: #F7A9B8; --wa-danger-soft: #3A1621;
+  --background: 215 55% 13%; --foreground: 207 100% 97%; --card: 214 47% 17%; --card-foreground: 207 100% 97%;
+  --primary: 201 72% 63%; --primary-foreground: 214 70% 10%; --secondary: 214 44% 22%; --secondary-foreground: 207 60% 91%;
+  --muted: 214 44% 22%; --muted-foreground: 210 41% 82%; --accent: 213 52% 24%; --accent-foreground: 207 100% 97%;
+  --destructive: 348 82% 76%; --destructive-foreground: 214 70% 10%; --border: 213 39% 27%; --input: 211 35% 32%; --ring: 201 72% 63%;
+}
+.ws-admin *:focus-visible { outline: 3px solid #F4AB37; outline-offset: 2px; box-shadow: 0 0 0 3px #10233C; }
+
+/* ---------- sidebar ---------- */
+.ws-admin-sidebar {
+  position: sticky; top: 0; flex: 0 0 auto;
+  width: var(--wa-sidebar-w); height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--wa-surface); border-right: 1px solid var(--wa-line);
+  transition: width 200ms ease; z-index: 40;
+}
+.ws-admin-sidebar[data-collapsed="true"] { width: var(--wa-sidebar-rail); }
+.ws-admin-brand { display: flex; align-items: center; gap: 10px; min-height: var(--wa-header-h); padding: 0 12px 0 16px; border-bottom: 1px solid var(--wa-line); }
+.ws-admin-logo {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--wa-brand); color: #FFFFFF; font-weight: 800; font-size: 16px; letter-spacing: -0.02em;
+}
+.ws-admin-brand-text { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; color: var(--wa-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-admin-brand-text strong { font-weight: 800; color: var(--wa-primary); }
+.ws-admin-icon-btn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px;
+  color: var(--wa-muted); background: transparent; border: 0; cursor: pointer;
+}
+.ws-admin-icon-btn:hover { background: var(--wa-neutral-soft); color: var(--wa-ink); }
+.ws-admin-icon-btn svg { width: 20px; height: 20px; }
+.ws-admin .ws-admin-nav {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 18px;
+  height: auto; width: 100%; padding: 14px 10px; margin: 0; background: transparent; border-radius: 0; color: inherit;
+  flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+}
+.ws-admin-nav-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ws-admin-nav-heading { padding: 0 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--wa-muted); white-space: nowrap; }
+.ws-admin .ws-admin-nav-item {
+  position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 38px;
+  padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; box-shadow: none;
+  color: var(--wa-text); font-size: 14px; font-weight: 500; line-height: 1.3; text-align: left; white-space: nowrap; cursor: pointer; text-decoration: none;
+}
+.ws-admin .ws-admin-nav-item:hover { background: var(--wa-neutral-soft); color: var(--wa-ink); }
+.ws-admin .ws-admin-nav-item[data-state="active"] { background: var(--wa-primary-soft); color: var(--wa-primary-hover); font-weight: 600; box-shadow: none; }
+.ws-admin .ws-admin-nav-item[data-state="active"]::before {
+  content: ""; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--wa-primary);
+}
+.ws-admin .ws-admin-nav-item[data-state="active"] .ws-admin-nav-icon { color: var(--wa-primary); }
+.ws-admin-nav-icon { flex: 0 0 auto; width: 18px; height: 18px; color: var(--wa-muted); }
+.ws-admin-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-admin-sidebar-footer { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-top: 1px solid var(--wa-line); }
+
+/* collapsed rail (desktop) */
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-brand { padding: 0; justify-content: center; }
+.ws-admin-sidebar[data-collapsed="true"] :is(.ws-admin-logo, .ws-admin-brand-text) { display: none; }
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav { padding-inline: 8px; gap: 10px; }
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav-heading,
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav-label {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav-group + .ws-admin-nav-group { border-top: 1px solid var(--wa-line); padding-top: 10px; }
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav-item { justify-content: center; padding-inline: 0; }
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-nav-item[data-state="active"]::before { left: -8px; }
+.ws-admin-sidebar[data-collapsed="true"] .ws-admin-sidebar-footer { padding-inline: 8px; }
+
+/* ---------- main column + header ---------- */
+.ws-admin-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 100dvh; }
+.ws-admin-header {
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px;
+  min-height: var(--wa-header-h); padding: 8px 24px; background: var(--wa-surface); border-bottom: 1px solid var(--wa-line);
+}
+.ws-admin-titles { flex: 1 1 auto; min-width: 0; }
+.ws-admin-eyebrow { margin: 0; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--wa-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-admin-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--wa-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-admin-user { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ws-admin-avatar {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--wa-primary-soft); color: var(--wa-primary-hover); font-weight: 700; font-size: 14px;
+}
+.ws-admin-user-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--wa-ink); }
+.ws-admin-logout {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--wa-line-strong); background: var(--wa-surface); color: var(--wa-ink); font-weight: 600; font-size: 13px; cursor: pointer;
+}
+.ws-admin-logout:hover { background: var(--wa-neutral-soft); }
+.ws-admin-logout svg { width: 16px; height: 16px; }
+.ws-admin-content { flex: 1 1 auto; min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.ws-admin-content > [role="tabpanel"] { margin-top: 0; min-width: 0; }
+.ws-admin-content > [role="tabpanel"] > * + * { margin-top: 16px; }
+.ws-admin-backdrop { position: fixed; inset: 0; z-index: 45; background: rgba(16, 35, 60, 0.45); }
+
+/* ---------- mobile / tablet: off-canvas drawer ---------- */
+@media (max-width: 1023.98px) {
+  .ws-admin { font-size: 15px; }
+  .ws-admin-sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; height: 100dvh; width: min(320px, 88vw);
+    transform: translateX(-100%); visibility: hidden; z-index: 50; box-shadow: none;
+    transition: transform 200ms ease, visibility 0s linear 200ms;
+  }
+  .ws-admin-sidebar[data-open="true"] {
+    transform: translateX(0); visibility: visible; box-shadow: 0 12px 40px rgba(16, 35, 60, 0.25);
+    transition: transform 200ms ease, visibility 0s;
+  }
+  .ws-admin-header { padding: 8px 12px; gap: 8px; --wa-header-h: 60px; }
+  .ws-admin-title { font-size: 18px; }
+  /* narrow header: the title wraps instead of an ellipsis (no clipped text) */
+  .ws-admin-title, .ws-admin-eyebrow { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .ws-admin-content { padding: 16px 12px calc(16px + env(safe-area-inset-bottom)); }
+  .ws-admin-icon-btn { width: 44px; height: 44px; }
+  .ws-admin .ws-admin-nav-item { min-height: 44px; }
+  .ws-admin-logout { min-height: 44px; min-width: 44px; justify-content: center; }
+  /* touch targets ≥ 44 px (same rule as the studio, docs/specs/2026-10-17-studio-ui.md) */
+  .ws-admin :is(button, a[href], [role="tab"], [role="combobox"], summary, select,
+    input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])) { min-height: 44px; }
+  .ws-admin :is(button, a[href], [role="combobox"], summary):not([role="checkbox"]):not([role="switch"]):not([role="radio"]) { min-width: 44px; }
+  .ws-admin a[href]:not(p a) { display: inline-flex; align-items: center; }
+  .ws-admin textarea { min-height: 7.75em; }
+}
+@media (max-width: 639.98px) {
+  /* display:none, not a clipped sr-only box: the logout button keeps its aria-label, the avatar its title (studio-ui flags clipped text) */
+  .ws-admin-user-name, .ws-admin-logout-text { display: none; }
+  .ws-admin-logout { padding: 0; width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-admin-sidebar, .ws-admin-sidebar[data-open="true"] { transition: none; }
+}
+
+/* ---------- text scale: helper text never below 12 px ---------- */
+.ws-admin :is(.text-\[10px\], .text-\[11px\]) { font-size: 12px; line-height: 1.45; }
+@media (max-width: 1023.98px) { .ws-admin :is(.text-xs, .text-\[10px\], .text-\[11px\]) { font-size: 13px; line-height: 1.45; } }
+
+/* ---------- cards ---------- */
+.ws-admin [data-ws="card"] { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 12px; box-shadow: var(--wa-shadow); color: var(--wa-text); }
+/* Tone cards: sub-panels mark notices with Tailwind colour surfaces (bg-orange-50, bg-red-50 …). The card rule above would turn them
+   white with leftover orange text; map them to the four calm Websuli tones instead (soft surface + dark ink, AA). */
+.ws-admin [data-ws="card"]:is([class*="bg-orange-"], [class*="bg-amber-"], [class*="bg-yellow-"]) { background: var(--wa-warn-soft); border-color: #EBD48F; --wa-tone-ink: var(--wa-warn-ink); }
+.ws-admin [data-ws="card"]:is([class*="bg-red-"], [class*="bg-rose-"], [class*="bg-pink-"]) { background: var(--wa-danger-soft); border-color: #EBC1CA; --wa-tone-ink: var(--wa-danger); }
+.ws-admin [data-ws="card"]:is([class*="bg-green-"], [class*="bg-emerald-"], [class*="bg-teal-"]) { background: var(--wa-ok-soft); border-color: #B6E2CB; --wa-tone-ink: var(--wa-ok); }
+.ws-admin [data-ws="card"]:is([class*="bg-blue-"], [class*="bg-sky-"], [class*="bg-indigo-"], [class*="bg-purple-"], [class*="bg-violet-"]) { background: var(--wa-primary-soft); border-color: #C6DEF0; --wa-tone-ink: var(--wa-primary-hover); }
+.ws-admin [data-ws="card"]:is([class*="bg-orange-"], [class*="bg-amber-"], [class*="bg-yellow-"], [class*="bg-red-"], [class*="bg-rose-"], [class*="bg-pink-"], [class*="bg-green-"], [class*="bg-emerald-"], [class*="bg-teal-"], [class*="bg-blue-"], [class*="bg-sky-"], [class*="bg-indigo-"], [class*="bg-purple-"], [class*="bg-violet-"]) :is([data-ws="card-title"], [class*="text-orange-"], [class*="text-amber-"], [class*="text-yellow-"], [class*="text-red-"], [class*="text-green-"], [class*="text-emerald-"], [class*="text-blue-"], [class*="text-purple-"], [class*="text-violet-"]) { color: var(--wa-tone-ink, var(--wa-ink)); }
+.dark .ws-admin [data-ws="card"]:is([class*="bg-orange-"], [class*="bg-amber-"], [class*="bg-yellow-"], [class*="bg-red-"], [class*="bg-rose-"], [class*="bg-pink-"], [class*="bg-green-"], [class*="bg-emerald-"], [class*="bg-teal-"], [class*="bg-blue-"], [class*="bg-sky-"], [class*="bg-indigo-"], [class*="bg-purple-"], [class*="bg-violet-"]) { background: var(--wa-surface); }
+.dark .ws-admin [data-ws="card"]:is([class*="bg-orange-"], [class*="bg-amber-"], [class*="bg-yellow-"], [class*="bg-red-"], [class*="bg-rose-"], [class*="bg-pink-"], [class*="bg-green-"], [class*="bg-emerald-"], [class*="bg-teal-"], [class*="bg-blue-"], [class*="bg-sky-"], [class*="bg-indigo-"], [class*="bg-purple-"], [class*="bg-violet-"]) :is([data-ws="card-title"], [class*="text-orange-"], [class*="text-amber-"], [class*="text-red-"], [class*="text-green-"], [class*="text-blue-"]) { color: var(--wa-ink); }
+.ws-admin .ws-file-card { transition: box-shadow 150ms, border-color 150ms; }
+.ws-admin .ws-file-card:hover { box-shadow: var(--wa-shadow-hover); border-color: var(--wa-line-strong); }
+.ws-admin [data-ws="card-title"] { color: var(--wa-ink); font-weight: 600; letter-spacing: -0.005em; }
+.ws-admin [data-ws="card-desc"] { color: var(--wa-muted); }
+.ws-admin :is(h2, h3, h4) { color: var(--wa-ink); }
+
+/* ---------- one button system: primary / secondary / ghost / destructive ---------- */
+.ws-admin :is(button, a)[data-variant] {
+  background-image: none; transform: none; box-shadow: none; border-radius: 8px; letter-spacing: normal; font-weight: 600;
+  height: auto; min-height: 36px; padding: 6px 14px; font-size: 14px; line-height: 1.25; gap: 6px; transition: background-color 120ms, border-color 120ms, color 120ms;
+  /* a long label wraps inside the button instead of pushing the page wider (measured: a 376 px draft action at 390 px) */
+  /* break-word, not anywhere: `anywhere` shrinks the min-content width to one letter and flex rows crush the label */
+  white-space: normal; max-width: 100%; text-align: center; overflow-wrap: break-word;
+}
+.ws-admin :is(button, a)[data-variant]:active { transform: none; }
+.ws-admin :is(button, a)[data-variant][data-size="sm"] { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.ws-admin :is(button, a)[data-variant][data-size="lg"] { min-height: 44px; padding: 8px 20px; font-size: 15px; }
+.ws-admin :is(button, a)[data-variant][data-size="icon"] { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; }
+/* a `p-0` button keeps its own padding-free layout (e.g. a text disclosure) — never force a square on it */
+.ws-admin :is(button, a)[data-variant].p-0 { padding: 0; }
+.ws-admin :is(button, a)[data-variant] svg { width: 16px; height: 16px; }
+.ws-admin :is(button, a)[data-variant="default"] { background-color: var(--wa-primary); color: #FFFFFF; border: 1px solid var(--wa-primary); }
+.ws-admin :is(button, a)[data-variant="default"]:hover { background-color: var(--wa-primary-hover); border-color: var(--wa-primary-hover); color: #FFFFFF; }
+.ws-admin :is(button, a)[data-variant="outline"],
+.ws-admin :is(button, a)[data-variant="secondary"],
+.ws-admin :is(button, a)[data-variant="jelly"] { background-color: var(--wa-surface); color: var(--wa-ink); border: 1px solid var(--wa-line-strong); }
+.ws-admin :is(button, a)[data-variant="outline"]:hover,
+.ws-admin :is(button, a)[data-variant="secondary"]:hover,
+.ws-admin :is(button, a)[data-variant="jelly"]:hover { background-color: var(--wa-neutral-soft); color: var(--wa-ink); border-color: var(--wa-line-strong); }
+.ws-admin :is(button, a)[data-variant="ghost"] { background-color: transparent; color: var(--wa-text); border: 1px solid transparent; }
+.ws-admin :is(button, a)[data-variant="ghost"]:hover { background-color: var(--wa-neutral-soft); color: var(--wa-ink); }
+.ws-admin :is(button, a)[data-variant="destructive"] { background-color: var(--wa-danger); color: #FFFFFF; border: 1px solid var(--wa-danger); }
+.ws-admin :is(button, a)[data-variant="destructive"]:hover { background-color: var(--wa-danger-hover); border-color: var(--wa-danger-hover); color: #FFFFFF; }
+.ws-admin :is(button, a)[data-variant="link"] { background: transparent; border: 0; color: var(--wa-primary); padding-inline: 4px; text-decoration: underline; text-underline-offset: 3px; }
+/* an icon action that deletes: ghost shape, danger colour (FileCard, lists) */
+.ws-admin :is(button, a)[data-variant].ws-danger { color: var(--wa-danger); background-color: transparent; border-color: transparent; }
+.ws-admin :is(button, a)[data-variant].ws-danger:hover { background-color: var(--wa-danger-soft); color: var(--wa-danger-hover); }
+/* disabled: solid, quiet, readable (not 50 % opacity) */
+.ws-admin :is(button, a)[data-variant]:disabled,
+.ws-admin :is(button, a)[data-variant][aria-disabled="true"] { opacity: 1; background-color: #E2E8F0; color: #334155; border-color: #CBD5E1; }
+@media (max-width: 1023.98px) {
+  .ws-admin :is(button, a)[data-variant],
+  .ws-admin :is(button, a)[data-variant]:is([data-size="sm"], [data-size="icon"], .p-0) { min-height: 44px; min-width: 44px; }
+  .ws-admin :is(button, a)[data-variant][data-size="icon"] { width: 44px; height: 44px; }
+}
+
+/* ---------- badges / tags: soft, never saturated ---------- */
+.ws-admin [data-variant="default"]:not(button):not(a) { background: var(--wa-primary-soft); color: var(--wa-primary-hover); border-color: transparent; box-shadow: none; }
+.ws-admin [data-variant="secondary"]:not(button):not(a) { background: var(--wa-neutral-soft); color: var(--wa-text); border-color: transparent; }
+.ws-admin [data-variant="destructive"]:not(button):not(a) { background: var(--wa-danger-soft); color: var(--wa-danger); border-color: transparent; }
+.ws-admin [data-variant="outline"]:not(button):not(a) { background: var(--wa-surface); color: var(--wa-text); border-color: var(--wa-line-strong); }
+
+/* ---------- filter chips ---------- */
+.ws-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-admin .ws-chip {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 4px 14px; border-radius: 999px;
+  border: 1px solid var(--wa-line-strong); background: var(--wa-surface); color: var(--wa-text); font-size: 13px; font-weight: 500;
+  white-space: nowrap; cursor: pointer; flex: 0 0 auto;
+}
+.ws-admin .ws-chip:hover { background: var(--wa-neutral-soft); color: var(--wa-ink); }
+.ws-admin .ws-chip[aria-pressed="true"] { background: var(--wa-primary); border-color: var(--wa-primary); color: #FFFFFF; font-weight: 600; }
+@media (max-width: 639.98px) {
+  .ws-chip-row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 4px; margin-inline: -4px; padding-inline: 4px; }
+}
+@media (max-width: 1023.98px) { .ws-admin .ws-chip { min-height: 44px; min-width: 44px; } }
+
+/* ---------- forms ---------- */
+.ws-admin :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select, [role="combobox"]) {
+  border-radius: 8px; border-color: var(--wa-line-strong); background-color: var(--wa-surface); color: var(--wa-ink);
+}
+.ws-admin input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) { min-height: 36px; font-size: 14px; }
+@media (max-width: 1023.98px) {
+  .ws-admin input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) { min-height: 44px; font-size: 15px; }
+  /* The improver's 70 % zoom (IMPROVER_ZOOM) is a desktop density choice; below 1024 px it would shrink touch targets to 31 px —
+     same owner rule as the studio's CREATOR_PAGE_SCALE (5fade8b1: zoom only on desktop, 100 % on phone / tablet / foldable). */
+  .ws-admin [data-testid="improver-root"] { zoom: 1 !important; }
+}
+.ws-admin :is(input, textarea)::placeholder { color: #5A7189; }
+.ws-admin label { color: var(--wa-ink); }
+
+/* ---------- tables ---------- */
+.ws-admin table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.ws-admin th { background: var(--wa-bg); color: var(--wa-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; text-align: left; border-bottom: 1px solid var(--wa-line); }
+.ws-admin td { border-bottom: 1px solid var(--wa-line); color: var(--wa-text); }
+.ws-admin :is(th, td) { padding: 10px 14px; }
+.ws-admin tbody tr:hover > td { background: #F8FAFC; }
+
+/* ---------- loading / empty ---------- */
+.ws-admin .animate-pulse.bg-muted { background-color: var(--wa-neutral-soft); }
+.ws-admin .ws-empty { text-align: center; color: var(--wa-muted); padding: 32px 16px; }

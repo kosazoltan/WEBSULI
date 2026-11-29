@@ -405,16 +405,22 @@ export type StrippedAnimateLabel = { sectionIndex: number; blockIndex: number; c
  * amit a blokk saját szövege nem támaszt alá; a címke nélkül maradó blokk eltűnik.
  * A tanító blokkok (explain/example/…) megalapozottságát ez NEM érinti — azok
  * továbbra is a kapun mérődnek.
+ *
+ * S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): `opts.sourceBoundIds` — az ilyen `sourceVisualId`-jú (a futás
+ * leltárában szereplő tételhez kötött) blokk címkéi megmaradnak: a tétel oldalszámmal igazolt, a fejezet-fogalmat az ábrafolt
+ * illesztője már mérte. Enélkül a forrás táblája eltűnne, és a fejezet pótló ábrát kapna a helyére. Opció nélkül a mai viselkedés.
  */
 export function stripUngroundedAnimateLabels<L extends { sections: Array<{ blocks: Array<Record<string, unknown>> }> }>(
   lesson: L,
   concepts: MapConcept[],
+  opts: { sourceBoundIds?: ReadonlySet<string> } = {},
 ): { lesson: L; stripped: StrippedAnimateLabel[] } {
   const byId = new Map(concepts.map((c) => [c.localId, c]));
   const stripped: StrippedAnimateLabel[] = [];
   const sections = lesson.sections.map((section, sectionIndex) => {
     const blocks = section.blocks.flatMap((block, blockIndex) => {
       if (block.kind !== "animate" || !Array.isArray(block.coversConceptIds)) return [block];
+      if (typeof block.sourceVisualId === "string" && opts.sourceBoundIds?.has(block.sourceVisualId)) return [block];
       const text = blockText(block);
       const kept = (block.coversConceptIds as unknown[]).filter((id): id is string => {
         if (typeof id !== "string") return false;

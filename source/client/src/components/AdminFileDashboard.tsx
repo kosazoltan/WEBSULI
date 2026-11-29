@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Search, Eye, Trash2, Mail, FolderOpen, Upload, Download, Save, GripVertical } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import FileCard from "@/components/FileCard";
@@ -98,22 +97,6 @@ function SortableItem({
       className="relative"
       data-testid={`file-wrapper-${file.id}`}
     >
-      <div className="absolute top-2 left-2 z-10 flex gap-1">
-        <Checkbox
-          checked={isSelected}
-          onCheckedChange={onToggleSelection}
-          className="bg-background border-2 shadow-md"
-          data-testid={`checkbox-file-${file.id}`}
-        />
-        <div
-          {...attributes}
-          {...listeners}
-          className="cursor-move bg-background border-2 rounded p-1 shadow-md hover-elevate"
-          data-testid={`drag-handle-${file.id}`}
-        >
-          <GripVertical className="w-4 h-4 text-muted-foreground" />
-        </div>
-      </div>
       <FileCard
         id={file.id}
         userId={file.userId}
@@ -128,6 +111,24 @@ function SortableItem({
         onEdit={onEditFile}
         onDelete={onDeleteFile}
         onSendEmail={onSendEmail}
+        toolbar={
+          <>
+            <Checkbox
+              checked={isSelected}
+              onCheckedChange={onToggleSelection}
+              className="h-5 w-5"
+              data-testid={`checkbox-file-${file.id}`}
+            />
+            <div
+              {...attributes}
+              {...listeners}
+              className="cursor-move rounded-md p-1 text-muted-foreground hover:bg-muted"
+              data-testid={`drag-handle-${file.id}`}
+            >
+              <GripVertical className="w-4 h-4 text-muted-foreground" />
+            </div>
+          </>
+        }
       />
     </div>
   );
@@ -418,12 +419,12 @@ export default function AdminFileDashboard({
 
   if (files.length === 0) {
     return (
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 tablet:px-6 xl:px-8 py-3 sm:py-4 bg-orange-50 dark:bg-orange-950/30 rounded-lg border border-orange-200 dark:border-orange-800">
+      <div data-ws="card" className="p-4 sm:p-5">
         <div className="mb-2">
-          <h2 className="text-sm font-bold text-orange-900 dark:text-orange-200">
+          <h2 className="text-base font-semibold text-foreground">
             HTML Fájlok - Admin Nézet
           </h2>
-          <p className="text-xs text-orange-700/70 dark:text-orange-300/70">
+          <p className="text-xs text-muted-foreground">
             0 fájl összesen
           </p>
         </div>
@@ -433,7 +434,6 @@ export default function AdminFileDashboard({
             <Button
               onClick={onUploadClick}
               size="sm"
-              className="h-7 px-3 text-xs bg-orange-600 hover:bg-orange-700 text-white"
               data-testid="button-upload-html"
             >
               <Upload className="w-3.5 h-3.5 mr-1.5" />
@@ -442,8 +442,8 @@ export default function AdminFileDashboard({
           )}
           <Button
             onClick={onToggleView}
+            variant="outline"
             size="sm"
-            className="h-7 px-3 text-xs bg-orange-600 hover:bg-orange-700 text-white"
             data-testid="button-toggle-view"
           >
             <Eye className="w-3.5 h-3.5 mr-1.5" />
@@ -453,7 +453,6 @@ export default function AdminFileDashboard({
             onClick={handleDownloadSource}
             variant="outline"
             size="sm"
-            className="h-7 px-3 text-xs border-orange-400 text-orange-700 hover:bg-orange-100 dark:border-orange-600 dark:text-orange-300 dark:hover:bg-orange-900/30"
             data-testid="button-download-source-empty"
           >
             <Download className="w-3.5 h-3.5 mr-1.5" />
@@ -467,26 +466,26 @@ export default function AdminFileDashboard({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-4 tablet:px-6 xl:px-8 py-3 sm:py-4 bg-orange-50 dark:bg-orange-950/30 rounded-lg border border-orange-200 dark:border-orange-800">
+    <div data-ws="card" className="p-4 sm:p-5">
       {/* Title and description */}
       <div className="mb-2">
-        <h2 className="text-sm font-bold text-orange-900 dark:text-orange-200">
+        <h2 className="text-base font-semibold text-foreground">
           HTML Fájlok - Admin Nézet
         </h2>
-        <p className="text-xs text-orange-700/70 dark:text-orange-300/70">
+        <p className="text-xs text-muted-foreground">
           {files.length} fájl összesen
         </p>
       </div>
 
       {/* Search and action buttons - ONE ROW */}
-      <div className="flex flex-row items-center gap-2 mb-3">
-        <div className="relative flex-1 min-w-0">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-orange-400" />
+      <div className="flex flex-row flex-wrap items-center gap-2 mb-4">
+        <div className="relative basis-full sm:basis-auto flex-1 min-w-0">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder="Keresés: cím, osztály…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-8 h-7 text-xs w-full border-orange-300 focus:border-orange-500 dark:border-orange-700"
+            className="pl-8 w-full"
             data-testid="input-search"
           />
         </div>
@@ -494,7 +493,7 @@ export default function AdminFileDashboard({
           <Button
             onClick={onUploadClick}
             size="sm"
-            className="h-7 px-3 text-xs flex-shrink-0 bg-orange-600 hover:bg-orange-700 text-white"
+            className="flex-shrink-0"
             data-testid="button-upload-html"
           >
             <Upload className="w-3.5 h-3.5 mr-1.5" />
@@ -504,8 +503,9 @@ export default function AdminFileDashboard({
         )}
         <Button
           onClick={onToggleView}
+          variant="outline"
           size="sm"
-          className="h-7 px-3 text-xs flex-shrink-0 bg-orange-600 hover:bg-orange-700 text-white"
+          className="flex-shrink-0"
           data-testid="button-toggle-view"
         >
           <Eye className="w-3.5 h-3.5 mr-1.5" />
@@ -515,7 +515,7 @@ export default function AdminFileDashboard({
           onClick={handleDownloadSource}
           variant="outline"
           size="sm"
-          className="h-7 px-3 text-xs flex-shrink-0 border-orange-400 text-orange-700 hover:bg-orange-100 dark:border-orange-600 dark:text-orange-300 dark:hover:bg-orange-900/30"
+          className="flex-shrink-0"
           data-testid="button-download-source"
         >
           <Download className="w-3.5 h-3.5 mr-1.5" />
@@ -525,34 +525,36 @@ export default function AdminFileDashboard({
       </div>
 
       {searchAllClassrooms && (
-        <p className="mb-2 text-xs font-semibold text-orange-700 dark:text-orange-300" role="status" data-testid="search-all-classrooms">
+        <p className="mb-2 text-xs font-semibold text-foreground" role="status" data-testid="search-all-classrooms">
           Keresés minden osztályban — a keresett osztály nem a kiválasztott.
         </p>
       )}
 
-      {/* Classroom filters */}
-      <div className="mb-3">
-        <p className="text-[10px] text-orange-700/70 dark:text-orange-300/70 mb-1">Szűrés osztály szerint:</p>
-        <div className="flex flex-wrap gap-1 justify-center xs:justify-start">
-          <Badge
-            variant={classroomFilter === "all" ? "default" : "outline"}
-            className={`cursor-pointer text-[10px] h-5 px-1.5 ${classroomFilter === "all" ? "bg-orange-600 hover:bg-orange-700 text-white border-orange-600" : "border-orange-400 text-orange-700 dark:border-orange-600 dark:text-orange-300"}`}
+      {/* Classroom filters — pill toggle buttons (docs/specs/2026-11-29-admin-dizajn.md V6) */}
+      <div className="mb-4">
+        <p className="text-xs font-medium text-muted-foreground mb-2" id="classroom-filter-label">Szűrés osztály szerint:</p>
+        <div className="ws-chip-row" role="group" aria-labelledby="classroom-filter-label">
+          <button
+            type="button"
+            className="ws-chip"
+            aria-pressed={classroomFilter === "all"}
             onClick={() => setClassroomFilter("all")}
             data-testid="filter-classroom-all"
           >
             Összes
-          </Badge>
+          </button>
           {CLASSROOM_VALUES.map((classroom) => (
-            <Badge
+            <button
+              type="button"
               key={classroom}
-              variant={classroomFilter === classroom ? "default" : "outline"}
-              className={`cursor-pointer text-[10px] h-5 px-1.5 ${classroomFilter === classroom ? "bg-orange-600 hover:bg-orange-700 text-white border-orange-600" : "border-orange-400 text-orange-700 dark:border-orange-600 dark:text-orange-300"}`}
+              className="ws-chip"
+              aria-pressed={classroomFilter === classroom}
               onClick={() => setClassroomFilter(classroom)}
               data-testid={`filter-classroom-${classroom}`}
             >
               <span className="hidden xs:inline">{getClassroomLabel(classroom, false)}</span>
               <span className="xs:hidden">{getClassroomLabel(classroom, true)}</span>
-            </Badge>
+            </button>
           ))}
         </div>
       </div>
@@ -566,7 +568,7 @@ export default function AdminFileDashboard({
               onCheckedChange={toggleAllSelection}
               data-testid="checkbox-select-all"
             />
-            <span className="text-xs text-orange-700/70 dark:text-orange-300/70">
+            <span className="text-xs text-muted-foreground">
               {selectedIds.size === 0 ? "Összes" : `${selectedIds.size} db`}
             </span>
           </div>
@@ -576,7 +578,6 @@ export default function AdminFileDashboard({
               <Button
                 variant="destructive"
                 size="sm"
-                className="h-6 px-2 text-[11px]"
                 onClick={handleBulkDelete}
                 disabled={isBulkOperating}
                 data-testid="button-bulk-delete"
@@ -586,7 +587,6 @@ export default function AdminFileDashboard({
               </Button>
               <Button
                 size="sm"
-                className="h-6 px-2 text-[11px] bg-orange-600 hover:bg-orange-700 text-white"
                 onClick={handleBulkEmail}
                 disabled={isBulkOperating}
                 data-testid="button-bulk-email"
@@ -596,7 +596,6 @@ export default function AdminFileDashboard({
               </Button>
               <Button
                 size="sm"
-                className="h-6 px-2 text-[11px] bg-orange-600 hover:bg-orange-700 text-white"
                 onClick={handleBulkMove}
                 disabled={isBulkOperating}
                 data-testid="button-bulk-move"
@@ -612,7 +611,7 @@ export default function AdminFileDashboard({
               onClick={handleSaveOrder}
               disabled={isSaving}
               size="sm"
-              className="ml-auto h-7 px-3 text-xs bg-orange-600 hover:bg-orange-700 text-white"
+              className="ml-auto"
               data-testid="button-save-order"
             >
               <Save className="w-3.5 h-3.5 mr-1.5" />
@@ -629,7 +628,7 @@ export default function AdminFileDashboard({
           onDragEnd={handleDragEnd}
         >
           <SortableContext items={localOrder} strategy={rectSortingStrategy}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 tablet:grid-cols-3 xl:grid-cols-4 foldable:grid-cols-5 uw:grid-cols-6 gap-3 sm:gap-4 tablet:gap-5 xl:gap-6">
+            <div className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,264px),1fr))]">
               {orderedFiles.map((file) => (
                 <SortableItem
                   key={file.id}

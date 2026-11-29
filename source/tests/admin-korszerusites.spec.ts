@@ -13,6 +13,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/__admin-tabs-probe");
+    // SPEC-VÁLTOZÁS 2026-11-29 (docs/specs/2026-11-29-admin-dizajn.md V4): 1024 px alatt a menü a hamburger mögötti fiókban van.
+    if (viewport.width < 1024) await page.getByTestId("admin-drawer-toggle").click();
     const bar = page.getByTestId("admin-tab-groups");
     await expect(bar).toBeVisible();
     for (const label of ["Tananyagok", "Készítés és javítás", "Tanulók és levelek", "Rendszer és mentések"]) await expect(bar.getByText(label, { exact: true })).toBeVisible();
@@ -27,12 +29,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
       expect((await t.innerText()).trim().length, `${i}. fül felirata`).toBeGreaterThan(2);
       await expect(t.locator("svg")).toHaveCount(1);
     }
-    await bar.getByTestId("tab-users").click();
-    await expect(page.getByTestId("probe-active-tab")).toHaveText("users");
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, "nincs vízszintes túlcsordulás").toBeLessThanOrEqual(0);
-
-    // A csoportfeliratok is AA-kontrasztosak (a studio-ui.spec mérése 70%-os átlátszóságnál 4,19-et talált).
+    // A csoportfeliratok is AA-kontrasztosak (a mérés a fiók bezárása előtt, amíg a feliratok látszanak).
     for (const id of ["materials", "authoring", "communication", "system"]) {
       const label = page.getByTestId(`admin-tab-group-${id}`).locator("span").first();
       const { fg, bgc } = await label.evaluate(el => {
@@ -43,6 +40,10 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
       const [a, b] = [luminance(fg), luminance(bgc)].sort((x, y) => y - x);
       expect((a + 0.05) / (b + 0.05), `${id} felirat kontrasztja ${fg} / ${bgc}`).toBeGreaterThanOrEqual(4.5);
     }
+    await bar.getByTestId("tab-users").click();
+    await expect(page.getByTestId("probe-active-tab")).toHaveText("users");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, "nincs vízszintes túlcsordulás").toBeLessThanOrEqual(0);
 
     const search = page.getByTestId("probe-admin-search");
     await search.fill("fehérl");
