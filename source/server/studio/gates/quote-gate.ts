@@ -135,7 +135,7 @@ export function introducedAsNotTheWork(beforeRaw: string, names: ReadonlyArray<s
   const before = beforeRaw.replace(/[„"“][^„”"“]*[”"“]/gu, " ");
   const other = lastIndexOf(NOT_THE_WORK, before);
   if (other < 0) return false;
-  const named = names.length ? lastIndexOf(new RegExp(names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "giu"), before) : -1;
+  const named = names.length ? lastIndexOf(new RegExp(names.map(escapeRegex).join("|"), "giu"), before) : -1;
   return other > Math.max(lastIndexOf(WORK_INTRO, before), named);
 }
 
@@ -150,11 +150,13 @@ function prepare(texts: ReadonlyArray<AuthenticText>): Prepared {
   return { texts: [...texts], normalized, vocabulary: new Set(normalized.split(" ")), variants, names };
 }
 
-const withVariants = (s: string, variants: ReadonlyArray<[string, string]>) => variants.reduce((acc, [a, b]) => (contains(acc, a) ? ` ${acc} `.split(` ${a} `).join(` ${b} `).trim() : acc), s);
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+/** Változat-csere szóhatáron, minden (egymás melletti is) előfordulásra. */
+const withVariants = (s: string, variants: ReadonlyArray<[string, string]>) => variants.reduce((acc, [a, b]) => (a ? acc.replace(new RegExp(`(?<=^| )${escapeRegex(a)}(?= |$)`, "gu"), b) : acc), s);
 
 function partFound(part: string, p: Prepared): boolean {
   if (!part.includes("_")) return contains(p.normalized, part);
-  const rx = new RegExp(`(^| )${part.split(" ").map((w) => (w.includes("_") ? "[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)?" : w.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))).join(" ")}( |$)`, "u");
+  const rx = new RegExp(`(^| )${part.split(" ").map((w) => (w.includes("_") ? "[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)?" : escapeRegex(w))).join(" ")}( |$)`, "u");
   return rx.test(p.normalized);
 }
 

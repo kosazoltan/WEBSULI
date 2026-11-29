@@ -186,6 +186,9 @@ test("review #710: a csatolt és a korpuszbeli példány egy műnek számít —
   const archaic = { sections: [{ blocks: [{ kind: "explain", text: "A vers első sora: „Este van, este van: kiki nyúgalomba!”" }] }] };
   assert.equal(quoteGate({ lesson: modern, authentic: [modernized, ck] }).ok, true, "modern idézet a modernizált csatolmány mellett");
   assert.equal(quoteGate({ lesson: archaic, authentic: [modernized, ck] }).ok, true, "régi alakú idézet a modernizált csatolmány mellett");
+  // Egymás melletti előfordulás is cserélődik (szóhatáros csere).
+  const twice = { title: "Próba", text: "egy sor itt\nmásik sor\n\nés nyugalomba nyugalomba megy\nvége", variants: { nyugalomba: "nyúgalomba" } };
+  assert.equal(quoteGate({ lesson: { sections: [{ blocks: [{ kind: "explain", text: "A vers sora: „és nyúgalomba nyugalomba megy”" }] }] }, authentic: [twice] }).ok, true);
   assert.equal(distinctAuthenticTexts([ck, { title: "Más vers", text: "Egészen más sorok\nitt állnak most\n\nés még egy versszak\nzárja" }]).length, 2);
   const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
   assert.deepEqual(quoteGate({ lesson, authentic: [attached, ck] }).structural.map((s) => s.claim), ["7 versszakból"]);
