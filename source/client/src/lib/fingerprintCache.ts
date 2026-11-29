@@ -6,7 +6,7 @@ import { logger } from "./logger";
  * telepítési statisztika-kérését (m1.openfpcdn.io/…/npm-monitoring) — harmadik félhez menő kérés, hibás végpontnál
  * konzolhibát ír. A v5 típusai a mezőt nem hirdetik, a könyvtár kódja olvassa (`options.monitoring ?? true`).
  */
-export const FP_LOAD_OPTIONS: NonNullable<Parameters<typeof FingerprintJS.load>[0]> & { monitoring: boolean } = { monitoring: false };
+export const FP_LOAD_OPTIONS: Readonly<NonNullable<Parameters<typeof FingerprintJS.load>[0]> & { monitoring: false }> = Object.freeze({ monitoring: false as const });
 
 // Singleton fingerprint cache to avoid multiple FingerprintJS loads
 let fingerprintCache: string | null = null;
