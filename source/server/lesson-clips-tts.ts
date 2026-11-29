@@ -47,13 +47,21 @@ export function openAiTtsBody(text: string, voice: string): string {
   return JSON.stringify({ model: OPENAI_TTS_MODEL, voice, input: text, instructions: CLIP_TTS_INSTRUCTIONS, response_format: "mp3" });
 }
 
-/** A Gemini-válaszból a PCM-hang és a mintavétel; hang nélküli válasznál hiba (a törzs nem kerül a hibába). */
+/** A Gemini HTTP 200-zal, de hang nélkül válaszolt (mérve: `finishReason: "OTHER"`, üres `parts`) — átmeneti, újrapróbálható. */
+export class GeminiNoAudioError extends Error {
+  constructor(readonly finishReason: string) { super(`gemini-hang: a válaszban nincs hang (finishReason: ${finishReason})`); }
+}
+/** Egy mondatra legfeljebb ennyi Gemini-kérés hang nélküli válasznál (spec 2026-11-29-kisfilm-gemini-ures-valasz). */
+export const GEMINI_NO_AUDIO_ATTEMPTS = 3;
+
+/** A Gemini-válaszból a PCM-hang és a mintavétel; hang nélküli válasznál `GeminiNoAudioError` (a törzs nem kerül a hibába). */
 export function geminiPcm(json: unknown): { pcm: Buffer; rate: number } {
-  const parts = (json as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: unknown; mimeType?: unknown } }> } }> })?.candidates?.[0]?.content?.parts ?? [];
+  const candidate = (json as { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ inlineData?: { data?: unknown; mimeType?: unknown } }> } }> })?.candidates?.[0];
+  const parts = candidate?.content?.parts ?? [];
   const inlines = parts.map((part) => part?.inlineData).filter((inline) => typeof inline?.data === "string");
   const inline = inlines[0];
   const pcm = Buffer.concat(inlines.map((item) => Buffer.from(String(item!.data), "base64")));
-  if (pcm.length < 2) throw new Error("gemini-hang: a válaszban nincs hang");
+  if (pcm.length < 2) throw new GeminiNoAudioError(String(candidate?.finishReason ?? "nincs").replace(/[^A-Z_]/gi, "").slice(0, 24) || "ismeretlen");
   const rate = Number(/rate=(\d+)/.exec(String(inline?.mimeType ?? ""))?.[1]) || GEMINI_PCM_RATE;
   return { pcm, rate };
 }

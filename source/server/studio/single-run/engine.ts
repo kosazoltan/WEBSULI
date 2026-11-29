@@ -22,7 +22,7 @@ import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals } from "../tools/outline-autofix";
-import { applyVisualPatch } from "../visual-patch";
+import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
 import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
 import type { SourceCoverageResult } from "../gates/source-coverage-gate";
@@ -49,7 +49,7 @@ import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, wor
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
 import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
-import { TelemetryRecorder, telemetryOf, timed } from "./telemetry";
+import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
 import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEnabled, type MemorySnapshot } from "../../memory/subject-memory";
@@ -176,10 +176,15 @@ export { undrawableDropNotes };
  * független review F8: az alá nem támasztott fogalom-címke lekerül, nem a teljes foltot buktatja) → séma → az ábrakészítő
  * szerződése (csak `animate` blokk változhat). `lesson: null`, ha a válasz nem illeszthető folt.
  */
-export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean): { lesson: Lesson | null; rejected: string[] } {
-  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds });
+export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean, sourceVisuals: ReadonlyArray<SourceVisual> = []): { lesson: Lesson | null; rejected: string[] } {
+  // S3a-1b: a leltárral a forráshoz kötött ábra a tétel szövegével mérődik, és a címke-tisztító sem tünteti el.
+  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds, ...(sourceVisuals.length ? { sourceVisuals } : {}) });
   if (!patched) return { lesson: null, rejected: [] };
-  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts).lesson);
+  // Review #688: a kivétel a most elfogadott forrásábrák MELLETT a base-ben már meglévőké is (azok a 4. állomás tisztításán már
+  // átmentek, változatlanok) — különben a pótlás a korábbi, fogalomnevet nem tartalmazó forrásábrát tüntetné el.
+  const existing = base.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === "animate" && b.sourceVisualId ? [b.sourceVisualId] : []));
+  const sourceBoundIds = new Set([...patched.boundIds, ...(sourceVisuals.length ? existing : [])]);
+  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds }).lesson);
   // S5a vak kör 2 (L2): a modell kimenetének elfogadásakor a `variety` jelölő eldobva (a jelölőt csak a közzétételi mentés írja).
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
@@ -984,15 +989,79 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // ellenőrzőpont vagy kész bank mellett az ábrák már a mentett leckében vannak.
   await workflowPhase("animator");
   phase("animator", "Ábrák és gyakorlóbank készül…");
+  // S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): BE kapcsolónál, leltáras futásban az illesztő a leltárt kapja, az
+  // eredmény a `telemetry.visuals`-ba kerül, és az eldobott forráshoz kötött ábrákra EGY célzott javító forduló megy. KI-nél a főág útja.
+  const visualsReport = visualsOn && visuals.length > 0;
+  const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
+  // Review #688: a címke-tisztító csak az illesztő által forráshoz kötöttként elfogadott ábrák címkéit hagyja.
+  const sourceBoundIds = new Set<string>();
+  const fitVisualPatch = (base: Lesson, json: unknown) => {
+    const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
+    const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
+    return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
+  };
   if (!pastAnimator) try {
     const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
     const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
-    const patched = applyVisualPatch(lesson, parseModelJson(reply.text).json, concepts, { sourceVisualKinds: visualsOn });
-    const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
-    if (patched && checked?.success && checkAnimatorResult(lesson, checked.data).ok) lesson = checked.data;
-    else log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább.");
-  } catch (error) { log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`); }
-  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts).lesson, concepts).lesson;
+    const first = fitVisualPatch(lesson, parseModelJson(reply.text).json);
+    if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
+    if (first.lesson && first.patched) {
+      lesson = first.lesson;
+      runVisuals.kept += first.patched.added + first.patched.replaced;
+      for (const id of first.patched.boundIds) sourceBoundIds.add(id);
+    } else { log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább."); runVisuals.failure = "Az ábrafolt nem illeszthető — az eredeti tanítás ment tovább."; }
+    const sourceDrops = runVisuals.dropped.filter((d) => d.sourceVisualId);
+    if (visualsReport && first.lesson && sourceDrops.length) {
+      runVisuals.fixRound = true;
+      const requested = sourceDrops.slice(0, 12);
+      const base = lesson;
+      // Review #688: a javító modell az AKTUÁLIS (az első folt utáni) blokksort kapja — a beszúrás eltolja az `after` / `replace` indexet.
+      const fixRequest = withRoleRunbook([text([
+        "A PROGRAM ELLENŐRZÉSE (ábrajavítás): az ábrafolt alábbi, a forrás vizuális tételéhez kötött ábrái nem illeszthetők:",
+        ...requested.map((d) => `- ${d.section + 1}. fejezet (index ${d.section}), ${d.sourceVisualId}${d.animKind ? ` (${d.animKind})` : ""}: ${d.reason.slice(0, 200)}`),
+        "Add vissza CSAK ezeknek a javított ábrafoltját, ugyanazzal a `sourceVisualId`-val, a 4. állomás alakjában (más ábra és más blokk nem változhat; a más azonosítójú ábrát a program elhagyja). Az `after` / `replace` a lenti, AKTUÁLIS blokksorszámra vonatkozik.",
+        "A lecke fejezetei és blokkjai sorszámmal (ADAT):",
+        JSON.stringify(base.sections.map((sec, index) => ({ index, heading: sec.heading, blocks: sec.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
+        "Válaszolj kizárólag az ábrafolt JSON-jával.",
+      ].join("\n"))], "animator");
+      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
+      // A nem JSON javító válasz nem illeszthető folt (nem az egész ábra-forduló elmaradása — az első folt már a leckében van).
+      let fixJson: unknown = null;
+      if (!fixReply.truncated) try { fixJson = parseModelJson(fixReply.text).json; } catch { fixJson = null; }
+      const restricted = fixReply.truncated ? null : onlyRequestedVisuals(fixJson, new Set(requested.map((d) => d.sourceVisualId!)));
+      const second = restricted ? fitVisualPatch(base, restricted.json) : { patched: null, lesson: null };
+      if (restricted) runVisuals.proposed += restricted.ignored.length;
+      if (second.patched) runVisuals.proposed += second.patched.proposed;
+      // A második eldobás végleges (nincs újabb forduló). Csak a ténylegesen pótolt első körös sor kerül ki (a beillesztett, azonos
+      // azonosítójú blokkok száma nőtt); a javító folt nélkül maradt kiesés az eredeti okkal marad — review #688.
+      if (second.lesson && second.patched && restricted) {
+        lesson = second.lesson;
+        runVisuals.kept += second.patched.added + second.patched.replaced;
+        for (const id of second.patched.boundIds) sourceBoundIds.add(id);
+        const gained = new Map<string, number>();
+        const countIds = (l: Lesson, sign: number) => { for (const b of l.sections.flatMap((sec) => sec.blocks)) if (b.kind === "animate" && b.sourceVisualId) gained.set(b.sourceVisualId, (gained.get(b.sourceVisualId) ?? 0) + sign); };
+        countIds(second.lesson, 1); countIds(base, -1);
+        const retried = new Set(second.patched.dropped.map((d) => d.sourceVisualId).filter((id): id is string => !!id));
+        const remaining = runVisuals.dropped.filter((d) => {
+          if (!d.sourceVisualId) return true;
+          const left = gained.get(d.sourceVisualId) ?? 0;
+          if (left > 0) { gained.set(d.sourceVisualId, left - 1); return false; }
+          return !retried.has(d.sourceVisualId);
+        });
+        runVisuals.dropped = [...remaining, ...second.patched.dropped, ...restricted.ignored];
+      } else {
+        const why = fixReply.truncated ? "a válasz levágódott" : "a folt nem illeszthető";
+        log(`[EGYFUTÁS] Az ábrajavító forduló sikertelen (${why}) — a kiesett forrásábra kimarad.`);
+        runVisuals.failure = `Az ábrajavító forduló sikertelen: ${why} — a kiesett forrásábrák kimaradtak.`;
+      }
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
+    log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${reason}`);
+    runVisuals.failure = `Az ábra-forduló elmaradt: ${reason}`;
+  }
+  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts, { sourceBoundIds }).lesson, concepts).lesson;
+  if (!pastAnimator && visualsReport) telemetry.recordVisuals(runVisuals);
   // D1H-2 (docs/specs/2026-11-25-d1h-kivagott-kep.md): a fénykép / rajzzal vissza nem adott ábra kivágott képként, forrásmegjelöléssel —
   // csak forrásvizuál BE + `STUDIO_SOURCE_IMAGES=on` mellett; hibája nem állítja meg a gyártást.
   if (!pastAnimator && visualsOn && sourceImagesEnabled() && visuals.some((v) => v.crop)) {
@@ -1242,7 +1311,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       ].join("\n"))], "animator");
       try {
         const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true });
-        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn);
+        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn, visuals);
         const recheck = patched.lesson ? finalProblems(patched.lesson) : null;
         if (patched.lesson && recheck && !recheck.problems.length) { publishable = patched.lesson; coverage = recheck.coverage; }
         else log(`[EGYFUTÁS] A forráspótlás foltja nem illeszthető — a lecke változatlan${patched.rejected.length ? `: ${patched.rejected.join(" | ").slice(0, 300)}` : "."}`);
