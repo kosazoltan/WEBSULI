@@ -85,10 +85,10 @@ for (const [width, height] of [[320, 740], [390, 844], [844, 390], [1440, 900]])
 test("mobil menüből is elérhető a futásnapló", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin");
-  // Spec 2026-10-18-admin-korszerusites (dokumentált spec-változás): a Futások a „Készítés és javítás” csoportban van
-  // (mobilon „Készítés”); a mobil menü a közös lib/admin-tabs.ts-ből épül.
-  await page.getByRole("button", { name: "Készítés menü megnyitása" }).click();
-  await page.getByTestId("sheet-tab-workflows").click();
+  // Spec 2026-10-18-admin-korszerusites: a Futások a „Készítés és javítás” csoportban van. SPEC-VÁLTOZÁS 2026-11-29
+  // (docs/specs/2026-11-29-admin-dizajn.md V4): a mobil menü a hamburger mögötti oldalsó fiók (a közös lib/admin-tabs.ts-ből).
+  await page.getByTestId("admin-drawer-toggle").click();
+  await page.getByTestId("tab-workflows").click();
   await expect(page.getByTestId("workflow-history")).toBeVisible();
 });
 

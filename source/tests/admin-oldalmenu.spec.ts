@@ -37,7 +37,9 @@ test.describe("asztal 1366×768", () => {
     const n = (await side.boundingBox())!;
     const p = (await panel.boundingBox())!;
     expect(n.x + n.width, "a menü a tartalomtól balra").toBeLessThanOrEqual(p.x + 1);
-    expect(Math.abs(n.y - p.y), "a menü és a tartalom teteje egy vonalban").toBeLessThanOrEqual(8);
+    // SPEC-VÁLTOZÁS 2026-11-29 (docs/specs/2026-11-29-admin-dizajn.md V1/V2): a menü és a tartalomoszlop fejléce egy vonalban.
+    const head = (await page.getByTestId("admin-header").boundingBox())!;
+    expect(Math.abs(n.y - head.y), "a menü és a tartalomoszlop teteje egy vonalban").toBeLessThanOrEqual(8);
     expect(n.height, "függőleges menü").toBeGreaterThan(n.width);
     expect(n.width, "kinyitva a feliratok olvashatók").toBeGreaterThanOrEqual(200);
     await expect(nav.getByTestId("tab-lesson-studio")).toContainText("Tananyag készítése");
