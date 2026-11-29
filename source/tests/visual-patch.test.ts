@@ -119,3 +119,40 @@ test("S3a-1b E3: a forráshoz kötött illusztráció felirata a tétel szöveg�
   assert.equal(free?.added, 0);
   assert.match(free!.dropped[0].reason, /nem szereplő felirat: Muharram/);
 });
+
+/* Review #688 (S3a-1b): a tétel saját fogalmai, a felülírt csere, a leíró mezők a korpuszban, a kötött azonosítók, a javító folt szűrése. */
+test("review #688: a tétel saját fogalmával nem átfedő ábra forráshoz nem kötöttként mérődik", () => {
+  const other = { ...HONAPOK, conceptIds: ["c9"] } as SourceVisual;
+  const unrelated = applyVisualPatch(lesson, sourceTable({ sourceVisualId: "v1" }), holdnaptar, { sourceVisualKinds: true, sourceVisuals: [other] });
+  assert.deepEqual([unrelated!.added, unrelated!.dropped[0]?.sourceVisualId, unrelated!.boundIds], [0, undefined, []]);
+  assert.match(unrelated!.dropped[0].reason, /egyik jelölt fogalmat sem nevezi meg/);
+  const related = applyVisualPatch(lesson, sourceTable({ sourceVisualId: "v1" }), holdnaptar, { sourceVisualKinds: true, sourceVisuals: [{ ...HONAPOK, conceptIds: ["c1"] } as SourceVisual] });
+  assert.deepEqual([related!.added, related!.boundIds], [1, ["v1"]]);
+  const free = applyVisualPatch(lesson, sourceTable({ caption: "Az iszlám holdnaptár hónapjai" }), holdnaptar, { sourceVisualKinds: true, sourceVisuals: [HONAPOK] });
+  assert.deepEqual([free!.added, free!.boundIds], [1, []], "forrás nélkül elfogadott ábra nem kötött");
+});
+
+test("review #688: ugyanarra a blokkra két csere — az utolsó marad, a felülírt kiesésként látszik", () => {
+  const result = applyVisualPatch(lesson, { sections: [{ index: 0, visuals: [{ ...moon, replace: 1 }, { ...moon, replace: 1 }] }] });
+  assert.equal(result?.replaced, 1);
+  assert.equal(result!.dropped.length, 1);
+  assert.match(result!.dropped[0].reason, /egy későbbi ábra is cseréli/);
+});
+
+test("review #688: a forrásábra felirata a tétel leíró mezőjéből (kép tárgya) is jöhet", () => {
+  const kaaba = { id: "v5", kind: "photo", sourceFile: "naptar.pdf", page: 4, role: "Szent hely.", conceptIds: [], data: { depicts: "A Kaaba épülete Mekkában" } } as SourceVisual;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect x="10" y="10" width="100" height="80"/><text x="200" y="40" font-size="18" text-anchor="middle">Kaaba</text></svg>';
+  const patch = { sections: [{ index: 0, visuals: [{ after: 0, animKind: "illustration", params: { svg }, caption: "A szent hely", coversConceptIds: ["c1"], sourceVisualId: "v5" }] }] };
+  const bound = applyVisualPatch(lesson, patch, holdnaptar, { sourceVisualKinds: true, sourceVisuals: [kaaba] });
+  assert.deepEqual([bound?.added, bound?.dropped, bound?.boundIds], [1, [], ["v5"]]);
+});
+
+test("review #688: a javító foltból csak a kért azonosítójú ábrák maradnak, a többi kiesés okkal", async () => {
+  const { onlyRequestedVisuals } = await import("../server/studio/visual-patch");
+  const json = { sections: [{ index: 0, visuals: [{ animKind: "table", sourceVisualId: "v1" }, { animKind: "cycle" }, { animKind: "process", sourceVisualId: "v7" }] }] };
+  const { json: only, ignored } = onlyRequestedVisuals(json, new Set(["v1"]));
+  assert.deepEqual(only, { sections: [{ index: 0, visuals: [{ animKind: "table", sourceVisualId: "v1" }] }] });
+  assert.deepEqual(ignored.map((d) => [d.section, d.animKind]), [[0, "cycle"], [0, "process"]]);
+  assert.match(ignored[0].reason, /nem kért ábra/);
+  assert.deepEqual(onlyRequestedVisuals({ nem: "folt" }, new Set(["v1"])), { json: { nem: "folt" }, ignored: [] });
+});

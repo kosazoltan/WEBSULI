@@ -22,7 +22,7 @@ import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals } from "../tools/outline-autofix";
-import { applyVisualPatch } from "../visual-patch";
+import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
 import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
 import type { SourceCoverageResult } from "../gates/source-coverage-gate";
@@ -180,8 +180,7 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   // S3a-1b: a leltárral a forráshoz kötött ábra a tétel szövegével mérődik, és a címke-tisztító sem tünteti el.
   const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds, ...(sourceVisuals.length ? { sourceVisuals } : {}) });
   if (!patched) return { lesson: null, rejected: [] };
-  const sourceBoundIds = new Set(sourceVisuals.map((v) => v.id));
-  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds }).lesson);
+  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds: new Set(patched.boundIds) }).lesson);
   // S5a vak kör 2 (L2): a modell kimenetének elfogadásakor a `variety` jelölő eldobva (a jelölőt csak a közzétételi mentés írja).
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
@@ -990,42 +989,73 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // eredmény a `telemetry.visuals`-ba kerül, és az eldobott forráshoz kötött ábrákra EGY célzott javító forduló megy. KI-nél a főág útja.
   const visualsReport = visualsOn && visuals.length > 0;
   const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
-  const fitVisualPatch = (base: Lesson, replyText: string) => {
-    const patched = applyVisualPatch(base, parseModelJson(replyText).json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
+  // Review #688: a címke-tisztító csak az illesztő által forráshoz kötöttként elfogadott ábrák címkéit hagyja.
+  const sourceBoundIds = new Set<string>();
+  const fitVisualPatch = (base: Lesson, json: unknown) => {
+    const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
     const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
     return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
   };
   if (!pastAnimator) try {
     const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
     const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
-    const first = fitVisualPatch(lesson, reply.text);
+    const first = fitVisualPatch(lesson, parseModelJson(reply.text).json);
     if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
-    if (first.lesson && first.patched) { lesson = first.lesson; runVisuals.kept += first.patched.added + first.patched.replaced; }
-    else { log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább."); runVisuals.failure = "Az ábrafolt nem illeszthető — az eredeti tanítás ment tovább."; }
+    if (first.lesson && first.patched) {
+      lesson = first.lesson;
+      runVisuals.kept += first.patched.added + first.patched.replaced;
+      for (const id of first.patched.boundIds) sourceBoundIds.add(id);
+    } else { log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább."); runVisuals.failure = "Az ábrafolt nem illeszthető — az eredeti tanítás ment tovább."; }
     const sourceDrops = runVisuals.dropped.filter((d) => d.sourceVisualId);
     if (visualsReport && first.lesson && sourceDrops.length) {
       runVisuals.fixRound = true;
+      const requested = sourceDrops.slice(0, 12);
+      const base = lesson;
+      // Review #688: a javító modell az AKTUÁLIS (az első folt utáni) blokksort kapja — a beszúrás eltolja az `after` / `replace` indexet.
       const fixRequest = withRoleRunbook([text([
         "A PROGRAM ELLENŐRZÉSE (ábrajavítás): az ábrafolt alábbi, a forrás vizuális tételéhez kötött ábrái nem illeszthetők:",
-        ...sourceDrops.slice(0, 12).map((d) => `- ${d.section + 1}. fejezet (index ${d.section}), ${d.sourceVisualId}${d.animKind ? ` (${d.animKind})` : ""}: ${d.reason.slice(0, 200)}`),
-        "Add vissza CSAK ezeknek a javított ábrafoltját, ugyanazzal a `sourceVisualId`-val, a 4. állomás alakjában (más ábra és más blokk nem változhat). Válaszolj kizárólag az ábrafolt JSON-jával.",
+        ...requested.map((d) => `- ${d.section + 1}. fejezet (index ${d.section}), ${d.sourceVisualId}${d.animKind ? ` (${d.animKind})` : ""}: ${d.reason.slice(0, 200)}`),
+        "Add vissza CSAK ezeknek a javított ábrafoltját, ugyanazzal a `sourceVisualId`-val, a 4. állomás alakjában (más ábra és más blokk nem változhat; a más azonosítójú ábrát a program elhagyja). Az `after` / `replace` a lenti, AKTUÁLIS blokksorszámra vonatkozik.",
+        "A lecke fejezetei és blokkjai sorszámmal (ADAT):",
+        JSON.stringify(base.sections.map((sec, index) => ({ index, heading: sec.heading, blocks: sec.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
+        "Válaszolj kizárólag az ábrafolt JSON-jával.",
       ].join("\n"))], "animator");
       const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
-      const second = fixReply.truncated ? { patched: null, lesson: null } : fitVisualPatch(lesson, fixReply.text);
+      // A nem JSON javító válasz nem illeszthető folt (nem az egész ábra-forduló elmaradása — az első folt már a leckében van).
+      let fixJson: unknown = null;
+      if (!fixReply.truncated) try { fixJson = parseModelJson(fixReply.text).json; } catch { fixJson = null; }
+      const restricted = fixReply.truncated ? null : onlyRequestedVisuals(fixJson, new Set(requested.map((d) => d.sourceVisualId!)));
+      const second = restricted ? fitVisualPatch(base, restricted.json) : { patched: null, lesson: null };
+      if (restricted) runVisuals.proposed += restricted.ignored.length;
       if (second.patched) runVisuals.proposed += second.patched.proposed;
-      // A második eldobás végleges (nincs újabb forduló): a megjavított első körös sor helyére a javító folt kiesései lépnek.
-      if (second.lesson && second.patched) {
+      // A második eldobás végleges (nincs újabb forduló). Csak a ténylegesen pótolt első körös sor kerül ki (a beillesztett, azonos
+      // azonosítójú blokkok száma nőtt); a javító folt nélkül maradt kiesés az eredeti okkal marad — review #688.
+      if (second.lesson && second.patched && restricted) {
         lesson = second.lesson;
         runVisuals.kept += second.patched.added + second.patched.replaced;
-        runVisuals.dropped = [...runVisuals.dropped.filter((d) => !d.sourceVisualId), ...second.patched.dropped];
-      } else log("[EGYFUTÁS] Az ábrajavító folt nem illeszthető — a kiesett forrásábra kimarad.");
+        for (const id of second.patched.boundIds) sourceBoundIds.add(id);
+        const gained = new Map<string, number>();
+        const countIds = (l: Lesson, sign: number) => { for (const b of l.sections.flatMap((sec) => sec.blocks)) if (b.kind === "animate" && b.sourceVisualId) gained.set(b.sourceVisualId, (gained.get(b.sourceVisualId) ?? 0) + sign); };
+        countIds(second.lesson, 1); countIds(base, -1);
+        const retried = new Set(second.patched.dropped.map((d) => d.sourceVisualId).filter((id): id is string => !!id));
+        const remaining = runVisuals.dropped.filter((d) => {
+          if (!d.sourceVisualId) return true;
+          const left = gained.get(d.sourceVisualId) ?? 0;
+          if (left > 0) { gained.set(d.sourceVisualId, left - 1); return false; }
+          return !retried.has(d.sourceVisualId);
+        });
+        runVisuals.dropped = [...remaining, ...second.patched.dropped, ...restricted.ignored];
+      } else {
+        const why = fixReply.truncated ? "a válasz levágódott" : "a folt nem illeszthető";
+        log(`[EGYFUTÁS] Az ábrajavító forduló sikertelen (${why}) — a kiesett forrásábra kimarad.`);
+        runVisuals.failure = `Az ábrajavító forduló sikertelen: ${why} — a kiesett forrásábrák kimaradtak.`;
+      }
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
     log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${reason}`);
     runVisuals.failure = `Az ábra-forduló elmaradt: ${reason}`;
   }
-  const sourceBoundIds = new Set(visuals.map((v) => v.id));
   if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts, { sourceBoundIds }).lesson, concepts).lesson;
   if (!pastAnimator && visualsReport) telemetry.recordVisuals(runVisuals);
   // D1H-2 (docs/specs/2026-11-25-d1h-kivagott-kep.md): a fénykép / rajzzal vissza nem adott ábra kivágott képként, forrásmegjelöléssel —

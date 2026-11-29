@@ -41,7 +41,9 @@ export type VisualPatchResult = { lesson: Lesson; added: number; replaced: numbe
   /** A folt ábráinak száma (az érvénytelen is). */
   proposed: number;
   /** Minden kiesett ábra egy sora (a `rejected[]` szövege mellett, a telemetriának és a javító fordulónak). */
-  dropped: DroppedVisual[] };
+  dropped: DroppedVisual[];
+  /** A leltárbeli tételhez kötöttként elfogadott és beillesztett ábrák forrás-azonosítói (a címke-tisztító kivétele — review #688). */
+  boundIds: string[] };
 
 /**
  * A folt a leckébe illesztve, vagy `null`, ha a válasz nem folt (pl. régi alakú teljes lecke).
@@ -63,6 +65,7 @@ export function applyVisualPatch(original: Lesson, json: unknown, concepts: Read
   // Spec 2026-09-29: nem blokkoló jelzések (pl. a kontraszt-őr javította egy illusztráció feliratszínét).
   const notes: string[] = [];
   let added = 0, replaced = 0, proposed = 0;
+  const boundIds = new Set<string>();
   // Az illusztráció feliratainak forrása: a lecke látható tanítása (ábrák nélkül).
   const corpus = [original.title, ...original.sections.flatMap((s) => [s.heading, ...s.blocks.filter((b) => b.kind !== "animate").map((b) => JSON.stringify(b))])].join("\n");
   const sections = original.sections.map((section) => ({ ...section, blocks: [...section.blocks] }));
@@ -77,7 +80,7 @@ export function applyVisualPatch(original: Lesson, json: unknown, concepts: Read
     const taught = new Set(section.blocks.flatMap((b) => ("coversConceptIds" in b ? b.coversConceptIds : [])));
     // Apply from the highest position down so earlier indices stay valid (they refer to the original blocks).
     const items = entry.visuals.map((raw, n) => ({ raw, n, parsed: sourceVisualKinds ? visualSchema.safeParse(raw) : legacyVisualSchema.safeParse(raw) }));
-    const valid: Array<{ block: Block; after: number; replace?: number }> = [];
+    const valid: Array<{ block: Block; after: number; replace?: number; boundId?: string; animKind: string }> = [];
     for (const { raw, parsed, n } of items) {
       const where = `${entry.index + 1}. fejezet ${n + 1}. ábra`;
       if (!parsed.success) {
@@ -92,9 +95,11 @@ export function applyVisualPatch(original: Lesson, json: unknown, concepts: Read
         notes.push(`${where}: a leltárban nincs ${sourceVisualId} azonosítójú tétel — a sourceVisualId törölve`);
         sourceVisualId = undefined;
       }
-      // A leltárbeli tételhez kötött ábra: a feliratok a tétel szövegéből is jöhetnek.
-      const source = sourceVisualId ? inventory?.get(sourceVisualId) : undefined;
-      const labelCorpus = source ? `${corpus}\n${sourceVisualTexts(source).join("\n")}` : corpus;
+      // A leltárbeli tételhez kötött ábra: a feliratok a tétel szövegéből is jöhetnek. Review #688: ha a tételnek vannak saját
+      // fogalmai, legalább egynek az ábra jelölt fogalmai közt kell lennie — különben forráshoz nem kötöttként mérjük.
+      const item = sourceVisualId ? inventory?.get(sourceVisualId) : undefined;
+      const source = item && (!item.conceptIds.length || item.conceptIds.some((id) => v.coversConceptIds.includes(id))) ? item : undefined;
+      const labelCorpus = source ? `${corpus}\n${sourceLabelTexts(source).join("\n")}` : corpus;
       const problems = visualParamProblems(v.animKind, v.params);
       let params = v.params;
       let contrastNote: string | null = null;
@@ -134,20 +139,61 @@ export function applyVisualPatch(original: Lesson, json: unknown, concepts: Read
         continue;
       }
       if (contrastNote) notes.push(contrastNote);
-      valid.push({ block: block.data, after: Math.min(v.after ?? section.blocks.length - 1, section.blocks.length - 1), replace: v.replace });
+      valid.push({ block: block.data, after: Math.min(v.after ?? section.blocks.length - 1, section.blocks.length - 1), replace: v.replace,
+        animKind: v.animKind, ...(source && sourceVisualId ? { boundId: sourceVisualId } : {}) });
     }
-    const replacements = new Map(valid.filter((v) => v.replace !== undefined).map((v) => [v.replace!, v.block] as const));
+    // Ugyanarra a blokkra több csere: a mai szabály szerint az utolsó marad; a felülírt ábra kiesésként látszik (review #688).
+    type Placed = (typeof valid)[number];
+    const replacements = new Map<number, Placed>();
+    for (const v of valid.filter((x) => x.replace !== undefined)) {
+      const prev = replacements.get(v.replace!);
+      if (prev) dropped.push({ section: entry.index, animKind: prev.animKind, ...(prev.boundId ? { sourceVisualId: prev.boundId } : {}), reason: `a ${v.replace}. blokkot egy későbbi ábra is cseréli — ez kimaradt` });
+      replacements.set(v.replace!, v);
+    }
     const inserts = valid.filter((v) => v.replace === undefined);
     const blocks: Block[] = [];
+    const place = (v: Placed) => { blocks.push(v.block); if (v.boundId) boundIds.add(v.boundId); };
     // Visuals that go before the first block (after = -1).
-    for (const v of inserts.filter((i) => i.after < 0)) { blocks.push(v.block); added++; }
+    for (const v of inserts.filter((i) => i.after < 0)) { place(v); added++; }
     section.blocks.forEach((b, i) => {
-      if (replacements.has(i)) { blocks.push(replacements.get(i)!); replaced++; } else blocks.push(b);
-      for (const v of inserts.filter((x) => x.after === i)) { blocks.push(v.block); added++; }
+      const r = replacements.get(i);
+      if (r) { place(r); replaced++; } else blocks.push(b);
+      for (const v of inserts.filter((x) => x.after === i)) { place(v); added++; }
     });
     section.blocks = blocks;
   }
-  return { lesson: { ...original, sections }, added, replaced, rejected, notes, proposed, dropped };
+  return { lesson: { ...original, sections }, added, replaced, rejected, notes, proposed, dropped, boundIds: [...boundIds] };
+}
+
+/**
+ * Review #688: a forrásábra feliratainak korpusza — a tétel megjelenő szövege (`sourceVisualTexts`) és a leíró mezői (cím, a kép /
+ * kártya tárgya, a diagram leírása, a feladat képei), mert a rajzolt ábra ezeket is felirathatja.
+ */
+function sourceLabelTexts(v: SourceVisual): string[] {
+  const own = v.kind === "photo" ? [v.data.depicts]
+    : v.kind === "pictureCard" ? v.data.cards.map((c) => c.depicts)
+    : v.kind === "diagram" ? [v.data.description]
+    : v.kind === "exercise" ? v.data.pictures ?? []
+    : [];
+  return [...sourceVisualTexts(v), ...(v.title ? [v.title] : []), ...own].filter((t): t is string => !!t);
+}
+
+/**
+ * Review #688: a javító foltból csak a kért forrás-azonosítójú ábrák maradnak (a többi nem változtathatja a leckét); a kihagyottak
+ * kiesésként, okkal. Nem folt alakú válasz változatlanul megy tovább (az illesztő utasítja el).
+ */
+export function onlyRequestedVisuals(json: unknown, ids: ReadonlySet<string>): { json: unknown; ignored: DroppedVisual[] } {
+  const patch = visualPatchSchema.safeParse(json);
+  if (!patch.success) return { json, ignored: [] };
+  const ignored: DroppedVisual[] = [];
+  const sections = patch.data.sections.map((entry) => ({ ...entry, visuals: entry.visuals.filter((raw) => {
+    const id = raw && typeof raw === "object" ? (raw as Record<string, unknown>).sourceVisualId : undefined;
+    if (typeof id === "string" && ids.has(id.trim())) return true;
+    const animKind = raw && typeof raw === "object" ? (raw as Record<string, unknown>).animKind : undefined;
+    ignored.push({ section: entry.index, ...(typeof animKind === "string" ? { animKind: animKind.slice(0, 40) } : {}), reason: "a javító foltban nem kért ábra — kimaradt" });
+    return false;
+  }) }));
+  return { json: { sections }, ignored };
 }
 
 /** A sémán bukott ábra olvasható fajtája és (csak leltárbeli) forrás-azonosítója a nyers válaszból. */

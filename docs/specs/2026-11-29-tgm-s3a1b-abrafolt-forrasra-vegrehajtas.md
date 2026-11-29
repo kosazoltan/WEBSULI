@@ -23,3 +23,16 @@ Terv: docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md
    `tests/run-telemetry.test.ts` (nézetsor).
 3. Kód: `visual-patch.ts`, `grounding.ts`, `engine.ts`, `run-telemetry.ts`, `single-run/telemetry.ts`.
 4. Futtatás: a fenti tesztfájlok + `source-visuals-flag`, `npm run check:test`, `tsc`, eslint az érintett fájlokon.
+
+## Review #688 javításai (11 szál, mind érvényes)
+
+- A javító kérés az AKTUÁLIS (első folt utáni) blokksort is tartalmazza, az `after` / `replace` arra vonatkozik (Codex, Vercel).
+- A `telemetry.visuals.dropped`-ból csak a ténylegesen pótolt első körös sor kerül ki (a beillesztett, azonos azonosítójú blokkok
+  száma nőtt); a 12 fölötti, ki nem kért vagy ki nem javított kiesés az eredeti okkal marad (Codex, Vercel, Sourcery).
+- A javító foltból csak a kért azonosítójú ábrák illesztődnek (`onlyRequestedVisuals`), a többi kiesés „nem kért ábra” okkal.
+- A sikertelen javító forduló (levágott / nem JSON / nem illeszthető) oka a `failure` mezőbe kerül.
+- A címke-tisztító kivétele csak az illesztő által forráshoz kötöttként ELFOGADOTT ábrák azonosítója (`boundIds`), nem a teljes
+  leltár — a szerző saját, forrás-azonosítós blokkja a régi mércével mérődik.
+- A tétel saját fogalmai (ha vannak) és az ábra jelölt fogalmai közt átfedés kell a forráshoz kötéshez.
+- Ugyanarra a blokkra több csere: a felülírt ábra kiesésként látszik.
+- A forrásábra feliratainak korpusza a tétel leíró mezőit is tartalmazza (cím, kép / kártya tárgya, diagram leírása, feladat képei).
