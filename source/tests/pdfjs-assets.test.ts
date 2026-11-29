@@ -46,17 +46,18 @@ test("P2: the dev middleware serves the worker as JavaScript and passes other UR
   const server = { middlewares: { use: (fn: typeof middleware) => { middleware = fn; } } };
   (plugin.configureServer as unknown as (s: typeof server) => void)(server);
   assert.ok(middleware, "middleware registered");
+  const handle = middleware;
 
   const headers: Record<string, string> = {};
   let body: Buffer | undefined;
   const res = { setHeader: (k: string, v: string) => { headers[k.toLowerCase()] = v; }, end: (b: Buffer) => { body = b; } };
   let nextCalled = false;
-  middleware({ url: `${PDFJS_WORKER_URL}?v=1` }, res, () => { nextCalled = true; });
+  handle({ url: `${PDFJS_WORKER_URL}?v=1` }, res, () => { nextCalled = true; });
   assert.equal(nextCalled, false);
   assert.match(headers["content-type"] ?? "", /javascript/);
   assert.ok(body && body.length > 0 && body.toString("utf8", 0, 200).trimStart()[0] !== "<");
 
-  middleware({ url: "/materials/pdf/x" }, res, () => { nextCalled = true; });
+  handle({ url: "/materials/pdf/x" }, res, () => { nextCalled = true; });
   assert.equal(nextCalled, true);
 });
 
