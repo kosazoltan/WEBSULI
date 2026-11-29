@@ -180,7 +180,11 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   // S3a-1b: a leltárral a forráshoz kötött ábra a tétel szövegével mérődik, és a címke-tisztító sem tünteti el.
   const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds, ...(sourceVisuals.length ? { sourceVisuals } : {}) });
   if (!patched) return { lesson: null, rejected: [] };
-  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds: new Set(patched.boundIds) }).lesson);
+  // Review #688: a kivétel a most elfogadott forrásábrák MELLETT a base-ben már meglévőké is (azok a 4. állomás tisztításán már
+  // átmentek, változatlanok) — különben a pótlás a korábbi, fogalomnevet nem tartalmazó forrásábrát tüntetné el.
+  const existing = base.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === "animate" && b.sourceVisualId ? [b.sourceVisualId] : []));
+  const sourceBoundIds = new Set([...patched.boundIds, ...(sourceVisuals.length ? existing : [])]);
+  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds }).lesson);
   // S5a vak kör 2 (L2): a modell kimenetének elfogadásakor a `variety` jelölő eldobva (a jelölőt csak a közzétételi mentés írja).
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }

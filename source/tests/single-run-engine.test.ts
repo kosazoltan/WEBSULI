@@ -1260,3 +1260,15 @@ test("review #688: a nem illeszthető javító válasz oka a telemetriában (fai
   assert.deepEqual([v.fixRound, v.kept, v.dropped.map((d) => d.sourceVisualId)], [true, 0, ["v2"]]);
   assert.match(v.failure ?? "", /ábrajavító forduló sikertelen/);
 });
+
+test("review #688: a forráspótló illesztő a base-ben már elfogadott, fogalomnevet nem tartalmazó forrásábrát nem tünteti el", async () => {
+  const { coveragePatchedLesson } = await import("../server/studio/single-run/engine");
+  const base = structuredClone(fixture);
+  const earlier = { kind: "animate", animKind: "process", params: { steps: STEPS_B }, caption: "A képlet lépései", coversConceptIds: ["area"], sourceVisualId: "v3" };
+  (base.sections[0].blocks as unknown[]).splice(1, 0, earlier);
+  const ids = (lesson: { sections: Array<{ blocks: object[] }> } | null) => (lesson?.sections ?? []).flatMap((s) => s.blocks).map((b) => (b as { sourceVisualId?: string }).sourceVisualId).filter(Boolean);
+  const result = coveragePatchedLesson(base, JSON.parse(coveragePatch()), concepts, true, [STORED_STEPS, STORED_STEPS_B]);
+  assert.deepEqual(ids(result.lesson).sort(), ["v2", "v3"]);
+  // Leltár nélkül (KI-út) a régi viselkedés: a meg nem nevezett fogalmú korábbi blokk eltűnik.
+  assert.deepEqual(ids(coveragePatchedLesson(base, JSON.parse(coveragePatch()), concepts, true).lesson), ["v2"]);
+});
