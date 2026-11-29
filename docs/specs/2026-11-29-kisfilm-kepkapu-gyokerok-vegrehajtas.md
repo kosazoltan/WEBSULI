@@ -28,3 +28,16 @@ Terv: docs/specs/2026-11-29-kisfilm-kepkapu-gyokerok.md
    hívásszám + becsült USD a naplóban (`clipChapterCostUsd`).
 5. Tesztek: `tests/lesson-clip-kepkapu.test.ts` (új ágak), a meglévő stats-elvárások frissítése; tsc 0, eslint 0.
 6. Élő mérés: a 23 bukott fejezet újragyártása az ágról (`clip-one`), siker-arány és költség a feladat-DB-be.
+
+## Eredmény (élő, 2026-11-29)
+
+- **Újragyártás az ág kódjával (`_kepkapu-regen.mts`, a workerrel azonos DB-írás): 23/23 korábban bukott fejezet kész (100%)**;
+  élő DB utána: 286 kész, 0 `failed`. 92 jelenet, 96 kép: 88 elsőre átment, 4 (mind `text`) a 2. fokon (célzott javítás) — átírás
+  és tartalék nem kellett. A forgatókönyv 23-ból 10 fejezetnél kért javító kört (a 3 körös plafon alatt).
+  Költségkeret miatt mozgókép NÉLKÜL (állókép + kameramozgás — érvényes kisfilm).
+- **Létra-próba szándékosan bukásra hajlamos leírásokkal (`_kepkapu-letra.mts`)**: lándzsás hoplita-falanx → 3. fok (átírt,
+  fegyvertelen jelenet) átment; ábécékártyás tanterem → első futásban a tartalékig jutott (a kalandos sáv stílusa a tantermet
+  kanyonba tette → `matches:false`), a sávstílus javítása után a 3. fokon átment; feliratos bolti polc → elsőre átment.
+- Költség: OpenRouter (szöveg + képkapu) ≈ 0,15 USD saját; OpenAI kép 135 db × ~0,05 USD ≈ 6,8 USD (becslés). Összesen
+  ≈ 7 USD a 15 USD-s keretből. (Az OpenRouter-egyenleg két ugrása — 0,23 és 0,84 USD — a párhuzamosan futó éles workeré.)
+- Eltérés a tervtől: a kalandos sáv `imageStyle` kiegészült („a classroom stays a classroom”) — a létra-próba mérte gyökerokként.
