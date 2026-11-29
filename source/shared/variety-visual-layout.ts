@@ -13,7 +13,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /* ------------------------------------------------------------------ tört (L3) */
 
 export const FRACTION_MAX_DENOMINATOR = 24;
-export const FRACTION_MAX_BARS = 3;
+export const FRACTION_MAX_BARS = 5;
 
 export type FractionLayout = {
   numerator: number;
@@ -23,7 +23,7 @@ export type FractionLayout = {
   /** maradék számláló (17/4 → 1) */
   remainder: number;
   improper: boolean;
-  /** sávonként a kitöltött cellák száma (legfeljebb 3 teljes sáv + a maradék sávja) */
+  /** sávonként a kitöltött cellák száma (legfeljebb FRACTION_MAX_BARS teljes sáv + a maradék sávja) */
   bars: number[];
   /** a sávként meg nem jelenített teljes egészek száma (szövegesen: „+ N egész”) */
   hiddenWholes: number;

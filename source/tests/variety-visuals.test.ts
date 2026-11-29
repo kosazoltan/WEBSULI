@@ -20,11 +20,11 @@ test("L3: áltörtnél a valódi egészrész és maradék — 17/4 = 4 egész + 
   assert.equal(f.wholes, 4);
   assert.equal(f.remainder, 1);
   assert.equal(f.improper, true);
-  assert.equal(f.bars.length, 4, "legfeljebb 3 teljes sáv + a maradék sávja");
-  assert.deepEqual(f.bars.slice(0, 3), [4, 4, 4]);
-  assert.equal(f.bars[3], 1);
-  assert.equal(f.hiddenWholes, 1, "a negyedik egész szövegesen jelenik meg");
+  assert.deepEqual(f.bars, [4, 4, 4, 4, 1], "4 teljes sáv + a maradék sávja");
+  assert.equal(f.hiddenWholes, 0);
   assert.equal(f.pieFilled, 1, "a kör a maradékot mutatja");
+  const big = fractionLayout(30, 4);
+  assert.deepEqual([big.wholes, big.remainder, big.bars.length, big.hiddenWholes], [7, 2, 6, 2], "legfeljebb 5 teljes sáv, a többi egész szövegesen");
   const exact = fractionLayout(8, 4);
   assert.deepEqual([exact.wholes, exact.remainder, exact.pieFilled, exact.bars.length], [2, 0, 4, 2]);
   const proper = fractionLayout(3, 8);
@@ -92,6 +92,12 @@ test("V21a: a négy fajta az új, sávszínű megjelenítővel rajzol — kódba
     assert.match(html, /Felirat/u);
   }
   assert.match(render("fraction", samples.fraction), /4<\/span>.*1.*4/su, "vegyes szám: 4 egész 1/4");
+  assert.doesNotMatch(render("fraction", samples.fraction), /és még/u, "17/4: minden egész sávként látszik");
+  const frac = render("fraction", { numerator: 30, denominator: 4 });
+  const bars = [...frac.matchAll(/class="vv-bar"/gu)].map((m) => m.index!);
+  const more = frac.indexOf("és még 2 egész");
+  assert.equal(bars.length, 6);
+  assert.ok(more > bars[4] && more < bars[5], "a rejtett egészek az 5 teljes sáv után, a maradék sávja előtt");
   assert.match(render("map", samples.map), /Budapest/u, "jelmagyarázat");
   const src = readFileSync(new URL("../client/src/lesson-runtime/blocks/variety-visuals.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(src, HARD_COLOR, "variety-visuals.tsx: kódba írt szín");

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 
 import { fractionLayout, sentencePartsView, spreadMapSpots, wordBuilderView, type VarietyTone } from "@shared/variety-visual-layout";
 
@@ -64,11 +64,15 @@ export function FractionVisual({ params, caption }: Props) {
       </div>
       <div className="vv-bars">
         {f.bars.map((filled, b) => (
-          <div key={b} className="vv-bar" style={{ "--vv-cells": f.denominator } as CSSProperties}>
-            {Array.from({ length: f.denominator }, (_, i) => <span key={i} className={i < filled ? "vv-cell vv-cell-on" : "vv-cell"} />)}
-          </div>
+          <Fragment key={b}>
+            {/* A sávként meg nem jelenített egészek a teljes sávok UTÁN, a maradék sávja előtt — a sorrend a vegyes szám olvasata. */}
+            {b === f.wholes - f.hiddenWholes && f.hiddenWholes > 0 && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}
+            <div className="vv-bar" style={{ "--vv-cells": f.denominator } as CSSProperties}>
+              {Array.from({ length: f.denominator }, (_, i) => <span key={i} className={i < filled ? "vv-cell vv-cell-on" : "vv-cell"} />)}
+            </div>
+          </Fragment>
         ))}
-        {f.hiddenWholes > 0 && <span className="vv-more">+ {f.hiddenWholes} egész</span>}
+        {f.hiddenWholes > 0 && f.remainder === 0 && <span className="vv-more">… és még {f.hiddenWholes} egész</span>}
       </div>
       <Caption text={caption} fallback="Tört" />
     </figure>
