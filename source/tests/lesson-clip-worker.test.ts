@@ -817,3 +817,11 @@ test("mozgókép beküldése: a beállított modell és felbontás megy a kéré
     globalThis.fetch = realFetch;
   }
 });
+
+// KISFILM-ELAKAD (2026-11-29): a példány nyugalmi memóriája ~1 óra után 320–346 MB-on áll (Render-metrika) — a 320 MB-os határ
+// mellett egyetlen kör sem futott. A példány 2 GB-ra nőtt; a határ 512 MB (tulajdonosi döntés), a gyártással együtt is bőven a keret alatt.
+test("kisfilm memóriaőr: a határ a mért nyugalmi plató fölött van, és a gyártás a 2 GB-os példányba fér", () => {
+  const MB = 1024 * 1024;
+  assert.ok(CLIP_RSS_LIMIT_BYTES > 346 * MB, `a határ (${CLIP_RSS_LIMIT_BYTES / MB} MB) nem lehet a mért plató (346 MB) alatt`);
+  assert.ok(CLIP_RSS_LIMIT_BYTES + 50 * MB + 75 * MB <= 1024 * MB, "a határ + fejezet + átkódolás férjen bőven a 2 GB-os példányba (fél keret tartalék)");
+});

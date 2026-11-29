@@ -6,7 +6,7 @@ services:
     rootDir: source
     buildCommand: npm ci --include=dev --legacy-peer-deps && npm run db:migrate && npm run build
     startCommand: node dist/index.js
-    plan: starter
+    plan: standard # 1 CPU / 2 GB (2026-11-29, tulajdonos); a kisfilm-memóriaőr (512 MB) erre méretezett
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
