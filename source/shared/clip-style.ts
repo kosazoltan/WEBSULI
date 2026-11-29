@@ -168,3 +168,6 @@ export function clipImageFix(verdict: ClipFrameVerdict): string {
  * `clipImagePrompt`-tal kerülnek bele). Itt csak a szöveg és a biztonság számít — a kisfilm ábrája és hangja viszi a tartalmat.
  */
 export const CLIP_FALLBACK_SCENE = "A calm, sunny outdoor moment on a grassy meadow with a few trees, smooth round pebbles and wild flowers under a clear blue sky.";
+/** A tartalék kép mozgása és magyar képleírása (az eredeti jelenet mezői a lecserélt tárgyakról szólnának). */
+export const CLIP_FALLBACK_MOTION = "The camera drifts slowly across the meadow while grass and wild flowers sway gently in a light breeze.";
+export const CLIP_FALLBACK_ALT = "Napos rét néhány fával, sima kavicsokkal és vadvirágokkal.";

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipDraftProblems, clipSource, type ClipDraft } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, CLIP_FALLBACK_SCENE, CLIP_IMAGE_COMMON, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_SCENE, CLIP_IMAGE_COMMON, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt } from "../shared/clip-style";
 import { CLIP_DRAFT_ROUNDS, CLIP_IMAGE_ATTEMPTS, ClipAbortError, clipChapterCostUsd, makeChapterClip, sceneFirstFrame, writeDraft, type ClipDeps } from "../server/lesson-clips";
 import { CLIP_FRAME_QA_SYSTEM, frameQaVerdict } from "../server/lesson-clips-providers";
 
@@ -20,15 +20,18 @@ const draftScene = (i: number, say = SAY) => ({ say, image: `A clear drawable si
 const draft = (say = SAY) => JSON.stringify({ title: "Próba-kisfilm", scenes: Array.from({ length: STYLE.narration.scenes[0] }, (_, i) => draftScene(i, say)) });
 
 type Verdict = Awaited<ReturnType<ClipDeps["check"]>>;
+const SCENE_OF_FIRST = (JSON.parse(draft()) as ClipDraft).scenes[0].image;
 const PASS: Verdict = { ok: true, note: "ok", text: false, unsafe: false, matches: true };
 const TEXT: Verdict = { ok: false, note: "Notebook shows handwritten words", text: true, unsafe: false, matches: true };
 const WEAPON: Verdict = { ok: false, note: "Spears visible on a rack", text: false, unsafe: true, matches: true };
 const OFF: Verdict = { ok: false, note: "Blocks are blank, not letters", text: false, unsafe: false, matches: false };
+const REWRITE = { image: "Two children roll smooth round pebbles across a grassy meadow.", motion: "The pebbles roll slowly while the children follow them.", alt: "Két gyerek kavicsokat gurít a réten." };
+const rewriteJson = (image = REWRITE.image) => JSON.stringify({ ...REWRITE, image });
 
 function ladderDeps(verdicts: Verdict[], over: Partial<ClipDeps> & { rewrite?: string } = {}) {
   const calls = { image: [] as string[], check: [] as string[], chat: [] as Array<{ system: string; user: string }> };
   const deps: Pick<ClipDeps, "chat" | "image" | "check"> = {
-    chat: async (system, user) => { calls.chat.push({ system, user }); return over.rewrite ?? "Two children roll smooth round pebbles across a grassy meadow."; },
+    chat: async (system, user) => { calls.chat.push({ system, user }); return over.rewrite ?? rewriteJson(); },
     image: async (prompt) => { calls.image.push(prompt); return { bytes: Buffer.from(`kép-${calls.image.length}`), mime: "image/jpeg" }; },
     check: async (_image, scene) => { calls.check.push(scene); return verdicts[Math.min(calls.check.length - 1, verdicts.length - 1)]; },
     ...over,
@@ -59,11 +62,15 @@ test("képlétra 3. fok: a szövegmodell átírja a jelenet képleírását a ka
   assert.equal(calls.chat.length, 1);
   assert.ok(calls.chat[0].user.includes(SCENE.image) && calls.chat[0].user.includes(TEXT.note) && calls.chat[0].user.includes(SAY));
   assert.ok(calls.image[2].startsWith("Two children roll smooth round pebbles"));
-  assert.equal(calls.check[2], "Two children roll smooth round pebbles across a grassy meadow.");
+  assert.equal(calls.check[2], REWRITE.image);
+  // Az új képhez új mozgás és képleírás tartozik (a régi a lecserélt tárgyakról szólna — PR #702 review).
+  assert.deepEqual([got.motion, got.alt], [REWRITE.motion, REWRITE.alt]);
+  const kept = await sceneFirstFrame(SCENE, BAND, ladderDeps([PASS]).deps);
+  assert.deepEqual([kept.motion, kept.alt], [null, null], "változatlan helyzetnél az eredeti mezők maradnak");
 });
 
 test("képlétra: írásfelületet / fegyvert leíró átírás nem használható — a létra a tartalékra lép", async () => {
-  for (const rewrite of ["Two children read an open notebook together.", "A soldier holds a spear by the gate."]) {
+  for (const rewrite of [rewriteJson("Two children read an open notebook together."), rewriteJson("A soldier holds a spear by the gate."), "Two children roll pebbles (nem JSON)", JSON.stringify({ image: REWRITE.image })]) {
     const { deps, calls } = ladderDeps([TEXT, TEXT, PASS], { rewrite });
     const got = await sceneFirstFrame(SCENE, BAND, deps);
     assert.equal(got.fallback, true, rewrite);
@@ -78,6 +85,7 @@ test("képlétra 4. fok: a tartalék kompozíciónál csak a szöveg és a bizto
   assert.equal(got.fallback, true);
   assert.equal(got.attempts, CLIP_IMAGE_ATTEMPTS);
   assert.equal(calls.image.length, 4);
+  assert.deepEqual([got.motion, got.alt], [CLIP_FALLBACK_MOTION, CLIP_FALLBACK_ALT]);
   assert.ok(!/notebook|paper|board|sign|screen|flag/i.test(CLIP_FALLBACK_SCENE), "a tartalékban nincs írható felület");
 });
 
@@ -105,7 +113,7 @@ test("egy fejezet: a tartalékra jutott jelenet mellett is elkészül a kisfilm,
   const n = STYLE.narration.scenes[0];
   let checks = 0;
   const deps: ClipDeps = {
-    chat: async (_s, user) => (user.includes("Original description") ? "A writing-free calm park scene with pebbles." : draft()),
+    chat: async (_s, user) => (user.includes("Original description") ? rewriteJson("A writing-free calm park scene with smooth pebbles.") : draft()),
     image: async (prompt) => ({ bytes: Buffer.from(prompt.slice(0, 40) + Math.random()), mime: "image/jpeg" }),
     check: async () => (++checks <= 3 ? TEXT : PASS),
     still: async (image) => image.bytes,
@@ -118,6 +126,36 @@ test("egy fejezet: a tartalékra jutott jelenet mellett is elkészül a kisfilm,
   assert.ok(result.stats.chats >= 1 && result.stats.checks >= n);
   const usd = clipChapterCostUsd(result.stats);
   assert.ok(usd > 0 && usd < 2, String(usd));
+  assert.equal(result.stats.imageCalls, n + 3, "minden képhívás számít (3 bukott + jelenetenként egy sikeres)");
+});
+
+test("egy fejezet: a kimerült létra hívásai is a költségnaplóba kerülnek; a tartalék kép a saját mozgását és képleírását viszi", async () => {
+  const exhausted: ClipDeps = {
+    chat: async (_s, user) => (user.includes("Original description") ? rewriteJson() : draft()),
+    image: async () => ({ bytes: Buffer.from(String(Math.random())), mime: "image/jpeg" }),
+    check: async () => TEXT,
+    still: async (image) => image.bytes,
+    audioMs: () => 6400,
+  };
+  const failed = await makeChapterClip(input(), BAND, exhausted, async () => "0".repeat(32));
+  assert.ok("problems" in failed);
+  const m = failed.problems.join(" ").match(/(\d+) képkapu/);
+  assert.ok(m && Number(m[1]) >= CLIP_IMAGE_ATTEMPTS, failed.problems.join(" | "));
+  const videos: string[] = [];
+  let k = 0;
+  const fallback: ClipDeps = {
+    chat: async (_s, user) => (user.includes("Original description") ? rewriteJson() : draft()),
+    image: async (prompt) => ({ bytes: Buffer.from(`${prompt.slice(0, 30)}-${++k}`), mime: "image/jpeg" }),
+    check: async (_i, plan) => (plan === CLIP_FALLBACK_SCENE ? { ...OFF, matches: false } : plan === SCENE_OF_FIRST || plan === REWRITE.image ? TEXT : PASS),
+    still: async (image) => image.bytes,
+    audioMs: () => 6400,
+    video: async (_image, prompt) => { videos.push(prompt); return Buffer.from("v"); },
+  };
+  const made = await makeChapterClip(input(), BAND, fallback, async (_k, _m, bytes) => bytes.toString("hex").slice(0, 32).padEnd(32, "0"));
+  assert.ok("clip" in made, JSON.stringify(made));
+  assert.equal(made.stats.imageFallbacks, 1);
+  assert.equal(made.clip.shots[0].alt, CLIP_FALLBACK_ALT);
+  assert.ok(videos.some((p) => p.startsWith(CLIP_FALLBACK_MOTION)));
 });
 
 test("forgatókönyv: legfeljebb három kör; a javító üzenet jelenetenként megadja a hosszt", async () => {

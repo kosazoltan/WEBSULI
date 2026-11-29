@@ -3,7 +3,7 @@ import { lessonSchema, type Lesson } from "../shared/lesson-schema";
 import {
   animateBlockIndexes, clip2Schema, clipDraftProblems, clipDraftSchema, clipSource, CLIP_IMAGE_WEAPON, CLIP_IMAGE_WRITING, type Clip2, type ClipDraft, type LessonClipsResponse,
 } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, CLIP_FALLBACK_SCENE, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt, type ClipBandStyle, type ClipFrameVerdict } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_SCENE, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt, type ClipBandStyle, type ClipFrameVerdict } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
 import { logger } from "./lib/logger";
@@ -247,7 +247,7 @@ export async function writeDraft(input: ClipInput, band: DesignThemeId, deps: Pi
 }
 
 export type ChapterStats = {
-  images: number; imageRetries: number; imageRewrites: number; imageFallbacks: number; audio: number; audioRetries: number; audioImperfect: number;
+  images: number; imageRetries: number; imageCalls: number; imageRewrites: number; imageFallbacks: number; audio: number; audioRetries: number; audioImperfect: number;
   videos: number; videoFailures: number; videoSeconds: number; bytes: number; chats: number; checks: number; speeches: number;
 };
 
@@ -258,9 +258,9 @@ export type ChapterStats = {
  */
 export const CLIP_UNIT_USD = { chat: 0.001, check: 0.0004, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
 /** Egy fejezet becsült szolgáltatói költsége a hívásszámokból. */
-export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds"> & { images: number; imageRetries: number }): number {
+export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds" | "imageCalls">): number {
   const u = CLIP_UNIT_USD;
-  const usd = stats.chats * u.chat + stats.checks * u.check + (stats.images + stats.imageRetries) * u.image + stats.speeches * u.speech + stats.videoSeconds * u.videoSecond;
+  const usd = stats.chats * u.chat + stats.checks * u.check + stats.imageCalls * u.image + stats.speeches * u.speech + stats.videoSeconds * u.videoSecond;
   return Math.round(usd * 1000) / 1000;
 }
 
@@ -272,34 +272,43 @@ export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" 
 export const CLIP_IMAGE_ATTEMPTS = 4;
 
 const REWRITE_SYSTEM = `You rewrite ONE first-frame description for a short animated school lesson clip. The picture generator failed a quality check (reason below).
-Write a NEW English description (1-2 sentences) of a concrete, drawable moment that still shows the idea of the narration, using only characters and simple physical objects.
+Write a NEW concrete, drawable moment that still shows the idea of the narration, using only characters and simple physical objects.
 Forbidden in the picture: any writing surface (paper, page, book, notebook, board, card, sign, label, screen, map, flag, scroll, tablet, printed packaging), letters, digits, symbols, weapons of any kind, anything scary.
-Answer with the description only: no quotes, no JSON, no explanation.`;
+Answer with JSON only: {"image": "<the new picture in English, 1-2 sentences>", "motion": "<English, 1 sentence: what moves in THIS new picture>", "alt": "<short Hungarian description of THIS new picture for blind users, max 150 characters>"}`;
 
-/** A jelenet képleírásának átírása a kapu megjegyzésével; használhatatlan (írásfelületes, fegyveres, üres, túl hosszú) válasznál null. */
-export async function rewriteSceneBrief(scene: { image: string; say: string }, note: string, deps: Pick<ClipDeps, "chat">): Promise<string | null> {
+/** Az átírt jelenet: új kép, a hozzá illő mozgás és képleírás (a régi `motion` / `alt` a lecserélt tárgyakról szólna — PR #702 review). */
+export type SceneRewrite = { image: string; motion: string; alt: string };
+
+/** A jelenet képleírásának átírása a kapu megjegyzésével; használhatatlan (írásfelületes, fegyveres, hiányos, túl hosszú) válasznál null. */
+export async function rewriteSceneBrief(scene: { image: string; say: string }, note: string, deps: Pick<ClipDeps, "chat">): Promise<SceneRewrite | null> {
   let answer: string;
   try { answer = await deps.chat(REWRITE_SYSTEM, `Narration (Hungarian): ${scene.say}\nOriginal description: ${scene.image}\nWhy it failed: ${note}`); }
   catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a képleírás átírása nem sikerült: ${describe(error)}`); return null; }
-  const brief = answer.trim().replace(/^["'„“]+|["'”]+$/g, "").replace(/\s+/g, " ").trim();
-  if (brief.length < 20 || brief.length > 400 || CLIP_IMAGE_WRITING.test(brief) || CLIP_IMAGE_WEAPON.test(brief)) return null;
-  return brief;
+  const parsed = parseJsonObject(answer) as Record<string, unknown> | null;
+  const field = (key: string) => (typeof parsed?.[key] === "string" ? (parsed[key] as string).replace(/\s+/g, " ").trim() : "");
+  const image = field("image"), motion = field("motion"), alt = field("alt");
+  if (image.length < 20 || image.length > 400 || CLIP_IMAGE_WRITING.test(image) || CLIP_IMAGE_WEAPON.test(image)) return null;
+  if (motion.length < 10 || motion.length > 300 || CLIP_IMAGE_WEAPON.test(motion) || alt.length < 5 || alt.length > 160) return null;
+  return { image, motion, alt };
 }
 
-export type FirstFrame = { image: { bytes: Buffer; mime: string }; brief: string; attempts: number; rewritten: boolean; fallback: boolean; checks: number; chats: number };
+/** A létra hívásszámai; a hívó adja át, így a kimerült (dobó) létra hívásai is bekerülnek a költségnaplóba (PR #702 review). */
+export type FrameTally = { attempts: number; checks: number; chats: number };
+export type FirstFrame = { image: { bytes: Buffer; mime: string }; brief: string; motion: string | null; alt: string | null; attempts: number; rewritten: boolean; fallback: boolean; checks: number; chats: number };
 
 /**
  * Egy jelenet kezdőképe a létrán (legfeljebb `CLIP_IMAGE_ATTEMPTS` kép). A képhívás hibája (pl. a szolgáltató tartalomszűrője,
  * HTTP 400) és az üres kapuválasz egy-egy próbálkozás; a leállítás (`ClipAbortError`) és a testvérjelenet hibája (`alive`) azonnal
- * megszakít. A tartalék foknál a kapu `matches` jelzője nem számít, csak a szöveg és a biztonság.
+ * megszakít. A tartalék foknál a kapu `matches` jelzője nem számít, csak a szöveg és a biztonság. Lecserélt helyzetnél (átírás,
+ * tartalék) a `motion` / `alt` az új képhez tartozik; null: az eredeti jelenet mezői maradnak.
  */
-export async function sceneFirstFrame(scene: { image: string; say: string }, band: DesignThemeId, deps: Pick<ClipDeps, "chat" | "image" | "check">, alive: () => void = () => undefined): Promise<FirstFrame> {
+export async function sceneFirstFrame(scene: { image: string; say: string }, band: DesignThemeId, deps: Pick<ClipDeps, "chat" | "image" | "check">, alive: () => void = () => undefined, tally: FrameTally = { attempts: 0, checks: 0, chats: 0 }): Promise<FirstFrame> {
   const notes: string[] = [];
   let last: ClipFrameVerdict = { ok: false, note: "" };
-  let attempts = 0, checks = 0, chats = 0, rewritten = false;
+  let rewritten = false;
   const tryOnce = async (brief: string, fix: string, fallback: boolean): Promise<{ bytes: Buffer; mime: string } | null> => {
     alive();
-    attempts++;
+    tally.attempts++;
     let image: { bytes: Buffer; mime: string };
     try { image = await deps.image(clipImagePrompt(brief, band, fix)); }
     catch (error) {
@@ -310,7 +319,7 @@ export async function sceneFirstFrame(scene: { image: string; say: string }, ban
       return null;
     }
     alive();
-    checks++;
+    tally.checks++;
     const verdict = await deps.check(image, brief);
     alive();
     if (verdict.ok || (fallback && verdict.text === false && verdict.unsafe === false)) return image;
@@ -318,22 +327,23 @@ export async function sceneFirstFrame(scene: { image: string; say: string }, ban
     notes.push(verdict.note);
     return null;
   };
-  const done = (image: { bytes: Buffer; mime: string }, brief: string, fallback: boolean): FirstFrame => ({ image, brief, attempts, rewritten, fallback, checks, chats });
+  const done = (image: { bytes: Buffer; mime: string }, brief: string, fallback: boolean, motion: string | null = null, alt: string | null = null): FirstFrame =>
+    ({ image, brief, motion, alt, attempts: tally.attempts, rewritten, fallback, checks: tally.checks, chats: tally.chats });
   let image = await tryOnce(scene.image, "", false);
   if (image) return done(image, scene.image, false);
   image = await tryOnce(scene.image, clipImageFix(last), false);
   if (image) return done(image, scene.image, false);
   alive();
-  chats++;
-  const brief = await rewriteSceneBrief(scene, last.note, deps);
-  if (brief) {
+  tally.chats++;
+  const rewrite = await rewriteSceneBrief(scene, last.note, deps);
+  if (rewrite) {
     rewritten = true;
-    image = await tryOnce(brief, clipImageFix(last), false);
-    if (image) return done(image, brief, false);
+    image = await tryOnce(rewrite.image, clipImageFix(last), false);
+    if (image) return done(image, rewrite.image, false, rewrite.motion, rewrite.alt);
   }
   image = await tryOnce(CLIP_FALLBACK_SCENE, clipImageFix(last), true);
-  if (image) return done(image, CLIP_FALLBACK_SCENE, true);
-  throw new Error(`a kezdőkép ${attempts} próbálkozás után is megbukott a minőségkapun (${notes.map((n) => n.slice(0, 60)).join(" / ")})`);
+  if (image) return done(image, CLIP_FALLBACK_SCENE, true, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_ALT);
+  throw new Error(`a kezdőkép ${tally.attempts} próbálkozás után is megbukott a minőségkapun (${notes.map((n) => n.slice(0, 60)).join(" / ")})`);
 }
 
 /**
@@ -397,7 +407,7 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
   const written = await writeDraft(input, band, { chat: (system, user) => { draftCalls++; return deps.chat(system, user); } });
   if ("problems" in written) return { problems: [...written.problems, `(${draftCalls} szöveghívás)`] };
   const style = CLIP_BAND_STYLE[band];
-  const stats: ChapterStats = { images: 0, imageRetries: 0, imageRewrites: 0, imageFallbacks: 0, audio: 0, audioRetries: 0, audioImperfect: 0, videos: 0, videoFailures: 0, videoSeconds: 0, bytes: 0, chats: draftCalls, checks: 0, speeches: 0 };
+  const stats: ChapterStats = { images: 0, imageRetries: 0, imageCalls: 0, imageRewrites: 0, imageFallbacks: 0, audio: 0, audioRetries: 0, audioImperfect: 0, videos: 0, videoFailures: 0, videoSeconds: 0, bytes: 0, chats: draftCalls, checks: 0, speeches: 0 };
   const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
   // Egy jelenet hibájakor a testvérjelenetek a következő lépésük előtt leállnak (nem költenek, nem írnak médiát), és a fejezet csak
   // mindegyik lezárulása után tér vissza — így a következő fejezet nem indulhat a régi jelenetek mellett (vak kör L1).
@@ -405,11 +415,14 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
   const alive = () => { if (failure) throw failure.error; };
   try {
     const settled = await Promise.allSettled(written.draft.scenes.map(async (scene) => { try {
-      const frame = await sceneFirstFrame(scene, band, deps, alive);
+      const tally: FrameTally = { attempts: 0, checks: 0, chats: 0 };
+      let frame: FirstFrame;
+      // A kimerült létra hívásai is a költségnaplóba kerülnek (a `sceneFirstFrame` ilyenkor dob).
+      try { frame = await sceneFirstFrame(scene, band, deps, alive, tally); }
+      finally { stats.imageCalls += tally.attempts; stats.chats += tally.chats; stats.checks += tally.checks; }
       const image = frame.image;
+      const motion = frame.motion ?? scene.motion;
       stats.imageRetries += frame.attempts - 1;
-      stats.chats += frame.chats;
-      stats.checks += frame.checks;
       if (frame.rewritten && !frame.fallback) stats.imageRewrites++;
       if (frame.fallback) { stats.imageFallbacks++; logger.warn(`[lesson-clips] a kezdőkép a tartalék kompozícióval készült (${frame.attempts} próbálkozás): „${scene.image.slice(0, 80)}”`); }
       stats.images++;
@@ -441,7 +454,7 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
         try {
           const seconds = Math.min(12, Math.max(4, Math.ceil((ms ?? scene.say.length * 65) / 1000)));
           stats.videoSeconds += seconds;
-          const small = await deps.video(image, `${scene.motion} Keep exactly the art style, colours and characters of the first frame. Smooth, lively cartoon animation. No text, no captions.`, seconds);
+          const small = await deps.video(image, `${motion} Keep exactly the art style, colours and characters of the first frame. Smooth, lively cartoon animation. No text, no captions.`, seconds);
           alive();
           if (small && small.length <= CLIP_VIDEO_MAX_BYTES) { video = await put("video", "video/mp4", small); stats.videos++; }
           else { stats.videoFailures++; logger.warn(`[lesson-clips] a mozgókép nem tárolható (${small ? `${small.length} bájt` : "nincs ffmpeg / az átkódolás nem sikerült"}) — a jelenet állóképes`); }
@@ -452,7 +465,7 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
           logger.warn(`[lesson-clips] a mozgókép nem készült el, a jelenet állóképes: ${describe(error)}`);
         }
       }
-      return { imageId, alt: scene.alt, say: scene.say, audio, ms, video, overlay: scene.overlay };
+      return { imageId, alt: frame.alt ?? scene.alt, say: scene.say, audio, ms, video, overlay: scene.overlay };
     } catch (error) { failure ??= { error }; throw error; } }));
     if (failure) throw (failure as { error: unknown }).error;
     const scenes = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
