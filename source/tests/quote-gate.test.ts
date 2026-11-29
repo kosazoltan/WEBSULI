@@ -181,6 +181,11 @@ test("review #710: a csatolt és a korpuszbeli példány egy műnek számít —
   assert.equal(merged.author, "Arany János");
   const modern = { sections: [{ blocks: [{ kind: "explain", text: "A vers első sora: „Este van, este van: kiki nyugalomba!”" }] }] };
   assert.equal(quoteGate({ lesson: modern, authentic: [attached, ck] }).ok, true, "a „nyugalomba” változat a csatolt szöveg mellett is elfogadott");
+  // Modernizált helyesírású csatolt szöveg: a belőle szó szerint vett sor és a régi alak is egyezik (a leképezés szimmetrikus).
+  const modernized = { ...attached, text: ck.text.replace("nyúgalomba", "nyugalomba") };
+  const archaic = { sections: [{ blocks: [{ kind: "explain", text: "A vers első sora: „Este van, este van: kiki nyúgalomba!”" }] }] };
+  assert.equal(quoteGate({ lesson: modern, authentic: [modernized, ck] }).ok, true, "modern idézet a modernizált csatolmány mellett");
+  assert.equal(quoteGate({ lesson: archaic, authentic: [modernized, ck] }).ok, true, "régi alakú idézet a modernizált csatolmány mellett");
   assert.equal(distinctAuthenticTexts([ck, { title: "Más vers", text: "Egészen más sorok\nitt állnak most\n\nés még egy versszak\nzárja" }]).length, 2);
   const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
   assert.deepEqual(quoteGate({ lesson, authentic: [attached, ck] }).structural.map((s) => s.claim), ["7 versszakból"]);

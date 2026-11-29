@@ -142,8 +142,10 @@ export function introducedAsNotTheWork(beforeRaw: string, names: ReadonlyArray<s
 type Prepared = { texts: AuthenticText[]; normalized: string; vocabulary: Set<string>; variants: Array<[string, string]>; names: string[] };
 
 function prepare(texts: ReadonlyArray<AuthenticText>): Prepared {
-  const normalized = texts.map((t) => normalizeQuoteText(t.text)).join(" ");
   const variants = texts.flatMap((t) => Object.entries(t.variants ?? {}).map(([a, b]) => [normalizeQuoteText(a), normalizeQuoteText(b)] as [string, string]));
+  // Review #710: a változat-leképezés a hiteles szövegre is fut (szimmetrikus) — a modernizált helyesírású csatolt szöveg szó szerinti
+  // sora így is egyezik (mindkét oldal a hiteles alakra kerül).
+  const normalized = texts.map((t) => withVariants(normalizeQuoteText(t.text), variants)).join(" ");
   const names = texts.flatMap((t) => [normalizeQuoteText(t.title), ...(t.author ? [normalizeQuoteText(t.author).split(" ")[0]] : [])]).filter((n) => n.length >= 3);
   return { texts: [...texts], normalized, vocabulary: new Set(normalized.split(" ")), variants, names };
 }
