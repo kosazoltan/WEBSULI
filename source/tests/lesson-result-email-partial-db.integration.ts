@@ -331,3 +331,31 @@ test("EMAIL-FELBESZAKADT (e): gépi kliens (HeadlessChrome / bot) pillanatképe 
   } finally { setPartialDelay(delay); }
   assert.equal(partialMails().length, 0);
 });
+
+test("review #700: a régi kör véglegesének ismétlése (hálózati hiba után) nem veti el a tanuló újabb körének pillanatképét", async () => {
+  sent.length = 0;
+  const now = Date.now();
+  const delay = setPartialDelay(600);
+  try {
+    await postAs("f-f-old", { picks: picksOf(25), fingerprint: "fp-ff", startedAt: now - 600_000 });
+    await waitFor(() => finalMails().length === 2);
+    assert.deepEqual((await postAs("f-f-new", { picks: picksOf(2), partial: true, fingerprint: "fp-ff", startedAt: now - 1_000 })).json, { queued: true, partial: true });
+    await postAs("f-f-old", { picks: picksOf(25), fingerprint: "fp-ff", startedAt: now - 600_000 });
+    await waitFor(() => partialMails().length >= 2);
+    await sleep(300);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 2, "az újabb kör félbehagyása kimegy");
+});
+
+test("review #700: az elvetett (lecserélt) kör később újra küldött pillanatképe sem ütemeződik újra", async () => {
+  sent.length = 0;
+  const delay = setPartialDelay(300);
+  try {
+    await postAs("f-g-old", { picks: picksOf(2), partial: true, fingerprint: "fp-fg" });
+    await postAs("f-g-done", { picks: picksOf(25), fingerprint: "fp-fg" });
+    await waitFor(() => finalMails().length === 2);
+    assert.deepEqual((await postAs("f-g-old", { picks: picksOf(5), partial: true, fingerprint: "fp-fg" })).json, { queued: false, partial: true, superseded: true });
+    await sleep(500);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 0);
+});

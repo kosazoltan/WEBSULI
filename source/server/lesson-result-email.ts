@@ -340,8 +340,26 @@ function rivalPartials(owner: string, exceptKey: string | null): string[] {
  * fogalom — a tanuló végleges kvízbeküldése a leckében a többi (lecserélt) körének várakozó „félbehagyva” levelét is elveti. Az utána
  * indított új kör pillanatképe ettől függetlenül ütemeződik (az már valódi félbehagyás lehet).
  */
-function supersedeLearnerPartials(owner: string): void {
-  for (const key of rivalPartials(owner, null)) dropPartial(key);
+function supersedeLearnerPartials(owner: string, finalStartedAt: number | null): void {
+  // Review #700: csak a véglegesített körnél NEM újabb (kezdési idő szerint; ismeretlennél érkezés szerint) kör várakozója vész el —
+  // a tanuló közben indított újabb körének pillanatképe megmarad.
+  for (const key of rivalPartials(owner, null)) {
+    const held = pendingPartials.get(key)?.startedAt ?? bestPartials.get(key)?.startedAt ?? null;
+    if (held !== null && finalStartedAt !== null && held > finalStartedAt) continue;
+    dropPartial(key);
+    markSuperseded(key);
+  }
+}
+/** Review #700: az elvetett (lecserélt) kör azonosítója 24 óráig — a kör később újra küldött pillanatképe sem ütemeződik újra. */
+const supersededRounds = new Map<string, number>();
+function markSuperseded(key: string, now = Date.now()): void {
+  supersededRounds.delete(key);
+  if (supersededRounds.size >= MAX_FINALIZED_ROUNDS) supersededRounds.delete(supersededRounds.keys().next().value!);
+  supersededRounds.set(key, now + FINALIZED_TTL_MS);
+}
+function isSuperseded(key: string, now = Date.now()): boolean {
+  const until = supersededRounds.get(key);
+  return until !== undefined && until > now;
 }
 /**
  * Visszaadja, hogy ütemeződött-e. EMAIL-FELBESZAKADT (2. pont): leckénként és tanulónként EGY várakozó pillanatkép — az újabb kör
@@ -349,12 +367,13 @@ function supersedeLearnerPartials(owner: string): void {
  * pillanatképe nem ütemeződik.
  */
 function schedulePartial(key: string, owner: string, answered: number, startedAt: number | null, send: (version: number) => Promise<void>): boolean {
+  if (isSuperseded(key)) return false;
   const rivals = rivalPartials(owner, key);
   for (const k of rivals) {
     const held = pendingPartials.get(k)?.startedAt ?? bestPartials.get(k)?.startedAt ?? null;
     if (held !== null && startedAt !== null && startedAt < held) return false;
   }
-  for (const k of rivals) dropPartial(k);
+  for (const k of rivals) { dropPartial(k); markSuperseded(k); }
   // R7: a LEGTÖBB választ tartalmazó pillanatkép marad (sorrendcsere, két fül); az időzítő ettől még újraindul.
   const waiting = pendingPartials.get(key) ?? bestPartials.get(key);
   const keep = waiting && waiting.answered > answered ? { answered: waiting.answered, owner: waiting.owner, startedAt: waiting.startedAt ?? startedAt, send: waiting.send } : { answered, owner, startedAt, send };
@@ -397,6 +416,8 @@ async function attemptPartial(lessonId: string, roundId: string, version: number
     if (partialVersions.get(key) !== version) return null;
     // Review #613: a kör bármelyik azonosítójával (r2 / régi) történt véglegesítés elnyomja a „félbehagyva” levelet.
     for (const id of [roundId, ...aliases]) if (await roundFinalized(lessonId, id)) { forgetPartial(key); return null; }
+    // Review #700: a véglegesítés-lekérdezés (await) alatt a kört elvethette egy másik kör véglegese / újabb pillanatképe — újra a kapu.
+    if (partialVersions.get(key) !== version) return null;
     const report = { failed: 0 };
     await sendLessonResult(input, false, report);
     if (report.failed === 0) forgetPartial(key);
@@ -553,6 +574,8 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
     return res.status(202).json({ queued: true, partial: true });
   }
   let duplicate = false;
+  // Review #700: a kör ELSŐ véglegesítése (a saját véglegese hálózati hiba utáni ismétlése nem vet el más kört).
+  let firstFinal = true;
   if (once) {
     // B4a (#510 R27, R42, R49 c): körönként egy végleges levél, kiléttől függetlenül. Létező jelzőnél csak a saját kézbesítési sor vagy a
     // saját (R42) tulajdonos-sor birtokosa folytathatja; más kilét duplikátum. A jelzősor írásának és a tulajdonos-lekérdezésnek az
@@ -566,6 +589,7 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
     let first: boolean;
     try { first = await claimFinalRound(req.params.lessonId, body.kind, body.roundId, graded.summary.percent, who, body.legacyRoundId); }
     catch (error) { logger.error(`[LESSON-RESULT] a véglegesítés nyoma nem íródott: ${errorClass(error)}`); return res.status(503).json({ message: "Átmeneti hiba — próbáld újra." }); }
+    firstFinal = first;
     if (!first) {
       let own: string[];
       try {
@@ -601,7 +625,7 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
   if (finalizing) {
     markFinalized(lockKey); cancelPartial(lockKey); partialVersions.delete(lockKey); forgetPartial(lockKey);
     // EMAIL-FELBESZAKADT (1. pont): a tanuló ugyanabban a leckében befejezett egy kört — a lecserélt köreinek „félbehagyva” levele elmarad.
-    supersedeLearnerPartials(`${req.params.lessonId}|${who}`);
+    if (firstFinal) supersedeLearnerPartials(`${req.params.lessonId}|${who}`, body.startedAt ?? null);
     // Review #613: a régi azonosító is véglegesített (a régi azonosítóval várakozó pillanatkép sem megy ki).
     if (body.legacyRoundId && body.legacyRoundId !== body.roundId) {
       const legacyLock = `${req.params.lessonId}|${body.legacyRoundId}`;
