@@ -9,7 +9,7 @@ import sharp from "sharp";
 import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
-import { GEMINI_TTS_URL, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -464,7 +464,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   const speakers: Partial<Record<ClipTtsName, { voice: (fallback: string) => string; speak: NonNullable<ClipDeps["speech"]> }>> = {};
   if (keys.gemini) {
     const key = keys.gemini;
-    speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
+    const geminiOnce = async (text: string) => {
       const json = await geminiQueue(async () => {
         const budget = signal(TTS_BUDGET_MS);
         // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
@@ -472,8 +472,20 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
         // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
         return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
       });
-      const { pcm, rate } = geminiPcm(json);
-      return toMp3(pcm, rate);
+      return geminiPcm(json);
+    };
+    speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
+      // Hang nélküli 200-as válasz (finishReason OTHER) átmeneti: ugyanaz a mondat újra, mielőtt a tartalékhang (nova) jönne — így
+      // egy kisfilmen belül ritkábban keveredik a két hang (mérve: 11 kérésből 3 üres).
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const { pcm, rate } = await geminiOnce(text);
+          return await toMp3(pcm, rate);
+        } catch (error) {
+          if (!(error instanceof GeminiNoAudioError) || attempt >= GEMINI_NO_AUDIO_ATTEMPTS) throw error;
+          logger.warn(`[lesson-clips] a gemini-hang üres választ adott (finishReason: ${error.finishReason}), újrapróba ${attempt + 1}/${GEMINI_NO_AUDIO_ATTEMPTS}`);
+        }
+      }
     } };
   }
   if (keys.openAi) {
