@@ -589,15 +589,8 @@ app.use((req, res, next) => {
       }
     }
 
-    // CRITICAL: Serve PDF.js files BEFORE Vite routing
-    // This prevents Vite from intercepting /pdfjs/* requests and serving index.html
-    app.use(
-      "/pdfjs",
-      express.static("public/pdfjs", {
-        maxAge: "1y", // Cache PDF.js files for 1 year (they're versioned)
-        immutable: true,
-      }),
-    );
+    // PDF.js worker + standard fonts (/pdfjs/...): build assets in dist/public (served by serveStatic / Vercel) and served by
+    // the Vite plugin in dev — docs/specs/2026-11-29-pdf-worker.md (the old static handler pointed at a non-existent dir).
 
     // Munkamenet (Passport) + minden útvonal — JM7a: egy helyen, a jogosultsági őr-tesztek ugyanezt járják be.
     const server = await mountAppRoutes(app);
