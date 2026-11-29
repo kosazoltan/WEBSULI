@@ -66,15 +66,29 @@ const realExec: TtsExec = (file, args, options, callback) => execFile(file, args
 export const TTS_TMP_PREFIX = "websuli-tts-";
 export const PCM_MP3_TIMEOUT_MS = 30_000;
 
-export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number } = {}): Promise<Buffer> {
+/** `signal`: a szerver leállításakor (abort) az ffmpeg azonnal SIGKILL-t kap, és az átalakítás hibával zárul (review #691). */
+export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+  if (opt.signal?.aborted) throw new Error("gemini-hang: megszakítva");
   const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
   try {
     const input = path.join(dir, "be.pcm"), output = path.join(dir, "ki.mp3");
     await writeFile(input, pcm);
     await new Promise<void>((resolve, reject) => {
-      (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", PCM_MP3_ARGS(input, output, rate), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, (error) => error ? reject(new Error(`gemini-hang: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)) : resolve());
+      let onAbort: (() => void) | undefined;
+      const done = (error: Error | null) => {
+        if (onAbort) opt.signal?.removeEventListener("abort", onAbort);
+        if (error) reject(new Error(`gemini-hang: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
+      };
+      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", PCM_MP3_ARGS(input, output, rate), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
+      if (opt.signal) {
+        onAbort = () => { child.kill("SIGKILL"); };
+        opt.signal.addEventListener("abort", onAbort, { once: true });
+        if (opt.signal.aborted) onAbort();
+      }
     });
-    return await readFile(output);
+    const mp3 = await readFile(output);
+    if (!mp3.length) throw new Error("gemini-hang: az mp3-átalakítás üres kimenetet adott");
+    return mp3;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }

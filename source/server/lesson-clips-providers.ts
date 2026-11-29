@@ -458,13 +458,17 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   const tts = keys.tts ?? clipTtsSettings({});
   const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs });
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
-  const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg }));
+  const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
+  /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
+  const TTS_BUDGET_MS = 90_000;
   const speakers: Partial<Record<ClipTtsName, { voice: (fallback: string) => string; speak: NonNullable<ClipDeps["speech"]> }>> = {};
   if (keys.gemini) {
     const key = keys.gemini;
     speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
       const json = await geminiQueue(async () => {
-        const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", signal: signal(60_000), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+        const budget = signal(TTS_BUDGET_MS);
+        // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
+        const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
         // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
         return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
       });
@@ -475,7 +479,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   if (keys.openAi) {
     const key = keys.openAi;
     speakers.openai = { voice: () => tts.openAiVoice, speak: async (text) => {
-      const res = await fetchPatiently(() => fetch(OPENAI_TTS_URL, { method: "POST", signal: signal(60_000), headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: openAiTtsBody(text, tts.openAiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+      const budget = signal(TTS_BUDGET_MS);
+      const res = await fetchPatiently(() => fetch(OPENAI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: openAiTtsBody(text, tts.openAiVoice) }), retryWaitMs, RETRY_TRANSIENT);
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("openai-hang", res.status); }
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
     } };
@@ -503,13 +508,15 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
   }
-  const chain = ttsOrder.map((name) => ({ name, ...speakers[name]! }));
+  const chain = ttsOrder.flatMap((name) => { const speaker = speakers[name]; return speaker ? [{ name, ...speaker }] : []; });
   if (chain.length) deps.speech = async (text, voice) => {
     let last: unknown;
     for (const [i, step] of chain.entries()) {
       const started = Date.now();
       try {
         const bytes = await step.speak(text, voice);
+        // Üres / hang nélküli 200-as válasz nem számít hangnak: a következő szolgáltató jön (review #691).
+        if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
         // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
         logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
         return bytes;

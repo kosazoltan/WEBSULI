@@ -9,7 +9,8 @@ figurával, képi stílussal, mondathosszal és hanggal. Terv: [`docs/specs/2026
 - A kisfilm 3–4 mozgó rajzolt jelenet (kb. 20–40 mp): a kép azt mutatja, amiről a mesélő beszél, a képre pedig pontos ábra úszik
   (cím, képlet, lépések, szembeállítás, grafikon, erőnyilak, vagy a fejezet saját ábrája). Szám és képlet csak az ábrán jelenik meg.
 - Korosztály: 1–2. mesekönyv Bodzával, a sünnel; 3–5. festett kaland Zsófival és Marcival; 6. évfolyamtól stilizált rajzfilm figura
-  nélkül. Hang: 1–5. évfolyam Vera, 6–12. Csaba.
+  nélkül. Hang (tulajdonosi döntés 2026-11-29): minden korosztálynak egy mesélő — Gemini TTS `Aoede`, tartalék OpenAI `nova`;
+  a sávonkénti Vera (1–5.) / Csaba (6–12.) ElevenLabs-hang csak harmadik tartalék.
 - Vezérlés: szünet, előző / következő jelenet, újra, felirat ki-be, bezárás (Esc). A Célkártya és a nyitómese nem kap kisfilmet.
 - Ha a hang vagy a mozgókép nem érhető el, a kisfilm a tartalék hanggal, illetve állóképpel megy végig.
 - Amíg a kisfilmek készülnek: „Készülnek a kisfilmek…”, és a gombok újratöltés nélkül megjelennek.
@@ -17,7 +18,7 @@ figurával, képi stílussal, mondathosszal és hanggal. Terv: [`docs/specs/2026
 ## Hogyan készül (a lecke közzététele után, a háttérben)
 
 Fejezetenként: forgatókönyv (szövegmodell, a korosztály szabályaival; kapuk: mondathossz, számhűség — új szám az ábrán sem születhet)
-→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → újrapróba) → hang (ElevenLabs; hangkapu:
+→ jelenetenként kezdőkép (képmodell + minőségkapu: szöveg / nem gyerekbarát / nem a jelenet → újrapróba) → hang (Gemini Aoede → OpenAI nova → ElevenLabs; hangkapu:
 minden mondatot egy független beszédfelismerő visszaír, betűre összeveti, eltérésnél újragyártja) →
 mozgókép a kezdőképből (Seedance 2.0 Mini, 480p; a Seedance 1.5-öt az OpenRouter 2026-11-22-re megszüntette) → átkódolás kicsire (`ffmpeg`) → tárolás. Mért idő: kb. 2–2,5 perc fejezetenként (a Seedance 1.5-tel mérve; a 2.0 Mini 480p-vel még nem mérve — UNVERIFIED); egyszerre
 egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a kör (vagy a következő fejezet) kimarad (az 512 MB-os példány védelme). A lecke szövege érintetlen: a kisfilm a `lesson_clips`, a média a `lesson_clip_media` táblában él.
@@ -32,7 +33,7 @@ egy fejezet és egy átkódolás készül, és 320 MB szervermemória fölött a
 | `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A mesélőhang tartaléka: `gpt-4o-mini-tts`, `nova` hang; a hangkapu felismerője is. |
 | `LESSON_CLIP_TTS_PRIMARY` | Elhagyható: `gemini` / `openai` / `elevenlabs` előre veszi az adott hangot, `off` kikapcsolja a szerveroldali hangot. Hangnév: `LESSON_CLIP_TTS_GEMINI_VOICE`, `LESSON_CLIP_TTS_OPENAI_VOICE`. |
 | `ELEVENLABS_API_KEY` | Elhagyható harmadik hang (a sáv saját Vera / Csaba hangja). Hang nélkül a kisfilm a felolvasás tartalék (gépies) hangjával szól. |
-| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A jóváhagyott próba képmodellje ÉS a hangkapu független felismerője. Nélküle a leckeborító képmodellje rajzol, a hangot pedig az ElevenLabs saját (elnézőbb) felismerője ellenőrzi. |
+| `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` | A jóváhagyott próba képmodellje ÉS a hangkapu független felismerője. Nélküle a leckeborító képmodellje rajzol, a hangot pedig csak akkor ellenőrzi az ElevenLabs saját (elnézőbb) felismerője, ha az ElevenLabs a hangsor eleje (`LESSON_CLIP_TTS_PRIMARY=elevenlabs`). |
 | `LESSON_CLIP_VIDEO_MODEL` | A mozgókép-modell `szolgáltató/név` alakban (alap: `bytedance/seedance-2.0-mini`). Modellmegszűnéskor a naplóban „a mozgókép nem készült el … mozgókép: HTTP 404” (vagy „mozgókép: failed (model_not_found)”) áll — a napló szolgáltatói szöveget nem idéz; ekkor ezt kell átírni; érvénytelen érték → alapérték. |
 | `LESSON_CLIP_VIDEO_RESOLUTION` | `480p` (alap) vagy `720p`. Mérve 5 mp-re: 480p 0,177 USD, 720p 0,381 USD; a lejátszó 960 px-es képén szemre azonos. |
 | `LESSON_CLIP_DAILY_LIMIT` | Naponta legfeljebb ennyi lecke kap gyártást (alap: 2). |
