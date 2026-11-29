@@ -31,9 +31,21 @@ A botok egyedi leletei (azonos téma több bottól = 1) és amit a helyi ellenő
 | #674 (f00e83b4) | 2 (hiányzó zárófejezet nincs vizsgálva; beszúrt ábra a nyitóblokkok között hamis eltérés) | 0 | részleges 1 (a nyitóblokk-logika hibás összevetése) |
 | Összesen | 11 | 0 / 11 | 2 + 1 részleges / 11 |
 
-Következtetés: a leggyakoribb osztályt (regex / heurisztika, 9/45) az ellenőrzőlista már a PR előtt megtalálja; a fájlokon
-átívelő állapot-hibákat (régi worker, kimerült sor, hiányzó zárófejezet) a fájlonként néző helyi modell nem látja — ezekre a
-meglévő külső második vélemény (`external-review.mjs`) a PR előtt ajánlott. Futásidő változatlan (2–7 s / PR).
+Következtetés: a modell-alapú lista mért visszahívása 3/11 (27%) — a tulajdonosi szabály (2026-11-29: helyi modell csak ≥ 95%
+mért pontossággal kaphat új szerepet) szerint ALAPBÓL KI (`WEBSULI_LR_CHECKLIST=1` csak mérési futáshoz). Helyette
+determinisztikus emlékeztető került a preflightba (`botClassHints`, WARN, nem kapu).
+
+## Mérés: determinisztikus bot-hibaosztály emlékeztető (14 PR bot-review-kori diffje, 45 szál)
+
+| Mérőszám | Érték |
+|---|---|
+| Gépileg felismerhető osztályú szál (regex, újrapróba, mentett állapot, kerekítés, köteg, bizalom, UI, topológia, git) | 31 / 45 |
+| Ebből a PR diffjén az emlékeztető jelzett | 21 / 31 (68%) |
+| Nem felismerhető osztály (hiányos összevetés, dokumentum-fogyasztó, hatástalan teszt) | 14 / 45 |
+| Emlékeztető, amelyhez nem tartozott bot-szál | 9 / 17 |
+
+A jelzés csak emlékeztető (WARN): a szerző a PR előtt nézi meg; döntést nem hoz, így a pontossági küszöb nem vonatkozik rá.
+A helyi modellt ebben a feladatban új döntésre nem kötöttük be.
 
 ## Eltérés a tervtől
 

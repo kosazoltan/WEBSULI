@@ -146,6 +146,8 @@ export function buildReaskPrompt(chunk, previous) {
   ].join('\n');
 }
 
+export const checklistEnabled = (env = process.env) => env.WEBSULI_LR_CHECKLIST === '1';
+
 export function buildPrompt(chunk) {
   return [
     'You are a strict, independent code reviewer. Review ONLY the unified diff below (one file of a larger change).',
@@ -158,8 +160,9 @@ export function buildPrompt(chunk) {
     'If the hunk header says "fragment i/n", this is a line-aligned slice of a larger hunk; the header states for each edge whether it is "cut" or the real "hunk start" / "hunk end".',
     'At an edge marked "cut" the code continues in the neighbouring slice: never report truncation, unterminated expressions or syntax errors caused by that cut edge.',
     'At an edge marked "hunk start" / "hunk end", and anywhere inside the slice, genuine syntax errors and unterminated constructs MUST be reported.',
-    'Also check these defect classes that external reviewers repeatedly found in this repository (report only if the diff shows it):',
-    ...REVIEW_CHECKLIST.map((c, i) => `${i + 1}. ${c}`),
+    // Alapból KI (tulajdonosi szabály 2026-11-29: helyi modell döntést / új viselkedést csak ≥ 95% mért pontossággal kap; a lista
+    // mért visszahívása 3/11 a bot-leletekre): WEBSULI_LR_CHECKLIST=1 kapcsolja be mérési / kísérleti futáshoz.
+    ...(checklistEnabled() ? ['Also check these defect classes that external reviewers repeatedly found in this repository (report only if the diff shows it):', ...REVIEW_CHECKLIST.map((c, i) => `${i + 1}. ${c}`)] : []),
     'Reply with JSON only: {"verdict":"PASS|CONCERNS|BLOCK","findings":[{"line":<new-file line or 0>,"severity":"high|medium|low","issue":"<one sentence: scenario and effect>"}]}',
     '',
     `FILE: ${chunk.file}`,

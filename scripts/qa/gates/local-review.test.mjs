@@ -193,8 +193,13 @@ test('reviewChunk: értelmezhetetlen első válasz → a 2. kérés javító új
 });
 
 // docs/specs/2026-11-29-lanc-gyokerok.md 1. pont: a botok 45 szálának visszatérő hibaosztályai a helyi ellenőr promptjában.
-test('buildPrompt: a repó ismétlődő hibaosztály-ellenőrzőlistája a promptban', () => {
-  const p = buildPrompt({ file: 'a.ts', text: '+x' });
+test('buildPrompt: az ismétlődő hibaosztály-lista alapból KI (mért 3/11 < 95%), WEBSULI_LR_CHECKLIST=1-gyel a promptban', () => {
+  const old = process.env.WEBSULI_LR_CHECKLIST;
+  delete process.env.WEBSULI_LR_CHECKLIST;
+  assert.ok(!buildPrompt({ file: 'a.ts', text: '+x' }).includes(REVIEW_CHECKLIST[0]), 'alapból nincs a promptban');
+  process.env.WEBSULI_LR_CHECKLIST = '1';
+  let p;
+  try { p = buildPrompt({ file: 'a.ts', text: '+x' }); } finally { if (old === undefined) delete process.env.WEBSULI_LR_CHECKLIST; else process.env.WEBSULI_LR_CHECKLIST = old; }
   assert.ok(REVIEW_CHECKLIST.length >= 10);
   for (const item of REVIEW_CHECKLIST) assert.ok(p.includes(item), item);
   assert.match(p, /regex|pattern/i);
