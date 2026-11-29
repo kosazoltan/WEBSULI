@@ -153,8 +153,9 @@ export const clipDraftSchema = z.object({
 }).strict();
 export type ClipDraft = z.infer<typeof clipDraftSchema>;
 
-/** Bemutatkozó / bemutató mondat a szereplőkről („Szia, én Bodza vagyok”, „Ő itt Zsófi és Marci”, „a nevem …”). */
-export const CLIP_SELF_INTRO = /(?:^|[^\p{L}])(?:én\s+\p{Lu}\p{L}*\s+vagyok|\p{Lu}\p{L}*\s+vagyok(?!\p{L})|a\s+nevem|bemutatkoz\p{L}*|bemutatom|(?:ő|ők)\s+itt\s+\p{Lu}|ismerkedj(?:etek|ünk)?\s+meg)/iu;
+/** Bemutatkozó / bemutató mondat a visszatérő szereplőkről (Bodza, Zsófi, Marci): „Szia, én Bodza vagyok”, „Ő itt Zsófi”, „a nevem …”,
+ * „Ismerjétek meg …”. A hétköznapi „vagyok” („Kíváncsi vagyok…”) NEM bemutatkozás. */
+export const CLIP_SELF_INTRO = /(?:^|[^\p{L}])(?:(?:én\s+)?(?:Bodza|Zs[oó]fi|Marci)\s+(?:és\s+(?:Bodza|Zs[oó]fi|Marci)\s+)?vagy(?:ok|unk)(?!\p{L})|a\s+nev(?:em|ünk)|bemutatkoz\p{L}*|bemutatom|(?:ő|ők)\s+itt\s+(?:Bodza|Zs[oó]fi|Marci)|ismerj(?:ed|étek)\s+meg|ismerkedj(?:etek|ünk)?\s+meg)/iu;
 
 /** A forgatókönyv kapui a korosztály szerint: jelenetszám, mondathossz, összhossz, majd a közös tartalmi kapuk. Üres lista: rendben. */
 export function clipDraftProblems(draft: ClipDraft, band: DesignThemeId, source: string, heading: string, animateIndexes: readonly number[]): string[] {

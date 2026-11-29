@@ -194,10 +194,10 @@ for (const [file, table, name] of [["0038_lesson_clips.sql", lessonClips, "lesso
 // Tulajdonosi kérés 2026-11-29: a szereplők ne mutatkozzanak be minden kisfilm elején.
 test("kisfilm-forgatókönyv: a szereplők bemutatkozása / bemutatása hiba, a sima megszólítás nem", async () => {
   const { CLIP_SELF_INTRO } = await import("../shared/lesson-clip");
-  for (const bad of ["Szia, én Bodza vagyok, és ma a számokról beszélgetünk!", "Ő itt Zsófi és Marci, a két felfedező.", "A nevem Marci, gyere velem!", "Bemutatom nektek a barátaimat."]) {
+  for (const bad of ["Szia, én Bodza vagyok, és ma a számokról beszélgetünk!", "Ő itt Zsófi és Marci, a két felfedező.", "A nevem Marci, gyere velem!", "Bemutatom nektek a barátaimat.", "Ismerjétek meg Bodzát!", "Zsófi és Marci vagyunk, két felfedező."]) {
     assert.ok(CLIP_SELF_INTRO.test(bad), bad);
   }
-  for (const ok of ["Bodza rácsodálkozik: hány alma van a kosárban?", "Zsófi és Marci a patak partján állnak.", "Gyere, nézzük meg együtt!", "Nagyon ügyes vagy!"]) {
+  for (const ok of ["Bodza rácsodálkozik: hány alma van a kosárban?", "Zsófi és Marci a patak partján állnak.", "Gyere, nézzük meg együtt!", "Nagyon ügyes vagy!", "Most már biztos vagyok benne, hogy érted a törteket.", "Kíváncsi vagyok, hány alma fér a kosárba.", "Boldog vagyok!"]) {
     assert.ok(!CLIP_SELF_INTRO.test(ok), ok);
   }
   const intro = draft();
