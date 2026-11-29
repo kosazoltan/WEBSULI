@@ -14,4 +14,10 @@ Terv: docs/specs/2026-11-29-eslint-figyelmeztetesek.md
 
 ## Eltérés a tervtől
 
-- Nincs.
+- `prefer-const` `destructuring: 'all'` (vegyes destrukturálás) — a terv 3. döntésében rögzítve.
+- A service worker és a `shared/` maradék figyelmeztetései nem javítva (indok a terv „Utána mérés” szakaszában).
+
+## Eredmény
+
+- 280 → 97 figyelmeztetés (−65,4%), 132 → 5 hiba; `npm run lint`, `tsc`, `check:test` zöld, az érintett tesztfájlok
+  236/236 zöldek.

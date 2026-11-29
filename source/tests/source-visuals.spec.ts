@@ -16,7 +16,6 @@ const VIEWPORTS = [
   { name: "fekvo-844", width: 844, height: 390 },
   { name: "asztali-1280", width: 1280, height: 800 },
 ] as const;
-const KINDS = ["table", "ruleBox", "compareCards"] as const;
 const SHOTS = "test-results/source-visuals";
 
 async function open(page: Page, viewport: { width: number; height: number }, variant: "1" | "max", classroom = 6) {
