@@ -131,7 +131,9 @@ export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, ca
  * A kezdőkép-utasítás változata. A „failed” sor ezt rögzíti: régebbi változattal elhasznált próbálkozás után a fejezet az új utasítással
  * újra kap esélyt (#668 review: a két próbálkozást elhasznált fejezetek különben soha nem kapnák meg a javított utasítást).
  */
-export const CLIP_PROMPT_VERSION = 2;
+// 3 (2026-11-29, KISFILM-MATEK-KEP): írásfelület-tilalom — a 2-es verzióval elbukott (kimerült) fejezetek új esélyt kapnak;
+// a kész (ready) kisfilmek NEM gyártódnak újra.
+export const CLIP_PROMPT_VERSION = 3;
 
 /** A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a figura + a sáv stílusa és szabálya + a közös tiltások. */
 export function clipImagePrompt(brief: string, band: DesignThemeId): string {
