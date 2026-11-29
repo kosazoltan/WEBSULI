@@ -134,6 +134,8 @@ for (const t of [THEMES[0], THEMES[4]]) {
     await page.goto(`/__lesson-runtime-probe?fusion=1&classroom=${t.classroom}`);
     await page.evaluate(() => document.fonts.ready);
     const selected = '.fusion-tabs button[aria-selected="true"]';
+    // docs/specs/2026-11-29-flake-lesson-design-fokusz.md: hideg szerveren a lecke még „Betöltés…” — a Tab-ciklus a lapfül megjelenése után indul.
+    await expect(page.locator(selected)).toBeVisible();
     for (let i = 0; i < 60 && !(await page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, selected)); i++) await page.keyboard.press("Tab");
     const ring = await page.evaluate((sel) => {
       const el = document.activeElement as HTMLElement;
