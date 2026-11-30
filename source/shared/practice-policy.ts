@@ -13,7 +13,7 @@
  * szöveges feladat). Tulajdonosi döntés (2026-11-26): bankonként KÜLÖN 60–75% igazolt alkalmazás, célérték kétharmad.
  */
 
-export const PRACTICE_POLICY_VERSION = "2026-11-26.1";
+export const PRACTICE_POLICY_VERSION = "2026-11-30.1";
 export type PracticeKind = "alkalmazas" | "fogalmi" | "meta" | "bizonytalan";
 export type PracticeVerdict = { kind: PracticeKind; reason: string; version: string };
 
@@ -53,7 +53,27 @@ const INSTANCE_OPTION = /\d|[+−×÷=<>]/;
 const GAP = /_{3,}/;
 const DIGIT = /\d/;
 
-function classifyText(text: string, opts: { options?: string[]; format?: string } = {}): PracticeVerdict {
+/**
+ * GYAK-KVOTA-FELSO-JELZES (docs/specs/2026-11-30-gyak-kvota-felso-jelzes.md, tulajdonosi döntés 2026-11-30): a felidéző címkéjű
+ * (`intent="recall"`) kvízkérdés CSAK akkor alkalmazás, ha a tanuló a tudását HASZNÁLJA — számol, dönt, átalakít, kiegészít egy
+ * konkrét példát, vagy új példán azonosít. A kérdésben lévő szám, dátum, idézet, leírás („Találós kérdés: … Mi vagyok?”) vagy a
+ * fogalmi mondat / tanult szólás hiányzó szava önmagában felidézés (a kiegészítés csak akkor alkalmazás, ha a tanuló új mondatba
+ * választ alakot / szót, vagy számol) (mért: az élő leckék 248 recall-címkéjű „alkalmazása” jórészt ilyen).
+ */
+const RECALL_USE =
+  /(javítsd|számold ki|számítsd ki|számold össze|döntsd el|alakítsd át|írd át|fordítsd le|válaszd el|választod el|bontsd szótagokra|rendezd|melyik (?:mondat|alak|szó|változat|sortörés|elválasztás|helyzet|példa|írásmód)\w*(?! hiányzik| jelzi)|helyesen|helyes (?:alak|elválasztás|írásmód)|melyik helyes|melyik a (?:helyes|jó)|hány \w+ (?:lett|maradt)|mennyi lesz)/;
+/** Számolás a kérdésben: két szám közti művelet, egyenlőség számmal, vagy művelet a hiánnyal („12 + ___ = 20”). A kötőjeles tartomány
+ *  („5100–6371 km”, „1985-ös”), a kémiai képlet („CuSO4·5H2O”) és a szám nélküli betűképlet („□ − b = c”) nem számolás. */
+/** Döntés / következtetés egy megadott esetről („Ha a gyökérszőr …, akkor mi igaz?”, „… mire következtethetsz?”, „Hány tagú … vársz?”).
+ *  Csak címke nélküli / alkalmazó (`intent="apply"`) kérdésre: a felidéző címkéjű „Ha …, milyen sorrendben számolunk?” szabály-felidézés. */
+const CASE = /^ha [^?]{12,}, (?:akkor )?(?:mi\b|mit\b|melyik|mely\b|hány|mire|milyen|hogyan|merre)|következtet|vársz\b|várható\b/;
+const ARITH = /\d ?[+−×·÷] ?\d+(?![a-z])|\d - \d|\d ?=|= ?\d/;
+/** Mennyiségre kérdez, és a kérdés maga adja a számoláshoz az adatokat (legalább két szám: „alapja 4 cm, magassága 2 cm. Mekkora a
+ *  területe?”). Szám nélkül („Mekkora érték tartozik a chilei földrengéshez?”, „Hány sziklevele van…?”) adat-felidézés. */
+const COMPUTE_ASK = /(mekkora|mennyi|hány\b|hányszor|hányad|hány \w+)/;
+const computes = (t: string): boolean => COMPUTE_ASK.test(t) && (t.match(/\d+(?:[,.]\d+)?/g) ?? []).length >= 2;
+
+function classifyText(text: string, opts: { options?: string[]; format?: string; intent?: string } = {}): PracticeVerdict {
   const t = norm(text);
   const options = (opts.options ?? []).map(norm);
   const v = (kind: PracticeKind, reason: string): PracticeVerdict => ({ kind, reason, version: PRACTICE_POLICY_VERSION });
@@ -71,6 +91,12 @@ function classifyText(text: string, opts: { options?: string[]; format?: string 
   // review #629: csak PONTSZERZÉSRE kérdezve (pontot kap / ér / jár / szerez) — a „Hány pont határoz meg egy egyenest?” geometria.
   if (options.length >= 2 && options.every((o) => POINT_OPTION.test(o)) && !DIGIT.test(t) && !SPORT.test(t) && SCORE_ASK.test(t)) return v("meta", "pontérték-opciók konkrét adat nélkül");
 
+  // GYAK-KVOTA-FELSO-JELZES: a felidéző címkéjű kérdésnél csak a használat (számolás, döntés, átalakítás, kiegészítés, azonosítás új
+  // példán) alkalmazás — a konkrét adat / idézet / leírt eset önmagában nem.
+  if (opts.intent === "recall") {
+    if (!RECALL.test(t) && (RECALL_USE.test(t) || ARITH.test(t) || computes(t))) return v("alkalmazas", "felidéző címkéjű, de a tanuló konkrét példán számol / dönt / átalakít / kiegészít / azonosít");
+    return v("fogalmi", "felidéző címkéjű kérdés — a konkrét szám, dátum, idézet vagy leírás önmagában nem alkalmazás");
+  }
   // Képlet / definíció hiányzó tagja: felidézés (review #625); egyéb hiányos szöveg kiegészítése alkalmazás.
   // review #625/2: az egyenlőségjel csak SZÁM NÉLKÜLI (szimbolikus) képletnél felidézés — a „12 + ___ = 20” konkrét számolás.
   const symbolicFormula = /=/.test(t) && !DIGIT.test(t.replace(/_{3,}/g, ""));
@@ -86,12 +112,13 @@ function classifyText(text: string, opts: { options?: string[]; format?: string 
   const after = t.split(/:\s+/)[1];
   if (after && after.split(" ").length >= 3) return v("alkalmazas", "a kérdés konkrét szövegrészletre vonatkozik");
   if (/^(melyik|mely)/.test(t) && options.length >= 2 && options.filter((o) => INSTANCE_OPTION.test(o)).length >= Math.ceil(options.length / 2)) return v("alkalmazas", "konkrét példányok közül választ");
+  if (CASE.test(t)) return v("alkalmazas", "megadott esetről dönt / következtet");
   if (WH.test(t)) return v("fogalmi", "helyzet nélküli kérdőszavas kérdés (felidézés)");
   return v("bizonytalan", "a szövegből nem dönthető el");
 }
 
 export function classifyQuizItem(item: { question: string; options?: string[]; format?: string; intent?: string }): PracticeVerdict {
-  return classifyText(item.question, { options: item.options, format: item.format });
+  return classifyText(item.question, { options: item.options, format: item.format, intent: item.intent });
 }
 
 /**
@@ -149,19 +176,42 @@ export function practiceQuota(quizN: number, pairs: number, taskN: number): { qu
 /** TG-P4b: a bankcsomag-szerződés számszerű gyakorlati sora (a program ugyanezt méri a `practiceQuotaProblems`-szel). */
 export function practiceQuotaLine(quizN: number, pairs: number, taskN: number): string {
   const { quiz, tasks } = practiceQuota(quizN, pairs, taskN);
-  return `GYAKORLATI ARÁNY (a program méri; a nem egyértelmű tétel nem számít): quiz: legalább ${quiz.min}, legfeljebb ${quiz.max} igazolt alkalmazás (cél: ${quiz.goal}) (konkrét példán döntés, kiegészítés, számolás, javítás) a ${quizN} tételből, a többi a fejezet fogalmainak felidézése; tasks: legalább ${tasks.min}, legfeljebb ${tasks.max} alkalmazó feladat (cél: ${tasks.goal}) a ${taskN}-ból; azaz legalább ${quizN - quiz.max} kvízkérdés és ${taskN - tasks.max} feladat tiszta fogalmi felidézés (GYAK-KVOTA-KOLTSEG) — a kérdésben lévő szám, idézet vagy leírt helyzet már alkalmazásnak számít, ezért a felidéző (intent="recall") tétel ezek nélkül kérdez (pl. „Mit jelent…?”, „Mi a különbség…?”, „Miért…?”).`;
+  return `GYAKORLATI ARÁNY (a program méri; a nem egyértelmű tétel nem számít): quiz: legalább ${quiz.min}, legfeljebb ${quiz.max} igazolt alkalmazás (cél: ${quiz.goal}) (konkrét példán döntés, kiegészítés, számolás, javítás) a ${quizN} tételből, a többi a fejezet fogalmainak felidézése; tasks: legalább ${tasks.min}, legfeljebb ${tasks.max} alkalmazó feladat (cél: ${tasks.goal}) a ${taskN}-ból; azaz legalább ${quizN - quiz.max} kvízkérdés és ${taskN - tasks.max} feladat tiszta fogalmi felidézés (GYAK-KVOTA-KOLTSEG) — alkalmazás az, amelyben a tanuló számol, dönt, átalakít, kiegészít egy konkrét példát vagy új példán azonosít; a felidéző (intent="recall") kérdés konkrét adattal, idézettel is felidézés marad (pl. „Mit jelent…?”, „Mi a különbség…?”, „Melyik évben…?”). A felső határ célérték: 85% fölött javító kör, alatta csak jelzés.`;
 }
 
-/** TG-P4b: csomagszintű kvóta-ellenőrzés a gyártáskor — kevés vagy a sávnál több igazolt alkalmazás javító kört kap. */
-export function practiceQuotaProblems(packet: { quiz?: Array<{ question: string; options?: string[]; format?: string }>; tasks?: Array<{ q: string; sample?: string }> }, pairs: number): string[] {
+/**
+ * GYAK-KVOTA-FELSO-JELZES (tulajdonosi döntés 2026-11-30): a sáv felső határának túllépése csak 85% fölött blokkoló (egy célzott
+ * javító kör, QUOTA_OVER_REPAIR_ROUNDS); 75–85% (illetve a fogalompár-maximum fölött, de ≤ 85%) nem blokkoló jelzés. Egész
+ * aritmetika (100·a > 85·n): a lebegőpontos 0,85·n egész n-nél a határ alá csúszhat.
+ */
+export const PRACTICE_QUOTA_HARD_PERCENT = 85;
+export const practiceQuotaHardOver = (n: number, a: number): boolean => 100 * a > PRACTICE_QUOTA_HARD_PERCENT * n;
+
+/** TG-P4b: csomagszintű kvóta-ellenőrzés a gyártáskor — kevés (60% alatt) vagy 85% fölötti alkalmazás javító kört kap. */
+export function practiceQuotaProblems(packet: { quiz?: Array<{ question: string; options?: string[]; format?: string; intent?: string }>; tasks?: Array<{ q: string; sample?: string }> }, pairs: number): string[] {
   const quiz = packet.quiz ?? [], tasks = packet.tasks ?? [];
   const quota = practiceQuota(quiz.length, pairs, tasks.length);
   const check = (bank: "quiz" | "tasks", n: number, a: number, r: { min: number; max: number }): string[] =>
     a < r.min ? [`${bank}: ${n} tételből ${a} igazolt alkalmazás; legalább ${r.min} kell — cserélj fogalmi felidézést konkrét példán végzett döntésre, kiegészítésre, számolásra vagy javításra (a fejezet fogalmait így is fedd le)`]
-    : a > r.max ? [`${bank}: ${n} tételből ${a} igazolt alkalmazás; legfeljebb ${r.max} lehet — a fejezet fogalmainak felidézésére is kell hely`] : [];
+    : a > r.max && practiceQuotaHardOver(n, a) ? [`${bank}: ${n} tételből ${a} igazolt alkalmazás; legfeljebb ${r.max} lehet — a fejezet fogalmainak felidézésére is kell hely (${PRACTICE_QUOTA_HARD_PERCENT}% fölött)`] : [];
   return [
     ...check("quiz", quiz.length, quiz.filter((it) => classifyQuizItem(it).kind === "alkalmazas").length, quota.quiz),
     ...check("tasks", tasks.length, tasks.filter((t) => classifyOpenTask(t).kind === "alkalmazas").length, quota.tasks),
+  ];
+}
+
+/**
+ * GYAK-KVOTA-FELSO-JELZES: a sáv felső határa feletti, de legfeljebb 85%-os bank nem blokkoló jelzése (telemetria / Render-napló;
+ * a kiadott lecke `practice_high` minőségi jelzése a `finalPracticeReport`-ból). Szándékosan NEM `isPracticeQuotaProblem` alakú.
+ */
+export function practiceQuotaFindings(packet: { quiz?: Array<{ question: string; options?: string[]; format?: string; intent?: string }>; tasks?: Array<{ q: string; sample?: string }> }, pairs: number): string[] {
+  const quiz = packet.quiz ?? [], tasks = packet.tasks ?? [];
+  const quota = practiceQuota(quiz.length, pairs, tasks.length);
+  const note = (bank: "quiz" | "tasks", n: number, a: number, max: number): string[] =>
+    a > max && !practiceQuotaHardOver(n, a) ? [`${bank}: ${a}/${n} alkalmazás (${Math.round((100 * a) / n)}%) a ${max} célhatár felett — nem blokkoló jelzés (javító kör csak ${PRACTICE_QUOTA_HARD_PERCENT}% fölött)`] : [];
+  return [
+    ...note("quiz", quiz.length, quiz.filter((it) => classifyQuizItem(it).kind === "alkalmazas").length, quota.quiz.max),
+    ...note("tasks", tasks.length, tasks.filter((t) => classifyOpenTask(t).kind === "alkalmazas").length, quota.tasks.max),
   ];
 }
 
@@ -306,7 +356,8 @@ export function practiceQuotaRepairIssues(
   const over = <T extends RatioItem>(items: readonly T[], kindOf: (it: T) => PracticeKind, band: { max: number; goal: number }, quizBank: boolean): string[] => {
     const kinds = items.map(kindOf);
     const have = kinds.filter((k) => k === "alkalmazas").length;
-    if (have <= band.max) return [];
+    // GYAK-KVOTA-FELSO-JELZES: csak a 85% fölötti (blokkoló) túllépés kap cserét; a 75–85% jelzés.
+    if (have <= band.max || !practiceQuotaHardOver(items.length, have)) return [];
     const need = have - band.goal;
     // Fogalmanként az alkalmazó tételek (kvízben az `intent="apply"` címkéjűek külön is) — az utolsó marad.
     const applyLeft = new Map<string, number>(), applyIntentLeft = new Map<string, number>();

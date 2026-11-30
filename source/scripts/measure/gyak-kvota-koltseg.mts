@@ -15,8 +15,18 @@ export type CostFixture = {
   prices: { input: number; cached: number; output: number };
   failures: BankFailure[];
   jobs: Array<{ id: string; day: string; stations: Record<string, StationTokens> }>;
+  /** GYAK-KVOTA-FELSO-JELZES: a pontos alkalmazás-kritérium hatása az élő (11-27 utáni) leckék fejezetenkénti kvízbankjaira. */
+  reclassification?: { source: string; lessons: number; quizBanks: number; newlyUnder: number; overToOk: number };
 };
 export type Verdict = "elmarad" | "celzott" | "valtozatlan";
+/** `v715`: #715 (felső határ: 1 célzott kör, utána lelet); `jelzes`: tulajdonosi döntés 2026-11-30 (felső határ ≤ 85% jelzés, kör nélkül). */
+export type QuotaPolicy = "v715" | "jelzes";
+
+/** A kvóta-sor alkalmazás-aránya 85% fölött van-e (`<bank>: N tételből A igazolt alkalmazás; …`; egész aritmetika). */
+export const hardOver = (line: string): boolean => {
+  const m = /(\d+) tételből (\d+) igazolt/u.exec(line);
+  return !!m && 100 * Number(m[2]) > 85 * Number(m[1]);
+};
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
@@ -28,8 +38,10 @@ const usd = (s: StationTokens, p: CostFixture["prices"]) => ((s.input - s.cached
  * Az új szabály visszajátszása a bukássoron. Csomagonként (a fejezet 1. kísérlete új csomag): kvóta nélküli vagy kvóta + más hiba
  * → változatlan (a régi javító kör marad); az alsó határt érintő kvóta-hiba → célzott kör; a CSAK felső határ feletti hiba első
  * előfordulása → célzott kör, a további (QUOTA_OVER_REPAIR_ROUNDS = 1 után) → elmarad (nyitott lelet).
+ * `jelzes` (GYAK-KVOTA-FELSO-JELZES): a csak felső határ feletti hiba, ha egyik bank sem 85% fölötti → elmarad (nem blokkoló jelzés);
+ * 85% fölött a #715 szerinti egy célzott kör.
  */
-export function replayQuotaPolicy(failures: readonly BankFailure[]) {
+export function replayQuotaPolicy(failures: readonly BankFailure[], policy: QuotaPolicy = "v715") {
   const counts: Record<Verdict, number> = { elmarad: 0, celzott: 0, valtozatlan: 0 };
   const overUsed = new Map<number, number>();
   const packetOf = new Map<number, number>();
@@ -42,6 +54,7 @@ export function replayQuotaPolicy(failures: readonly BankFailure[]) {
     if (!f.quota.length || f.other) { counts.valtozatlan++; continue; }
     quotaOnly++;
     if (under) { counts.celzott++; continue; }
+    if (policy === "jelzes" && !f.quota.some((q) => /legfeljebb/.test(q) && hardOver(q))) { counts.elmarad++; continue; }
     if ((overUsed.get(packet) ?? 0) < 1) { counts.celzott++; overUsed.set(packet, 1); } else counts.elmarad++;
   }
   return { counts, total: failures.length, quotaOnly, overInvolved };
@@ -60,7 +73,7 @@ export function stationMedians(fx: CostFixture, from: string, to: string) {
  * célzott kör a kimenet (1 − targetedOutputShare) részét spórolja, de a bemenetbe bekerül az előző csomag JSON-ja (≈ egy csomag
  * kimenete bemeneti áron). Leckénként: megtakarítás = javító körök × a visszajátszott átlagos körmegtakarítás.
  */
-export function estimateAfterFix(fx: CostFixture, opts: { since: string; targetedOutputShare: number }) {
+export function estimateAfterFix(fx: CostFixture, opts: { since: string; targetedOutputShare: number; policy?: QuotaPolicy; reclassification?: boolean }) {
   const jobs = fx.jobs.filter((j) => j.day >= opts.since);
   const banks = jobs.map((j) => j.stations["gyakorlóbank"]).filter(Boolean);
   const sum = (k: keyof StationTokens) => banks.reduce((a, b) => a + b[k], 0);
@@ -70,11 +83,15 @@ export function estimateAfterFix(fx: CostFixture, opts: { since: string; targete
   const perIn = ((sum("input") - sum("cached")) * fx.prices.input + sum("cached") * fx.prices.cached) / 1e6 / turns;
   const perOut = (sum("output") * fx.prices.output) / 1e6 / turns;
   const extraIn = (sum("output") / turns) * fx.prices.input / 1e6;
-  const r = replayQuotaPolicy(fx.failures.filter((f) => f.at >= opts.since));
+  const r = replayQuotaPolicy(fx.failures.filter((f) => f.at >= opts.since), opts.policy);
   const perFix = !r.total ? 0 : (r.counts.elmarad * (perIn + perOut) + r.counts.celzott * (perOut * (1 - opts.targetedOutputShare) - extraIn)) / r.total;
+  // GYAK-KVOTA-FELSO-JELZES (pesszimista): a pontos kritérium miatt a 60% alá kerülő kvízbank egy-egy célzott alsó-határ kört kap
+  // (a modell nem igazodik az új szerződéssorhoz); egy célzott kör ára: bemenet + előző csomag + a kimenet célzott része.
+  const rc = opts.reclassification ? fx.reclassification : undefined;
+  const penalty = rc && rc.lessons ? (rc.newlyUnder / rc.lessons) * (perIn + extraIn + perOut * opts.targetedOutputShare) : 0;
   const totals = jobs.map((j) => Object.values(j.stations).reduce((a, s) => a + usd(s, fx.prices), 0));
-  const after = jobs.map((j, i) => totals[i] - (j.stations["gyakorlóbank"]?.fixTurns ?? 0) * perFix);
-  return { jobs: jobs.length, perTurnIn: perIn, perTurnOut: perOut, savingPerFixTurn: perFix, before: median(totals), after: median(after), replay: r };
+  const after = jobs.map((j, i) => totals[i] - (j.stations["gyakorlóbank"]?.fixTurns ?? 0) * perFix + penalty);
+  return { jobs: jobs.length, perTurnIn: perIn, perTurnOut: perOut, savingPerFixTurn: perFix, reclassPenalty: penalty, before: median(totals), after: median(after), replay: r };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -89,6 +106,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const n of Object.keys(post.stations)) console.log(`  ${n}: ${round(pre.stations[n] ?? 0)} → ${round(post.stations[n])}`);
   for (const share of [0.3, 0.5]) {
     const e = estimateAfterFix(fx, { since, targetedOutputShare: share });
-    console.log(`Becslés (célzott kimenet ${share * 100}%): ${round(e.before)} → ${round(e.after)} USD; körök: ${JSON.stringify(e.replay.counts)}`);
+    console.log(`Becslés #715 (célzott kimenet ${share * 100}%): ${round(e.before)} → ${round(e.after)} USD; körök: ${JSON.stringify(e.replay.counts)}`);
+  }
+  for (const share of [0.3, 0.5]) {
+    const e = estimateAfterFix(fx, { since, targetedOutputShare: share, policy: "jelzes" });
+    const p = estimateAfterFix(fx, { since, targetedOutputShare: share, policy: "jelzes", reclassification: true });
+    console.log(`Becslés felső-jelzés (célzott kimenet ${share * 100}%): ${round(e.before)} → ${round(e.after)} USD; körök: ${JSON.stringify(e.replay.counts)}; + pontos kritérium (pesszimista, +${round(p.reclassPenalty)} USD/lecke): ${round(p.after)} USD`);
   }
 }

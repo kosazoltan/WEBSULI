@@ -29,7 +29,7 @@ import { answerKeyProblems, type AnswerKeyCases } from "../../shared/answer-key-
 import { calibrateRubric, retainTightened, retainTightenedPhrases } from "../../shared/answer-key-calibrate";
 import type { QuizBlindItem } from "./quiz-blind-check";
 import type { LessonBankPlan, OpenTask } from "../../shared/lesson-experience";
-import { isPracticeQuotaOverOnly, isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaProblems, practiceRatioRepairIssues, targetedQuotaIssues } from "../../shared/practice-policy";
+import { isPracticeQuotaOverOnly, isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaFindings, practiceQuotaProblems, practiceRatioRepairIssues, targetedQuotaIssues } from "../../shared/practice-policy";
 
 /**
  * Spec 2026-10-19-eroforras-s3a: a bankkérés ÁLLANDÓ előtagja (szerepkészség + módszertan + válaszszabályok, ≈ 4 000 token). A bank
@@ -933,7 +933,12 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       if (keyTrimmed && !lastAttempt) deps.onToolFix?.("bank-stuck", [`${unit.sectionIndex + 1}. fejezet: ismétlődő hiba — korai kivétel ${keyTrimmed.removed.length} tesztbukott feladat (${keyTrimmed.removed.join(", ")}); ${issues.length} válaszkulcs-hiba`]);
       else if (keyTrimmed) deps.onToolFix?.("answer-key-tests", [`${unit.sectionIndex + 1}. fejezet: ${keyTrimmed.removed.length} tesztbukott feladat kivéve a tartalék terhére (${keyTrimmed.removed.join(", ")})${keyTrimmed.kept.length ? `; ${keyTrimmed.kept.length} a padló miatt bent maradt (${keyTrimmed.kept.join(", ")})` : ""}`]);
       if (parsed?.success && legacyPass) deps.onToolFix?.("practice-legacy", issues.filter(i => legacyIssues.has(i)).map(i => `${unit.sectionIndex + 1}. fejezet — örökölt eltérés (átengedve): ${i}`));
-      if (parsed?.success && (!issues.length || (lastAttempt && arithmeticOnly) || quotaPass || legacyPass)) packet = parsed!.data;
+      if (parsed?.success && (!issues.length || (lastAttempt && arithmeticOnly) || quotaPass || legacyPass)) {
+        packet = parsed!.data;
+        // GYAK-KVOTA-FELSO-JELZES: a 75–85% közötti alkalmazás nem javító kör, csak jelzés (Render-napló; a kiadott leckén practice_high).
+        const high = practiceQuotaEnabled() ? practiceQuotaFindings(packet, unit.conceptIds.length) : [];
+        if (high.length) deps.onToolFix?.("practice-quota-high", high.map(h => `${unit.sectionIndex + 1}. fejezet — ${h}`));
+      }
       else if (keyTrimmed) packet = keyTrimmed.packet;
       else if (salvaged) packet = salvaged.packet;
       else {
