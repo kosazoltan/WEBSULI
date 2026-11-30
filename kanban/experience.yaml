@@ -123,3 +123,9 @@ cards:
     observed: "S10: nyelvtani lecke 12/12 wordBuilder — a 40%-os ábrafajta-cél csak promptmondat + report-jelzés volt"
     fix: "Determinisztikus fejezetenkénti fajta-terv (planVisualKinds) a szerzői és ábrakészítő kérésben + egy célzott ábrafajta-javító forduló a túlreprezentált ábrákra (PR #717)"
     rule: "Arány-célt ne promptmondattal kérj: a program ossza ki determinisztikusan, és a kész kimenetet célzottan javítsa — a teljes lecke újragenerálása nélkül"
+  - id: 21
+    status: rule
+    date: "2026-11-30"
+    observed: "S10: a forrás táblázathibája (3/4 bővítve 3-mal: 9/16) szó szerint a leckébe került; a számolási ellenőrző csak kifejezés = érték alakot látott"
+    fix: "fraction-operation-claims.ts: szöveg / |-sor / fejléces táblázat / HTML / lecke-blokk / forrásidézet; bekötve bank, forrás-helyesbítés, 3. állomás, HTML-lecke (#716)"
+    rule: "új számolási kapu előtt mérd az élő leckéken a hamis riasztást (22 lecke 0) és vesd össze a negatív-példa szabállyal"
