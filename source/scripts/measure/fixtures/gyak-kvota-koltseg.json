@@ -1,0 +1,4675 @@
+{
+"source": "élő studio_jobs.output.telemetry + Render-napló [EGYFUTÁS] bankcsomag sorok, 2026-11-10…11-29 (kiolvasva 2026-11-30)",
+"prices": {
+"input": 5,
+"cached": 0.4,
+"output": 20
+},
+"failures": [
+{
+"at": "2026-11-16T09:04:50Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-16T10:10:58Z",
+"section": 3,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-16T10:10:59Z",
+"section": 5,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-16T10:27:11Z",
+"section": 4,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-16T10:29:03Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-16T15:43:22Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:25:25Z",
+"section": 4,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:28:41Z",
+"section": 9,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:33:09Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:33:24Z",
+"section": 2,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:33:54Z",
+"section": 2,
+"attempt": 3,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:48:01Z",
+"section": 3,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T17:48:33Z",
+"section": 5,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T18:06:05Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-17T18:08:32Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-18T09:55:52Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-18T17:55:33Z",
+"section": 5,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-18T17:58:06Z",
+"section": 7,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-19T16:42:40Z",
+"section": 8,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-19T16:42:47Z",
+"section": 6,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-19T16:42:50Z",
+"section": 8,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-19T16:45:03Z",
+"section": 6,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-20T09:43:04Z",
+"section": 3,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-20T09:43:26Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-20T09:44:26Z",
+"section": 2,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-20T09:47:06Z",
+"section": 6,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-23T13:28:49Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-23T13:30:03Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:22:48Z",
+"section": 6,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:22:48Z",
+"section": 9,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:22:56Z",
+"section": 7,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:23:46Z",
+"section": 11,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:25:20Z",
+"section": 10,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:25:20Z",
+"section": 7,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T15:25:51Z",
+"section": 10,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T18:52:35Z",
+"section": 3,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T19:17:26Z",
+"section": 4,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T20:52:37Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T20:53:06Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-24T20:53:21Z",
+"section": 1,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-25T18:17:39Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-25T18:44:20Z",
+"section": 1,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-25T19:33:24Z",
+"section": 7,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T08:47:13Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T08:49:25Z",
+"section": 2,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T09:33:54Z",
+"section": 3,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T09:36:21Z",
+"section": 8,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T09:37:01Z",
+"section": 8,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:06:03Z",
+"section": 5,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:10:39Z",
+"section": 9,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:11:40Z",
+"section": 9,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:11:46Z",
+"section": 9,
+"attempt": 3,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:14:55Z",
+"section": 11,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:15:07Z",
+"section": 11,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:15:12Z",
+"section": 12,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-26T18:16:11Z",
+"section": 12,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-27T01:40:27Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"quiz: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:40:55Z",
+"section": 3,
+"attempt": 2,
+"quota": [
+"quiz: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:41:21Z",
+"section": 3,
+"attempt": 3,
+"quota": [
+"quiz: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:41:40Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-27T01:41:50Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 16 tételből 9 igazolt alkalmazás; legalább 10 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:41:56Z",
+"section": 3,
+"attempt": 4,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:42:22Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:42:48Z",
+"section": 1,
+"attempt": 2,
+"quota": [
+"quiz: 16 tételből 11 igazolt alkalmazás; legfeljebb 10 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:43:03Z",
+"section": 2,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 13 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:43:47Z",
+"section": 1,
+"attempt": 3,
+"quota": [
+"quiz: 16 tételből 9 igazolt alkalmazás; legalább 10 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:44:11Z",
+"section": 2,
+"attempt": 3,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:44:47Z",
+"section": 1,
+"attempt": 4,
+"quota": [
+"quiz: 16 tételből 9 igazolt alkalmazás; legalább 10 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T01:45:07Z",
+"section": 2,
+"attempt": 4,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:49:57Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"quiz: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:51:40Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 16 tételből 13 igazolt alkalmazás; legfeljebb 10 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:52:28Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:55:15Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:55:28Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:55:54Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:55:55Z",
+"section": 4,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-27T07:56:30Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:57:02Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 13 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:58:02Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T07:59:32Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:01:59Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:02:01Z",
+"section": 9,
+"attempt": 1,
+"quota": [
+"quiz: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:02:56Z",
+"section": 7,
+"attempt": 2,
+"quota": [
+"quiz: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:03:01Z",
+"section": 9,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:03:30Z",
+"section": 7,
+"attempt": 3,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:03:37Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:03:47Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:06:48Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-27T08:06:58Z",
+"section": 12,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-27T08:07:55Z",
+"section": 11,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 7 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-27T08:08:01Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:45:12Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell",
+"tasks: 3 tételből 1 igazolt alkalmazás; legalább 2 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:46:02Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"tasks: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:46:50Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-28T10:47:30Z",
+"section": 5,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-28T10:48:12Z",
+"section": 2,
+"attempt": 2,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:49:32Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:50:33Z",
+"section": 5,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:54:41Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:54:51Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:55:05Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:56:35Z",
+"section": 6,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:57:29Z",
+"section": 6,
+"attempt": 3,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:59:38Z",
+"section": 9,
+"attempt": 1,
+"quota": [
+"quiz: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:59:49Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T10:59:55Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:00:24Z",
+"section": 8,
+"attempt": 2,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:00:28Z",
+"section": 10,
+"attempt": 2,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:00:58Z",
+"section": 8,
+"attempt": 3,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:01:07Z",
+"section": 10,
+"attempt": 3,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:01:34Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:03:48Z",
+"section": 11,
+"attempt": 1,
+"quota": [
+"quiz: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:04:01Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T11:05:04Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"tasks: 7 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:56:13Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:56:35Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"quiz: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:56:57Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 12 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet",
+"tasks: 7 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:57:08Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 11 tételből 10 igazolt alkalmazás; legfeljebb 7 lehet",
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:57:30Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"tasks: 7 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:58:26Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"quiz: 11 tételből 9 igazolt alkalmazás; legfeljebb 7 lehet",
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T12:59:42Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"quiz: 11 tételből 9 igazolt alkalmazás; legfeljebb 7 lehet",
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:02:25Z",
+"section": 9,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-28T13:02:29Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"tasks: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:02:32Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:02:48Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 10 tételből 5 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:03:25Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:03:27Z",
+"section": 7,
+"attempt": 2,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:03:30Z",
+"section": 8,
+"attempt": 2,
+"quota": [
+"quiz: 10 tételből 5 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:03:35Z",
+"section": 9,
+"attempt": 2,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:04:19Z",
+"section": 10,
+"attempt": 2,
+"quota": [
+"quiz: 13 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:04:27Z",
+"section": 9,
+"attempt": 3,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:48:01Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 3 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:48:24Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell",
+"tasks: 4 tételből 2 igazolt alkalmazás; legalább 3 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:48:43Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:48:54Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:49:00Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:49:22Z",
+"section": 1,
+"attempt": 2,
+"quota": [
+"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell",
+"tasks: 4 tételből 2 igazolt alkalmazás; legalább 3 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:49:31Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:49:38Z",
+"section": 5,
+"attempt": 2,
+"quota": [
+"quiz: 13 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:50:00Z",
+"section": 3,
+"attempt": 2,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:50:16Z",
+"section": 5,
+"attempt": 3,
+"quota": [
+"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:50:19Z",
+"section": 2,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:50:20Z",
+"section": 1,
+"attempt": 3,
+"quota": [
+"tasks: 4 tételből 2 igazolt alkalmazás; legalább 3 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:51:06Z",
+"section": 3,
+"attempt": 3,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:51:11Z",
+"section": 2,
+"attempt": 3,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:54:54Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 11 tételből 6 igazolt alkalmazás; legalább 7 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:55:03Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:55:11Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:55:11Z",
+"section": 9,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-28T13:55:42Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:56:00Z",
+"section": 8,
+"attempt": 2,
+"quota": [
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:56:00Z",
+"section": 9,
+"attempt": 2,
+"quota": [
+"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:56:03Z",
+"section": 6,
+"attempt": 2,
+"quota": [
+"tasks: 6 tételből 6 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:56:07Z",
+"section": 7,
+"attempt": 2,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:56:57Z",
+"section": 6,
+"attempt": 3,
+"quota": [
+"tasks: 6 tételből 6 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:57:01Z",
+"section": 8,
+"attempt": 3,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:57:02Z",
+"section": 7,
+"attempt": 3,
+"quota": [
+"tasks: 8 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T13:59:26Z",
+"section": 11,
+"attempt": 1,
+"quota": [
+"quiz: 3 tételből 1 igazolt alkalmazás; legalább 2 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:59:29Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:59:31Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": true
+},
+{
+"at": "2026-11-28T13:59:58Z",
+"section": 11,
+"attempt": 2,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:00:30Z",
+"section": 11,
+"attempt": 3,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:01:05Z",
+"section": 12,
+"attempt": 2,
+"quota": [
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:02:01Z",
+"section": 12,
+"attempt": 3,
+"quota": [
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:02:30Z",
+"section": 11,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T14:03:56Z",
+"section": 11,
+"attempt": 2,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:05:21Z",
+"section": 11,
+"attempt": 3,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:34:51Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 12 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:34:54Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 11 tételből 6 igazolt alkalmazás; legalább 7 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:34:57Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:35:32Z",
+"section": 1,
+"attempt": 2,
+"quota": [
+"quiz: 12 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:35:51Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"tasks: 9 tételből 5 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:35:57Z",
+"section": 3,
+"attempt": 2,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:40:19Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 7 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:41:08Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell",
+"tasks: 9 tételből 4 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:43:07Z",
+"section": 6,
+"attempt": 2,
+"quota": [
+"tasks: 9 tételből 5 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T14:44:20Z",
+"section": 6,
+"attempt": 3,
+"quota": [
+"tasks: 9 tételből 5 igazolt alkalmazás; legalább 6 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:17:39Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 20 tételből 18 igazolt alkalmazás; legfeljebb 15 lehet",
+"tasks: 12 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:17:53Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"tasks: 11 tételből 10 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:18:00Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"quiz: 20 tételből 18 igazolt alkalmazás; legfeljebb 15 lehet",
+"tasks: 12 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:18:22Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 18 tételből 14 igazolt alkalmazás; legfeljebb 13 lehet",
+"tasks: 10 tételből 8 igazolt alkalmazás; legfeljebb 7 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:19:44Z",
+"section": 3,
+"attempt": 2,
+"quota": [
+"tasks: 11 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:19:48Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 23 tételből 21 igazolt alkalmazás; legfeljebb 17 lehet",
+"tasks: 14 tételből 12 igazolt alkalmazás; legfeljebb 10 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:19:50Z",
+"section": 2,
+"attempt": 2,
+"quota": [
+"tasks: 12 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:21:04Z",
+"section": 3,
+"attempt": 3,
+"quota": [
+"tasks: 11 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:21:52Z",
+"section": 2,
+"attempt": 3,
+"quota": [
+"tasks: 12 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:22:13Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"tasks: 14 tételből 11 igazolt alkalmazás; legfeljebb 10 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T18:23:57Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"tasks: 14 tételből 13 igazolt alkalmazás; legfeljebb 10 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:05:48Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:06:08Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 8 lehet",
+"tasks: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:06:44Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:06:59Z",
+"section": 2,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-28T19:07:35Z",
+"section": 1,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:08:24Z",
+"section": 1,
+"attempt": 3,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:11:26Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 11 tételből 9 igazolt alkalmazás; legfeljebb 7 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:12:39Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:12:47Z",
+"section": 9,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 12 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:13:25Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:13:59Z",
+"section": 7,
+"attempt": 2,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:15:24Z",
+"section": 7,
+"attempt": 3,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:17:52Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:18:23Z",
+"section": 10,
+"attempt": 1,
+"quota": [
+"quiz: 4 tételből 2 igazolt alkalmazás; legalább 3 kell"
+],
+"other": true
+},
+{
+"at": "2026-11-28T19:19:13Z",
+"section": 10,
+"attempt": 2,
+"quota": [
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:19:39Z",
+"section": 11,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 8 lehet",
+"tasks: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:19:41Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:20:33Z",
+"section": 12,
+"attempt": 2,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:20:50Z",
+"section": 11,
+"attempt": 2,
+"quota": [
+"tasks: 6 tételből 5 igazolt alkalmazás; legfeljebb 4 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-28T19:21:25Z",
+"section": 12,
+"attempt": 3,
+"quota": [
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:47:34Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:48:07Z",
+"section": 2,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 7 igazolt alkalmazás; legfeljebb 5 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:48:17Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 9 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:48:23Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:48:27Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:49:00Z",
+"section": 2,
+"attempt": 2,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:49:03Z",
+"section": 1,
+"attempt": 2,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-29T09:49:19Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"quiz: 8 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:50:00Z",
+"section": 2,
+"attempt": 3,
+"quota": [
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:50:23Z",
+"section": 1,
+"attempt": 3,
+"quota": [
+"quiz: 9 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:52:48Z",
+"section": 10,
+"attempt": 1,
+"quota": [],
+"other": true
+},
+{
+"at": "2026-11-29T09:53:13Z",
+"section": 8,
+"attempt": 1,
+"quota": [
+"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": true
+},
+{
+"at": "2026-11-29T09:53:58Z",
+"section": 9,
+"attempt": 1,
+"quota": [
+"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:54:25Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 7 tételből 7 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:54:51Z",
+"section": 8,
+"attempt": 2,
+"quota": [
+"quiz: 10 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:55:31Z",
+"section": 9,
+"attempt": 2,
+"quota": [
+"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 5 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:55:55Z",
+"section": 6,
+"attempt": 2,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:56:24Z",
+"section": 8,
+"attempt": 3,
+"quota": [
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:56:56Z",
+"section": 6,
+"attempt": 3,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T09:57:01Z",
+"section": 9,
+"attempt": 3,
+"quota": [
+"quiz: 10 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T10:00:52Z",
+"section": 12,
+"attempt": 1,
+"quota": [
+"quiz: 12 tételből 10 igazolt alkalmazás; legfeljebb 7 lehet",
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T10:02:18Z",
+"section": 12,
+"attempt": 2,
+"quota": [
+"tasks: 7 tételből 6 igazolt alkalmazás; legfeljebb 5 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:03:56Z",
+"section": 5,
+"attempt": 1,
+"quota": [
+"quiz: 11 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet",
+"tasks: 7 tételből 4 igazolt alkalmazás; legalább 5 kell"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:04:50Z",
+"section": 4,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 11 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:04:55Z",
+"section": 5,
+"attempt": 2,
+"quota": [
+"quiz: 11 tételből 9 igazolt alkalmazás; legfeljebb 8 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:05:01Z",
+"section": 1,
+"attempt": 1,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:05:11Z",
+"section": 3,
+"attempt": 1,
+"quota": [
+"quiz: 15 tételből 13 igazolt alkalmazás; legfeljebb 11 lehet",
+"tasks: 9 tételből 9 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:05:44Z",
+"section": 4,
+"attempt": 2,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet",
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:06:46Z",
+"section": 4,
+"attempt": 3,
+"quota": [
+"quiz: 13 tételből 10 igazolt alkalmazás; legfeljebb 9 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:10:38Z",
+"section": 6,
+"attempt": 1,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:11:42Z",
+"section": 7,
+"attempt": 1,
+"quota": [
+"quiz: 17 tételből 16 igazolt alkalmazás; legfeljebb 12 lehet",
+"tasks: 10 tételből 9 igazolt alkalmazás; legfeljebb 7 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:11:43Z",
+"section": 6,
+"attempt": 2,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:12:46Z",
+"section": 6,
+"attempt": 3,
+"quota": [
+"tasks: 8 tételből 7 igazolt alkalmazás; legfeljebb 6 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:14:02Z",
+"section": 7,
+"attempt": 2,
+"quota": [
+"quiz: 17 tételből 13 igazolt alkalmazás; legfeljebb 12 lehet",
+"tasks: 10 tételből 8 igazolt alkalmazás; legfeljebb 7 lehet"
+],
+"other": false
+},
+{
+"at": "2026-11-29T19:15:32Z",
+"section": 7,
+"attempt": 3,
+"quota": [
+"quiz: 17 tételből 13 igazolt alkalmazás; legfeljebb 12 lehet",
+"tasks: 10 tételből 8 igazolt alkalmazás; legfeljebb 7 lehet"
+],
+"other": false
+}
+],
+"jobs": [
+{
+"id": "4a1a697d",
+"day": "2026-11-10",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 134549,
+"cached": 93178,
+"output": 5459
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 93182,
+"cached": 68011,
+"output": 37174
+},
+"ellenőrzés": {
+"turns": 26,
+"fixTurns": 0,
+"input": 51385,
+"cached": 0,
+"output": 53212
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 269628,
+"cached": 46172,
+"output": 12501
+},
+"tananyagterv": {
+"turns": 2,
+"fixTurns": 1,
+"input": 134054,
+"cached": 95190,
+"output": 4940
+},
+"gyakorlóbank": {
+"turns": 13,
+"fixTurns": 3,
+"input": 302817,
+"cached": 111520,
+"output": 103223
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 29159,
+"cached": 0,
+"output": 25415
+}
+}
+},
+{
+"id": "e375332b",
+"day": "2026-11-10",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 123989,
+"cached": 98504,
+"output": 2857
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 98508,
+"cached": 71687,
+"output": 13495
+},
+"ellenőrzés": {
+"turns": 32,
+"fixTurns": 0,
+"input": 57837,
+"cached": 0,
+"output": 60784
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 105841,
+"cached": 4526,
+"output": 5269
+},
+"tananyagterv": {
+"turns": 2,
+"fixTurns": 1,
+"input": 141759,
+"cached": 116161,
+"output": 3759
+},
+"gyakorlóbank": {
+"turns": 12,
+"fixTurns": 4,
+"input": 297782,
+"cached": 167280,
+"output": 129273
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 46101,
+"cached": 9119,
+"output": 10682
+}
+}
+},
+{
+"id": "ca1f317b",
+"day": "2026-11-10",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 88034,
+"cached": 68505,
+"output": 5475
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 68509,
+"cached": 50615,
+"output": 15937
+},
+"ellenőrzés": {
+"turns": 31,
+"fixTurns": 0,
+"input": 69755,
+"cached": 0,
+"output": 90048
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 154584,
+"cached": 18693,
+"output": 8680
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 50619,
+"cached": 24763,
+"output": 1712
+},
+"gyakorlóbank": {
+"turns": 7,
+"fixTurns": 2,
+"input": 163692,
+"cached": 55760,
+"output": 129546
+},
+"javított tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 108528,
+"cached": 88030,
+"output": 8373
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 24767,
+"cached": 0,
+"output": 18804
+}
+}
+},
+{
+"id": "1c46b5a4",
+"day": "2026-11-10",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 154891,
+"cached": 99827,
+"output": 13466
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 99831,
+"cached": 69069,
+"output": 49902
+},
+"ellenőrzés": {
+"turns": 34,
+"fixTurns": 0,
+"input": 68062,
+"cached": 0,
+"output": 62679
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 369103,
+"cached": 51774,
+"output": 10706
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 69073,
+"cached": 32418,
+"output": 4422
+},
+"gyakorlóbank": {
+"turns": 16,
+"fixTurns": 1,
+"input": 373380,
+"cached": 153483,
+"output": 124102
+},
+"javított tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 189626,
+"cached": 154887,
+"output": 28901
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 32422,
+"cached": 0,
+"output": 23367
+}
+}
+},
+{
+"id": "50179f80",
+"day": "2026-11-11",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 171622,
+"cached": 135198,
+"output": 1047
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 119359,
+"cached": 93152,
+"output": 29953
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 135202,
+"cached": 119355,
+"output": 14036
+},
+"ellenőrzés": {
+"turns": 22,
+"fixTurns": 0,
+"input": 42518,
+"cached": 0,
+"output": 40496
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 243811,
+"cached": 54169,
+"output": 10579
+},
+"tananyagterv": {
+"turns": 2,
+"fixTurns": 1,
+"input": 183523,
+"cached": 146788,
+"output": 6535
+},
+"gyakorlóbank": {
+"turns": 11,
+"fixTurns": 0,
+"input": 227690,
+"cached": 153483,
+"output": 84238
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 56429,
+"cached": 9119,
+"output": 27607
+}
+}
+},
+{
+"id": "1b887318",
+"day": "2026-11-13",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 198724,
+"cached": 145926,
+"output": 12666
+},
+"tananyag": {
+"turns": 2,
+"fixTurns": 1,
+"input": 217539,
+"cached": 162488,
+"output": 65513
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 145930,
+"cached": 120499,
+"output": 21034
+},
+"ellenőrzés": {
+"turns": 34,
+"fixTurns": 0,
+"input": 72696,
+"cached": 0,
+"output": 85595
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 358705,
+"cached": 21926,
+"output": 12257
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 65460,
+"cached": 35860,
+"output": 4526
+},
+"gyakorlóbank": {
+"turns": 17,
+"fixTurns": 3,
+"input": 409035,
+"cached": 167280,
+"output": 157497
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 58943,
+"cached": 23075,
+"output": 31187
+}
+}
+},
+{
+"id": "942e07cd",
+"day": "2026-11-13",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 135556,
+"cached": 82476,
+"output": 11900
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 82480,
+"cached": 51812,
+"output": 46356
+},
+"ellenőrzés": {
+"turns": 29,
+"fixTurns": 0,
+"input": 55766,
+"cached": 0,
+"output": 47325
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 297406,
+"cached": 27462,
+"output": 14133
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 51816,
+"cached": 23674,
+"output": 4666
+},
+"gyakorlóbank": {
+"turns": 13,
+"fixTurns": 1,
+"input": 282559,
+"cached": 181220,
+"output": 113560
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 23678,
+"cached": 9119,
+"output": 16427
+}
+}
+},
+{
+"id": "03c864c5",
+"day": "2026-11-15",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 97546,
+"cached": 68315,
+"output": 17658
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 68319,
+"cached": 42026,
+"output": 25192
+},
+"ellenőrzés": {
+"turns": 22,
+"fixTurns": 0,
+"input": 39317,
+"cached": 0,
+"output": 39177
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 217082,
+"cached": 17030,
+"output": 11433
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 42030,
+"cached": 19095,
+"output": 3365
+},
+"gyakorlóbank": {
+"turns": 8,
+"fixTurns": 0,
+"input": 172046,
+"cached": 41820,
+"output": 76758
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 19099,
+"cached": 0,
+"output": 10023
+}
+}
+},
+{
+"id": "ff576816",
+"day": "2026-11-15",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 92263,
+"cached": 67521,
+"output": 21302
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 67525,
+"cached": 40723,
+"output": 18566
+},
+"ellenőrzés": {
+"turns": 22,
+"fixTurns": 0,
+"input": 38601,
+"cached": 0,
+"output": 40770
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 141290,
+"cached": 12900,
+"output": 6527
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 40727,
+"cached": 18958,
+"output": 2963
+},
+"gyakorlóbank": {
+"turns": 9,
+"fixTurns": 1,
+"input": 188068,
+"cached": 125460,
+"output": 83949
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 18962,
+"cached": 9119,
+"output": 9278
+}
+}
+},
+{
+"id": "5351c433",
+"day": "2026-11-16",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 115624,
+"cached": 81593,
+"output": 20969
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 81597,
+"cached": 54667,
+"output": 26340
+},
+"ellenőrzés": {
+"turns": 21,
+"fixTurns": 0,
+"input": 38240,
+"cached": 0,
+"output": 39243
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 74332,
+"cached": 4526,
+"output": 2703
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 54671,
+"cached": 28560,
+"output": 2975
+},
+"gyakorlóbank": {
+"turns": 9,
+"fixTurns": 0,
+"input": 187408,
+"cached": 125460,
+"output": 83138
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 28564,
+"cached": 9119,
+"output": 12658
+}
+}
+},
+{
+"id": "7c3d2945",
+"day": "2026-11-17",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 136600,
+"cached": 86560,
+"output": 10868
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 86564,
+"cached": 56707,
+"output": 39895
+},
+"ellenőrzés": {
+"turns": 32,
+"fixTurns": 0,
+"input": 59953,
+"cached": 0,
+"output": 52775
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 100949,
+"cached": 0,
+"output": 5648
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 56711,
+"cached": 25731,
+"output": 3798
+},
+"gyakorlóbank": {
+"turns": 14,
+"fixTurns": 0,
+"input": 315062,
+"cached": 125460,
+"output": 111668
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 25735,
+"cached": 0,
+"output": 18593
+}
+}
+},
+{
+"id": "7d423e6a",
+"day": "2026-11-17",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 123120,
+"cached": 82390,
+"output": 6649
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 82394,
+"cached": 51793,
+"output": 36550
+},
+"ellenőrzés": {
+"turns": 28,
+"fixTurns": 0,
+"input": 58256,
+"cached": 0,
+"output": 63677
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 275555,
+"cached": 25676,
+"output": 12206
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 51797,
+"cached": 22666,
+"output": 3759
+},
+"gyakorlóbank": {
+"turns": 17,
+"fixTurns": 5,
+"input": 427203,
+"cached": 236980,
+"output": 130094
+},
+"javított tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 154813,
+"cached": 123116,
+"output": 20677
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 22670,
+"cached": 9119,
+"output": 14197
+}
+}
+},
+{
+"id": "a78c27df",
+"day": "2026-11-17",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 83499,
+"cached": 56670,
+"output": 17984
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 56674,
+"cached": 30043,
+"output": 15277
+},
+"ellenőrzés": {
+"turns": 21,
+"fixTurns": 0,
+"input": 36363,
+"cached": 0,
+"output": 41021
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 64761,
+"cached": 4526,
+"output": 3701
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 30047,
+"cached": 12518,
+"output": 2780
+},
+"gyakorlóbank": {
+"turns": 12,
+"fixTurns": 2,
+"input": 257235,
+"cached": 167280,
+"output": 76719
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 12522,
+"cached": 9119,
+"output": 3251
+}
+}
+},
+{
+"id": "7038d6eb",
+"day": "2026-11-17",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 115978,
+"cached": 78837,
+"output": 4217
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 78841,
+"cached": 48799,
+"output": 32249
+},
+"ellenőrzés": {
+"turns": 20,
+"fixTurns": 0,
+"input": 43650,
+"cached": 0,
+"output": 42241
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 89379,
+"cached": 4526,
+"output": 4282
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 48803,
+"cached": 22813,
+"output": 3308
+},
+"gyakorlóbank": {
+"turns": 10,
+"fixTurns": 2,
+"input": 236346,
+"cached": 139400,
+"output": 106764
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 22817,
+"cached": 9119,
+"output": 9399
+}
+}
+},
+{
+"id": "95d907fd",
+"day": "2026-11-18",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 143456,
+"cached": 111558,
+"output": 12395
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 96641,
+"cached": 70129,
+"output": 22630
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 111562,
+"cached": 96637,
+"output": 13138
+},
+"ellenőrzés": {
+"turns": 25,
+"fixTurns": 0,
+"input": 46537,
+"cached": 0,
+"output": 38381
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 223299,
+"cached": 26090,
+"output": 9637
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 70133,
+"cached": 43019,
+"output": 2993
+},
+"gyakorlóbank": {
+"turns": 10,
+"fixTurns": 0,
+"input": 233536,
+"cached": 69700,
+"output": 83972
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 74052,
+"cached": 31025,
+"output": 26617
+}
+}
+},
+{
+"id": "8acb406e",
+"day": "2026-11-18",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 118709,
+"cached": 73337,
+"output": 7301
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 73341,
+"cached": 48521,
+"output": 30277
+},
+"ellenőrzés": {
+"turns": 23,
+"fixTurns": 0,
+"input": 51625,
+"cached": 0,
+"output": 47434
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 263803,
+"cached": 23596,
+"output": 9120
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 48525,
+"cached": 26209,
+"output": 3183
+},
+"gyakorlóbank": {
+"turns": 8,
+"fixTurns": 1,
+"input": 170880,
+"cached": 111520,
+"output": 103660
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 26213,
+"cached": 9119,
+"output": 10686
+}
+}
+},
+{
+"id": "a77e358e",
+"day": "2026-11-18",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 151659,
+"cached": 116085,
+"output": 8873
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 99699,
+"cached": 0,
+"output": 29273
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 116089,
+"cached": 99695,
+"output": 14973
+},
+"ellenőrzés": {
+"turns": 22,
+"fixTurns": 0,
+"input": 39267,
+"cached": 0,
+"output": 40362
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 220078,
+"cached": 25394,
+"output": 11184
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 72224,
+"cached": 44558,
+"output": 2876
+},
+"gyakorlóbank": {
+"turns": 11,
+"fixTurns": 2,
+"input": 241553,
+"cached": 83640,
+"output": 84885
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 76686,
+"cached": 41239,
+"output": 26610
+}
+}
+},
+{
+"id": "f50098d4",
+"day": "2026-11-18",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 200330,
+"cached": 143012,
+"output": 28771
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 143016,
+"cached": 111512,
+"output": 58970
+},
+"ellenőrzés": {
+"turns": 34,
+"fixTurns": 0,
+"input": 76264,
+"cached": 0,
+"output": 74077
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 258311,
+"cached": 24978,
+"output": 7395
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 111516,
+"cached": 69992,
+"output": 4590
+},
+"gyakorlóbank": {
+"turns": 15,
+"fixTurns": 0,
+"input": 345415,
+"cached": 209100,
+"output": 135015
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 116054,
+"cached": 55173,
+"output": 53299
+}
+}
+},
+{
+"id": "69d68c30",
+"day": "2026-11-19",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 198201,
+"cached": 138775,
+"output": 4789
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 112169,
+"cached": 80031,
+"output": 48688
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 138779,
+"cached": 112165,
+"output": 25077
+},
+"ellenőrzés": {
+"turns": 33,
+"fixTurns": 0,
+"input": 64769,
+"cached": 0,
+"output": 59488
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 316558,
+"cached": 25032,
+"output": 13902
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 80035,
+"cached": 36654,
+"output": 4570
+},
+"gyakorlóbank": {
+"turns": 13,
+"fixTurns": 0,
+"input": 293228,
+"cached": 110992,
+"output": 120146
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 36658,
+"cached": 0,
+"output": 31323
+}
+}
+},
+{
+"id": "8ca2139f",
+"day": "2026-11-19",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 151341,
+"cached": 112953,
+"output": 19466
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 112957,
+"cached": 85000,
+"output": 33146
+},
+"ellenőrzés": {
+"turns": 23,
+"fixTurns": 0,
+"input": 43428,
+"cached": 0,
+"output": 46124
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 244108,
+"cached": 31294,
+"output": 13427
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 85004,
+"cached": 54207,
+"output": 3179
+},
+"gyakorlóbank": {
+"turns": 12,
+"fixTurns": 4,
+"input": 279098,
+"cached": 121020,
+"output": 93788
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 92451,
+"cached": 47355,
+"output": 35778
+}
+}
+},
+{
+"id": "3efb78e2",
+"day": "2026-11-20",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 209134,
+"cached": 164402,
+"output": 14011
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 142355,
+"cached": 108196,
+"output": 44085
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 164406,
+"cached": 142351,
+"output": 18012
+},
+"ellenőrzés": {
+"turns": 22,
+"fixTurns": 0,
+"input": 41338,
+"cached": 0,
+"output": 41303
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 207850,
+"cached": 19560,
+"output": 12237
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 108200,
+"cached": 67954,
+"output": 4498
+},
+"gyakorlóbank": {
+"turns": 15,
+"fixTurns": 4,
+"input": 354296,
+"cached": 139400,
+"output": 117580
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 114939,
+"cached": 46977,
+"output": 44677
+}
+}
+},
+{
+"id": "1d969992",
+"day": "2026-11-23",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 89204,
+"cached": 67299,
+"output": 4778
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 56964,
+"cached": 31303,
+"output": 22166
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 67303,
+"cached": 56960,
+"output": 10075
+},
+"ellenőrzés": {
+"turns": 19,
+"fixTurns": 0,
+"input": 38336,
+"cached": 0,
+"output": 41147
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 66690,
+"cached": 0,
+"output": 3980
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 31307,
+"cached": 12743,
+"output": 1971
+},
+"gyakorlóbank": {
+"turns": 6,
+"fixTurns": 2,
+"input": 148617,
+"cached": 27880,
+"output": 94934
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 12747,
+"cached": 0,
+"output": 3807
+}
+}
+},
+{
+"id": "f51fcf54",
+"day": "2026-11-24",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 167710,
+"cached": 96039,
+"output": 4548
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 96043,
+"cached": 61278,
+"output": 58555
+},
+"ellenőrzés": {
+"turns": 48,
+"fixTurns": 0,
+"input": 97761,
+"cached": 0,
+"output": 100774
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 355775,
+"cached": 19020,
+"output": 15017
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 61282,
+"cached": 18159,
+"output": 4599
+},
+"gyakorlóbank": {
+"turns": 31,
+"fixTurns": 7,
+"input": 869861,
+"cached": 362440,
+"output": 161833
+},
+"javított tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 201917,
+"cached": 167706,
+"output": 31465
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 18163,
+"cached": 0,
+"output": 31886
+}
+}
+},
+{
+"id": "cfd7c66a",
+"day": "2026-11-24",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 92243,
+"cached": 67600,
+"output": 6362
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 67604,
+"cached": 45984,
+"output": 19412
+},
+"ellenőrzés": {
+"turns": 20,
+"fixTurns": 0,
+"input": 40593,
+"cached": 0,
+"output": 38480
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 124994,
+"cached": 7337,
+"output": 7280
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 45988,
+"cached": 26108,
+"output": 1854
+},
+"gyakorlóbank": {
+"turns": 5,
+"fixTurns": 1,
+"input": 107620,
+"cached": 13841,
+"output": 76617
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 26112,
+"cached": 0,
+"output": 13204
+}
+}
+},
+{
+"id": "9559a686",
+"day": "2026-11-24",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 100157,
+"cached": 70194,
+"output": 5625
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 70198,
+"cached": 48723,
+"output": 27033
+},
+"ellenőrzés": {
+"turns": 20,
+"fixTurns": 0,
+"input": 45772,
+"cached": 0,
+"output": 53187
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 66768,
+"cached": 4526,
+"output": 2583
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 48727,
+"cached": 33414,
+"output": 2045
+},
+"gyakorlóbank": {
+"turns": 5,
+"fixTurns": 1,
+"input": 110092,
+"cached": 32659,
+"output": 79185
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 62732,
+"cached": 38429,
+"output": 9870
+}
+}
+},
+{
+"id": "97983614",
+"day": "2026-11-24",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 50253,
+"cached": 41837,
+"output": 3369
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 37787,
+"cached": 21057,
+"output": 2974
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 41841,
+"cached": 37783,
+"output": 3856
+},
+"ellenőrzés": {
+"turns": 17,
+"fixTurns": 0,
+"input": 38278,
+"cached": 0,
+"output": 49243
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 160199,
+"cached": 13900,
+"output": 8459
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 21061,
+"cached": 11080,
+"output": 372
+},
+"gyakorlóbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 19511,
+"cached": 4688,
+"output": 56129
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 21868,
+"cached": 19899,
+"output": 1517
+}
+}
+},
+{
+"id": "b8e5de68",
+"day": "2026-11-24",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 366274,
+"cached": 299043,
+"output": 3370
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 270654,
+"cached": 229127,
+"output": 53454
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 299047,
+"cached": 270650,
+"output": 25290
+},
+"ellenőrzés": {
+"turns": 59,
+"fixTurns": 0,
+"input": 140017,
+"cached": 0,
+"output": 136295
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 403729,
+"cached": 31856,
+"output": 9352
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 229131,
+"cached": 137980,
+"output": 7431
+},
+"gyakorlóbank": {
+"turns": 26,
+"fixTurns": 3,
+"input": 711984,
+"cached": 292047,
+"output": 244947
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 208475,
+"cached": 79606,
+"output": 151573
+}
+}
+},
+{
+"id": "9491107c",
+"day": "2026-11-25",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 134914,
+"cached": 109163,
+"output": 3735
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 99309,
+"cached": 68902,
+"output": 21524
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 109167,
+"cached": 99305,
+"output": 8852
+},
+"ellenőrzés": {
+"turns": 21,
+"fixTurns": 0,
+"input": 40871,
+"cached": 0,
+"output": 52181
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 215343,
+"cached": 23140,
+"output": 21781
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 68906,
+"cached": 38178,
+"output": 2774
+},
+"gyakorlóbank": {
+"turns": 6,
+"fixTurns": 1,
+"input": 130398,
+"cached": 13907,
+"output": 87508
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 64511,
+"cached": 26325,
+"output": 25796
+}
+}
+},
+{
+"id": "4a8f942b",
+"day": "2026-11-25",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 160845,
+"cached": 122174,
+"output": 8799
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 106671,
+"cached": 74976,
+"output": 32356
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 122178,
+"cached": 106667,
+"output": 13540
+},
+"ellenőrzés": {
+"turns": 24,
+"fixTurns": 0,
+"input": 49594,
+"cached": 0,
+"output": 58549
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 83050,
+"cached": 4526,
+"output": 3879
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 74980,
+"cached": 41238,
+"output": 2874
+},
+"gyakorlóbank": {
+"turns": 7,
+"fixTurns": 1,
+"input": 155115,
+"cached": 97349,
+"output": 93241
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 68719,
+"cached": 36592,
+"output": 30903
+}
+}
+},
+{
+"id": "f3d7d8ae",
+"day": "2026-11-25",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 136196,
+"cached": 103419,
+"output": 5876
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 103423,
+"cached": 72489,
+"output": 22039
+},
+"ellenőrzés": {
+"turns": 20,
+"fixTurns": 0,
+"input": 40759,
+"cached": 0,
+"output": 52015
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 231470,
+"cached": 29338,
+"output": 9387
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 72493,
+"cached": 40027,
+"output": 2616
+},
+"gyakorlóbank": {
+"turns": 5,
+"fixTurns": 0,
+"input": 100127,
+"cached": 69535,
+"output": 78020
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 67253,
+"cached": 36337,
+"output": 28248
+}
+}
+},
+{
+"id": "69d92969",
+"day": "2026-11-25",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 146908,
+"cached": 110372,
+"output": 6515
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 110376,
+"cached": 76367,
+"output": 26027
+},
+"ellenőrzés": {
+"turns": 21,
+"fixTurns": 0,
+"input": 41062,
+"cached": 0,
+"output": 53935
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 81073,
+"cached": 4526,
+"output": 3342
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 76371,
+"cached": 41346,
+"output": 3752
+},
+"gyakorlóbank": {
+"turns": 9,
+"fixTurns": 1,
+"input": 198318,
+"cached": 125163,
+"output": 85563
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 68534,
+"cached": 36299,
+"output": 33072
+}
+}
+},
+{
+"id": "b448a518",
+"day": "2026-11-26",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 138413,
+"cached": 101529,
+"output": 9729
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 101533,
+"cached": 70204,
+"output": 30481
+},
+"ellenőrzés": {
+"turns": 21,
+"fixTurns": 0,
+"input": 41937,
+"cached": 0,
+"output": 55504
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 150136,
+"cached": 11570,
+"output": 10899
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 70208,
+"cached": 38761,
+"output": 2979
+},
+"gyakorlóbank": {
+"turns": 7,
+"fixTurns": 2,
+"input": 157019,
+"cached": 27814,
+"output": 96528
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 65099,
+"cached": 26330,
+"output": 25960
+}
+}
+},
+{
+"id": "2899d2e7",
+"day": "2026-11-26",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 136117,
+"cached": 102202,
+"output": 7539
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 102206,
+"cached": 70051,
+"output": 26174
+},
+"ellenőrzés": {
+"turns": 24,
+"fixTurns": 0,
+"input": 44233,
+"cached": 0,
+"output": 59112
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 78808,
+"cached": 4526,
+"output": 5522
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 70055,
+"cached": 38415,
+"output": 3828
+},
+"gyakorlóbank": {
+"turns": 12,
+"fixTurns": 3,
+"input": 261982,
+"cached": 166884,
+"output": 92539
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 63067,
+"cached": 33763,
+"output": 30335
+}
+}
+},
+{
+"id": "4720d836",
+"day": "2026-11-26",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 373144,
+"cached": 291708,
+"output": 1845
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 263947,
+"cached": 202083,
+"output": 59243
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 291712,
+"cached": 263943,
+"output": 23874
+},
+"ellenőrzés": {
+"turns": 48,
+"fixTurns": 0,
+"input": 109927,
+"cached": 0,
+"output": 126064
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 368484,
+"cached": 24855,
+"output": 12777
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 202087,
+"cached": 108358,
+"output": 8683
+},
+"gyakorlóbank": {
+"turns": 25,
+"fixTurns": 8,
+"input": 749208,
+"cached": 289260,
+"output": 243222
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 165081,
+"cached": 65834,
+"output": 113980
+}
+}
+},
+{
+"id": "98d9fc94",
+"day": "2026-11-27",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 454178,
+"cached": 364694,
+"output": 7280
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 335922,
+"cached": 271020,
+"output": 49286
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 364698,
+"cached": 335918,
+"output": 26897
+},
+"ellenőrzés": {
+"turns": 63,
+"fixTurns": 0,
+"input": 146482,
+"cached": 0,
+"output": 142135
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 213989,
+"cached": 0,
+"output": 7398
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 271024,
+"cached": 157648,
+"output": 6177
+},
+"gyakorlóbank": {
+"turns": 55,
+"fixTurns": 32,
+"input": 1625672,
+"cached": 679761,
+"output": 482859
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 247081,
+"cached": 89425,
+"output": 145629
+}
+}
+},
+{
+"id": "9e18307b",
+"day": "2026-11-28",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 213591,
+"cached": 163487,
+"output": 7544
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 163491,
+"cached": 123026,
+"output": 41918
+},
+"ellenőrzés": {
+"turns": 32,
+"fixTurns": 0,
+"input": 63280,
+"cached": 0,
+"output": 64258
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 195740,
+"cached": 12812,
+"output": 8767
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 123030,
+"cached": 76000,
+"output": 4083
+},
+"gyakorlóbank": {
+"turns": 27,
+"fixTurns": 17,
+"input": 739192,
+"cached": 341626,
+"output": 212725
+},
+"forrás és tudásbank": {
+"turns": 3,
+"fixTurns": 2,
+"input": 162225,
+"cached": 86213,
+"output": 73531
+}
+}
+},
+{
+"id": "62a42a9b",
+"day": "2026-11-28",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 163683,
+"cached": 110706,
+"output": 12503
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 110710,
+"cached": 75756,
+"output": 59542
+},
+"ellenőrzés": {
+"turns": 61,
+"fixTurns": 0,
+"input": 105350,
+"cached": 0,
+"output": 126479
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 306690,
+"cached": 22758,
+"output": 21164
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 75760,
+"cached": 41541,
+"output": 4680
+},
+"gyakorlóbank": {
+"turns": 50,
+"fixTurns": 36,
+"input": 1350957,
+"cached": 723150,
+"output": 362151
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 66362,
+"cached": 33932,
+"output": 37826
+}
+}
+},
+{
+"id": "56185407",
+"day": "2026-11-28",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 154524,
+"cached": 111752,
+"output": 1421
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 111756,
+"cached": 76535,
+"output": 36403
+},
+"ellenőrzés": {
+"turns": 28,
+"fixTurns": 0,
+"input": 53225,
+"cached": 0,
+"output": 84153
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 252825,
+"cached": 24742,
+"output": 11478
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 76539,
+"cached": 42107,
+"output": 3841
+},
+"gyakorlóbank": {
+"turns": 18,
+"fixTurns": 10,
+"input": 464227,
+"cached": 190541,
+"output": 169336
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 69426,
+"cached": 27311,
+"output": 32227
+}
+}
+},
+{
+"id": "f9c8563a",
+"day": "2026-11-28",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 80034,
+"cached": 57871,
+"output": 1344
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 57875,
+"cached": 27073,
+"output": 17157
+},
+"ellenőrzés": {
+"turns": 34,
+"fixTurns": 0,
+"input": 62794,
+"cached": 0,
+"output": 73244
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 71532,
+"cached": 4620,
+"output": 4946
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 27077,
+"cached": 9213,
+"output": 3870
+},
+"gyakorlóbank": {
+"turns": 16,
+"fixTurns": 11,
+"input": 477847,
+"cached": 184426,
+"output": 248118
+}
+}
+},
+{
+"id": "1300902b",
+"day": "2026-11-28",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 235761,
+"cached": 176638,
+"output": 4359
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 153134,
+"cached": 108180,
+"output": 47961
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 176642,
+"cached": 153130,
+"output": 21917
+},
+"ellenőrzés": {
+"turns": 52,
+"fixTurns": 0,
+"input": 106119,
+"cached": 0,
+"output": 128023
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 421818,
+"cached": 34472,
+"output": 12479
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 108184,
+"cached": 39734,
+"output": 6835
+},
+"gyakorlóbank": {
+"turns": 35,
+"fixTurns": 20,
+"input": 1043946,
+"cached": 510685,
+"output": 321152
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 39738,
+"cached": 9213,
+"output": 58341
+}
+}
+},
+{
+"id": "55b27786",
+"day": "2026-11-29",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 223010,
+"cached": 177523,
+"output": 8771
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 161515,
+"cached": 114371,
+"output": 28082
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 177527,
+"cached": 161511,
+"output": 17387
+},
+"ellenőrzés": {
+"turns": 43,
+"fixTurns": 0,
+"input": 70869,
+"cached": 0,
+"output": 78578
+},
+"lektorálás": {
+"turns": 2,
+"fixTurns": 0,
+"input": 202462,
+"cached": 14224,
+"output": 14285
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 114375,
+"cached": 61144,
+"output": 4588
+},
+"gyakorlóbank": {
+"turns": 34,
+"fixTurns": 22,
+"input": 901052,
+"cached": 425053,
+"output": 269552
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 98022,
+"cached": 36870,
+"output": 53104
+}
+}
+},
+{
+"id": "88307094",
+"day": "2026-11-29",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 87790,
+"cached": 60889,
+"output": 7760
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 60893,
+"cached": 33961,
+"output": 26823
+},
+"ellenőrzés": {
+"turns": 26,
+"fixTurns": 0,
+"input": 51447,
+"cached": 0,
+"output": 60495
+},
+"lektorálás": {
+"turns": 1,
+"fixTurns": 0,
+"input": 71382,
+"cached": 0,
+"output": 5480
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 33965,
+"cached": 14207,
+"output": 2366
+},
+"gyakorlóbank": {
+"turns": 10,
+"fixTurns": 4,
+"input": 240880,
+"cached": 66755,
+"output": 132849
+},
+"forrás és tudásbank": {
+"turns": 1,
+"fixTurns": 0,
+"input": 14211,
+"cached": 0,
+"output": 9513
+}
+}
+},
+{
+"id": "bacae392",
+"day": "2026-11-29",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 149620,
+"cached": 115034,
+"output": 5045
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 100815,
+"cached": 66570,
+"output": 31193
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 115038,
+"cached": 100811,
+"output": 11580
+},
+"ellenőrzés": {
+"turns": 33,
+"fixTurns": 0,
+"input": 64938,
+"cached": 0,
+"output": 71719
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 248181,
+"cached": 26634,
+"output": 12496
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 66574,
+"cached": 35745,
+"output": 3276
+},
+"gyakorlóbank": {
+"turns": 20,
+"fixTurns": 13,
+"input": 554130,
+"cached": 286610,
+"output": 207400
+},
+"forrás és tudásbank": {
+"turns": 2,
+"fixTurns": 1,
+"input": 60358,
+"cached": 33818,
+"output": 25308
+}
+}
+},
+{
+"id": "2d4f78fa",
+"day": "2026-11-29",
+"stations": {
+"ábrák": {
+"turns": 1,
+"fixTurns": 0,
+"input": 94115,
+"cached": 60787,
+"output": 3851
+},
+"tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 48022,
+"cached": 22415,
+"output": 29876
+},
+"szókeret": {
+"turns": 1,
+"fixTurns": 1,
+"input": 60791,
+"cached": 48018,
+"output": 12533
+},
+"ellenőrzés": {
+"turns": 46,
+"fixTurns": 0,
+"input": 98161,
+"cached": 0,
+"output": 109098
+},
+"lektorálás": {
+"turns": 3,
+"fixTurns": 0,
+"input": 264697,
+"cached": 26744,
+"output": 20968
+},
+"tananyagterv": {
+"turns": 1,
+"fixTurns": 0,
+"input": 22419,
+"cached": 9213,
+"output": 2934
+},
+"gyakorlóbank": {
+"turns": 25,
+"fixTurns": 10,
+"input": 642404,
+"cached": 359566,
+"output": 269855
+},
+"javított tananyag": {
+"turns": 1,
+"fixTurns": 0,
+"input": 120187,
+"cached": 94111,
+"output": 12438
+}
+}
+}
+]
+}
