@@ -3,6 +3,7 @@ import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/c
 import { CLIP_BAND_STYLE } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
+import { mediaId } from "./lesson-clip-media";
 import { ClipAbortError, CLIP_NARRATION_TEMPO, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
 
 /**
@@ -152,8 +153,10 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
   const voice = CLIP_BAND_STYLE[band].voice;
+  // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)
+  // hang kerül — így nem marad árva köztes hang (a pótlásnál 2000+ fejezet: a médiakeret számít).
   const audioBytes = new Map<string, Buffer>();
-  const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; const id = await putMedia(kind, mime, bytes); audioBytes.set(id, bytes); return id; };
+  const put: PutMedia = async (_kind, _mime, bytes) => { const id = mediaId(bytes); audioBytes.set(id, bytes); return id; };
   const hear = deps.hear ? async (audio: Buffer) => { stats.hears++; return deps.hear!(audio); } : undefined;
   const steps: Array<CodeClipStep & { tts?: string }> = written.draft.steps.map((s) => ({ ...s }));
   try {
@@ -201,6 +204,9 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     return { problems: [`hang: ${clipLogDetail(error)}`], stats };
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+  // Csak érvényes kisfilm hangja kerül a tárba (a bukott fejezet nem fogyaszt médiakeretet).
+  const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: written.draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
+  if (draftClip.success) for (const step of steps) if (step.audio) { const bytes = audioBytes.get(step.audio)!; stats.bytes += bytes.length; step.audio = await putMedia("audio", "audio/mpeg", bytes); }
   const clip = codeClipSchema.safeParse({
     v: 3, kind: "code", band, family, variant: variant.id, title: written.draft.title,
     steps: steps.map(({ tts: _tts, ...s }) => s),

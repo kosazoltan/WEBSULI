@@ -188,3 +188,18 @@ test("mesélő-tempó a videós kisfilm hangútján: új hang ×1,05, a tts-jel�
   assert.equal(await narrationTempo(orig, { tempo: async () => { throw new Error("nincs ffmpeg"); } }), orig);
   assert.equal(await narrationTempo(orig, {}), orig);
 });
+
+test("médiakeret: csak a végleges (tempózott) hang kerül a tárba; a bukott fejezet nem tárol semmit", async () => {
+  const l = lesson6();
+  const input = { title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 };
+  const stored: string[] = [];
+  const put = async (_k: string, _m: string, b: Buffer) => { stored.push(b.toString().slice(0, 6)); return mediaId(b); };
+  const ok = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ tempo: async (mp3) => Buffer.concat([Buffer.from("tempo:"), mp3]) }), put);
+  assert.ok("clip" in ok);
+  assert.equal(stored.length, ok.clip.steps.length);
+  assert.ok(stored.every((x) => x === "tempo:"), String(stored));
+  stored.length = 0;
+  const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), put);
+  assert.ok("problems" in bad);
+  assert.equal(stored.length, 0);
+});

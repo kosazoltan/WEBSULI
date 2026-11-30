@@ -32,7 +32,9 @@ async function main(): Promise<void> {
   if (!opt.dry) process.env.CLIP_DB_READ_WRITE = "1";
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
-  const { clipTodo, makeAndStoreCodeClip, CLIP_RSS_LIMIT_BYTES } = await import("../server/lesson-clips");
+  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, CLIP_RSS_LIMIT_BYTES } = await import("../server/lesson-clips");
+  // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
+  const budget = clipMediaBudgetBytes();
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
   const sumFile = path.join(opt.out, "osszesito.json");
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
     for (const section of todo) {
       if (summary.totalUsd + 0.08 > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break outer; }
       if (chapters >= opt.maxChapters) { summary.stoppedBy = `--max-chapters ${opt.maxChapters}`; break outer; }
+      if ((await dbClipStore.mediaBytes()) >= budget) { summary.stoppedBy = `médiakeret (${Math.round(budget / 1048576)} MB)`; break outer; }
       if (process.memoryUsage().rss > CLIP_RSS_LIMIT_BYTES) { summary.stoppedBy = `memóriaőr (${Math.round(process.memoryUsage().rss / 1048576)} MB)`; break outer; }
       // A szerver háttérköre ugyanazt a zárat használja: egyszerre csak egy gyártó dolgozik.
       let outcome = null as Awaited<ReturnType<typeof makeAndStoreCodeClip>> | null;

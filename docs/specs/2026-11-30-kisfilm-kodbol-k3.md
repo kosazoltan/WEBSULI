@@ -34,3 +34,7 @@ A női mesélőhang (Aoede) ~5%-kal gyorsabb: `CLIP_NARRATION_TEMPO = 1.05` — 
 változatlan); a lépéshossz a gyorsított hangé, a szóidők 1/1,05-tel skálázva (felirat és ábra szinkronban). A kódos kisfilmnél a
 tényező max(1,05; hossz/73 s), legfeljebb 1,18. A videós kisfilm ÚJ hangjai (és az egységesített hang) ugyanígy gyorsulnak; a
 meglévő kisfilmek nem gyártódnak újra. Tempó-szolgáltató / ffmpeg hiányában az eredeti hang marad (figyelmeztetéssel).
+
+## Médiakeret (pótlás előtt mérve: video 712 MB + kép 73 MB + hang 164 MB ≈ 950 MB / 3072 MB)
+A kódos kisfilm hangja 64 kbit/s mono (~0,55 MB / fejezet → ~2000 fejezet ≈ 1,1 GB), a tárba csak a végleges hang kerül (nincs árva köztes
+hang), a bukott fejezet nem tárol; a pótló szkript a `LESSON_CLIP_MEDIA_MAX_MB` keretnél megáll.

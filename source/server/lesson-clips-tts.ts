@@ -79,8 +79,11 @@ export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string
   return ffmpegConvert(pcm, "be.pcm", (input, output) => PCM_MP3_ARGS(input, output, rate), "gemini-hang", opt);
 }
 
-/** KISFILM-KODBOL K3: a kész mp3 tempója (atempo, hangmagasság változatlan) — a 75 mp-es kisfilm-plafonhoz (a v3 demó ×1,12-vel készült). */
-export const MP3_TEMPO_ARGS = (input: string, output: string, factor: number): string[] => ["-y", "-v", "error", "-threads", "1", "-i", input, "-filter:a", `atempo=${factor.toFixed(3)}`, "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", output];
+/**
+ * KISFILM-KODBOL K3: a kész mp3 tempója (atempo, hangmagasság változatlan) — mesélő-tempó és 75 mp-es plafon. 64 kbit/s mono: beszédhez
+ * bőven elég, és a pótlás (~2000 fejezet) a 3 GB-os médiakereten belül marad (mérve: a mai tár ~950 MB).
+ */
+export const MP3_TEMPO_ARGS = (input: string, output: string, factor: number): string[] => ["-y", "-v", "error", "-threads", "1", "-i", input, "-filter:a", `atempo=${factor.toFixed(3)}`, "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k", output];
 export async function mp3Tempo(mp3: Buffer, factor: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
   return ffmpegConvert(mp3, "be.mp3", (input, output) => MP3_TEMPO_ARGS(input, output, factor), "tempó", opt);
 }
