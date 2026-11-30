@@ -29,7 +29,7 @@ import { answerKeyProblems, type AnswerKeyCases } from "../../shared/answer-key-
 import { calibrateRubric, retainTightened, retainTightenedPhrases } from "../../shared/answer-key-calibrate";
 import type { QuizBlindItem } from "./quiz-blind-check";
 import type { LessonBankPlan, OpenTask } from "../../shared/lesson-experience";
-import { isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaProblems, practiceRatioRepairIssues } from "../../shared/practice-policy";
+import { isPracticeQuotaOverOnly, isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaProblems, practiceRatioRepairIssues, targetedQuotaIssues } from "../../shared/practice-policy";
 
 /**
  * Spec 2026-10-19-eroforras-s3a: a bankkérés ÁLLANDÓ előtagja (szerepkészség + módszertan + válaszszabályok, ≈ 4 000 token). A bank
@@ -215,6 +215,12 @@ export function issueSignature(issues: readonly string[]): string {
 }
 /** One extra attempt after PACKET_ATTEMPTS failures, which the caller may route to the rescue model. */
 export const PACKET_RESCUE_ATTEMPTS = 1;
+/**
+ * GYAK-KVOTA-KOLTSEG (docs/specs/2026-11-30-gyak-kvota-koltseg.md): a CSAK felső határ feletti (túl gyakorlatias) csomag ennyi célzott
+ * javító kört kap, utána nyitott leletként átmegy (a végleges bank mérése jelzi). Mért: az élő 11-27…11-29 bukások 77%-ában a felső
+ * határ szerepelt, és a teljes újragyártás ugyanazzal a hibával ismétlődött.
+ */
+export const QUOTA_OVER_REPAIR_ROUNDS = 1;
 /**
  * Spec 2026-09-19: packets built at once in production. Measured: sequential 1 795 s; 3-way
  * 681–1 134 s (run 128fda1b: the bank was 76 % of the lesson); 5-way halves the chunk count.
@@ -744,6 +750,10 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // Spec 2026-10-20-elakadas-r3-ismetlodo-hiba: az előző kísérlet hibalistájának lenyomata (elakadás-felismerés).
     let previousIssueKey: string | null = null;
     let sameIssueRuns = 0;
+    // GYAK-KVOTA-KOLTSEG: a csak-felső-határ hibára indított célzott körök száma; a válaszkulcs-teszt tartalom szerinti gyorsítótára
+    // (a változatlan feladat nem fut újra — a célzott kör csak a cserélt tételeket teszteli).
+    let quotaOverRounds = 0;
+    const keyCache = new Map<string, { sig: string; cases: AnswerKeyCases | null }>();
     // J1: a megakadt kész csomag javítási alap. A csomagot a vak kvízszűrő már a tartalék terhére szűkíthette, ezért amíg a javítás
     // ebből az alapból halad (`seeded`), az elfogadási minimum a mentő séma; teljes újraírásnál újra a tartalékos séma él.
     let seeded = false;
@@ -852,7 +862,12 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       const legacyOk = (i: string) => !!deps.keepLegacy && previousRepair && legacyIssues.has(i);
       const legacyIssuesNow = issues.filter(legacyOk);
       if (parsed?.success && issues.length === quotaIssues.length + legacyIssuesNow.length && issues.every(i => isPracticeQuotaProblem(i) || legacyOk(i)) && deps.answerKeys) {
-        const keys = await deps.answerKeys(previousRepair ? parsed.data.tasks.filter(t => previousRepairIds.has(t.id)) : parsed.data.tasks, unit.sectionIndex);
+        const pool = previousRepair ? parsed.data.tasks.filter(t => previousRepairIds.has(t.id)) : parsed.data.tasks;
+        const freshTasks = pool.filter(t => keyCache.get(t.id)?.sig !== JSON.stringify(t));
+        const freshKeys = freshTasks.length ? await deps.answerKeys(freshTasks, unit.sectionIndex) : new Map<string, AnswerKeyCases>();
+        for (const t of freshTasks) keyCache.set(t.id, { sig: JSON.stringify(t), cases: freshKeys.get(t.id) ?? null });
+        const keys = new Map<string, AnswerKeyCases>();
+        for (const t of pool) { const cases = keyCache.get(t.id)?.cases; if (cases) keys.set(t.id, cases); }
         // T2.1b: gépi kalibráció (modellhívás nélkül); a kalibrált csomag újra átmegy a teljes ellenőrzésen, különben visszavonódik.
         const before = parsed.data.tasks;
         // S5b: kifejezéses (sorrendes) szigorítás csak idegen nyelvi leckén (a magyar szórend szabad).
@@ -866,6 +881,8 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
           if (recheck.length) { parsed.data.tasks = before; applied = false; logger.warn(`[STUDIO] Rubrika-kalibráció visszavonva (${unit.sectionIndex + 1}. fejezet): ${recheck.slice(0, 3).join("; ")}`); }
         }
         // T2.1c: blokkoló csak a túl megengedő rubrika; a maradék helyes-eset bukás jelentés (nem javítókör).
+        // GYAK-KVOTA-KOLTSEG: a kalibrált rubrika ugyanazokra az esetekre épül — a végleges tartalom is a gyorsítótárba kerül.
+        for (const t of parsed.data.tasks) { const hit = keyCache.get(t.id); if (hit && pool.some(p => p.id === t.id)) keyCache.set(t.id, { sig: JSON.stringify(t), cases: hit.cases }); }
         const all = parsed.data.tasks.map((t) => ({ id: t.id, problems: answerKeyProblems(t, keys.get(t.id) ?? null) }));
         issues = [...all.flatMap((r) => r.problems.filter((p) => p.includes("válaszkulcs-teszt: a hibás"))), ...quotaIssues, ...legacyIssuesNow];
         answerKeyReport = all.map((r, i) => ({ modelId: r.id, calibration: applied ? calibrated[i].changes : [], correctFails: r.problems.filter((p) => p.includes("válaszkulcs-teszt: a helyes")) }))
@@ -893,7 +910,9 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       if (parsed?.success && lastAttempt && quotaSoft && !arithmeticOnly && issues.some(i => /hibás számítás/.test(i))) openIssues = issues.filter(i => /hibás számítás/.test(i));
       // Review #635: a célzott meta-cserénél az arány a régi csomagé — nyitott lelet, nem teljes újragyártás oka.
       // Review #635/2: a nem utolsó célzott körben CSAK a tiszta arányhiány megy át — új számítási hiba javítókört kap.
-      const quotaPass = lastAttempt ? quotaSoft : previousRepair && issues.length > 0 && issues.every(isPracticeQuotaProblem);
+      // GYAK-KVOTA-KOLTSEG: a csak felső határ feletti csomag QUOTA_OVER_REPAIR_ROUNDS célzott kör után nyitott lelet (nem teljes újragyártás).
+      const quotaCapped = isPracticeQuotaOverOnly(issues) && quotaOverRounds >= QUOTA_OVER_REPAIR_ROUNDS;
+      const quotaPass = lastAttempt ? quotaSoft : (previousRepair && issues.length > 0 && issues.every(isPracticeQuotaProblem)) || quotaCapped;
       // P7B-TANITAS-MEGORZES: a csak-bank javításban a régi csomag örökölt eltérése nem javítókör oka — csak az ÚJ hiba az.
       const legacyPass = !!deps.keepLegacy && previousRepair && issues.length > 0 && issues.every(i => isPracticeQuotaProblem(i) || legacyIssues.has(i));
       if (parsed?.success && quotaPass) deps.onToolFix?.("practice-quota", issues.filter(isPracticeQuotaProblem).map(i => `${unit.sectionIndex + 1}. fejezet — nyitott lelet (átengedve): ${i}`));
@@ -920,16 +939,22 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       else {
         deps.onAttemptFailure?.(unit.sectionIndex, attempt, issues.join("; "));
         await workflowValidationFailure(issues.join("; "));
-        errors = `${packetCounts(candidate)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${issues.join("; ")}`;
+        if (isPracticeQuotaOverOnly(issues)) quotaOverRounds++;
+        // GYAK-KVOTA-KOLTSEG: a csomagszintű kvóta-hiba helyett a kijelölt tételek cseréje (célzott JAVÍTÁSI MÓD, nem teljes újragyártás).
+        const planIssues = parsed?.success && practiceQuotaEnabled() && !previousRepair ? targetedQuotaIssues(issues, parsed.data, unit.conceptIds) : issues;
+        errors = `${packetCounts(candidate)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${[...new Set([...issues.filter(isPracticeQuotaProblem), ...planIssues])].join("; ")}`;
         const uniqueIds = parsed?.success && BANKS.every(bank => new Set(parsed!.data[bank].map(item => item.id)).size === parsed!.data[bank].length);
         // Spec 2026-09-30 (U2, C9): a javítási jogosultság a hibakódból; csomagszintű hiba (darabszám, hiányzó módszer, oral/written)
         // tételcserével nem javítható → teljes újraírás, nem elvesztegetett javító kör.
-        const plan = parsed?.success && uniqueIds ? repairPermissions(previousRepair ? issues.filter(i => !isPracticeQuotaProblem(i) && !legacyOk(i)) : issues, parsed!.data) : { allows: [] as RepairPermission[], packetLevel: issues };
+        const plan = parsed?.success && uniqueIds ? repairPermissions(previousRepair ? issues.filter(i => !isPracticeQuotaProblem(i) && !legacyOk(i)) : planIssues, parsed!.data) : { allows: [] as RepairPermission[], packetLevel: issues };
         repairBase = parsed?.success && uniqueIds && plan.allows.length && !plan.packetLevel.length ? parsed!.data : undefined;
         if (!repairBase) seeded = false; // J1: teljes újraírás következik — arra a tartalékos séma vonatkozik
         // Review #635: teljes újraíráskor az új csomag a friss hash-sel és saját bélyegzéssel épül (a célzott javítás állapota megszűnik).
         if (!repairBase && previousRepair) { previousRepair = false; previousRepairIds = new Set(); hash = freshHash; unit.sourceHash = hash; }
-        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id))).map(t => t.id));
+        // Review #715: a kvóta miatt felidézéssé / alkalmazóvá alakítandó feladat új kérdést és így új rubrikát kap — a rubrika-megőrzés
+        // (kötelező csoport nem törölhető) rá nem vonatkozik (a csomaghatár-sértő feladathoz hasonlóan).
+        const quotaRewriteIds = new Set(planIssues.filter(i => !issues.includes(i)).map(i => i.slice(0, i.indexOf(": "))));
+        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id)) || quotaRewriteIds.has(t.id)).map(t => t.id));
         repairAllowed = repairBase ? new Map<string, string[] | "*">([
           ...[...(allowedReviewIds ?? [])].map(id => [id, "*"] as const),
           ...plan.allows.map(a => [a.itemId, a.fields] as const),
