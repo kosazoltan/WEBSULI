@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   if (!opt.dry) process.env.CLIP_DB_READ_WRITE = "1";
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
-  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, CLIP_RSS_LIMIT_BYTES } = await import("../server/lesson-clips");
+  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded } = await import("../server/lesson-clips");
   // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
   const budget = clipMediaBudgetBytes();
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
@@ -51,6 +51,8 @@ async function main(): Promise<void> {
   }
   console.log(`[potlas] ${ids.length} lecke, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
   let chapters = 0, todoTotal = 0;
+  // Nyugalmi memória a modulok (DB, tár, szolgáltatói kliensek) betöltése UTÁN (review #726): a memóriaőr az ehhez mért növekedést nézi.
+  const baseRss = process.memoryUsage().rss;
   outer: for (const id of ids) {
     const row = await dbClipStore.lesson(id);
     const parsed = row?.publishedAt ? lessonSchema.safeParse(row.json) : null;
@@ -66,7 +68,7 @@ async function main(): Promise<void> {
       if (summary.totalUsd + 0.08 > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break outer; }
       if (chapters >= opt.maxChapters) { summary.stoppedBy = `--max-chapters ${opt.maxChapters}`; break outer; }
       if ((await dbClipStore.mediaBytes()) >= budget) { summary.stoppedBy = `médiakeret (${Math.round(budget / 1048576)} MB)`; break outer; }
-      if (process.memoryUsage().rss > CLIP_RSS_LIMIT_BYTES) { summary.stoppedBy = `memóriaőr (${Math.round(process.memoryUsage().rss / 1048576)} MB)`; break outer; }
+      if (clipRssGrowthExceeded(baseRss, process.memoryUsage().rss)) { summary.stoppedBy = `memóriaőr (${Math.round(process.memoryUsage().rss / 1048576)} MB, induláskor ${Math.round(baseRss / 1048576)} MB)`; break outer; }
       // A szerver háttérköre ugyanazt a zárat használja: egyszerre csak egy gyártó dolgozik.
       // A zár alatt a várólistát ÚJRA olvassuk (review #725): ha közben a szerver háttérköre elkészítette a fejezetet, kihagyjuk —
       // különben a régi lista alapján újragyártanánk, és az upsert a kész kisfilmet felülírná.

@@ -32,6 +32,13 @@ export const CLIP_PARALLEL = 1;
  * nyugalmi plató fölött kell lennie.
  */
 export const CLIP_RSS_LIMIT_BYTES = 512 * 1024 * 1024;
+/**
+ * Hosszú soros futás (pótló szkript) memóriaőre: a NYUGALMI memória fölötti növekmény a határ, nem az abszolút érték — a helyi
+ * tsx-folyamat már induláskor ~600 MB (mérve K4, 2026-11-30), az abszolút 512 MB-os őr egyetlen fejezetet sem engedne.
+ */
+export function clipRssGrowthExceeded(baseRss: number, rss: number): boolean {
+  return rss - baseRss > CLIP_RSS_LIMIT_BYTES;
+}
 /** A memóriaőr kihagyás-figyelmeztetése legfeljebb ennyi időnként (a kör 3 percenként fut; review M3). */
 const RSS_WARN_EVERY_MS = 60 * 60_000;
 let lastRssWarn = 0;
