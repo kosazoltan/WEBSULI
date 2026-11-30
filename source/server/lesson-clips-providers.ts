@@ -411,6 +411,9 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 /** Tesztben befecskendezhető hangbeállítás: PCM→mp3 átalakító és az újrapróba várakozása. */
 export type ClipTtsOptions = { toMp3?: (pcm: Buffer, rate: number) => Promise<Buffer>; retryWaitMs?: number };
 
+/** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
+export const CLIP_CHAT_MAX_TOKENS = 8000;
+export const CLIP_CHAT_REASONING_MAX_TOKENS = 1500;
 export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
@@ -423,7 +426,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
   const orChat = async (system: string, content: unknown, maxTokens: number): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, reasoning: { max_tokens: CLIP_CHAT_REASONING_MAX_TOKENS }, temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
     const choice = providerJson<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text).choices?.[0];
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
@@ -431,7 +434,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
-    chat: (system, user) => orChat(system, user, 5000),
+    // K5b (mért): a gondolkodási tokenek az 5000-es keretből 4556-ot vittek el (finish_reason=length) — korlátozott gondolkodás + 8000.
+    chat: (system, user) => orChat(system, user, CLIP_CHAT_MAX_TOKENS),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
