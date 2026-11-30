@@ -149,7 +149,7 @@ export function practiceQuota(quizN: number, pairs: number, taskN: number): { qu
 /** TG-P4b: a bankcsomag-szerződés számszerű gyakorlati sora (a program ugyanezt méri a `practiceQuotaProblems`-szel). */
 export function practiceQuotaLine(quizN: number, pairs: number, taskN: number): string {
   const { quiz, tasks } = practiceQuota(quizN, pairs, taskN);
-  return `GYAKORLATI ARÁNY (a program méri; a nem egyértelmű tétel nem számít): quiz: legalább ${quiz.min}, legfeljebb ${quiz.max} igazolt alkalmazás (cél: ${quiz.goal}) (konkrét példán döntés, kiegészítés, számolás, javítás) a ${quizN} tételből, a többi a fejezet fogalmainak felidézése; tasks: legalább ${tasks.min}, legfeljebb ${tasks.max} alkalmazó feladat (cél: ${tasks.goal}) a ${taskN}-ból.`;
+  return `GYAKORLATI ARÁNY (a program méri; a nem egyértelmű tétel nem számít): quiz: legalább ${quiz.min}, legfeljebb ${quiz.max} igazolt alkalmazás (cél: ${quiz.goal}) (konkrét példán döntés, kiegészítés, számolás, javítás) a ${quizN} tételből, a többi a fejezet fogalmainak felidézése; tasks: legalább ${tasks.min}, legfeljebb ${tasks.max} alkalmazó feladat (cél: ${tasks.goal}) a ${taskN}-ból; azaz legalább ${quizN - quiz.max} kvízkérdés és ${taskN - tasks.max} feladat tiszta fogalmi felidézés (GYAK-KVOTA-KOLTSEG) — a kérdésben lévő szám, idézet vagy leírt helyzet már alkalmazásnak számít, ezért a felidéző (intent="recall") tétel ezek nélkül kérdez (pl. „Mit jelent…?”, „Mi a különbség…?”, „Miért…?”).`;
 }
 
 /** TG-P4b: csomagszintű kvóta-ellenőrzés a gyártáskor — kevés vagy a sávnál több igazolt alkalmazás javító kört kap. */
@@ -289,6 +289,81 @@ export function finalPracticeReport(e: ExperienceLike | null | undefined): Final
   const metaProblems = [...audit.quiz.items, ...audit.tasks.items].filter((i) => i.kind === "meta").map((i) => `${i.id}: ${i.reason} — a kiadott bankban nem lehet a feladatlapra / pontozásra kérdező tétel`);
   return { report: { version: audit.version, quiz: short(audit.quiz), tasks: short(audit.tasks) }, notes, metaProblems };
 }
+
+/**
+ * GYAK-KVOTA-KOLTSEG (docs/specs/2026-11-30-gyak-kvota-koltseg.md): a kvóta-hiba tétel-szintű javítási terve. Sáv FELETT a célig
+ * felesleges alkalmazó tétel kap felidézési cserét — előbb a felidéző címkéjű (`intent="recall"`), de konkrét adatos kvízkérdés;
+ * fogalmanként marad alkalmazó tétel (a kvízben az `intent="apply"` címkéjű is). Sáv ALATT a P7C célzott cseréje
+ * (`practiceRatioRepairIssues`). Sávon belül üres. Mért ok: a csomagszintű kvóta-hiba eddig teljes újragyártást kért (élő 11-27…11-29:
+ * a 187 bukott csomagkísérletből 174 csak kvóta).
+ */
+export function practiceQuotaRepairIssues(
+  packet: { quiz?: Array<RatioItem & { question: string; options?: string[]; format?: string }>; tasks?: Array<RatioItem & { q: string; sample?: string }> },
+  conceptIds: readonly string[],
+): string[] {
+  const quiz = packet.quiz ?? [], tasks = packet.tasks ?? [];
+  const quota = practiceQuota(quiz.length, conceptIds.length, tasks.length);
+  const over = <T extends RatioItem>(items: readonly T[], kindOf: (it: T) => PracticeKind, band: { max: number; goal: number }, quizBank: boolean): string[] => {
+    const kinds = items.map(kindOf);
+    const have = kinds.filter((k) => k === "alkalmazas").length;
+    if (have <= band.max) return [];
+    const need = have - band.goal;
+    // Fogalmanként az alkalmazó tételek (kvízben az `intent="apply"` címkéjűek külön is) — az utolsó marad.
+    const applyLeft = new Map<string, number>(), applyIntentLeft = new Map<string, number>();
+    items.forEach((it, i) => {
+      for (const c of it.coversConceptIds ?? []) {
+        if (kinds[i] === "alkalmazas") applyLeft.set(c, (applyLeft.get(c) ?? 0) + 1);
+        if (it.intent === "apply") applyIntentLeft.set(c, (applyIntentLeft.get(c) ?? 0) + 1);
+      }
+    });
+    const fix = `gyakorlati arány — a sávnál több alkalmazás: alakítsd át UGYANARRA a fogalomra vonatkozó fogalmi felidézéssé (konkrét szám, idézet, leírt helyzet NÉLKÜL, pl. „Mit jelent…?”, „Mi a különbség…?”, „Miért…?”)${quizBank ? `, intent="recall"` : ""}`;
+    const out: string[] = [];
+    const order = items.map((it, i) => i).sort((a, b) => Number(items[a].intent === "apply") - Number(items[b].intent === "apply"));
+    for (const i of order) {
+      const it = items[i];
+      if (out.length >= need || kinds[i] !== "alkalmazas" || !it.id) continue;
+      const cs = it.coversConceptIds ?? [];
+      if (cs.some((c) => (applyLeft.get(c) ?? 0) <= 1)) continue;
+      if (it.intent === "apply" && cs.some((c) => (applyIntentLeft.get(c) ?? 0) <= 1)) continue;
+      for (const c of cs) {
+        applyLeft.set(c, (applyLeft.get(c) ?? 0) - 1);
+        if (it.intent === "apply") applyIntentLeft.set(c, (applyIntentLeft.get(c) ?? 0) - 1);
+      }
+      out.push(`${it.id}: ${fix}`);
+    }
+    return out;
+  };
+  return [
+    ...over(quiz, (it) => classifyQuizItem(it).kind, quota.quiz, true),
+    ...over(tasks, (t) => classifyOpenTask(t).kind, quota.tasks, false),
+    ...practiceRatioRepairIssues(packet, conceptIds),
+  ];
+}
+
+/**
+ * GYAK-KVOTA-KOLTSEG: a validátor hibalistájában a csomagszintű kvóta-sor helyére az adott bank tétel-szintű cseréi kerülnek (a
+ * `repairPermissions` így célzott JAVÍTÁSI MÓD-ot ad). Ha egy bankban nem jelölhető ki tétel, annak csomagszintű sora marad.
+ */
+export function targetedQuotaIssues(
+  issues: readonly string[],
+  packet: { quiz?: Array<RatioItem & { question: string; options?: string[]; format?: string }>; tasks?: Array<RatioItem & { q: string; sample?: string }> },
+  conceptIds: readonly string[],
+): string[] {
+  const quota = issues.filter(isPracticeQuotaProblem);
+  if (!quota.length) return [...issues];
+  const targets = practiceQuotaRepairIssues(packet, conceptIds);
+  const out = issues.filter((i) => !isPracticeQuotaProblem(i));
+  for (const q of quota) {
+    const ids = new Set(((q.startsWith("quiz:") ? packet.quiz : packet.tasks) ?? []).map((it) => it.id));
+    const own = targets.filter((t) => ids.has(t.slice(0, t.indexOf(": "))) && !out.includes(t));
+    out.push(...(own.length ? own : [q]));
+  }
+  return out;
+}
+
+/** GYAK-KVOTA-KOLTSEG: a hibalista CSAK a felső határ túllépése (legfeljebb egy célzott kört kap, utána nyitott lelet). */
+export const isPracticeQuotaOverOnly = (issues: readonly string[]): boolean =>
+  issues.length > 0 && issues.every((i) => isPracticeQuotaProblem(i) && /; legfeljebb \d+ lehet/u.test(i));
 
 /** Élő hiba d241d7fa: a `practiceQuotaProblems` sora (csomagszintű arányhiány) — az utolsó kísérletnél nem állít meg, jelzés lesz. */
 export const isPracticeQuotaProblem = (issue: string): boolean => /^(?:quiz|tasks): \d+ tételből \d+ igazolt alkalmazás; /u.test(issue);
