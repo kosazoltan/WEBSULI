@@ -72,6 +72,7 @@ import { undrawableDropNotes } from "../undrawable-visuals";
 import { cleanModelText, sanitizeSourceVisuals, sourceVisualsContract, splitPageTexts, type SourceVisual, type SourceVisualsResult } from "../../../shared/source-visuals";
 import { adminConceptProblem, dropAdminConcepts } from "../../../shared/source-teaching-scope";
 import { SOURCE_SCOPE_RULE } from "../../../shared/practice-rules";
+import { lessonFractionOperationProblems } from "../tools/fraction-operation-claims";
 
 export const SINGLE_RUN_VERSION = "single-run-1";
 /** Állomásonként ennyi javító forduló jár a determinisztikus visszajelzés után. */
@@ -941,7 +942,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const card = varietyOn ? [...cardFormProblems(parsed.data, runVarietyAxes()?.cardForm, outline.sections.length), ...recapFlashcardProblems(parsed.data, runVarietyAxes()?.recapForm)] : [];
     // V5b: boss-kérdés és szójáték (csak kiosztott tengelyekkel futó, BE változatosságú körben).
     if (varietyOn && runVarietyAxes()) card.push(...bossProblems(parsed.data, outline.sections.length), ...wordGameProblems(parsed.data, runVarietyAxes()?.wordGame, outline.sections.length));
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card];
+    // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
+    // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
+    const fractionOps = lessonFractionOperationProblems(parsed.data);
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
