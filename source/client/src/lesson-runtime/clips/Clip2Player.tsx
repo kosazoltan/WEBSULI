@@ -16,7 +16,7 @@ import "./lesson-clips2.css";
  */
 export type Clip2PlaylistItem = { sectionIndex: number; heading: string; clip: Clip2; section?: Section };
 
-export function Clip2Player({ playlist, audio, onClose }: { playlist: Clip2PlaylistItem[]; audio: HTMLAudioElement; onClose: () => void }) {
+export function Clip2Player({ playlist, audio, onClose, onDone }: { playlist: Clip2PlaylistItem[]; audio: HTMLAudioElement; onClose: () => void; onDone?: () => void }) {
   const [chapter, setChapter] = useState(0);
   const [sceneIdx, setSceneIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -39,8 +39,10 @@ export function Clip2Player({ playlist, audio, onClose }: { playlist: Clip2Playl
   const next = useCallback(() => {
     if (!lastScene) goTo(chapter, sceneIdx + 1);
     else if (!lastChapter) goTo(chapter + 1, 0);
+    // KISFILM-KODBOL K2: vegyes listában a következő (kódos) szakasz jön.
+    else if (onDone) onDone();
     else { setPlaying(false); setFinished(true); }
-  }, [chapter, sceneIdx, lastScene, lastChapter, goTo]);
+  }, [chapter, sceneIdx, lastScene, lastChapter, goTo, onDone]);
   const prev = () => {
     if (sceneIdx > 0) goTo(chapter, sceneIdx - 1);
     else if (chapter > 0) goTo(chapter - 1, 0);
@@ -103,7 +105,7 @@ export function Clip2Player({ playlist, audio, onClose }: { playlist: Clip2Playl
         <button type="button" className="clip-icon-btn" data-main onClick={toggle} aria-label={finished ? "Újra az elejéről" : playing ? "Szünet" : "Lejátszás"} data-testid="clip-toggle">
           {finished ? <RotateCcw size={24} /> : playing ? <Pause size={24} /> : <Play size={24} />}
         </button>
-        <button type="button" className="clip-icon-btn" onClick={next} disabled={lastScene && lastChapter} aria-label="Következő jelenet" data-testid="clip-next"><ChevronRight size={24} /></button>
+        <button type="button" className="clip-icon-btn" onClick={next} disabled={lastScene && lastChapter && !onDone} aria-label="Következő jelenet" data-testid="clip-next"><ChevronRight size={24} /></button>
         <div className="clip-dots" aria-hidden>{clip.scenes.map((_, i) => <span key={i} data-testid="clip-scene-dot" data-state={i < sceneIdx ? "done" : i === sceneIdx ? "now" : "todo"} />)}</div>
         <button type="button" className="clip-icon-btn" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={captions ? "Felirat kikapcsolása" : "Felirat bekapcsolása"} data-testid="clip-cc">{captions ? <Captions size={22} /> : <CaptionsOff size={22} />}</button>
         {mode === "silent" && <p className="clip-note" role="status">A hang most nem érhető el — a kisfilm felirattal megy tovább.</p>}

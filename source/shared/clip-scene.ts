@@ -95,6 +95,10 @@ export const codeClipSchema = z.object({
 });
 export type CodeClip = z.infer<typeof codeClipSchema>;
 
+/** Kiszolgált kisfilm: v2 (videós) vagy v3 (kódos). A kliens és a szerver ugyanezzel szűr. */
+export const servedClipSchema = z.union([clip2Schema, codeClipSchema]);
+export const isCodeClip = (clip: { v: number }): clip is CodeClip => clip.v === 3;
+
 const VISUAL_ROLE: Partial<Record<CodeVisual["kind"], CodeClipRole>> = { title: "hook", recap: "recap", mistake: "mistake" };
 
 /** Szerkezeti kapuk (a tanító ív): a kötelező szerepek a megadott sorrendben, nyitány címmel, összefoglaló a végén, hossz-plafonok. */
