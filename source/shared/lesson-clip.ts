@@ -122,10 +122,11 @@ export function clip2Texts(clip: { title: string; scenes: ReadonlyArray<{ say: s
   return [clip.title, ...clip.scenes.flatMap((scene) => [scene.say, ...overlayTexts(scene.overlay)])];
 }
 
-const numbersOf = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => n.replace(",", "."));
+/** A szövegben álló számok (tizedesvessző → pont) — a „csak a fejezet számai” kapuhoz; a kódos kisfilm (clip-scene.ts) is ezt használja. */
+export const numbersOf = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => n.replace(",", "."));
 // KISFILM-KEPKAPU-GYOKEROK: a puszta `<` / `>` relációjel (matek: összehasonlítás) nem HTML — csak a valódi címke vagy entitás tilos.
 const HTML_TAG = /<\/?[a-z!][^<>]*>|&[a-z]+;/i;
-const FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [[HTML_TAG, "HTML-jel"], [/\*\*|`/, "markdown-jel"], [/https?:|www\./i, "webcím"]];
+export const CLIP_FORBIDDEN_TEXT: ReadonlyArray<readonly [RegExp, string]> = [[HTML_TAG, "HTML-jel"], [/\*\*|`/, "markdown-jel"], [/https?:|www\./i, "webcím"]];
 
 /** Tartalmi kapuk: nincs új szám (az ábrán sem), nincs jelölőnyelv vagy webcím, a `lessonVisual` létező ábrablokkra mutat. */
 export function clip2ContentProblems(clip: { title: string; scenes: ReadonlyArray<{ say: string; overlay?: ClipOverlay }> }, source: string, heading: string, animateIndexes: readonly number[]): string[] {
@@ -134,7 +135,7 @@ export function clip2ContentProblems(clip: { title: string; scenes: ReadonlyArra
   const texts = clip2Texts(clip);
   const unknown = [...new Set(texts.flatMap(numbersOf))].filter((n) => !known.has(n));
   if (unknown.length) problems.push(`Ezek a számok nem szerepelnek a fejezet szövegében: ${unknown.join(", ")}. Csak a fejezet számadatait használd.`);
-  for (const [pattern, name] of FORBIDDEN) if (texts.some((t) => pattern.test(t))) problems.push(`A szövegekben nem lehet ${name}.`);
+  for (const [pattern, name] of CLIP_FORBIDDEN_TEXT) if (texts.some((t) => pattern.test(t))) problems.push(`A szövegekben nem lehet ${name}.`);
   for (const scene of clip.scenes) if (scene.overlay?.kind === "lessonVisual" && !animateIndexes.includes(scene.overlay.blockIndex)) problems.push(`A(z) ${scene.overlay.blockIndex}. blokk nem ábra ebben a fejezetben.`);
   return problems;
 }
