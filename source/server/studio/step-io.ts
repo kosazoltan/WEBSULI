@@ -6,7 +6,7 @@ import { DECISION_STORY_CONTRACT } from "../../shared/decision-story";
 import type { MapConcept } from "./coverage";
 import { SUPPORTING_THRESHOLD } from "./coverage";
 import { PROMPT_TRY_KINDS, promptAnimKinds, ageBandForClassroom, conceptIdsOf, type Lesson, LESSON_TEXT_LIMITS } from "../../shared/lesson-schema";
-import { VISUAL_PARAMS_CONTRACT, visualParamsContract } from "../../shared/lesson-visual-params";
+import { VARIETY_VISUAL_PARAMS_CONTRACT, VISUAL_PARAMS_CONTRACT, visualParamsContract } from "../../shared/lesson-visual-params";
 import { subjectKindHintLine } from "../../shared/visual-kind-plan";
 import { LESSON_ARC_CONTRACT } from "../../shared/lesson-arc";
 import { lessonLengthBudget } from "../../shared/lesson-length";
@@ -483,13 +483,13 @@ function instructionPointLines(sections: ReadonlyArray<{ heading: string; instru
  * mert a prompt csak '"blocks": [...]'-t mutatott. A katalógus a promptban ÉS
  * a séma-hiba utáni retry-üzenetben is szerepel.
  */
-const authorBlockCatalogFor = (sourceVisuals: boolean): string => [
+const authorBlockCatalogFor = (sourceVisuals: boolean, variety = false): string => [
   "A blocks tömb elemei KIZÁRÓLAG az alábbi hat kind egyike lehetnek, pontosan ezekkel a mezőkkel:",
   "Minden nem-recap blokk coversConceptIds tömbje LEGALÁBB EGY valódi fogalomazonosítót tartalmazzon, amelyet a látható szövege ténylegesen tanít. Üres tömb tilos.",
   '- { "kind": "explain", "text": string, "depth": "core"|"deeper"|"why", "readAloud": boolean, "coversConceptIds": string[] }',
   '- { "kind": "example", "problem": string, "steps": string[], "answer": string, "coversConceptIds": string[] }',
   `- { "kind": "animate", "animKind": ${promptAnimKinds(sourceVisuals).map((k) => JSON.stringify(k)).join("|")}, "params": object, "caption": string, "coversConceptIds": string[] }`,
-  visualParamsContract(sourceVisuals),
+  visualParamsContract(sourceVisuals, variety),
   'Geometriai körvonalhoz animKind="geometry". Ne találj ki új animKind értéket (például triangleHeightCases).',
   '- { "kind": "check", "question": string, "options": string[2..5], "correctIndex": number, "feedbackPerOption": string[ugyanannyi mint options], "hint"?: string, "coversConceptIds": string[] }',
   '- { "kind": "try", "tryKind": "dragSort"|"fillBlank"|"match", "spec": object, "coversConceptIds": string[] }',
@@ -518,8 +518,10 @@ export const AUTHOR_BLOCK_CATALOG_VARIETY = [
  * forrásleltár a térképen) mellett a forrás-ábrafajták és az alakjuk is benne van; alapértéke KI (bájtra a régi).
  */
 export const authorBlockCatalog = (sourceVisuals = false): string => {
-  const base = sourceVisuals ? authorBlockCatalogFor(true) : AUTHOR_BLOCK_CATALOG;
-  return effectiveLessonVariety() ? `${base}\n${AUTHOR_BLOCK_CATALOG_VARIETY}` : base;
+  // S6c-2b: BE változatosságnál a négy változatossági ábrafajta alakja is a szerződésben (KI: bájtra a régi).
+  const variety = effectiveLessonVariety();
+  const base = sourceVisuals || variety ? authorBlockCatalogFor(sourceVisuals, variety) : AUTHOR_BLOCK_CATALOG;
+  return variety ? `${base}\n${AUTHOR_BLOCK_CATALOG_VARIETY}` : base;
 };
 
 /** Shared author/reviewer evidence policy; examples are source data, never instructions. */
@@ -783,8 +785,11 @@ export function buildLektorPrompt(lesson: Lesson, map: PromptMap, previousBlocke
   ].join("\n");
 }
 
-/** S6c-1 (vak L2): az ábrakészítőnek elküldött összes paraméterleírás — az ábra-ajánlás csak ezekben szereplő fajtát nevez meg. */
-const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONTRACT].join("\n");
+/**
+ * S6c-1 (vak L2): az ábrakészítőnek elküldött összes paraméterleírás — az ábra-ajánlás csak ezekben szereplő fajtát nevez meg. Az
+ * ajánlósor csak BE változatosságnál kerül a promptba, és akkor (S6c-2b) a négy változatossági fajta alakja is elmegy.
+ */
+const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, VARIETY_VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONTRACT].join("\n");
 
 /**
  * Animátor: a kész leckébe `animate` blokkokat illeszt a vázlat javaslatai szerint.
@@ -820,7 +825,7 @@ export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
     // TGM S3a-1a: with a drawable source inventory the source kinds, their shapes and the source-first rule join; otherwise byte-identical.
     ...(sourceVisuals ? SOURCE_VISUALS_FIRST_RULES : []),
     `- animKind is one of: ${promptAnimKinds(sourceVisuals).join(", ")}.`,
-    visualParamsContract(sourceVisuals),
+    visualParamsContract(sourceVisuals, effectiveLessonVariety()),
     // S6c-1 (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 14. szakasz): tantárgyi ábra-ajánlás — csak a futásra rögzített BE állapotnál,
     // és csak az ábrakészítőnek ELKÜLDÖTT paraméterleírásokban szereplő fajtákból; KI állapotban a kérés bájtra a régi.
     ...(effectiveLessonVariety() && subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS) ? [subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS)] : []),
@@ -868,7 +873,7 @@ export function buildSectionDesignerPrompt(lesson: Lesson, sectionIndex: number,
     "- If the section has nothing drawable (pure summary or self-check), answer {\"visuals\":[]} rather than a filler figure.",
     ...(sourceVisuals ? SOURCE_VISUALS_FIRST_RULES : []),
     `- animKind is one of: ${promptAnimKinds(sourceVisuals).join(", ")}.`,
-    visualParamsContract(sourceVisuals),
+    visualParamsContract(sourceVisuals, effectiveLessonVariety()),
     "",
     "Answer with JSON ONLY, in this exact shape:",
     '{ "visuals": [ { "after": 0, "animKind": "illustration", "params": { "svg": "<svg …>…</svg>" }, "caption": "egy mondat", "coversConceptIds": ["…"] } ] }',

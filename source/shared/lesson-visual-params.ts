@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { illustrationLayoutProblems, sanitizeIllustration } from "./illustration-svg";
 import { readDecisionTreeParams } from "./source-visual-render";
+import { FRACTION_MAX_DENOMINATOR, MAP_MAX_SPOTS, SENTENCE_MAX_PARTS, WORD_MAX_PARTS } from "./variety-visual-layout";
 import type { CompareCardsVisualParams, DecisionTreeVisualNode, DecisionTreeVisualParams, PictureCardsVisualParams, RuleBoxVisualParams, TableVisualParams } from "./source-visual-render";
 
 /**
@@ -324,9 +325,54 @@ export const SOURCE_VISUAL_PARAMS_CONTRACT = [
   "Nagy tábla (sok oszlop és hosszú cellák) helyett több kisebb táblát vagy kártyát adj: a széles, hosszú cellás tábla telefonon nagyon magas és nehezen olvasható.",
 ].join("\n");
 
-/** The parameter contract of one run: OFF → exactly `VISUAL_PARAMS_CONTRACT` (byte-identical prompts). */
-export function visualParamsContract(sourceVisuals: boolean): string {
-  return sourceVisuals ? `${VISUAL_PARAMS_CONTRACT}\n${SOURCE_VISUAL_PARAMS_CONTRACT}` : VISUAL_PARAMS_CONTRACT;
+/**
+ * TGM S6c-2b (docs/specs/2026-11-29-tgm-s6c2b-abrak-prompt.md): the strict shapes of the four variety kinds — the limits of the
+ * S6c-2a renderers (`shared/variety-visual-layout.ts`). A SEPARATE table, not `VISUAL_PARAM_SCHEMAS`: that one is applied by
+ * `visualParamProblems` regardless of the flag, so adding them there would change production with the variety flag off. Here they
+ * guard the contract examples (a test parses each example), so the model is only ever shown a shape the renderer draws.
+ */
+const SENTENCE_PART = /^\[[^\]]{1,24}\] \S/u;
+export const fractionParamsSchema = z.object({
+  numerator: z.number().int().min(0).max(120),
+  denominator: z.number().int().min(1).max(FRACTION_MAX_DENOMINATOR),
+}).strict();
+export const mapParamsSchema = z.object({
+  spots: z.array(z.object({ label: label(40), x: z.number().min(0).max(100), y: z.number().min(0).max(100) }).strict()).min(1).max(MAP_MAX_SPOTS),
+}).strict();
+export const wordBuilderParamsSchema = z.object({ parts: z.array(label(24)).min(2).max(WORD_MAX_PARTS), result: label(40).optional() }).strict();
+export const sentencePartsParamsSchema = z.object({
+  parts: z.array(label(80).refine((s) => SENTENCE_PART.test(s), "\"[szerep] szöveg\" alak kell")).min(2).max(SENTENCE_MAX_PARTS),
+}).strict();
+export const VARIETY_VISUAL_PARAM_SCHEMAS = {
+  fraction: fractionParamsSchema,
+  map: mapParamsSchema,
+  wordBuilder: wordBuilderParamsSchema,
+  sentenceParts: sentencePartsParamsSchema,
+} as const;
+
+export const VARIETY_VISUAL_PARAM_EXAMPLES = {
+  fraction: { numerator: 3, denominator: 4 },
+  map: { spots: [{ label: "Buda", x: 40, y: 45 }, { label: "Pest", x: 60, y: 45 }, { label: "Esztergom", x: 30, y: 15 }] },
+  wordBuilder: { parts: ["kéz", "-vel"], result: "kézzel" },
+  sentenceParts: { parts: ["[alany] A macska", "[állítmány] alszik", "[határozó] a kályha mellett"] },
+} as const;
+const vex = (kind: keyof typeof VARIETY_VISUAL_PARAM_EXAMPLES) => JSON.stringify(VARIETY_VISUAL_PARAM_EXAMPLES[kind]);
+
+/** The parameter shapes of the four variety kinds — sent ONLY when the run's lesson-variety flag is on (`visualParamsContract(_, true)`). */
+export const VARIETY_VISUAL_PARAMS_CONTRACT = [
+  "TOVÁBBI ÁBRAFAJTÁK (pontosan ezzel az alakkal; csak a leckében ténylegesen szereplő adattal):",
+  `fraction — tört körcikkekkel és sávokkal: ${vex("fraction")} numerator (számláló) 0–120, denominator (nevező) 1–${FRACTION_MAX_DENOMINATOR} egész szám; áltört (pl. 17/4) is lehet — a program mutatja az egészeket és a maradékot.`,
+  `map — vázlatos térkép számozott helyekkel és jelmagyarázattal: ${vex("map")} 1–${MAP_MAX_SPOTS} hely, felirat ≤ 40 karakter; x és y a térképdoboz százalékában (0–100, x balról, y felülről), a valódi elhelyezkedés szerint (észak felül).`,
+  `wordBuilder — szóépítés szórészekből: ${vex("wordBuilder")} 2–${WORD_MAX_PARTS} szórész (≤ 24 karakter); a result az összeolvasott szó HELYES alakja (a program nem képez szót — az illeszkedést, hasonulást a result mutassa); result nélkül nincs összeolvasott szó.`,
+  `sentenceParts — mondatrészek színkóddal: ${vex("sentenceParts")} 2–${SENTENCE_MAX_PARTS} elem, mindegyik "[szerep] szöveg" alakú (szerep ≤ 24, elem ≤ 80 karakter); azonos szerep azonos színt kap; a részek együtt a teljes mondatot adják.`,
+].join("\n");
+
+/**
+ * The parameter contract of one run. OFF (no drawable source inventory, variety off) → exactly `VISUAL_PARAMS_CONTRACT`
+ * (byte-identical prompts); S6c-2b: the variety shapes join only with the run's variety flag on.
+ */
+export function visualParamsContract(sourceVisuals: boolean, variety = false): string {
+  return [VISUAL_PARAMS_CONTRACT, ...(variety ? [VARIETY_VISUAL_PARAMS_CONTRACT] : []), ...(sourceVisuals ? [SOURCE_VISUAL_PARAMS_CONTRACT] : [])].join("\n");
 }
 
 /**
