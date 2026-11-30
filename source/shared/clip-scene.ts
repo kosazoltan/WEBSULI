@@ -21,8 +21,8 @@ export const CODE_CLIP_REQUIRED_ROLES: readonly CodeClipRole[] = ["hook", "terms
 export const CODE_CLIP_LIMITS = {
   steps: [7, 10] as const,
   sayMin: 12,
-  say: { play: 110, studio: 160, cinema: 170 } satisfies Record<ClipFamily, number>,
-  total: { play: 800, studio: 1000, cinema: 1050 } satisfies Record<ClipFamily, number>,
+  say: { play: 100, studio: 130, cinema: 140 } satisfies Record<ClipFamily, number>,
+  total: { play: 620, studio: 820, cinema: 860 } satisfies Record<ClipFamily, number>,
   totalMs: 75_000,
 } as const;
 

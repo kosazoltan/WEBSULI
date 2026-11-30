@@ -10,7 +10,7 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
-import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -145,6 +145,18 @@ function providerUrl(raw: string): URL | null {
 export const CLIP_AUDIO_FORMAT = "mp3_44100_128";
 export const CLIP_HEAR_MODEL = "scribe_v1";
 export const CLIP_HEAR_MODEL_OPENAI = "gpt-4o-transcribe";
+/** A szóidők modellje (a gpt-4o-transcribe nem ad szó-időbélyeget; a whisper-1 igen). */
+export const CLIP_TIMING_MODEL_OPENAI = "whisper-1";
+/** A whisper `verbose_json` válaszából a szóidők ezredmásodpercben (hibás / hiányzó elem kimarad, legfeljebb 120 szó). */
+export function clipWordTimings(json: unknown): Array<{ w: string; t: number }> {
+  const words = (json as { words?: unknown } | null)?.words;
+  if (!Array.isArray(words)) return [];
+  return words.flatMap((x) => {
+    const w = typeof (x as { word?: unknown }).word === "string" ? (x as { word: string }).word.trim().slice(0, 40) : "";
+    const start = Number((x as { start?: unknown }).start);
+    return w && Number.isFinite(start) && start >= 0 && start <= 60 ? [{ w, t: Math.round(start * 1000) }] : [];
+  }).slice(0, 120);
+}
 const VIDEO_POLL_MS = 6000, VIDEO_TIMEOUT_MS = 6 * 60_000;
 
 export type ClipKeys = { openRouter: string; openAi?: string; gemini?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution; tts?: ClipTtsSettings };
@@ -564,6 +576,17 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       const text = await bodyText("hangkapu", res);
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
+    // KISFILM-KODBOL K3: szóidők a kódos kisfilm ábráinak időzítéséhez (whisper-1, szó-granularitás; ~0,0005 USD / lépés).
+    deps.timings = async (audio) => {
+      const form = new FormData();
+      form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }), "hang.mp3");
+      form.append("model", CLIP_TIMING_MODEL_OPENAI);
+      form.append("language", "hu");
+      form.append("response_format", "verbose_json");
+      form.append("timestamp_granularities[]", "word");
+      const res = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", signal: signal(60_000), headers: { Authorization: `Bearer ${key}` }, body: form });
+      return clipWordTimings(providerJson<unknown>("szóidő", await bodyText("szóidő", res)));
+    };
   }
   // Leállításkor (vagy utána) minden szolgáltatói hiba megszakításként jelez — így a fejezet nem kap hibás sort, és nem kerül be
   // hiányos (pl. tartalék hangos) kisfilmként (2. vak kör L2).
@@ -575,5 +598,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   if (deps.video) deps.video = guarded(deps.video);
   if (deps.speech) deps.speech = guarded(deps.speech);
   if (deps.hear) deps.hear = guarded(deps.hear);
+  // KISFILM-KODBOL K3: tempó-igazítás (ffmpeg atempo) a 75 mp-es kódos kisfilmhez.
+  deps.tempo = guarded((mp3: Buffer, factor: number) => mp3Tempo(mp3, factor, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
+  if (deps.timings) deps.timings = guarded(deps.timings);
   return deps;
 }

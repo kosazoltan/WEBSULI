@@ -14,6 +14,8 @@ type ClipTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 export function withClipStatementTimeout<T>(work: (tx: ClipTx) => Promise<T>, ms = CLIP_STATEMENT_TIMEOUT_MS): Promise<T> {
   return db.transaction(async (tx) => {
+    // KISFILM-KODBOL K4/K5: a pótló szkript a csak-olvasó alapú élő kapcsolaton (withlivedb.sh) KIFEJEZETTEN írható tranzakciót nyit.
+    if (process.env.CLIP_DB_READ_WRITE === "1") await tx.execute(sql.raw("SET TRANSACTION READ WRITE"));
     await tx.execute(sql.raw(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(ms))}`));
     return work(tx);
   });

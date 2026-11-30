@@ -1,0 +1,197 @@
+import { codeClipDraftSchema, codeClipProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipStep } from "../shared/clip-scene";
+import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
+import { CLIP_BAND_STYLE } from "../shared/clip-style";
+import type { DesignThemeId } from "../shared/lesson-design";
+import { logger } from "./lib/logger";
+import { ClipAbortError, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
+
+/**
+ * KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos kisfilm szerveres gyártása. A szövegmodell (a meglévő
+ * claude-haiku-5.5) tanító forgatókönyvet ír a jelenet-DSL-ben (JSON, NEM kód), a validátor (`codeClipProblems`) ellenőrzi, bukásnál
+ * javító kör; lépésenként Aoede-hang (tartalék Nova, egy kisfilm = egy hang), a lépés hossza a hangé, a szóidők (ha a szolgáltató
+ * ad) a hang átiratából. Tárolás: JSON + hang — kép és MP4 nincs.
+ */
+export type ClipGenMode = "video" | "code" | "hybrid";
+/** `LESSON_CLIP_MODE`: video (alap, a próbáig változatlan) | code | hybrid (ábrás tárgyak kódból, a többi videóval). */
+export function clipGenerationMode(env: Record<string, string | undefined> = process.env): ClipGenMode {
+  const v = (env.LESSON_CLIP_MODE ?? "").trim().toLowerCase();
+  return v === "code" || v === "hybrid" ? v : "video";
+}
+
+/** A pontos ábrát igénylő (számolós, szabályos, folyamatos) tárgyak — hibrid módban ezek kapnak kódos kisfilmet (költségelemzés javaslata). */
+export const CODE_CLIP_SUBJECT = /matek|matematik|fizik|kémi|kemi|informatik|programoz|nyelvtan|helyesírás|helyesiras|biológi|biologi|földrajz|foldrajz|természet|termeszet|digitális|digitalis/i;
+export function chapterUsesCode(mode: ClipGenMode, subject: string): boolean {
+  if (mode === "code") return true;
+  if (mode === "hybrid") return CODE_CLIP_SUBJECT.test(subject);
+  return false;
+}
+
+/** A kódos gyártás változata: a régebbi változattal elhasznált próbálkozás nem számít (új esély az új utasítással). */
+export const CODE_CLIP_VERSION = 1;
+export const CODE_DRAFT_ROUNDS = 3;
+/**
+ * Egységárak (USD, felső becslés): forgatókönyv-hívás (haiku, ~4k be + 2k ki), hang (Gemini Aoede soronként), hangkapu
+ * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
+ */
+export const CODE_CLIP_UNIT_USD = { chat: 0.003, speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
+export type CodeChapterStats = { chats: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number };
+/** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
+export const CODE_CLIP_TARGET_MS = 73_000;
+export const CODE_CLIP_MAX_TEMPO = 1.18;
+export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "speeches" | "hears" | "timings">): number {
+  const u = CODE_CLIP_UNIT_USD;
+  return Math.round((s.chats * u.chat + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing) * 10000) / 10000;
+}
+
+const VISUALS = `- {"kind":"title","text":"<≤70>","kicker":"<≤40, elhagyható: a kérdés röviden>"} — CSAK a hook lépésben (ott kötelező).
+- {"kind":"statement","text":"<≤120>","highlight":"<≤40, a szövegből kiemelt kulcsszó, elhagyható>"} — szabály, meghatározás.
+- {"kind":"formula","parts":[{"t":"<≤28>","note":"<≤44, elhagyható>"}]} — képlet / átalakítás 1–4 darabban (pl. "3/4" → "· 3" → "9/12").
+- {"kind":"equation","lines":["<≤40>", ...],"result":"<≤28, elhagyható>"} — kidolgozott számolás soronként (1–5 sor).
+- {"kind":"steps","items":["<≤70>", ...]} — 2–4 lépés / felsorolás.
+- {"kind":"compare","left":"<≤44>","right":"<≤44>","verdict":"<≤70, elhagyható>"} — két fogalom / eset szembeállítása.
+- {"kind":"mistake","wrong":"<≤60>","right":"<≤60>","why":"<≤80, elhagyható>"} — CSAK a mistake lépésben (ott kötelező).
+- {"kind":"bars","items":[{"label":"<≤20>","value":<szám>}],"unit":"<≤12, elhagyható>"} — 2–6 oszlop, a fejezet számaiból.
+- {"kind":"fraction","num":<0–24>,"den":<1–24>,"label":"<≤40, elhagyható>"} — tört területmodellel (számláló ≤ nevező).
+- {"kind":"numberLine","from":<szám>,"to":<szám>,"marks":[{"value":<szám>,"label":"<≤16, elhagyható>"}]} — 1–6 jel a tartományon belül.
+- {"kind":"groups","groups":[{"count":<1–12>,"label":"<≤20>"}]} — megszámolható tárgycsoportok (1–4).
+- {"kind":"timeline","events":[{"when":"<≤16>","label":"<≤30>"}]} — 2–5 esemény időrendben.
+- {"kind":"cycle","items":["<≤24>", ...]} — 3–5 elemű körfolyamat.
+- {"kind":"recap","bullets":["<≤60>", ...]} — CSAK a recap lépésben (ott kötelező), 2–4 pont.`;
+
+const FAMILY_VOICE: Record<ClipFamily, string> = {
+  play: "1–4. osztály: rövid, egyszerű, vidám mondatok, tegező megszólítás, egy gondolat mondatonként; szakszó csak azonnali, hétköznapi magyarázattal.",
+  studio: "5–8. osztály: érett, nyugodt, tárgyszerű, tegező; nem gyerekes, nincs mesei keret, nincs felkiáltó lelkesedés.",
+  cinema: "9–12. osztály: felnőttes, dokumentumfilmes, pontos szakszavak; állítás → indoklás → következmény.",
+};
+
+export function codeClipSystemPrompt(family: ClipFamily): string {
+  return `Egy magyar iskolai tanulóoldal EGY leckefejezetéhez írsz rövid, TANÍTÓ magyarázó kisfilmet. A kisfilmet a saját programunk
+rajzolja: minden lépésben egy mesélő elmond egy-két mondatot, közben egy pontos ábra épül fel, a kimondott szavakhoz időzítve.
+Válaszod KIZÁRÓLAG egyetlen JSON-objektum, előtte és utána semmi (nincs kód, nincs markdown):
+{"title":"<rövid magyar cím>","steps":[{"role":"<szerep>","say":"<magyar>","visual":{...}}]}
+
+A tanító ív — ${CODE_CLIP_LIMITS.steps[0]}–${CODE_CLIP_LIMITS.steps[1]} lépés, PONTOSAN ebben a sorrendben (egy szerep ismétlődhet, pl. két példa):
+- "hook": kérdés vagy meglepő helyzet a fejezetből, amelyre a kisfilm felel (ábra: title, a kickerben a kérdés röviden).
+- "terms": a kulcsfogalmak egyszerű, pontos meghatározása.
+- "rule": a szabály / a kulcstudás egy mondatban.
+- "why": MIÉRT van így — ok-okozat, szemléletes magyarázat.
+- "proof" (elhagyható): bizonyítás vagy második szemléltetés.
+- "example": kidolgozott példa a fejezet SAJÁT adataival, lépésről lépésre.
+- "simplify" (elhagyható): egyszerűsítés, legegyszerűbb alak, rövidebb út.
+- "mistake": a leggyakoribb hiba és a helyes változat (ábra: mistake).
+- "recap": egy-két mondatos összefoglaló (ábra: recap).
+
+Ábrák ("visual") — pontosan az alábbiak egyike lépésenként; minden szám, jel, képlet AZ ÁBRÁN jelenik meg:
+${VISUALS}
+
+Szabályok:
+- "say": a mesélő magyar szövege, lépésenként legfeljebb ${CODE_CLIP_LIMITS.say[family]} karakter, összesen legfeljebb ${CODE_CLIP_LIMITS.total[family]}
+  (a kisfilm legfeljebb 75 másodperc). A számot a "say"-ben is MINDIG számjeggyel írd ("180", "3845 forint", "12/5") — a program olvassa ki
+  helyesen; a sorszám szavakkal ("második"); jelet (=, <, >, +)
+  NE írj a "say"-be — mondd ki szavakkal ("egyenlő", "kisebb, mint", "meg"). Zárójel, emoji, markdown, HTML, webcím nincs.
+- Az ábra elemeinek szövege hangozzon el a "say"-ben is (az ábra a kimondott szóra jelenik meg).
+- CSAK a kapott fejezetszöveg állításait, fogalmait és számadatait használd — új tény, új példa, új szám nem lehet (az ábrán sem).
+- Senki nem mutatkozik be, és a mesélő sem mutat be senkit; nincsenek szereplők — rögtön a tartalommal kezdj.
+- Hangnem: ${FAMILY_VOICE[family]}`;
+}
+
+/** Az első `{…}` blokk JSON-ként; hibás válasz: null. */
+function parseJsonObject(text: string): unknown {
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
+}
+
+export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft: CodeClipDraft } | { problems: string[] } {
+  const parsed = codeClipDraftSchema.safeParse(parseJsonObject(answer));
+  if (!parsed.success) return { problems: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "válasz"}: ${i.message}`) };
+  const problems = codeClipProblems(parsed.data, family, input.source, input.heading);
+  return problems.length ? { problems } : { draft: parsed.data };
+}
+
+function lengthHint(answer: string, family: ClipFamily): string {
+  const parsed = codeClipDraftSchema.safeParse(parseJsonObject(answer));
+  if (!parsed.success) return "";
+  const lengths = parsed.data.steps.map((s) => s.say.length);
+  const total = lengths.reduce((a, b) => a + b, 0), max = CODE_CLIP_LIMITS.total[family];
+  return `\nA "say" hossza most: ${lengths.map((n, i) => `${i + 1}.: ${n}`).join(", ")}; összesen ${total}${total > max ? ` — rövidíts legalább ${total - max + 30} karakterrel` : ""}. A szerepek sorrendje: ${CODE_CLIP_ROLES.join(" → ")}.`;
+}
+
+export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps: Pick<ClipDeps, "chat">): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
+  const system = codeClipSystemPrompt(family);
+  const brief = `Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
+  let answer = await deps.chat(system, brief);
+  let result = checkCodeDraftAnswer(answer, family, input);
+  for (let round = 2; round <= CODE_DRAFT_ROUNDS && "problems" in result; round++) {
+    logger.info(`[lesson-clips] kódos forgatókönyv javító kör (${round}.): ${result.problems.join(" | ").slice(0, 300)}`);
+    answer = await deps.chat(system, `${brief}\n\nAz előző válaszod:\n${answer.slice(0, 6000)}\n\nEz nem felelt meg, javítsd ki, és add vissza a TELJES JSON-t:\n- ${result.problems.join("\n- ")}${lengthHint(answer, family)}`);
+    result = checkCodeDraftAnswer(answer, family, input);
+  }
+  return result;
+}
+
+export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number; theme?: string };
+
+/**
+ * Egy fejezet kódos kisfilmje. Hang nélkül (nincs hangszolgáltató) a lépések a felirat-időzítéssel mennek; ha van hangszolgáltató,
+ * de egy lépés hangja nem készül el, a fejezet sikertelen (a kódos kisfilm narrációja kötelező — tulajdonosi elv: Aoede).
+ */
+export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia): Promise<{ clip: CodeClip; stats: CodeChapterStats } | { problems: string[]; stats: CodeChapterStats }> {
+  const family = codeClipFamily(input.classroom);
+  const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
+  const written = await writeCodeDraft(input, family, { chat: (s, u) => { stats.chats++; return deps.chat(s, u); } });
+  if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
+  const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
+  const voice = CLIP_BAND_STYLE[band].voice;
+  const audioBytes = new Map<string, Buffer>();
+  const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; const id = await putMedia(kind, mime, bytes); audioBytes.set(id, bytes); return id; };
+  const hear = deps.hear ? async (audio: Buffer) => { stats.hears++; return deps.hear!(audio); } : undefined;
+  const steps: Array<CodeClipStep & { tts?: string }> = written.draft.steps.map((s) => ({ ...s }));
+  try {
+    if (deps.speech) {
+      for (const step of steps) {
+        const spoken = await speakChecked(step.say, voice, { speech: deps.speech, hear });
+        stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1;
+        if (spoken.distance) stats.audioImperfect++;
+        step.tts = (spoken.bytes as Buffer & { tts?: string }).tts;
+        const ms = deps.audioMs(spoken.bytes);
+        step.audio = await put("audio", "audio/mpeg", spoken.bytes);
+        if (ms >= 500) step.ms = Math.min(60_000, ms);
+        stats.audio++;
+        if (deps.timings) {
+          try { stats.timings++; const words = await deps.timings(spoken.bytes); if (words.length) step.words = words.slice(0, 120); }
+          catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] szóidő nem érhető el (becslés marad): ${clipLogDetail(error)}`); }
+        }
+      }
+      // Egy kisfilm = egy hang (KISFILM-HANG-EGYSEG): vegyes szolgáltatónál minden lépés a tartalékhangon készül újra.
+      const before = steps.map((s) => s.audio);
+      await unifyVoice(steps, voice, { ...deps, hear }, put, stats);
+      // Az újra felvett lépés szóidői a régi hangé voltak: elvetjük (a lejátszó a szópozícióból becsül).
+      steps.forEach((s, i) => { if (s.audio !== before[i]) s.words = undefined; });
+      // 75 mp fölött a hang gyorsul (atempo ≤ 1,18 — a v3 demó ×1,12-vel készült); a szóidők a tempóval együtt skálázódnak.
+      const total = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+      if (total > CODE_CLIP_TARGET_MS && deps.tempo) {
+        const factor = Math.min(CODE_CLIP_MAX_TEMPO, total / CODE_CLIP_TARGET_MS);
+        stats.tempo = Math.round(factor * 1000) / 1000;
+        for (const step of steps) {
+          if (!step.audio || !step.ms) continue;
+          const bytes = await deps.tempo(audioBytes.get(step.audio)!, factor);
+          const ms = deps.audioMs(bytes);
+          step.audio = await put("audio", "audio/mpeg", bytes);
+          if (ms >= 500) step.ms = Math.min(60_000, ms);
+          if (step.words) step.words = step.words.map((x) => ({ ...x, t: Math.round(x.t / factor) }));
+        }
+      }
+    }
+  } catch (error) {
+    if (error instanceof ClipAbortError) throw error;
+    return { problems: [`hang: ${clipLogDetail(error)}`], stats };
+  }
+  stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+  const clip = codeClipSchema.safeParse({
+    v: 3, kind: "code", band, family, variant: variant.id, title: written.draft.title,
+    steps: steps.map(({ tts: _tts, ...s }) => s),
+  });
+  if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`), stats };
+  return { clip: clip.data, stats };
+}
