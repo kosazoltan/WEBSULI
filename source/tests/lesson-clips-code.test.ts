@@ -8,6 +8,7 @@ import { codeClipSchema } from "../shared/clip-scene";
 import { codeClipVariantFor } from "../shared/clip-variants";
 import { clipBandFor } from "../shared/clip-style";
 import { CLIP_PROMPT_VERSION } from "../shared/clip-style";
+import { clipRssGrowthExceeded, CLIP_RSS_LIMIT_BYTES } from "../server/lesson-clips";
 import { CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
 import { chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipWordTimings } from "../server/lesson-clips-providers";
@@ -210,4 +211,11 @@ test("médiakeret: csak a végleges (tempózott) hang kerül a tárba; a bukott 
   const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), put);
   assert.ok("problems" in bad);
   assert.equal(stored.length, 0);
+});
+
+test("K4 pótló memóriaőr: a nyugalmi memória fölötti NÖVEKMÉNY a határ (helyi tsx-folyamat már induláskor ~600 MB)", () => {
+  const MB = 1024 * 1024;
+  assert.equal(clipRssGrowthExceeded(605 * MB, 610 * MB), false);
+  assert.equal(clipRssGrowthExceeded(605 * MB, 605 * MB + CLIP_RSS_LIMIT_BYTES), false);
+  assert.equal(clipRssGrowthExceeded(605 * MB, 606 * MB + CLIP_RSS_LIMIT_BYTES), true);
 });
