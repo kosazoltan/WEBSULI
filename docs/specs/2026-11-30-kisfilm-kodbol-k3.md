@@ -28,4 +28,3 @@ a szerver kisfilm-zárját használja, írás csak kifejezetten írható tranzak
 3. play (5097ff3f 2. fejezet, 3. o. matek): 8 lépés, 60,7 s, ≈0,05 USD (1 javító kör: 622 > 620 karakter).
 4. cinema (323dc82e 2. fejezet, 9. o. kémia): 1. próba 75,x s (a tempó-plafon 1,18 sem volt elég) → a plafon 800 karakter (studio és
    cinema); 2. próba: 8 lépés, 73,1 s, ≈0,046 USD (2 javító kör). A studio fixture 9 sorra rövidült (800 karakter alatt).
-
