@@ -14,5 +14,5 @@ Terv: `docs/specs/2026-11-30-kisfilm-kodbol-k3.md`
    valódi szolgáltatós próba egy fejezeten (lásd a terv „Mérés” szakaszát).
 
 ## Eltérés a tervtől
-- A karakterplafon csökkent (play 620, studio 820, cinema 860; lépésenként 100 / 130 / 140) — mérve 88 s lett az 1000 karakteres.
+- A karakterplafon csökkent (play 620, studio 800, cinema 800; lépésenként 100 / 130 / 140) — mérve 88 s lett az 1000 karakteres.
 - A kódos sor `model` mezője `code:<szövegmodell>`.

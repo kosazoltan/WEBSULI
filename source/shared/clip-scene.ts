@@ -22,7 +22,7 @@ export const CODE_CLIP_LIMITS = {
   steps: [7, 10] as const,
   sayMin: 12,
   say: { play: 100, studio: 130, cinema: 140 } satisfies Record<ClipFamily, number>,
-  total: { play: 620, studio: 820, cinema: 860 } satisfies Record<ClipFamily, number>,
+  total: { play: 620, studio: 800, cinema: 800 } satisfies Record<ClipFamily, number>,
   totalMs: 75_000,
 } as const;
 

@@ -22,6 +22,10 @@ Terv-forrás: `docs/specs/2026-11-30-kisfilm-kodbol.md` (3. szelet).
 a szerver kisfilm-zárját használja, írás csak kifejezetten írható tranzakcióban (`CLIP_DB_READ_WRITE=1` → `SET TRANSACTION READ WRITE`).
 
 ## Mérés (valódi szolgáltatók, 6beb5fda 2. fejezet, 6. o. matek)
-1. futás: 88 s hang → plafon fölött (a karakterplafon túl magas volt). Javítás: plafon 620 / 820 / 860 karakter + tempó.
+1. futás: 88 s hang → plafon fölött (a karakterplafon túl magas volt). Javítás: plafon 620 / 800 / 800 karakter + tempó.
 2. futás: 8 lépés, 73,0 s (tempó ×1,032), ≈0,043 USD, 3 szöveghívás; Playwright-lejátszás valódi hanggal: a lépések a hang végén
    váltanak, az ábra a táblán belül, a felirat nem takar (vision, egyedi képkocka).
+3. play (5097ff3f 2. fejezet, 3. o. matek): 8 lépés, 60,7 s, ≈0,05 USD (1 javító kör: 622 > 620 karakter).
+4. cinema (323dc82e 2. fejezet, 9. o. kémia): 1. próba 75,x s (a tempó-plafon 1,18 sem volt elég) → a plafon 800 karakter (studio és
+   cinema); 2. próba: 8 lépés, 73,1 s, ≈0,046 USD (2 javító kör). A studio fixture 9 sorra rövidült (800 karakter alatt).
+

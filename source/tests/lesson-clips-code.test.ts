@@ -103,7 +103,7 @@ test("javító kör: hibás (bővebb mezős / hiányos ívű) válasz után a ja
 
 test("75 mp fölött a kisfilm nem készül el", async () => {
   const l = lesson6();
-  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), fakeDeps({ audioMs: () => 9000 }), async (_k, _m, b) => mediaId(b));
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), async (_k, _m, b) => mediaId(b));
   assert.ok("problems" in r && r.problems.some((p) => p.includes("75 mp")));
 });
 
@@ -111,15 +111,15 @@ test("75 mp fölött a hang gyorsul (atempo ≤ 1,18), a szóidők skálázódna
   const l = lesson6();
   const factors: number[] = [];
   const deps = fakeDeps({
-    audioMs: (b) => (b.toString().startsWith("tempo:") ? 7000 : 8000),
+    audioMs: (b) => (b.toString().startsWith("tempo:") ? 8000 : 9000),
     tempo: async (mp3, factor) => { factors.push(factor); return Buffer.concat([Buffer.from("tempo:"), mp3]); },
     timings: async () => [{ w: "nevező", t: 1100 }],
   });
   const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), deps, async (_k, _m, b) => mediaId(b));
   assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : ""));
-  assert.ok(factors.length === r.clip.steps.length && factors.every((f) => Math.abs(f - 80 / 73) < 0.001), String(factors[0]));
-  assert.ok(r.clip.steps.every((s) => s.ms === 7000 && s.words?.[0].t === Math.round(1100 / (80 / 73))));
-  assert.equal(r.stats.tempo, Math.round((80 / 73) * 1000) / 1000);
+  assert.ok(factors.length === r.clip.steps.length && factors.every((f) => Math.abs(f - 81 / 73) < 0.001), String(factors[0]));
+  assert.ok(r.clip.steps.every((s) => s.ms === 8000 && s.words?.[0].t === Math.round(1100 / (81 / 73))));
+  assert.equal(r.stats.tempo, Math.round((81 / 73) * 1000) / 1000);
 });
 
 test("runClipRound code módban: kódos kisfilm a hiányzó fejezetre, a kész videós kisfilm érintetlen; kiszolgálva v2 + v3", async () => {

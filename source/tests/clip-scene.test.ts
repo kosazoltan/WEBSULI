@@ -86,7 +86,7 @@ test("a tanító ív kötelező: kérdés → fogalmak → szabály → miért �
 test("a kisfilm legfeljebb 75 mp", () => {
   const clip = fixtureCodeClip(FIXTURE_DRAFT_STUDIO, { band: "studio", family: "studio", variant: "studio-millimeter" });
   assert.equal(codeClipSchema.safeParse(clip).success, true);
-  const long = { ...clip, steps: clip.steps.map((s) => ({ ...s, ms: 8000 })) };
+  const long = { ...clip, steps: clip.steps.map((s) => ({ ...s, ms: 9000 })) };
   const parsed = codeClipSchema.safeParse(long);
   assert.equal(parsed.success, false);
   assert.ok(!parsed.success && parsed.error.issues.some((i) => i.message.includes("75 mp")));
