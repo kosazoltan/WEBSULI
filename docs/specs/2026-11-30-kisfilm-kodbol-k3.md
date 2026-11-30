@@ -1,0 +1,27 @@
+# KISFILM-KODBOL K3 — a kódos kisfilm szerveres gyártása (`LESSON_CLIP_MODE`)
+
+Terv-forrás: `docs/specs/2026-11-30-kisfilm-kodbol.md` (3. szelet).
+
+## Kapcsoló
+`LESSON_CLIP_MODE=video|code|hybrid` — alap `video` (a próba sikeréig a mai viselkedés). `code`: minden új fejezet kódos kisfilmet kap;
+`hybrid`: az ábrás tárgyak (matek, fizika, kémia, biológia, földrajz, informatika, nyelvtan, természetismeret) kódból, a többi videóval.
+
+## Út
+1. Forgatókönyv: a meglévő szövegmodell (claude-haiku-5.5) a tanító ívben (kérdés → fogalmak → szabály → miért → [bizonyítás] →
+   példa → [egyszerűsítés] → gyakori hiba → összefoglaló) a jelenet-DSL JSON-t írja; `codeClipProblems` kapu, legfeljebb 2 javító kör.
+2. Hang lépésenként: Gemini Aoede (tartalék Nova, egy kisfilm = egy hang: `unifyVoice`), hangkapu (`speakChecked`), a lépés hossza a
+   hangé; szóidők whisper-1 szó-időbélyeggel (a v3 ismert gyengéje, a ±0,3 s becslés helyett); 73 s fölött ffmpeg `atempo` ≤ 1,18
+   (a v3 demó ×1,12-vel készült), a szóidők skálázva; 75 s fölött a fejezet sikertelen.
+3. Tárolás: a `lesson_clips` sorban a v3 JSON + a hangok a médiatárban (kép és MP4 nincs). A kész (videós vagy kódos) kisfilm soha nem
+   íródik felül; a kódos bukás saját változatszámot kap (`codeVersion`), a videós bukás nem fogyasztja a kódos esélyt.
+4. Költségnapló fejezetenként (`kódos kész: … ≈x USD`): szöveg, hang, hangkapu, szóidő hívásszámából (`CODE_CLIP_UNIT_USD`).
+5. Kiszolgálás: `servableClips` a `servedClipSchema` (v2 | v3) szigorú szűrőjén át.
+
+## Pótló / próba szkript
+`scripts/kisfilm-kod-potlas.mts` — folytatható köteg (K4 próba, K5 pótlás): leckénként napló, halmozott költség, plafon, memóriaőr,
+a szerver kisfilm-zárját használja, írás csak kifejezetten írható tranzakcióban (`CLIP_DB_READ_WRITE=1` → `SET TRANSACTION READ WRITE`).
+
+## Mérés (valódi szolgáltatók, 6beb5fda 2. fejezet, 6. o. matek)
+1. futás: 88 s hang → plafon fölött (a karakterplafon túl magas volt). Javítás: plafon 620 / 820 / 860 karakter + tempó.
+2. futás: 8 lépés, 73,0 s (tempó ×1,032), ≈0,043 USD, 3 szöveghívás; Playwright-lejátszás valódi hanggal: a lépések a hang végén
+   váltanak, az ábra a táblán belül, a felirat nem takar (vision, egyedi képkocka).
