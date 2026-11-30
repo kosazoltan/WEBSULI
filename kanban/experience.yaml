@@ -118,6 +118,12 @@ cards:
     fix: "kivetel.json indokkal + tényállítások grep-visszakeresése a forras.txt-ben, engedélyezett-útvonalas kézi javítás publikáláskor"
     rule: "Közzététel előtt a kapu jelzéseit egyenként sorold be (szándékos hamis állítás / valódi hiba), és a megoldás-mintákat is vesd össze a forrással"
   - id: 20
+    status: fixed
+    date: "2026-11-30"
+    observed: "S10: nyelvtani lecke 12/12 wordBuilder — a 40%-os ábrafajta-cél csak promptmondat + report-jelzés volt"
+    fix: "Determinisztikus fejezetenkénti fajta-terv (planVisualKinds) a szerzői és ábrakészítő kérésben + egy célzott ábrafajta-javító forduló a túlreprezentált ábrákra (PR #717)"
+    rule: "Arány-célt ne promptmondattal kérj: a program ossza ki determinisztikusan, és a kész kimenetet célzottan javítsa — a teljes lecke újragenerálása nélkül"
+  - id: 21
     status: rule
     date: "2026-11-30"
     observed: "S10: a forrás táblázathibája (3/4 bővítve 3-mal: 9/16) szó szerint a leckébe került; a számolási ellenőrző csak kifejezés = érték alakot látott"
