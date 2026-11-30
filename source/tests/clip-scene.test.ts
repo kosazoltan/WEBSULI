@@ -79,14 +79,14 @@ test("a tanító ív kötelező: kérdés → fogalmak → szabály → miért �
   assert.ok(codeClipProblems(misplaced, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("\"mistake\" szerepű")));
   const long = clone(FIXTURE_DRAFT_PLAY);
   long.steps[1].say = "Helyi érték szerint írjuk egymás alá a számokat. ".repeat(4);
-  assert.ok(codeClipProblems(long, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("legfeljebb 110")));
+  assert.ok(codeClipProblems(long, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("legfeljebb 100")));
   assert.equal(codeClipDraftSchema.safeParse({ ...FIXTURE_DRAFT_PLAY, steps: FIXTURE_DRAFT_PLAY.steps.slice(0, 6) }).success, false, "6 lépés kevés");
 });
 
 test("a kisfilm legfeljebb 75 mp", () => {
   const clip = fixtureCodeClip(FIXTURE_DRAFT_STUDIO, { band: "studio", family: "studio", variant: "studio-millimeter" });
   assert.equal(codeClipSchema.safeParse(clip).success, true);
-  const long = { ...clip, steps: clip.steps.map((s) => ({ ...s, ms: 8000 })) };
+  const long = { ...clip, steps: clip.steps.map((s) => ({ ...s, ms: 9000 })) };
   const parsed = codeClipSchema.safeParse(long);
   assert.equal(parsed.success, false);
   assert.ok(!parsed.success && parsed.error.issues.some((i) => i.message.includes("75 mp")));

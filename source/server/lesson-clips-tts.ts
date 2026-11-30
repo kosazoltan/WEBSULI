@@ -76,18 +76,31 @@ export const PCM_MP3_TIMEOUT_MS = 30_000;
 
 /** `signal`: a szerver leállításakor (abort) az ffmpeg azonnal SIGKILL-t kap, és az átalakítás hibával zárul (review #691). */
 export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
-  if (opt.signal?.aborted) throw new Error("gemini-hang: megszakítva");
+  return ffmpegConvert(pcm, "be.pcm", (input, output) => PCM_MP3_ARGS(input, output, rate), "gemini-hang", opt);
+}
+
+/**
+ * KISFILM-KODBOL K3: a kész mp3 tempója (atempo, hangmagasság változatlan) — mesélő-tempó és 75 mp-es plafon. 64 kbit/s mono: beszédhez
+ * bőven elég, és a pótlás (~2000 fejezet) a 3 GB-os médiakereten belül marad (mérve: a mai tár ~950 MB).
+ */
+export const MP3_TEMPO_ARGS = (input: string, output: string, factor: number): string[] => ["-y", "-v", "error", "-threads", "1", "-i", input, "-filter:a", `atempo=${factor.toFixed(3)}`, "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k", output];
+export async function mp3Tempo(mp3: Buffer, factor: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+  return ffmpegConvert(mp3, "be.mp3", (input, output) => MP3_TEMPO_ARGS(input, output, factor), "tempó", opt);
+}
+
+async function ffmpegConvert(bytes: Buffer, inName: string, argsFor: (input: string, output: string) => string[], label: string, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal }): Promise<Buffer> {
+  if (opt.signal?.aborted) throw new Error(`${label}: megszakítva`);
   const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
   try {
-    const input = path.join(dir, "be.pcm"), output = path.join(dir, "ki.mp3");
-    await writeFile(input, pcm);
+    const input = path.join(dir, inName), output = path.join(dir, "ki.mp3");
+    await writeFile(input, bytes);
     await new Promise<void>((resolve, reject) => {
       let onAbort: (() => void) | undefined;
       const done = (error: Error | null) => {
         if (onAbort) opt.signal?.removeEventListener("abort", onAbort);
-        if (error) reject(new Error(`gemini-hang: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
+        if (error) reject(new Error(`${label}: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
       };
-      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", PCM_MP3_ARGS(input, output, rate), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
+      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", argsFor(input, output), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
       if (opt.signal) {
         onAbort = () => { child.kill("SIGKILL"); };
         opt.signal.addEventListener("abort", onAbort, { once: true });
@@ -95,7 +108,7 @@ export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string
       }
     });
     const mp3 = await readFile(output);
-    if (!mp3.length) throw new Error("gemini-hang: az mp3-átalakítás üres kimenetet adott");
+    if (!mp3.length) throw new Error(`${label}: az mp3-átalakítás üres kimenetet adott`);
     return mp3;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);

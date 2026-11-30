@@ -33,7 +33,7 @@ Példa: 2/5 = ?/35. 35 : 5 = 7, tehát 7-tel bővítünk: 2/5 = 14/35.
 Egyszerűsítés: mindkettőt ugyanazzal a számmal osztjuk. 18/24, 6-tal osztva: 3/4. A 3-nak és a 4-nek nincs 1-nél nagyobb közös osztója: ez a legegyszerűbb alak.
 Gyakori hiba: csak a nevezőt szorozzuk. A 3/12 csak harmada a 3/4-nek.`;
 
-/** A jóváhagyott v3 (5–8.) forgatókönyve, 10 sor. */
+/** A jóváhagyott v3 (5–8.) forgatókönyve (9 sor; a „legegyszerűbb alak” sor a 800 karakteres plafon miatt kimaradt). */
 export const FIXTURE_DRAFT_STUDIO: CodeClipDraft = {
   title: "Törtek bővítése és egyszerűsítése",
   steps: [
@@ -44,7 +44,6 @@ export const FIXTURE_DRAFT_STUDIO: CodeClipDraft = {
     { role: "proof", say: "A színezett terület ugyanaz, és a számegyenesen is ugyanaz a pont.", visual: { kind: "numberLine", from: 0, to: 1, marks: [{ value: 0.75, label: "3/4 = 9/12" }] } },
     { role: "example", say: "2/5 hány harmincötöd? 35 osztva 5-tel 7, tehát 7-tel bővítünk: 14 harmincötöd.", visual: { kind: "equation", lines: ["2/5 = ?/35", "35 : 5 = 7", "2 · 7 = 14"], result: "14/35" } },
     { role: "simplify", say: "Egyszerűsítéskor mindkettőt ugyanazzal a számmal osztjuk: 18/24, 6-tal osztva, 3/4.", visual: { kind: "equation", lines: ["18/24", "18 : 6 = 3", "24 : 6 = 4"], result: "3/4" } },
-    { role: "simplify", say: "A 3-nak és a 4-nek nincs 1-nél nagyobb közös osztója: ez a legegyszerűbb alak.", visual: { kind: "statement", text: "3 és 4 közös osztója csak az 1: legegyszerűbb alak.", highlight: "legegyszerűbb alak" } },
     { role: "mistake", say: "Gyakori hiba, ha csak a nevezőt szorozzuk: 3/12 már csak harmada a háromnegyednek.", visual: { kind: "mistake", wrong: "3/4 → 3/12", right: "3/4 → 9/12", why: "A számlálót is szorozzuk." } },
     { role: "recap", say: "Tehát szorzunk vagy osztunk, de mindig a számlálót és a nevezőt is, ugyanazzal a számmal.", visual: { kind: "recap", bullets: ["Bővítés: szorzás", "Egyszerűsítés: osztás", "Számláló és nevező együtt"] } },
   ],
