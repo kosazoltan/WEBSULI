@@ -301,6 +301,8 @@ export function buildWorld(look: ClipLook, quality: number, disposables: Array<{
   // Kiemelő részecskék (mindegyik világban, a minőségi szinthez igazított számmal).
   const center = new THREE.Vector3(extent.x / 2, look.family === "studio" ? -extent.y / 2 : 1, -extent.z / 2 - 4);
   const box = new THREE.Vector3(extent.x + 40, 22, Math.max(14, extent.z + 10));
+  // 1–4. (play): a kiemelők (csillag, érme) mindig a táblák síkja MÖGÖTT — különben az összefoglaló szövegére úsznak (K2 vizuális hiba).
+  if (look.family === "play") center.z = Math.min(center.z, -2.5 - box.z / 2);
   for (const [accent, count, size] of [[acc0, 90, look.family === "play" ? 0.6 : 0.35], [acc1, 40, 0.3]] as const) {
     const f = accentField(env, accent, count, box, center, size);
     group.add(f.points);
