@@ -52,6 +52,10 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
 - Kézi (szkriptes) újragyártás költsége a térkép KÖTELEZŐ fogalmaival arányos (~0,3 USD/fogalom; 18 fogalom ≈ 6,9 USD,
   37 fogalom ≈ 17 USD) — keret előtt a fogalomszámot nézd; hosszú hiteles forrásnál a térképet ~18 kötelezőre gondozd
   (`exam_weight = 'extra'` a többinek) és a meglévő térképről gyárts (runSingleFromMap); plafonnál J5-folytatás a mentett jobból.
+- Tömeges csak-bank javítás (P7C, mért 2026-11-30: 110 lecke, 102 élesedett, ≈2,3 USD/lecke, ≈8 perc/lecke SORBAN): jelölt =
+  friss `practice-audit --db` alacsony − már bankjavított (`improved_html_files`) − kizárt/rejtett; csak `ok=true` (lektoron
+  átment) jelöltet alkalmazz, utána élő visszaolvasás leckénként. Bukás főleg a régi TANÍTÁS tényhibája (a csak-bank mód nem
+  javíthatja → kézi `P7C-<id8>` feladat); ~20% a `magas` sávba lő túl. Futtató-minta: `D:/tmp/p7c115/run115.sh` (plafon-őrrel).
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
