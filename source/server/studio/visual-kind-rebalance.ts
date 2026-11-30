@@ -5,7 +5,7 @@
  * el; az illesztés a szokásos ábrafolt-ellenőrzésen megy (a hívó `fit`-je: applyVisualPatch + séma + checkAnimatorResult).
  */
 import type { Lesson } from "../../shared/lesson-schema";
-import { kindRebalanceTargets, type KindRebalanceTarget, type VisualKindPlan } from "../../shared/visual-kind-plan";
+import { MAX_KIND_SHARE, kindRebalanceTargets, visualKindCounts, type KindRebalanceTarget, type VisualKindPlan } from "../../shared/visual-kind-plan";
 
 export const KIND_REBALANCE_STATION = "ábrafajta-arány";
 
@@ -26,29 +26,47 @@ export function buildKindRebalanceRequest(lesson: Lesson, targets: ReadonlyArray
 
 /**
  * A válaszból csak a kért cserék maradnak: `replace` = egy cél blokkja, a fajta a cél kért fajtája vagy tartaléka (nem a régi).
+ * Review #717 (Codex, Vercel): a tartalék fajták együtt sem léphetik át a közös keretet — a kért (`to`) fajták helyét a célok már
+ * lefoglalták (1. kör), a tartalékot a 2. kör csak a `budget` (a lecke mostani fajtánkénti darabszáma + keret) szerint fogadja el.
  * `null`: nem ábrafolt alakú válasz; üres folt: nincs elfogadható csere.
  */
-export function onlyTargetedReplacements(json: unknown, targets: ReadonlyArray<KindRebalanceTarget>): { sections: Array<{ index: number; visuals: unknown[] }> } | null {
+export function onlyTargetedReplacements(
+  json: unknown,
+  targets: ReadonlyArray<KindRebalanceTarget>,
+  budget?: { counts: Readonly<Record<string, number>>; cap: number },
+): { sections: Array<{ index: number; visuals: unknown[] }> } | null {
   if (!json || typeof json !== "object" || !Array.isArray((json as { sections?: unknown }).sections)) return null;
-  const sections: Array<{ index: number; visuals: unknown[] }> = [];
+  type Candidate = { index: number; order: number; visual: unknown; target: KindRebalanceTarget; kind: string };
+  const candidates: Candidate[] = [];
+  let order = 0;
   for (const raw of (json as { sections: unknown[] }).sections) {
     if (!raw || typeof raw !== "object") continue;
     const index = (raw as { index?: unknown }).index;
     const visuals = (raw as { visuals?: unknown }).visuals;
     if (typeof index !== "number" || !Array.isArray(visuals)) continue;
-    const seen = new Set<number>();
-    const kept = visuals.filter((v) => {
-      if (!v || typeof v !== "object") return false;
+    for (const v of visuals) {
+      if (!v || typeof v !== "object") continue;
       const { replace, after, animKind } = v as { replace?: unknown; after?: unknown; animKind?: unknown };
-      if (after !== undefined || typeof replace !== "number" || typeof animKind !== "string" || seen.has(replace)) return false;
+      if (after !== undefined || typeof replace !== "number" || typeof animKind !== "string") continue;
       const target = targets.find((t) => t.section === index && t.block === replace);
-      if (!target || animKind === target.from || ![target.to, ...target.alternatives].includes(animKind)) return false;
-      seen.add(replace);
-      return true;
-    });
-    if (kept.length) sections.push({ index, visuals: kept });
+      if (!target || animKind === target.from || ![target.to, ...target.alternatives].includes(animKind)) continue;
+      candidates.push({ index, order: order++, visual: v, target, kind: animKind });
+    }
   }
-  return { sections };
+  const projected = new Map(Object.entries(budget?.counts ?? {}));
+  const taken = new Set<KindRebalanceTarget>();
+  const accepted: Candidate[] = [];
+  const accept = (c: Candidate) => {
+    taken.add(c.target);
+    accepted.push(c);
+    projected.set(c.kind, (projected.get(c.kind) ?? 0) + 1);
+    projected.set(c.target.from, (projected.get(c.target.from) ?? 0) - 1);
+  };
+  for (const c of candidates) if (!taken.has(c.target) && c.kind === c.target.to) accept(c);
+  for (const c of candidates) if (!taken.has(c.target) && (!budget || (projected.get(c.kind) ?? 0) < budget.cap)) accept(c);
+  const sections = new Map<number, Candidate[]>();
+  for (const c of accepted.sort((a, b) => a.order - b.order)) sections.set(c.index, [...(sections.get(c.index) ?? []), c]);
+  return { sections: [...sections].map(([index, list]) => ({ index, visuals: list.map((c) => c.visual) })) };
 }
 
 /**
@@ -69,7 +87,9 @@ export async function rebalanceVisualKinds(args: {
   if (reply.truncated) return { lesson: args.lesson, targets: targets.length, replaced: 0, failure: "a válasz levágódott" };
   let json: unknown;
   try { json = args.parse(reply.text); } catch { json = null; }
-  const restricted = onlyTargetedReplacements(json, targets);
+  const counts = visualKindCounts(args.lesson, args.sourceIds);
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const restricted = onlyTargetedReplacements(json, targets, { counts, cap: Math.max(1, Math.floor(MAX_KIND_SHARE * total)) });
   const replaced = restricted ? restricted.sections.reduce((n, s) => n + s.visuals.length, 0) : 0;
   if (!restricted || !replaced) return { lesson: args.lesson, targets: targets.length, replaced: 0, failure: "nincs elfogadható csere" };
   const fitted = args.fit(args.lesson, restricted);

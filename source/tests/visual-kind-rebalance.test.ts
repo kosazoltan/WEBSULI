@@ -80,3 +80,18 @@ test("P-030: levágott válasz → eredeti lecke; nincs túlreprezentált fajta 
   assert.equal(none.targets, 0);
   assert.equal(calls, 0);
 });
+
+test("review #717: a tartalék fajták együtt sem lépik át a keretet — 8 × process válaszból csak a keretig (4) fogad el, új 40% feletti fajta nincs", async () => {
+  const counts = visualKindCounts(lesson);
+  const allProcess = JSON.parse(reply((t) => [figureFor(t, "process")])) as unknown;
+  const kept = onlyTargetedReplacements(allProcess, targets, { counts, cap: 4 });
+  assert.equal(kept!.sections.reduce((n, s) => n + s.visuals.length, 0), 4);
+  const result = await rebalanceVisualKinds({ lesson, plan, send: async () => ({ text: JSON.stringify(allProcess) }), parse: JSON.parse, fit });
+  assert.equal(result.replaced, 4);
+  assert.ok((visualKindCounts(result.lesson).process ?? 0) <= 4, JSON.stringify(visualKindCounts(result.lesson)));
+  // A kért (`to`) fajta mindig elfogadható: a célok a helyét lefoglalták.
+  const mixed = JSON.parse(reply((t) => [figureFor(t, t.alternatives.includes("process") ? "process" : t.to)])) as unknown;
+  const both = onlyTargetedReplacements(mixed, targets, { counts, cap: 4 })!;
+  const kinds = both.sections.flatMap((s) => s.visuals.map((v) => (v as { animKind: string }).animKind));
+  assert.ok(kinds.filter((k) => k === "process").length <= 4, kinds.join(","));
+});
