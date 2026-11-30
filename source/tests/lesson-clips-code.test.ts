@@ -189,6 +189,14 @@ test("mesélő-tempó a videós kisfilm hangútján: új hang ×1,05, a tts-jel�
   assert.equal(await narrationTempo(orig, {}), orig);
 });
 
+test("review #725: hibázó tempó-átalakításnál (nincs ffmpeg) az eredeti, 75 s alatti hang marad — a fejezet elkészül", async () => {
+  const l = lesson6();
+  const input = { title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 };
+  const r = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 6200, tempo: async () => { throw new Error("nincs ffmpeg"); } }), async (_k, _m, b) => mediaId(b));
+  assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  assert.ok(r.clip.steps.every((s) => s.ms === 6200));
+});
+
 test("médiakeret: csak a végleges (tempózott) hang kerül a tárba; a bukott fejezet nem tárol semmit", async () => {
   const l = lesson6();
   const input = { title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 };
