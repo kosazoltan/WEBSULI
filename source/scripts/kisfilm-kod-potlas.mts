@@ -35,8 +35,6 @@ async function main(): Promise<void> {
   const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded } = await import("../server/lesson-clips");
   // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
   const budget = clipMediaBudgetBytes();
-  // Nyugalmi memória (a modulok betöltése után): a memóriaőr az ehhez mért növekedést nézi (K4).
-  const baseRss = process.memoryUsage().rss;
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
   const sumFile = path.join(opt.out, "osszesito.json");
@@ -53,6 +51,8 @@ async function main(): Promise<void> {
   }
   console.log(`[potlas] ${ids.length} lecke, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
   let chapters = 0, todoTotal = 0;
+  // Nyugalmi memória a modulok (DB, tár, szolgáltatói kliensek) betöltése UTÁN (review #726): a memóriaőr az ehhez mért növekedést nézi.
+  const baseRss = process.memoryUsage().rss;
   outer: for (const id of ids) {
     const row = await dbClipStore.lesson(id);
     const parsed = row?.publishedAt ? lessonSchema.safeParse(row.json) : null;
