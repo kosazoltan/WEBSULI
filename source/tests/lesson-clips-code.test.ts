@@ -8,7 +8,7 @@ import { codeClipSchema } from "../shared/clip-scene";
 import { codeClipVariantFor } from "../shared/clip-variants";
 import { clipBandFor } from "../shared/clip-style";
 import { CLIP_PROMPT_VERSION } from "../shared/clip-style";
-import { clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
+import { CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
 import { chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipWordTimings } from "../server/lesson-clips-providers";
 import { mediaId } from "../server/lesson-clip-media";
@@ -161,4 +161,30 @@ test("a forgatókönyv-utasítás: tanító ív, JSON (nem kód), nincs bemutatk
   for (const s of ["\"hook\"", "\"terms\"", "\"rule\"", "\"why\"", "\"example\"", "\"mistake\"", "\"recap\"", "nincs kód", "75 másodperc", "mutatkozik be"]) assert.ok(p.includes(s), s);
   assert.deepEqual(clipWordTimings({ words: [{ word: " A ", start: 0.12 }, { word: "x", start: -1 }, { word: "", start: 1 }, { word: "nevező", start: 1.5 }] }), [{ w: "A", t: 120 }, { w: "nevező", t: 1500 }]);
   assert.deepEqual(clipWordTimings({}), []);
+});
+
+test("mesélő-tempó (tulajdonosi döntés 2026-11-30): Aoede ×1,05 — a kódos kisfilm minden lépése gyorsul, a szóidők 1/1,05-tel skálázódnak", async () => {
+  assert.equal(CLIP_NARRATION_TEMPO, 1.05);
+  const l = lesson6();
+  const factors: number[] = [];
+  const deps = fakeDeps({
+    audioMs: (b) => (b.toString().startsWith("tempo:") ? 5905 : 6200),
+    tempo: async (mp3, factor) => { factors.push(factor); return Buffer.concat([Buffer.from("tempo:"), mp3]); },
+    timings: async () => [{ w: "nevező", t: 2100 }],
+  });
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), deps, async (_k, _m, b) => mediaId(b));
+  assert.ok("clip" in r);
+  assert.ok(factors.length === r.clip.steps.length && factors.every((f) => f === 1.05), String(factors));
+  assert.ok(r.clip.steps.every((s) => s.ms === 5905 && s.words?.[0].t === Math.round(2100 / 1.05)));
+});
+
+test("mesélő-tempó a videós kisfilm hangútján: új hang ×1,05, a tts-jelölő megmarad, hibánál az eredeti hang", async () => {
+  const seen: number[] = [];
+  const out = await narrationTempo(Object.assign(Buffer.from("hang"), { tts: "gemini" }), { tempo: async (b, f) => { seen.push(f); return Buffer.concat([Buffer.from("t:"), b]); } });
+  assert.deepEqual(seen, [1.05]);
+  assert.equal(out.toString(), "t:hang");
+  assert.equal((out as Buffer & { tts?: string }).tts, "gemini");
+  const orig = Buffer.from("x");
+  assert.equal(await narrationTempo(orig, { tempo: async () => { throw new Error("nincs ffmpeg"); } }), orig);
+  assert.equal(await narrationTempo(orig, {}), orig);
 });

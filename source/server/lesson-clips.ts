@@ -450,8 +450,9 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
       if (deps.speech) {
         try {
           const spoken = await speakChecked(scene.say, style.voice, deps, alive);
-          const bytes = spoken.bytes;
-          tts = (bytes as Buffer & { tts?: string }).tts;
+          tts = (spoken.bytes as Buffer & { tts?: string }).tts;
+          // Tulajdonosi döntés 2026-11-30: a mesélő ~5%-kal gyorsabban (csak az új kisfilmek; a meglévők változatlanok).
+          const bytes = await narrationTempo(spoken.bytes, deps);
           stats.audioRetries += spoken.attempts - 1;
           stats.speeches += spoken.attempts;
           if (spoken.distance) { stats.audioImperfect++; logger.warn(`[lesson-clips] a hang ${spoken.attempts} próbálkozás után sem egyezik betűre (eltérés: ${spoken.distance} betű): „${scene.say.slice(0, 60)}”`); }
@@ -502,13 +503,30 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
 }
 
 /**
+ * Tulajdonosi döntés 2026-11-30: a női mesélőhang (Aoede) ~5%-kal gyorsabban szól — a kész mp3 ffmpeg `atempo`-val (hangmagasság
+ * változatlan) gyorsul; az időzítés (hossz, szóidő) a gyorsított hangból / 1/1,05-tel skálázva jön. Csak új kisfilmekre.
+ */
+export const CLIP_NARRATION_TEMPO = 1.05;
+/** A hang a mesélő-tempóval; tempó-szolgáltató nélkül vagy hibánál az eredeti hang (figyelmeztetéssel). A `tts` jelölő megmarad. */
+export async function narrationTempo(bytes: Buffer, deps: Pick<ClipDeps, "tempo">, factor = CLIP_NARRATION_TEMPO): Promise<Buffer> {
+  if (!deps.tempo || factor === 1) return bytes;
+  try {
+    return Object.assign(await deps.tempo(bytes, factor), { tts: (bytes as Buffer & { tts?: string }).tts });
+  } catch (error) {
+    if (error instanceof ClipAbortError) throw error;
+    logger.warn(`[lesson-clips] a mesélő-tempó nem alkalmazható, az eredeti hang marad: ${clipLogDetail(error)}`);
+    return bytes;
+  }
+}
+
+/**
  * KISFILM-HANG-EGYSEG (tulajdonosi döntés): egy kisfilmben EGY narrátorhang szól. Ha egy jelenet hangja a fő szolgáltató (Gemini Aoede)
  * hibája miatt a tartalékból (OpenAI nova) jött, a fejezet MINDEN jelenete újra elkészül azon a tartalékhangon (a sorrendben
  * leghátsó használt szolgáltatón). Ha az egységesítés egy jelenetnél nem sikerül, a régi hang marad (figyelmeztetéssel).
  */
 export async function unifyVoice(
-  scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder">,
-  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries">,
+  scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder" | "tempo">,
+  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries">, opts: { tempo?: boolean } = {},
 ): Promise<string | null> {
   const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
   const kinds = [...new Set(used)];
@@ -525,8 +543,10 @@ export async function unifyVoice(
       const spoken = await speakChecked(scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
       stats.speeches += spoken.attempts;
       stats.audioRetries += spoken.attempts - 1;
-      const length = deps.audioMs(spoken.bytes);
-      scene.audio = await put("audio", "audio/mpeg", spoken.bytes);
+      // A videós kisfilm egységesített hangja is a gyorsított tempót kapja; a kódos út a tempót maga alkalmazza (`tempo: false`).
+      const bytes = opts.tempo === false ? spoken.bytes : await narrationTempo(spoken.bytes, deps);
+      const length = deps.audioMs(bytes);
+      scene.audio = await put("audio", "audio/mpeg", bytes);
       scene.ms = length >= 500 ? Math.min(60_000, length) : undefined;
       scene.tts = target;
     } catch (error) {

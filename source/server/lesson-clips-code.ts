@@ -3,7 +3,7 @@ import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/c
 import { CLIP_BAND_STYLE } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
-import { ClipAbortError, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
+import { ClipAbortError, CLIP_NARRATION_TEMPO, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
 
 /**
  * KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos kisfilm szerveres gyártása. A szövegmodell (a meglévő
@@ -177,13 +177,14 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       });
       // Egy kisfilm = egy hang (KISFILM-HANG-EGYSEG): vegyes szolgáltatónál minden lépés a tartalékhangon készül újra.
       const before = steps.map((s) => s.audio);
-      await unifyVoice(steps, voice, { ...deps, hear }, put, stats);
+      await unifyVoice(steps, voice, { ...deps, hear }, put, stats, { tempo: false });
       // Az újra felvett lépés szóidői a régi hangé voltak: elvetjük (a lejátszó a szópozícióból becsül).
       steps.forEach((s, i) => { if (s.audio !== before[i]) s.words = undefined; });
-      // 75 mp fölött a hang gyorsul (atempo ≤ 1,18 — a v3 demó ×1,12-vel készült); a szóidők a tempóval együtt skálázódnak.
+      // Mesélő-tempó (tulajdonosi döntés: Aoede ×1,05), és ha a hang így is 73 s fölött van, tovább gyorsul (atempo ≤ 1,18 — a v3 demó
+      // ×1,12-vel készült); a lépéshossz a gyorsított hangé, a szóidők 1/tempóval skálázódnak (felirat és ábra szinkronban marad).
       const total = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
-      if (total > CODE_CLIP_TARGET_MS && deps.tempo) {
-        const factor = Math.min(CODE_CLIP_MAX_TEMPO, total / CODE_CLIP_TARGET_MS);
+      if (deps.tempo) {
+        const factor = Math.min(CODE_CLIP_MAX_TEMPO, Math.max(CLIP_NARRATION_TEMPO, total / CODE_CLIP_TARGET_MS));
         stats.tempo = Math.round(factor * 1000) / 1000;
         for (const step of steps) {
           if (!step.audio || !step.ms) continue;
