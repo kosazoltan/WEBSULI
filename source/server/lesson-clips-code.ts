@@ -130,6 +130,15 @@ export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps:
   return result;
 }
 
+/** Egy fejezeten belül ennyi lépés hangja készül egyszerre. */
+export const CODE_TTS_PARALLEL = 3;
+async function inParallel<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0, failure: unknown = null;
+  const lane = async () => { while (next < items.length && !failure) { const item = items[next++]; try { await work(item); } catch (error) { failure ??= error; } } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  if (failure) throw failure;
+}
+
 export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number; theme?: string };
 
 /**
@@ -149,8 +158,11 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   const steps: Array<CodeClipStep & { tts?: string }> = written.draft.steps.map((s) => ({ ...s }));
   try {
     if (deps.speech) {
-      for (const step of steps) {
-        const spoken = await speakChecked(step.say, voice, { speech: deps.speech, hear });
+      // Lépésenként párhuzamosan (legfeljebb CODE_TTS_PARALLEL; a szolgáltatói korlát — Gemini 2 — ezen belül is érvényes):
+      // a fejezetek sorban mennek, a fejezeten belüli hangok nem várnak egymásra (mérve: sorosan ~150 s / fejezet).
+      const speechDeps = deps.speech;
+      await inParallel(steps, CODE_TTS_PARALLEL, async (step) => {
+        const spoken = await speakChecked(step.say, voice, { speech: speechDeps, hear });
         stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1;
         if (spoken.distance) stats.audioImperfect++;
         step.tts = (spoken.bytes as Buffer & { tts?: string }).tts;
@@ -162,7 +174,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
           try { stats.timings++; const words = await deps.timings(spoken.bytes); if (words.length) step.words = words.slice(0, 120); }
           catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] szóidő nem érhető el (becslés marad): ${clipLogDetail(error)}`); }
         }
-      }
+      });
       // Egy kisfilm = egy hang (KISFILM-HANG-EGYSEG): vegyes szolgáltatónál minden lépés a tartalékhangon készül újra.
       const before = steps.map((s) => s.audio);
       await unifyVoice(steps, voice, { ...deps, hear }, put, stats);
