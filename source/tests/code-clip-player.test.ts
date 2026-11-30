@@ -39,6 +39,8 @@ test("oszlopdiagram (review #724): a negatív érték az alapvonal alatt, a pozi
   assert.ok(pos.y0 === l.zeroY && pos.y1 > l.zeroY, "a +5 felfelé");
   assert.ok(Math.abs((l.zeroY - neg.y0) - (pos.y1 - l.zeroY)) < 1e-9, "a −5 és a +5 egyforma hosszú, ellentétes irányú");
   assert.ok(Math.abs((big.y1 - l.zeroY) - 2 * (pos.y1 - l.zeroY)) < 1e-9);
+  // A legnegatívabb oszlop értékcímkéje (y0 − 0,32, ~0,4 magas) és a kategóriacímke (~0,34 magas) nem fedik egymást.
+  assert.ok((neg.y0 - 0.32) - 0.2 > l.labelY + 0.17, `értékcímke ${neg.y0 - 0.32} / kategória ${l.labelY}`);
   const allPos = barLayout([1, 2]);
   assert.equal(allPos.zeroY, allPos.bottom, "csupa pozitívnál az alapvonal a sáv alján");
 });

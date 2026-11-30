@@ -93,12 +93,14 @@ function token(ctx: Ctx, hex: string): THREE.Mesh {
  * Oszlopdiagram elrendezése (tiszta, tesztelt): a 3,1 egység magas sávban az alapvonal (0) a negatív és a pozitív rész arányában
  * áll; minden oszlop a 0-tól az értékéig tart (negatív lefelé). `bottom`: a sáv alja (a címkék alatta).
  */
-export function barLayout(values: readonly number[], top = 1.35, height = 3.1): { zeroY: number; bottom: number; bars: Array<{ y0: number; y1: number }> } {
+export function barLayout(values: readonly number[], top = 1.35): { zeroY: number; bottom: number; labelY: number; bars: Array<{ y0: number; y1: number }> } {
   const pos = Math.max(0, ...values), neg = Math.max(0, ...values.map((v) => -v));
+  // Review #724 (2.): negatív oszlopnál az értékcímke a sáv ALÁ kerül — a kategóriacímke ezért egy sorral lejjebb, a sáv rövidebb.
+  const height = neg > 0 ? 2.65 : 3.1;
   const span = Math.max(1e-9, pos + neg), unit = height / span;
   const bottom = top - height, zeroY = bottom + neg * unit;
   const minH = 0.08;
-  return { zeroY, bottom, bars: values.map((v) => (v >= 0 ? { y0: zeroY, y1: zeroY + Math.max(minH, v * unit) } : { y0: zeroY - Math.max(minH, -v * unit), y1: zeroY })) };
+  return { zeroY, bottom, labelY: bottom - (neg > 0 ? 0.85 : 0.4), bars: values.map((v) => (v >= 0 ? { y0: zeroY, y1: zeroY + Math.max(minH, v * unit) } : { y0: zeroY - Math.max(minH, -v * unit), y1: zeroY })) };
 }
 
 export function buildVisual(visual: CodeVisual, look: ClipLook, disposables: Array<{ dispose(): void }>): BuiltVisual {
@@ -192,7 +194,7 @@ export function buildVisual(visual: CodeVisual, look: ClipLook, disposables: Arr
         bar.position.y = (y0 + y1) / 2; bar.castShadow = true;
         // Review #724: a negatív érték az alapvonal ALATT áll, az értékcímke az oszlop végén (fölötte / alatta).
         const val = label(ctx, `${b.value}${visual.unit ? ` ${visual.unit}` : ""}`, 0.4, pal.ink, { display: true }); val.position.y = b.value < 0 ? y0 - 0.32 : y1 + 0.35;
-        const lab = label(ctx, b.label, 0.34, pal.ink); lab.position.y = layout.bottom - 0.4;
+        const lab = label(ctx, b.label, 0.34, pal.ink); lab.position.y = layout.labelY;
         g.add(bar, val, lab);
         g.position.x = (i - (n - 1) / 2) * gap;
         g.userData.grow = bar;
