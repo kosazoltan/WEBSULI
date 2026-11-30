@@ -105,7 +105,7 @@ export function Clip2Player({ playlist, audio, onClose, onDone }: { playlist: Cl
         <button type="button" className="clip-icon-btn" data-main onClick={toggle} aria-label={finished ? "Újra az elejéről" : playing ? "Szünet" : "Lejátszás"} data-testid="clip-toggle">
           {finished ? <RotateCcw size={24} /> : playing ? <Pause size={24} /> : <Play size={24} />}
         </button>
-        <button type="button" className="clip-icon-btn" onClick={next} disabled={lastScene && lastChapter} aria-label="Következő jelenet" data-testid="clip-next"><ChevronRight size={24} /></button>
+        <button type="button" className="clip-icon-btn" onClick={next} disabled={lastScene && lastChapter && !onDone} aria-label="Következő jelenet" data-testid="clip-next"><ChevronRight size={24} /></button>
         <div className="clip-dots" aria-hidden>{clip.scenes.map((_, i) => <span key={i} data-testid="clip-scene-dot" data-state={i < sceneIdx ? "done" : i === sceneIdx ? "now" : "todo"} />)}</div>
         <button type="button" className="clip-icon-btn" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={captions ? "Felirat kikapcsolása" : "Felirat bekapcsolása"} data-testid="clip-cc">{captions ? <Captions size={22} /> : <CaptionsOff size={22} />}</button>
         {mode === "silent" && <p className="clip-note" role="status">A hang most nem érhető el — a kisfilm felirattal megy tovább.</p>}

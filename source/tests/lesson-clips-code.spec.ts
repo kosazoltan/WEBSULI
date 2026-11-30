@@ -72,6 +72,20 @@ test("vegyes lista: a kódos kisfilm után a videós következik", async ({ page
   await expect(player(page)).toHaveAttribute("data-clip-band", "laboratory");
 });
 
+test("vegyes lista (review #724): a videós szakasz végén a Következő gomb a kódos kisfilmre lép; a végén az összefoglaló marad", async ({ page }) => {
+  await serve(page, [v2, play]);
+  await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
+  await page.getByTestId("clip-play-all").click();
+  await expect(player(page)).toHaveAttribute("data-clip-band", "laboratory");
+  for (let i = 1; i < v2.scenes.length; i++) await page.getByTestId("clip-next").click();
+  await expect(page.getByTestId("clip-next")).toBeEnabled();
+  await page.getByTestId("clip-next").click();
+  await expect(player(page)).toHaveAttribute("data-clip-kind", "code");
+  for (let i = 1; i < play.steps.length; i++) await page.getByTestId("clip-next").click();
+  await expect(player(page)).toHaveAttribute("data-role", "recap");
+  await expect(page.getByTestId("clip-next")).toBeDisabled();
+});
+
 test("telefonon (álló képernyő, gyenge minőség): a színpad és a felirat a képernyőn belül", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 });
   await serve(page, [studio]);

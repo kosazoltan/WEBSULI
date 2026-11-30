@@ -6,6 +6,7 @@ import { FIXTURE_DRAFT_PLAY, fixtureCodeClip } from "../shared/fixtures/code-cli
 import { clipLook } from "../client/src/lesson-runtime/clips/code/look";
 import { ROLE_LABEL, TRANSITION_FX } from "../client/src/lesson-runtime/clips/code/fx";
 import { clipRuns } from "../client/src/lesson-runtime/clips/clip-runs";
+import { barLayout } from "../client/src/lesson-runtime/clips/code/visuals";
 
 // KISFILM-KODBOL K2: a lejátszó tiszta részei (megjelenés, áttűnés-receptek, vegyes lista) böngésző nélkül.
 test("minden változatból teljes megjelenés lesz (betű, kártyastílus minden tónusra)", () => {
@@ -29,4 +30,15 @@ test("a kiszolgált kisfilm v2 vagy v3; a vegyes lista szakaszokra bomlik", () =
   const v2 = { v: 2 as const, band: "laboratory" as const, title: "Videós", shots: [], scenes: [] };
   const runs = clipRuns([{ sectionIndex: 0, heading: "a", clip: code }, { sectionIndex: 1, heading: "b", clip: code }, { sectionIndex: 2, heading: "c", clip: v2 }, { sectionIndex: 3, heading: "d", clip: code }]);
   assert.deepEqual(runs.map((r) => [r.kind, r.items.map((i) => i.sectionIndex)]), [["code", [0, 1]], ["v2", [2]], ["code", [3]]]);
+});
+
+test("oszlopdiagram (review #724): a negatív érték az alapvonal alatt, a pozitív fölötte, arányos hosszal", () => {
+  const l = barLayout([-5, 5, 10]);
+  const [neg, pos, big] = l.bars;
+  assert.ok(neg.y1 === l.zeroY && neg.y0 < l.zeroY, "a −5 lefelé");
+  assert.ok(pos.y0 === l.zeroY && pos.y1 > l.zeroY, "a +5 felfelé");
+  assert.ok(Math.abs((l.zeroY - neg.y0) - (pos.y1 - l.zeroY)) < 1e-9, "a −5 és a +5 egyforma hosszú, ellentétes irányú");
+  assert.ok(Math.abs((big.y1 - l.zeroY) - 2 * (pos.y1 - l.zeroY)) < 1e-9);
+  const allPos = barLayout([1, 2]);
+  assert.equal(allPos.zeroY, allPos.bottom, "csupa pozitívnál az alapvonal a sáv alján");
 });

@@ -89,6 +89,18 @@ function token(ctx: Ctx, hex: string): THREE.Mesh {
   return m;
 }
 
+/**
+ * Oszlopdiagram elrendezése (tiszta, tesztelt): a 3,1 egység magas sávban az alapvonal (0) a negatív és a pozitív rész arányában
+ * áll; minden oszlop a 0-tól az értékéig tart (negatív lefelé). `bottom`: a sáv alja (a címkék alatta).
+ */
+export function barLayout(values: readonly number[], top = 1.35, height = 3.1): { zeroY: number; bottom: number; bars: Array<{ y0: number; y1: number }> } {
+  const pos = Math.max(0, ...values), neg = Math.max(0, ...values.map((v) => -v));
+  const span = Math.max(1e-9, pos + neg), unit = height / span;
+  const bottom = top - height, zeroY = bottom + neg * unit;
+  const minH = 0.08;
+  return { zeroY, bottom, bars: values.map((v) => (v >= 0 ? { y0: zeroY, y1: zeroY + Math.max(minH, v * unit) } : { y0: zeroY - Math.max(minH, -v * unit), y1: zeroY })) };
+}
+
 export function buildVisual(visual: CodeVisual, look: ClipLook, disposables: Array<{ dispose(): void }>): BuiltVisual {
   const ctx: Ctx = { look, disposables };
   const group = new THREE.Group(), base = new THREE.Group();
@@ -169,17 +181,18 @@ export function buildVisual(visual: CodeVisual, look: ClipLook, disposables: Arr
       break;
     }
     case "bars": {
-      const max = Math.max(...visual.items.map((b) => Math.abs(b.value)), 1e-9);
       const n = visual.items.length, gap = Math.min(1.6, 8.4 / n);
-      const floor = new THREE.Mesh(track(ctx, new THREE.BoxGeometry(gap * n + 0.4, 0.05, 1)), solid(ctx, pal.ink, 0.1)); floor.position.set(0, -1.75, 0); base.add(floor);
+      const layout = barLayout(visual.items.map((b) => b.value));
+      const floor = new THREE.Mesh(track(ctx, new THREE.BoxGeometry(gap * n + 0.4, 0.05, 1)), solid(ctx, pal.ink, 0.1)); floor.position.set(0, layout.zeroY, 0); base.add(floor);
       visual.items.forEach((b, i) => {
         const g = new THREE.Group();
-        const hgt = Math.max(0.08, (Math.abs(b.value) / max) * 3.1);
+        const { y0, y1 } = layout.bars[i];
         const colors = [pal.accent, pal.accent2, pal.good, pal.glow];
-        const bar = new THREE.Mesh(track(ctx, new THREE.BoxGeometry(gap * 0.6, hgt, 0.6)), solid(ctx, colors[i % colors.length], look.family === "cinema" ? 0.45 : 0.08));
-        bar.position.y = -1.75 + hgt / 2; bar.castShadow = true;
-        const val = label(ctx, `${b.value}${visual.unit ? ` ${visual.unit}` : ""}`, 0.4, pal.ink, { display: true }); val.position.y = -1.75 + hgt + 0.35;
-        const lab = label(ctx, b.label, 0.34, pal.ink); lab.position.y = -2.15;
+        const bar = new THREE.Mesh(track(ctx, new THREE.BoxGeometry(gap * 0.6, y1 - y0, 0.6)), solid(ctx, b.value < 0 ? pal.bad : colors[i % colors.length], look.family === "cinema" ? 0.45 : 0.08));
+        bar.position.y = (y0 + y1) / 2; bar.castShadow = true;
+        // Review #724: a negatív érték az alapvonal ALATT áll, az értékcímke az oszlop végén (fölötte / alatta).
+        const val = label(ctx, `${b.value}${visual.unit ? ` ${visual.unit}` : ""}`, 0.4, pal.ink, { display: true }); val.position.y = b.value < 0 ? y0 - 0.32 : y1 + 0.35;
+        const lab = label(ctx, b.label, 0.34, pal.ink); lab.position.y = layout.bottom - 0.4;
         g.add(bar, val, lab);
         g.position.x = (i - (n - 1) / 2) * gap;
         g.userData.grow = bar;

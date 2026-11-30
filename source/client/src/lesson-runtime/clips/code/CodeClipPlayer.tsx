@@ -45,8 +45,9 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     if (!lastStep) goTo(chapter, step + 1);
     else if (!lastChapter) goTo(chapter + 1, 0);
     else if (onDone) onDone();
-    else { setPlaying(false); setFinished(true); }
-  }, [chapter, step, lastStep, lastChapter, goTo, onDone]);
+    // Review #724: a befejezéskor az utolsó képkocka ideje marad (az összefoglaló nem tűnik el, a kamera nem ugrik vissza).
+    else { clock.current.pausedAt = Math.max(stepMs, performance.now() - clock.current.start); setPlaying(false); setFinished(true); }
+  }, [chapter, step, lastStep, lastChapter, goTo, onDone, stepMs]);
   const prev = () => { if (step > 0) goTo(chapter, step - 1); else if (chapter > 0) goTo(chapter - 1, 0); else goTo(0, 0); };
 
   // A színpad fejezetenként épül (a változat, a világ és a táblák a fejezeté); a betűk előbb töltődnek (a vászon-szöveghez).
@@ -90,8 +91,10 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     const frame = () => {
       const s = stage.current;
       if (s) {
-        const useAudio = mode === "mp3" && !!current.audio && audio.currentTime > 0 && !audio.paused;
-        const t = useAudio ? audio.currentTime * 1000 : playing ? performance.now() - clock.current.start : clock.current.pausedAt;
+        // Review #724: ha a lépés hangfájlból szól (mp3 mód), az óra MINDIG a hangé — késve induló betöltésnél az ábra a 0. ms-on vár,
+        // nem fut előre a falióra szerint (különben a hang indulásakor visszaugrana). Felolvasás / néma módban a falióra.
+        const fromAudio = mode === "mp3" && !finished;
+        const t = fromAudio ? audio.currentTime * 1000 : playing ? performance.now() - clock.current.start : clock.current.pausedAt;
         s.render(step, Math.min(t, stepMs + 2000), stepMs);
         if (s.info().downgraded && quality !== "low*") setQuality("low*");
       }
@@ -99,7 +102,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [render, step, run, playing, mode, stepMs, audio, current.audio, quality]);
+  }, [render, step, run, playing, mode, stepMs, audio, quality, finished]);
 
   useEffect(() => {
     dialog.current?.focus();
