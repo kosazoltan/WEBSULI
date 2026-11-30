@@ -166,3 +166,25 @@ test("P-030: a tárolt S10 leckére a javító célok után a legnagyobb fajta-a
   assert.ok(maxShare(after) <= MAX_KIND_SHARE, JSON.stringify(after));
   assert.deepEqual(kindRebalanceTargets(s10.lesson, null), [], "terv nélkül nincs cél");
 });
+
+test("P-030: az ábrakészítő kérése a tervvel BE változatosságnál bővül; terv nélkül / KI állapotban bájtra a régi; KI-ben nincs terv", async () => {
+  const { animatorKindPlan, buildAnimatorPrompt } = await import("../server/studio/step-io");
+  const { runWithLessonVariety } = await import("../server/studio/lesson-variety-flag");
+  const { standardFusionFixture } = await import("../shared/fixtures/lesson-fusion");
+  const fixture = standardFusionFixture();
+  const map = { title: "T", subject: s10.subject, classroom: 6, concepts: [{ localId: "area", examWeight: "core" as const, term: "terület" }] };
+  runWithLessonVariety(false, () => {
+    assert.equal(animatorKindPlan(s10.outline, s10.subject), null);
+    const plan = planVisualKinds(s10.outline, s10.subject, fullContract);
+    assert.equal(buildAnimatorPrompt(fixture, map, plan), buildAnimatorPrompt(fixture, map));
+  });
+  runWithLessonVariety(true, () => {
+    const plan = animatorKindPlan(s10.outline, s10.subject);
+    assert.ok(plan);
+    assert.equal(plan.entries.filter((e) => e.kind === "wordBuilder").length, 4);
+    const withPlan = buildAnimatorPrompt(fixture, map, plan);
+    assert.ok(withPlan.includes(kindPlanLine(plan)));
+    assert.equal(withPlan.replace(`${kindPlanLine(plan)}\n`, ""), buildAnimatorPrompt(fixture, map), "csak a tervsor az eltérés");
+    assert.equal(animatorKindPlan(s10.outline.slice(0, 4), s10.subject), null);
+  });
+});

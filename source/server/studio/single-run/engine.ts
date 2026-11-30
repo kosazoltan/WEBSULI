@@ -13,14 +13,15 @@ import { lessonSchema, modelLessonSchema, type Lesson } from "../../../shared/le
 import { newTryProblems } from "../../../shared/try-scoring";
 import { seedFrom } from "../../../shared/seeded";
 import { applySectionShapes, numericSubject, tryShare, tryShareLow, withTryShareNote } from "../../../shared/lesson-section-shapes";
-import { visualKindCounts, withKindShareNotes } from "../../../shared/visual-kind-plan";
+import { kindPlanLine, visualKindCounts, withKindShareNotes } from "../../../shared/visual-kind-plan";
+import { rebalanceVisualKinds } from "../visual-kind-rebalance";
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
 import { checkLessonArc } from "../../../shared/lesson-arc";
 import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
-import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
+import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
@@ -902,6 +903,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const assignedPlanLines = programAssigned
     ? `\nA FEJEZETEK TANÍTÁSI TÖRZSÉNEK VÉGLEGES BLOKKSORA (a program osztotta ki; ez FELÜLÍRJA a 2. állomás vázlatának plannedBlocks mezőit — a fejezet tanító blokkjai pontosan ebben a sorrendben követik egymást; ha a nyitás szerződése az első fejezet elejére nyitóblokkokat ír elő, azok a sor ELŐTT állnak, a sor utánuk kezdődik):\n${outline.sections.map((section, i) => `- [${i}] ${section.heading}: ${JSON.stringify(section.plannedBlocks)}${section.tryKind ? ` — tryKind: "${section.tryKind}"` : ""}`).join("\n")}`
     : "";
+  // P-030-FAJTA-EGYHANGU: determinisztikus ábrafajta-terv a végleges vázlatból (BE változatosság, ≥ 5 fejezet) — a szerző és az
+  // ábrakészítő is megkapja; terv nélkül a kérések bájtra a régiek.
+  const kindPlan = varietyOn ? animatorKindPlan(outline.sections, promptMap.subject) : null;
+  const kindPlanText = kindPlan ? `\n${kindPlanLine(kindPlan)}` : "";
   if (!resumed?.lesson) await save("author", output);
 
   // 3. Tananyag (tanítás).
@@ -909,7 +914,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   phase("author", "A tananyag készül…");
   const authorKnowledge = resumed?.lesson ? "" : await knowledgeBlock("author");
   const authorRequest = (notes: Parameters<typeof buildAuthorPrompt>[2]) =>
-    withRoleRunbook([text(`3. ÁLLOMÁS — TANANYAG.\n${withKnowledge(buildAuthorPrompt(outline.sections, promptMap, notes, undefined, owner, { seed: seedFrom(mapId) }), authorKnowledge)}${assignedPlanLines}\nVálaszolj kizárólag a teljes lecke JSON-jával (gyakorlóbank nélkül).`)], "author");
+    withRoleRunbook([text(`3. ÁLLOMÁS — TANANYAG.\n${withKnowledge(buildAuthorPrompt(outline.sections, promptMap, notes, undefined, owner, { seed: seedFrom(mapId) }), authorKnowledge)}${assignedPlanLines}${kindPlanText}\nVálaszolj kizárólag a teljes lecke JSON-jával (gyakorlóbank nélkül).`)], "author");
   const validateLesson = (json: unknown): { ok: true; value: Lesson } | { ok: false; problems: string[] } => {
     // Funkciókapcsoló (vak ellenőr B1): KI állapotban a modell kimenetét a bővítés ELŐTTI séma méri (`modelLessonSchema(false)`) — az új
     // ábrafajta ugyanazzal a sémahibával, ugyanabban a sorrendben megy javító fordulóra, a kéretlen `sourceVisualId` mező pedig
@@ -1010,7 +1015,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
   };
   if (!pastAnimator) try {
-    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
+    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap, kindPlan)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
     const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
     const first = fitVisualPatch(lesson, parseModelJson(reply.text).json);
     if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
@@ -1070,6 +1075,29 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     runVisuals.failure = `Az ábra-forduló elmaradt: ${reason}`;
   }
   if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts, { sourceBoundIds }).lesson, concepts).lesson;
+  // P-030-FAJTA-EGYHANGU: egy fajta > 40% (≥ 5 saját ábra) → EGY célzott javító forduló csak a túlreprezentált ábrákra (nem a lecke
+  // újragenerálása); sikertelenségnél az eredeti ábrák maradnak, a `visual_kind_share` jelzés a végleges leckén megmarad.
+  if (!pastAnimator && kindPlan) {
+    try {
+      const rebalanced = await rebalanceVisualKinds({
+        // A végleges mérés (`visualKindCounts`) is a teljes leltárt veszi forráshoz kötöttnek — ugyanaz a halmaz.
+        lesson, plan: kindPlan, sourceIds: new Set(visuals.map((v) => v.id)),
+        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true }),
+        parse: (replyText) => parseModelJson(replyText).json,
+        fit: (base, json) => fitVisualPatch(base, json).lesson,
+      });
+      if (rebalanced.targets) {
+        telemetry.gates.kindRebalance = { targets: rebalanced.targets, replaced: rebalanced.replaced, ...(rebalanced.failure ? { failure: rebalanced.failure } : {}) };
+        if (rebalanced.replaced) lesson = stripUngroundedAnimateLabels(rebalanced.lesson, concepts, { sourceBoundIds }).lesson;
+        log(`[EGYFUTÁS] Ábrafajta-arány: ${rebalanced.targets} ábra cseréje kérve, ${rebalanced.replaced} lecserélve${rebalanced.failure ? ` (${rebalanced.failure})` : ""}.`);
+      }
+    } catch (error) {
+      if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+      const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
+      telemetry.gates.kindRebalance = { targets: 0, replaced: 0, failure: reason };
+      log(`[EGYFUTÁS] Az ábrafajta-javító forduló elmaradt: ${reason}`);
+    }
+  }
   if (!pastAnimator && visualsReport) telemetry.recordVisuals(runVisuals);
   // D1H-2 (docs/specs/2026-11-25-d1h-kivagott-kep.md): a fénykép / rajzzal vissza nem adott ábra kivágott képként, forrásmegjelöléssel —
   // csak forrásvizuál BE + `STUDIO_SOURCE_IMAGES=on` mellett; hibája nem állítja meg a gyártást.
