@@ -25,6 +25,7 @@ const TRIGGER = /bővít|egyszerűsít|alakj|egyenlő|egyenértékű/iu;
  * Címkézett negatív példa (review #716): a forrás-helyesbítés KÉRI, hogy a hibás alakot „Gyakori hiba:” jelöléssel mutassa be a
  * lecke — az ilyen tagmondat és közvetlen szomszédja nem állítás.
  */
+const SEQUENCE = /(?<!\p{L})(?:majd|aztán|azután|ezután|utána|ismét|újra)(?!\p{L})/iu;
 const NEGATIVE_EXAMPLE = /gyakori hiba|(?<!\p{L})(?:hibás|hibásan|téves|tévesen|helytelen|helytelenül|rossz|nem helyes|nem igaz|tévedés)(?!\p{L})/iu;
 const OP_CELL = /^([×x·*]|[:÷])\s*(\d{1,4})$/u;
 
@@ -63,8 +64,12 @@ function clauseClaims(clause: string): string[] {
     return { k: kOf(m, 1), kText: m[0].match(K_RE)![0], c: Number(m[3]), d: Number(m[4]), start: m.index!, fracStart: m.index! + m[0].length - fracText.length };
   }).filter((it) => it.k > 0 && it.d > 0);
   if (!items.length) return [];
-  // Review #716: a lépéssorban („3/4-et bővítjük 3-mal: 9/12, majd egyszerűsítjük 3-mal: 3/4”) az előző lépés eredménye is alaptört.
-  const fracs = fractionsIn(clause).filter((f) => f.b > 0);
+  // Review #716: a lépéssorban („3/4-et bővítjük 3-mal: 9/12, majd egyszerűsítjük 3-mal: 3/4”) az előző lépés eredménye is alaptört —
+  // de CSAK lépéssorban (majd / aztán / ezután …): a párhuzamos felsorolásban („1/2 alakjai: 2-vel 2/4, 3-mal 6/12”) a korábbi
+  // tétel eredménye nem alap, különben a hibás szorzó átjutna.
+  const itemFracStarts = new Set(items.map((x) => x.fracStart));
+  const sequential = SEQUENCE.test(clause);
+  const fracs = fractionsIn(clause).filter((f) => f.b > 0 && (sequential || !itemFracStarts.has(f.start)));
   const out: string[] = [];
   for (const it of items) {
     const bases = fracs.filter((f) => f.end <= it.start);
@@ -73,7 +78,6 @@ function clauseClaims(clause: string): string[] {
     // Több alaptörtes mondat („a 2/3-ot 4-gyel, majd a 3/4-et 3-mal: 8/12 és 9/12”): az értékegyezés elég — nem riasztunk hamisan.
     if (bases.length > 1 && bases.some((base) => base.a * it.d === base.b * it.c)) continue;
     // Az üzenet alaptörtje a legközelebbi NEM-eredmény tört (a lista alapja: „A 3/4 alakjai: 2-vel: 6/8; 3-mal: 9/16”).
-    const itemFracStarts = new Set(items.map((x) => x.fracStart));
     const base = bases.filter((f) => !itemFracStarts.has(f.start)).at(-1) ?? bases[bases.length - 1];
     const label = mode === "reduce" ? "egyszerűsítve" : mode === "expand" ? "bővítve" : base.a % it.k === 0 && base.b % it.k === 0 && it.c < base.a ? "egyszerűsítve" : "bővítve";
     out.push(`${base.text} ${label} ${it.kText.replace(/\s+/g, "")}: ${it.c}/${it.d} (helyesen: ${expectedOf(mode, base, it.k, it.c)})`);

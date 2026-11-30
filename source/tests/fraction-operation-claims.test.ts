@@ -120,6 +120,8 @@ test("review #716: címkézett negatív példa nem riaszt, a lépéssor előző 
   assert.deepEqual(fractionOperationClaims("Gyakori hiba: 3/4 bővítve 3-mal: 9/16. Ez hibás, a helyes alak 9/12."), []);
   assert.deepEqual(fractionOperationClaims("Figyeld meg! 3/4 bővítve 3-mal: 9/16. Ez téves, mert a nevezőt is 3-mal kell szorozni."), []);
   assert.deepEqual(fractionOperationClaims("A 3/4-et bővítjük 3-mal: 9/12, majd egyszerűsítjük 3-mal: 3/4."), []);
+  // párhuzamos felsorolásban a korábbi tétel eredménye nem alap: 2/4 · 3 = 6/12, de 1/2 · 3 = 3/6
+  assert.deepEqual(fractionOperationClaims("Az 1/2 alakjai: 2-vel 2/4, 3-mal 6/12."), ["1/2 bővítve 3-mal: 6/12 (helyesen: 3/6)"]);
   // a negatív példa jelölése csak a szomszédos tagmondatra hat
   assert.equal(fractionOperationClaims("Gyakori hiba a nevező elfelejtése. Jó példa. Másik példa. 3/4 bővítve 3-mal: 9/16.").length, 1);
 });
