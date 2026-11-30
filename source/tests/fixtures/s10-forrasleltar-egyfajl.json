@@ -1,0 +1,856 @@
+{
+ "_forras": "S10 helyi mérés 2026-11-30 (D:/tmp/s10/single-run-measure-*.json): a modell nyers vizuális leltára egyfájlos PDF-nél",
+ "tortek": {
+  "fileName": "tortek.pdf",
+  "conceptIds": [
+   "tort",
+   "nevezo",
+   "szamlalo",
+   "haromnegyed",
+   "alakzatok",
+   "bovites",
+   "egyszerusites",
+   "egyenlo_tortek",
+   "fel_alakjai",
+   "ketharmad_alakjai",
+   "haromnegyed_alakjai",
+   "azonos_nevezo",
+   "azonos_szamlalo",
+   "kozos_nevezo",
+   "szamegyenes",
+   "vegyes_szam",
+   "arany",
+   "tiz_negyzete",
+   "szaz_negyede",
+   "pizza_feladat",
+   "egyszerusites_feladat",
+   "osszehasonlitas_feladat",
+   "huszonnegy_ketharmada"
+  ],
+  "visuals": [
+   {
+    "id": "v1",
+    "kind": "ruleBox",
+    "sourceFile": "",
+    "page": 1,
+    "role": "A bővítés és az egyszerűsítés értékmegőrző szabálya.",
+    "title": "Szabály",
+    "conceptIds": [
+     "bovites",
+     "egyszerusites"
+    ],
+    "data": {
+     "tone": "rule",
+     "heading": "Szabály",
+     "items": [
+      "a tört értéke nem változik, ha a számlálót és a nevezőt ugyanazzal a (0-tól különböző) számmal szorozzuk (bővítés) vagy osztjuk (egyszerűsítés)."
+     ]
+    }
+   },
+   {
+    "id": "v2",
+    "kind": "diagram",
+    "sourceFile": "",
+    "page": 1,
+    "role": "Ugyanaz a tört kétféle alakzaton, a kör és a csík eredeti rajzával és feliratával.",
+    "title": "1. ábra – ugyanaz a tört kétféle alakzaton",
+    "conceptIds": [
+     "tort",
+     "haromnegyed",
+     "alakzatok"
+    ],
+    "data": {
+     "description": "A kör két egymásra merőleges átmérővel négy részre osztott; három része kék, a bal felső fehér. A csík három narancssárga és egy keskenyebb fehér részre osztott. Mindkettő felirata 3/4 színezve.",
+     "parts": [
+      {
+       "label": "kör: 3/4 színezve",
+       "meaning": "A kör négy egyenlő részéből három kék."
+      },
+      {
+       "label": "csík: 3/4 színezve",
+       "meaning": "A csík narancssárga részei és a jobb oldali keskenyebb fehér rész."
+      }
+     ]
+    },
+    "crop": {
+     "x": 0.641,
+     "y": 0.139,
+     "w": 0.343,
+     "h": 0.188
+    }
+   },
+   {
+    "id": "v3",
+    "kind": "table",
+    "sourceFile": "",
+    "page": 1,
+    "role": "Törtek és a forrásban megadott, 2-vel, 3-mal, 4-gyel bővített alakjaik.",
+    "title": "2. Egyenlő törtek – táblázat",
+    "conceptIds": [
+     "egyenlo_tortek",
+     "bovites",
+     "fel_alakjai",
+     "ketharmad_alakjai",
+     "haromnegyed_alakjai"
+    ],
+    "data": {
+     "headers": [
+      "tört",
+      "bővítve 2-vel",
+      "bővítve 3-mal",
+      "bővítve 4-gyel"
+     ],
+     "rows": [
+      [
+       "1/2",
+       "2/4",
+       "3/6",
+       "4/8"
+      ],
+      [
+       "2/3",
+       "4/6",
+       "6/9",
+       "8/12"
+      ],
+      [
+       "3/4",
+       "6/8",
+       "9/16",
+       "12/16"
+      ]
+     ],
+     "headerTones": [
+      "neutral",
+      "neutral",
+      "neutral",
+      "neutral"
+     ]
+    }
+   },
+   {
+    "id": "v4",
+    "kind": "diagram",
+    "sourceFile": "",
+    "page": 1,
+    "role": "A negyedekre osztott számegyenes és a 3/4 helyén jelölt A pont.",
+    "title": "3. ábra – számegyenes negyedekre osztva; az A pont a 3/4",
+    "conceptIds": [
+     "szamegyenes",
+     "haromnegyed"
+    ],
+    "data": {
+     "description": "Vízszintes számegyenes 0, 1/4, 1/2, 3/4 és 1 jelöléssel. A 3/4 helyén piros pont, fölötte piros A felirat látható.",
+     "parts": [
+      {
+       "label": "0",
+       "meaning": "A jelölt szakasz bal oldali értéke."
+      },
+      {
+       "label": "1/4",
+       "meaning": "Az első negyed jelölése."
+      },
+      {
+       "label": "1/2",
+       "meaning": "A fél jelölése."
+      },
+      {
+       "label": "3/4",
+       "meaning": "A háromnegyed jelölése."
+      },
+      {
+       "label": "1",
+       "meaning": "Az egész jelölése."
+      },
+      {
+       "label": "A",
+       "meaning": "A 3/4 helyén megjelölt pont."
+      }
+     ]
+    },
+    "crop": {
+     "x": 0.568,
+     "y": 0.612,
+     "w": 0.415,
+     "h": 0.123
+    }
+   },
+   {
+    "id": "v5",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 1,
+    "role": "A megmaradt pizzarész felírása törttel.",
+    "conceptIds": [
+     "pizza_feladat",
+     "tort",
+     "nevezo",
+     "szamlalo"
+    ],
+    "data": {
+     "instruction": "Írd fel törttel:",
+     "items": [
+      "egy pizzát 8 egyenlő szeletre vágtunk, és 5 szeletet megettünk. Mekkora rész maradt?"
+     ]
+    }
+   },
+   {
+    "id": "v6",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 1,
+    "role": "Két tört egyszerűsítése.",
+    "conceptIds": [
+     "egyszerusites_feladat",
+     "egyszerusites"
+    ],
+    "data": {
+     "instruction": "Egyszerűsítsd:",
+     "items": [
+      "6/9 = ?",
+      "12/16 = ?"
+     ]
+    }
+   },
+   {
+    "id": "v7",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 1,
+    "role": "Különböző nevezőjű törtek összehasonlítása közös nevezőre hozással.",
+    "conceptIds": [
+     "osszehasonlitas_feladat",
+     "kozos_nevezo"
+    ],
+    "data": {
+     "instruction": "Melyik nagyobb: 3/5 vagy 4/7? Hozd közös nevezőre!",
+     "items": [
+      "3/5 vagy 4/7"
+     ]
+    }
+   },
+   {
+    "id": "v8",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 1,
+    "role": "24 kétharmadának kiszámítása a megadott útmutatással.",
+    "conceptIds": [
+     "huszonnegy_ketharmada"
+    ],
+    "data": {
+     "instruction": "Mennyi a 24 kétharmada?",
+     "items": [
+      "Útmutatás: 24 : 3 = 8, és 8 · 2 = 16."
+     ]
+    }
+   },
+   {
+    "id": "v9",
+    "kind": "process",
+    "sourceFile": "",
+    "page": 1,
+    "role": "24 kétharmadának kiszámítása két egymást követő művelettel.",
+    "conceptIds": [
+     "huszonnegy_ketharmada"
+    ],
+    "data": {
+     "steps": [
+      "24 : 3 = 8",
+      "8 · 2 = 16"
+     ]
+    }
+   }
+  ]
+ },
+ "szavak": {
+  "fileName": "szavak-szerkezete.pdf",
+  "conceptIds": [
+   "szoto",
+   "tovaltozas",
+   "kepzo",
+   "jel",
+   "rag",
+   "sorrend",
+   "kotohangzo",
+   "k_sag",
+   "k_s",
+   "k_as",
+   "k_gat",
+   "k_ka",
+   "k_many",
+   "k_it",
+   "k_hat",
+   "k_o",
+   "k_va",
+   "k_et",
+   "k_esz",
+   "tobbes",
+   "birt_szem",
+   "birt_tobb",
+   "birtokjel",
+   "kozepfok",
+   "mult",
+   "felteteles",
+   "felszolito",
+   "targyrag",
+   "hatarozorag",
+   "ige_szem",
+   "val_hasonulas",
+   "elemzes",
+   "tablazat",
+   "p_kutyaim",
+   "p_irogatas",
+   "p_olvasmany",
+   "p_meret",
+   "p_szepit",
+   "p_olvasgat",
+   "p_asztal",
+   "p_nagyobb",
+   "p_szepsegei",
+   "p_kutyake",
+   "p_szepsegeke",
+   "p_olvasna"
+  ],
+  "visuals": [
+   {
+    "id": "v1",
+    "kind": "ruleBox",
+    "sourceFile": "",
+    "page": 1,
+    "role": "A szótő és a toldalékfajták meghatározása, sorrendjük és a kötőhangzó kezelése.",
+    "title": "A toldalékok sorrendje",
+    "conceptIds": [
+     "szoto",
+     "tovaltozas",
+     "kepzo",
+     "jel",
+     "rag",
+     "sorrend",
+     "kotohangzo"
+    ],
+    "data": {
+     "tone": "rule",
+     "heading": "A toldalékok sorrendje",
+     "items": [
+      "SZÓTŐ + KÉPZŐ(K) + JEL(EK) + RAG",
+      "Szótő: a szó jelentését hordozó rész (ház, kert, olvas, szép). Toldalékoláskor megváltozhat: madár → madarak, ló → lovak, szép → szebb.",
+      "Képző: új szót hoz létre, megváltoztathatja a jelentést vagy a szófajt. A képzett szó önállóan is értelmes (olvasás, írogat, szépség). Több képző is állhat egymás után.",
+      "Jel: a szó jelentését árnyalja, a szófajt nem változtatja meg (többes szám, birtokos személyjel, középfok, múlt idő, feltételes mód). Több jel is állhat egymás után.",
+      "Rag: a szót a mondatba kapcsolja, és mindig a szó legvégén áll. Egy szóban legfeljebb egy rag van. Van, hogy nincs rag (például házak).",
+      "A kötőhangzót (-a-, -e-, -o-, -ö-: ház-a-k, kert-e-k) nem számoljuk külön elemnek, hanem a mellette álló toldalékhoz tartozik."
+     ]
+    }
+   },
+   {
+    "id": "v2",
+    "kind": "table",
+    "sourceFile": "",
+    "page": 1,
+    "role": "Gyakori képzők és a többes szám jelének felismerése példákon.",
+    "title": "A leggyakoribb toldalékok",
+    "conceptIds": [
+     "k_sag",
+     "k_s",
+     "k_as",
+     "k_gat",
+     "k_ka",
+     "k_many",
+     "k_it",
+     "k_hat",
+     "k_o",
+     "k_va",
+     "k_et",
+     "k_esz",
+     "tobbes"
+    ],
+    "data": {
+     "headers": [
+      "Fajta",
+      "Toldalék",
+      "Példa"
+     ],
+     "rows": [
+      [
+       "Képző",
+       "-ság/-ség",
+       "szép-ség, barát-ság"
+      ],
+      [
+       "Képző",
+       "-s (-os/-es/-ös/-as)",
+       "szikla-s, olvasmány-os"
+      ],
+      [
+       "Képző",
+       "-ás/-és",
+       "olvas-ás, ír-ogat-ás"
+      ],
+      [
+       "Képző",
+       "-gat/-get, -ogat/-eget",
+       "olvas-gat, ír-ogat"
+      ],
+      [
+       "Képző",
+       "-ka/-ke (kicsinyítő)",
+       "asztal-ka"
+      ],
+      [
+       "Képző",
+       "-mány/-mény",
+       "olvas-mány"
+      ],
+      [
+       "Képző",
+       "-ít",
+       "szép-ít, nagy-ít"
+      ],
+      [
+       "Képző",
+       "-hat/-het (ható ige)",
+       "szépít-het-ed, megtalál-hat-ó"
+      ],
+      [
+       "Képző",
+       "-ó/-ő (folyamatos melléknévi igenév)",
+       "olvas-ó, ír-ó"
+      ],
+      [
+       "Képző",
+       "-va/-ve (határozói igenév)",
+       "didereg-ve, fáz-va"
+      ],
+      [
+       "Képző",
+       "-et/-at (főnévképző)",
+       "mér-et"
+      ],
+      [
+       "Képző",
+       "-ész",
+       "kert-ész"
+      ],
+      [
+       "Jel",
+       "-k (többes szám jele)",
+       "ház-a-k, kutyá-k"
+      ]
+     ]
+    }
+   },
+   {
+    "id": "v3",
+    "kind": "table",
+    "sourceFile": "",
+    "page": 2,
+    "role": "Gyakori jelek, tárgyrag, határozóragok és igei személyragok felismerése.",
+    "conceptIds": [
+     "birt_szem",
+     "birt_tobb",
+     "birtokjel",
+     "kozepfok",
+     "mult",
+     "felteteles",
+     "felszolito",
+     "targyrag",
+     "hatarozorag",
+     "ige_szem"
+    ],
+    "data": {
+     "headers": [
+      "Fajta",
+      "Toldalék",
+      "Példa"
+     ],
+     "rows": [
+      [
+       "Jel",
+       "-m, -d, -a/-e, -unk/-ünk, -tok, -uk (birtokos személyjel)",
+       "kutyá-m, ház-a"
+      ],
+      [
+       "Jel",
+       "-i (birtoktöbbesítő jel)",
+       "kutyá-i-m (több kutyám)"
+      ],
+      [
+       "Jel",
+       "-é (birtokjel)",
+       "kutyák-é (a kutyáké)"
+      ],
+      [
+       "Jel",
+       "-bb (középfok jele)",
+       "nagy-obb, észak-abb"
+      ],
+      [
+       "Jel",
+       "-t/-tt (múlt idő jele)",
+       "olvas-ott, ír-t"
+      ],
+      [
+       "Jel",
+       "-na/-ne, -ná/-né (feltételes mód jele)",
+       "olvas-ná-nak"
+      ],
+      [
+       "Jel",
+       "-j (felszólító mód jele)",
+       "olvas-s (olvas + j), ír-j"
+      ],
+      [
+       "Rag",
+       "-t (tárgyrag)",
+       "könyv-et, méretek-et"
+      ],
+      [
+       "Rag",
+       "határozóragok: -ban/-ben, -ba/-be, -ról/-ről, -val/-vel, -ért, -ig,",
+       "asztalkák-ban, kutyáim-ról, nyakörv-höz"
+      ],
+      [
+       "",
+       "-hoz/-hez/-höz, -nak/-nek, -on/-en/-ön, -an/-en",
+       ""
+      ],
+      [
+       "Rag",
+       "igei személyragok: -ok, -sz, -unk, -tok, -nak, -ed, -l",
+       "olvasná-nak, szépíthet-ed"
+      ]
+     ]
+    }
+   },
+   {
+    "id": "v4",
+    "kind": "process",
+    "sourceFile": "",
+    "page": 2,
+    "role": "A szótő keresésétől a toldalékok leválasztásán és ellenőrzésén át a táblázat kitöltéséig vezető lépéssor.",
+    "title": "Az elemzés lépései",
+    "conceptIds": [
+     "elemzes",
+     "tablazat"
+    ],
+    "data": {
+     "steps": [
+      "Keresd meg a szótövet: mi az a legrövidebb rész, amely még a szó alapjelentését hordozza?",
+      "Haladj hátulról előre: előbb válaszd le a ragot (van-e egyáltalán?), aztán a jeleket, végül a képzőket.",
+      "Ellenőrizz: a képző után ott maradó szó önálló szó-e (írogat, írogatás)? A jel nem változtatja-e meg a szófajt?",
+      "Írd fel a szerkezetet, és csak utána tedd az X-et a táblázatba. Soronként legfeljebb egy X kerülhet egy oszlopba, és minden szónak egy szerkezete van."
+     ]
+    }
+   },
+   {
+    "id": "v5",
+    "kind": "table",
+    "sourceFile": "",
+    "page": 2,
+    "role": "Tizenkét szó elemekre bontása és szerkezetük megadása.",
+    "title": "Kidolgozott példák az eredeti feladatlapokból",
+    "conceptIds": [
+     "p_kutyaim",
+     "p_irogatas",
+     "p_olvasmany",
+     "p_meret",
+     "p_szepit",
+     "p_olvasgat",
+     "p_asztal",
+     "p_nagyobb",
+     "p_szepsegei",
+     "p_kutyake",
+     "p_szepsegeke",
+     "p_olvasna"
+    ],
+    "data": {
+     "headers": [
+      "Feladatlap",
+      "Szó",
+      "Bontás",
+      "Szerkezet"
+     ],
+     "rows": [
+      [
+       "2025/1",
+       "kutyáimról",
+       "kutyá + i + m + ról",
+       "szótő + jel + jel + rag"
+      ],
+      [
+       "2025/1",
+       "írogatással",
+       "ír + ogat + ás + sal",
+       "szótő + képző + képző + rag"
+      ],
+      [
+       "2025/1",
+       "olvasmányosakat",
+       "olvas + mány + os + ak + at",
+       "szótő + képző + képző + jel + rag"
+      ],
+      [
+       "2025/2",
+       "méreteket",
+       "mér + et + ek + et",
+       "szótő + képző + jel + rag"
+      ],
+      [
+       "2025/2",
+       "szépítheted",
+       "szép + ít + het + ed",
+       "szótő + képző + képző + rag"
+      ],
+      [
+       "2025/2",
+       "olvasgatásokért",
+       "olvas + gat + ás + ok + ért",
+       "szótő + képző + képző + jel + rag"
+      ],
+      [
+       "2026/1",
+       "asztalkákban",
+       "asztal + ka + k + ban",
+       "szótő + képző + jel + rag"
+      ],
+      [
+       "2026/1",
+       "nagyobbakról",
+       "nagy + obb + ak + ról",
+       "szótő + jel + jel + rag"
+      ],
+      [
+       "2026/1",
+       "szépségeikről",
+       "szép + ség + (e)i + k + ről",
+       "szótő + képző + jel + jel + rag"
+      ],
+      [
+       "2026/2",
+       "kutyákét",
+       "kutyá + k + é + t",
+       "szótő + jel + jel + rag"
+      ],
+      [
+       "2026/2",
+       "szépségekéről",
+       "szép + ség + ek + é + ről",
+       "szótő + képző + jel + jel + rag"
+      ],
+      [
+       "2026/2",
+       "olvasnának",
+       "olvas + ná + nak",
+       "szótő + jel + rag"
+      ]
+     ]
+    }
+   },
+   {
+    "id": "v6",
+    "kind": "ruleBox",
+    "sourceFile": "",
+    "page": 3,
+    "role": "A -hat/-het, a hasonult -val/-vel, a -ka/-ke és -k, valamint a határozószói -bb megkülönböztetése.",
+    "title": "Csapdák",
+    "conceptIds": [
+     "k_hat",
+     "val_hasonulas",
+     "k_ka",
+     "tobbes",
+     "kozepfok"
+    ],
+    "data": {
+     "tone": "warning",
+     "heading": "Csapdák",
+     "items": [
+      "A -hat/-het képző, nem jel: szépítheted = tő + képző + képző + rag.",
+      "A -val/-vel rag a hasonulás miatt -sal, -zal, -nal stb. alakban is megjelenhet: írogatás-sal.",
+      "A -ka/-ke kicsinyítő képző (asztalka), a -k viszont a többes szám jele.",
+      "A -bb akkor is a középfok jele, ha határozószón áll: északabbra = észak + abb + ra."
+     ]
+    }
+   },
+   {
+    "id": "v7",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 3,
+    "role": "Szavak elemekre bontása és a szerkezet megadása; a tőváltozatok és a rag nélküli alak felismerése.",
+    "title": "1. feladat",
+    "conceptIds": [
+     "elemzes",
+     "tovaltozas",
+     "kotohangzo",
+     "kepzo",
+     "jel",
+     "rag"
+    ],
+    "data": {
+     "instruction": "Bontsd elemeire a szavakat, és írd le a szerkezetüket!",
+     "items": [
+      "a) madarakat",
+      "b) tanulásért",
+      "c) szebbeket",
+      "d) barátságosabban",
+      "e) házaitokban",
+      "f) olvasgattunk",
+      "g) füzeteimből",
+      "h) kertészeknek",
+      "i) írhatnál",
+      "j) virágosak"
+     ],
+     "answerKey": [
+      "a) madar + ak + at: tő + jel + rag",
+      "b) tanul + ás + ért: tő + képző + rag",
+      "c) szép + bb + ek + et: tő + jel + jel + rag (a tő hangalakja megváltozik: szép → szebb)",
+      "d) barát + ság + os + abb + an: tő + képző + képző + jel + rag",
+      "e) ház + (a)i + tok + ban: tő + jel + jel + rag",
+      "f) olvas + gat + t + unk: tő + képző + jel + rag",
+      "g) füzet + (e)i + m + ből: tő + jel + jel + rag",
+      "h) kert + ész + ek + nek: tő + képző + jel + rag",
+      "i) ír + hat + ná + l: tő + képző + jel + rag",
+      "j) virág + os + ak: tő + képző + jel (nincs rag)"
+     ]
+    }
+   },
+   {
+    "id": "v8",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 3,
+    "role": "Három szó besorolása a megfelelő szerkezethez; üresen maradó sorok felismerése.",
+    "title": "2. feladat",
+    "conceptIds": [
+     "tablazat",
+     "elemzes",
+     "birt_tobb",
+     "birt_szem",
+     "k_o",
+     "k_s",
+     "kozepfok"
+    ],
+    "data": {
+     "instruction": "Tegyél X-et a megfelelő helyre! Nem minden sorba kerül X.",
+     "items": [
+      "képeimmel",
+      "olvasóknak",
+      "virágosabbakat"
+     ],
+     "answerKey": [
+      "képeimmel: szótő + jel + jel + rag (kép + (e)i + m + mel)",
+      "olvasóknak: szótő + képző + jel + rag (olvas + ó + k + nak)",
+      "virágosabbakat: szótő + képző + jel + jel + rag (virág + os + abb + ak + at)",
+      "A „szótő + képző + képző + rag” és a „szótő + jel + rag” sor üres marad."
+     ]
+    }
+   },
+   {
+    "id": "v9",
+    "kind": "table",
+    "sourceFile": "",
+    "page": 3,
+    "role": "A második feladat kitöltendő szerkezet-táblázata.",
+    "conceptIds": [
+     "tablazat",
+     "sorrend"
+    ],
+    "data": {
+     "headers": [
+      "Szerkezet",
+      "képeimmel",
+      "olvasóknak",
+      "virágosabbakat"
+     ],
+     "rows": [
+      [
+       "szótő + jel + jel + rag",
+       "",
+       "",
+       ""
+      ],
+      [
+       "szótő + képző + jel + rag",
+       "",
+       "",
+       ""
+      ],
+      [
+       "szótő + képző + jel + jel + rag",
+       "",
+       "",
+       ""
+      ],
+      [
+       "szótő + képző + képző + rag",
+       "",
+       "",
+       ""
+      ],
+      [
+       "szótő + jel + rag",
+       "",
+       "",
+       ""
+      ]
+     ]
+    }
+   },
+   {
+    "id": "v10",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 3,
+    "role": "Eltérő szerkezetű szó kiválasztása két szócsoportból.",
+    "title": "3. feladat",
+    "conceptIds": [
+     "elemzes",
+     "kepzo",
+     "jel",
+     "rag",
+     "k_sag",
+     "mult"
+    ],
+    "data": {
+     "instruction": "Melyik a kakukktojás? Húzd alá azt a szót, amelynek más a szerkezete!",
+     "items": [
+      "a) házakban, kertekből, fákról, szépségben",
+      "b) írogat, olvasgat, nézeget, futottak"
+     ],
+     "answerKey": [
+      "a) szépségben (szép + ség + ben: tő + képző + rag; a többi tő + jel + rag)",
+      "b) futottak (fut + ott + ak: tő + jel + rag; a többi tő + képző)"
+     ]
+    }
+   },
+   {
+    "id": "v11",
+    "kind": "exercise",
+    "sourceFile": "",
+    "page": 3,
+    "role": "Szóalkotás megadott szótőből és szerkezetből.",
+    "title": "4. feladat",
+    "conceptIds": [
+     "szoto",
+     "sorrend",
+     "kepzo",
+     "jel",
+     "rag"
+    ],
+    "data": {
+     "instruction": "Alkoss szót a megadott szerkezettel!",
+     "items": [
+      "a) szótő + képző + rag (tő: tanul)",
+      "b) szótő + jel + jel + rag (tő: ház)",
+      "c) szótő + képző + képző + jel + rag (tő: ír)"
+     ],
+     "answerKey": [
+      "a) tanulásért, tanulónak",
+      "b) házaimban, házainkat",
+      "c) írogatásokat (ír + ogat + ás + ok + at)"
+     ]
+    }
+   }
+  ]
+ }
+}

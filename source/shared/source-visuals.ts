@@ -256,11 +256,14 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     const rawId = (entry as { id?: unknown } | null)?.id;
     id = typeof rawId === "string" ? cleanModelText(rawId).slice(0, 40) : undefined;
     if (nestingExceeds(entry, SOURCE_VISUAL_MAX_NESTING)) { drop("hibás alak: túl mély beágyazás"); continue; }
-    // Egyetlen forrásfájlnál a fájlnév egyértelmű (mint a fogalmaknál): a hiányzó `sourceFile` azt jelenti.
+    // Egyetlen forrásfájlnál a fájlnév egyértelmű (mint a fogalmaknál): a hiányzó `sourceFile` azt jelenti. Hiányzó a nem megadott,
+    // a `null` és az üres / csak szóköz szöveg is — a modell a csatolmány nevét nem kapja meg, és egy fájlnál `""`-t ír (P-028-
+    // SOURCEFILE-URES, S10: a leltár 100%-a kiesett). A nem üres, de más név egy fájlnál is hibajelzés marad (nem létező forrásfájl).
     // A `verified` mezőt a program tölti: a modell értéke eldobódik.
     const { verified: _model, ...cleaned } = entry && typeof entry === "object" && !Array.isArray(entry) ? cleanEntry(entry) : {} as Record<string, unknown>;
     const { fields, clipped } = clipTableTexts(cleaned);
-    const candidate = ctx.fileNames.length === 1 && fields.sourceFile === undefined ? { ...fields, sourceFile: ctx.fileNames[0] } : fields;
+    const noFile = fields.sourceFile === undefined || fields.sourceFile === null || (typeof fields.sourceFile === "string" && !fields.sourceFile.trim());
+    const candidate = ctx.fileNames.length === 1 && noFile ? { ...fields, sourceFile: ctx.fileNames[0] } : fields;
     const parsed = sourceVisualSchema.safeParse(candidate);
     if (!parsed.success) { drop(`hibás alak: ${parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ").slice(0, 200)}`); continue; }
     const v = parsed.data;
