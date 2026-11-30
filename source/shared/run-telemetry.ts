@@ -22,6 +22,8 @@ export type RunGates = {
   tryShare?: number;
   /** S6c-1 (14. szakasz): a lecke nem forráshoz kötött ábráinak fajtánkénti darabszáma (BE futásnál; a végleges leckén). */
   visualKinds?: Record<string, number>;
+  /** P-030-FAJTA-EGYHANGU: a célzott ábrafajta-javító forduló (kért cserék, ténylegesen lecserélt ábrák, sikertelenség oka). */
+  kindRebalance?: { targets: number; replaced: number; failure?: string };
   /** Az 1. állomás leltárából a program által kihagyott hibás tételek (javító forduló nélkül). */
   visualsDropped?: number;
   /** S2a (review B1): a szerző kimenetéből kivett, hibás paraméterű (kirajzolhatatlan) forrás-ábra blokkok száma. */

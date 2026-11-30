@@ -7,7 +7,7 @@ import type { MapConcept } from "./coverage";
 import { SUPPORTING_THRESHOLD } from "./coverage";
 import { PROMPT_TRY_KINDS, promptAnimKinds, ageBandForClassroom, conceptIdsOf, type Lesson, LESSON_TEXT_LIMITS } from "../../shared/lesson-schema";
 import { VARIETY_VISUAL_PARAMS_CONTRACT, VISUAL_PARAMS_CONTRACT, visualParamsContract } from "../../shared/lesson-visual-params";
-import { subjectKindHintLine } from "../../shared/visual-kind-plan";
+import { kindPlanLine, planVisualKinds, subjectKindHintLine, type KindPlanSection, type VisualKindPlan } from "../../shared/visual-kind-plan";
 import { LESSON_ARC_CONTRACT } from "../../shared/lesson-arc";
 import { lessonLengthBudget } from "../../shared/lesson-length";
 import { DEFAULT_REWARD_POLICY } from "../../shared/reward-policy";
@@ -792,6 +792,14 @@ export function buildLektorPrompt(lesson: Lesson, map: PromptMap, previousBlocke
 const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, VARIETY_VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONTRACT].join("\n");
 
 /**
+ * P-030-FAJTA-EGYHANGU: a lecke ábrafajta-terve a vázlatból — csak az ábrakészítőnek ELKÜLDÖTT paraméterleírásokban szereplő
+ * fajtákból (ugyanaz a szerződés, mint a tantárgyi ajánlásnál). KI változatosságnál nincs terv.
+ */
+export function animatorKindPlan(sections: ReadonlyArray<KindPlanSection>, subject: string): VisualKindPlan | null {
+  return effectiveLessonVariety() ? planVisualKinds(sections, subject, ANIMATOR_PARAM_DESCRIPTIONS) : null;
+}
+
+/**
  * Animátor: a kész leckébe `animate` blokkokat illeszt a vázlat javaslatai szerint.
  *
  * A szerződés szigorú, mert ez fizetett modellhívás, és ez a lecke utolsó gépi
@@ -799,7 +807,7 @@ const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, VARIETY_VISUAL_PARA
  * minden más bájtra azonos marad, új fogalom-azonosító nem születhet (D1). A
  * szabály gépi ellenőrzése: checkAnimatorResult.
  */
-export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
+export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap, kindPlan: VisualKindPlan | null = null): string {
   // Spec 2026-09-24 (magyarázó ábrák): a modell CSAK ábra-foltot ad (server/studio/visual-patch.ts), a program
   // illeszti be. A blokkok sorszámát látja, hogy tudja, mi után kerüljön az ábra, vagy melyik ábrát cserélje.
   const sourceVisuals = hasDrawableSourceVisuals(map);
@@ -829,6 +837,8 @@ export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
     // S6c-1 (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 14. szakasz): tantárgyi ábra-ajánlás — csak a futásra rögzített BE állapotnál,
     // és csak az ábrakészítőnek ELKÜLDÖTT paraméterleírásokban szereplő fajtákból; KI állapotban a kérés bájtra a régi.
     ...(effectiveLessonVariety() && subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS) ? [subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS)] : []),
+    // P-030-FAJTA-EGYHANGU: a program fejezetenkénti fajta-terve (≥ 5 fejezet, BE változatosság); terv nélkül a kérés bájtra a régi.
+    ...(effectiveLessonVariety() && kindPlan ? [kindPlanLine(kindPlan)] : []),
     'Geometry params: {"shape":"triangle"|"circle"|"square", "label":"short label"} draws a bare outline only — prefer labeledShape.',
     'triangleArea params: {"base":6,"height":4,"unit":"cm"}; numeric dimensions 0.1–1000, unit cm or m. Use ONLY for triangle area already taught in that section, with base/height from its source example.',
     DECISION_STORY_CONTRACT,

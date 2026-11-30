@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { SUBJECT_KIND_HINTS, describedKinds, kindShareProblems, subjectKindHintLine, visualKindCounts, withKindShareNotes } from "../shared/visual-kind-plan";
+import { GENERIC_FALLBACK_KINDS, MAX_KIND_SHARE, SUBJECT_KIND_HINTS, describedKinds, kindPlanLine, kindRebalanceTargets, kindShareProblems, planVisualKinds, subjectKindHintLine, visualKindCounts, withKindShareNotes } from "../shared/visual-kind-plan";
 import { VARIETY_VISUAL_PARAMS_CONTRACT, VISUAL_PARAMS_CONTRACT } from "../shared/lesson-visual-params";
 import { PROMPT_ANIM_KINDS } from "../shared/lesson-schema";
 import { CATALOG_SUBJECTS } from "../shared/catalog-taxonomy";
@@ -106,4 +106,85 @@ test("vak L6: a jelzés a VÉGLEGES leckére szól — a korábbi jelzés lecser
   const start = engine.indexOf("telemetry.gates.visualKinds = visualKindCounts(publishable, sourceIds);");
   assert.ok(engine.lastIndexOf("if (varietyOn) {", start) > 0 && start - engine.lastIndexOf("if (varietyOn) {", start) < 800, "csak a futásra rögzített BE állapotnál");
   assert.equal(engine.includes("lessonVarietyEnabled()) {"), false, "a motor futás közben nem olvas környezetet");
+});
+
+// P-030-FAJTA-EGYHANGU (docs/specs/2026-11-30-p030-fajta-egyhangu.md): az S10 tárolt vázlata (A szavak szerkezete, 12 fejezet) —
+// a kész leckében 12/12 wordBuilder lett. A terv és a javító célok a 40%-os felső korlátot determinisztikusan betartják.
+const s10 = JSON.parse(readFileSync(new URL("./fixtures/s10-szavak-vazlat.json", import.meta.url), "utf8")) as {
+  subject: string; outline: Array<{ heading: string; plannedBlocks: string[]; animationSuggestions: string[] }>; lesson: Parameters<typeof visualKindCounts>[0];
+};
+const fullContract = [VISUAL_PARAMS_CONTRACT, VARIETY_VISUAL_PARAMS_CONTRACT].join("\n");
+const maxShare = (counts: Record<string, number>) => { const total = Object.values(counts).reduce((a, b) => a + b, 0); return Math.max(...Object.values(counts)) / total; };
+const planCounts = (plan: NonNullable<ReturnType<typeof planVisualKinds>>) => plan.entries.reduce<Record<string, number>>((acc, e) => ({ ...acc, [e.kind]: (acc[e.kind] ?? 0) + 1 }), {});
+
+test("P-030 RED: a tárolt S10 lecke 12/12 wordBuilder — a meglévő jelzés mutatja, a terv nélkül nincs javítás", () => {
+  assert.deepEqual(visualKindCounts(s10.lesson), { wordBuilder: 12 });
+  assert.equal(kindShareProblems(s10.lesson).length, 1);
+});
+
+test("P-030: az S10 vázlat terve — minden fejezetnek fajta, egy fajta legfeljebb 40% (4/12), legalább 3 fajta, a legjobban illő megmarad", () => {
+  const plan = planVisualKinds(s10.outline, s10.subject, fullContract);
+  assert.ok(plan);
+  assert.equal(plan.entries.length, 12);
+  assert.equal(plan.cap, 4);
+  const counts = planCounts(plan);
+  assert.ok(maxShare(counts) <= MAX_KIND_SHARE, JSON.stringify(counts));
+  assert.ok(Object.keys(counts).length >= 3, JSON.stringify(counts));
+  assert.equal(counts.wordBuilder, 4, "a tartalomhoz legjobban illő fajta a keretig megmarad");
+  for (const e of plan.entries) {
+    assert.ok(plan.allowed.includes(e.kind), e.kind);
+    assert.ok(e.fallbacks.length > 0 && e.fallbacks.every((k) => plan.allowed.includes(k) && k !== e.kind));
+  }
+  // Csak a szerződésben leírt fajta: a tantárgyi ajánlás (magyar nyelvtan) ∪ az általános tartalékok.
+  assert.deepEqual([...plan.allowed].sort(), [...new Set([...SUBJECT_KIND_HINTS["magyar-nyelvtan"], ...GENERIC_FALLBACK_KINDS])].sort());
+  assert.deepEqual(planVisualKinds(s10.outline, s10.subject, fullContract), plan, "determinisztikus");
+});
+
+test("P-030: 5-nél kevesebb fejezetnél nincs terv; a leíratlan fajta (KI-szerződés) nem kerül a tervbe; a promptsor fejezetenként", () => {
+  assert.equal(planVisualKinds(s10.outline.slice(0, 4), s10.subject, fullContract), null);
+  assert.equal(kindPlanLine(null), "");
+  const off = planVisualKinds(s10.outline, s10.subject, VISUAL_PARAMS_CONTRACT);
+  assert.ok(off && off.entries.every((e) => e.kind !== "wordBuilder" && e.kind !== "sentenceParts"));
+  const line = kindPlanLine(planVisualKinds(s10.outline, s10.subject, fullContract));
+  assert.match(line, /^ÁBRAFAJTA-TERV/);
+  for (let i = 1; i <= 12; i++) assert.ok(line.includes(`${i}. `), `${i}. fejezet`);
+  assert.match(line, /legfeljebb 4 saját/);
+});
+
+test("P-030: a tárolt S10 leckére a javító célok után a legnagyobb fajta-arány ≤ 40%; a tervben wordBuilderre szánt fejezetek ábrája marad", () => {
+  const plan = planVisualKinds(s10.outline, s10.subject, fullContract);
+  const targets = kindRebalanceTargets(s10.lesson, plan);
+  assert.equal(targets.length, 8);
+  const after: Record<string, number> = { wordBuilder: 12 };
+  for (const t of targets) {
+    assert.equal(t.from, "wordBuilder");
+    assert.notEqual(t.to, "wordBuilder");
+    assert.equal(s10.lesson.sections[t.section].blocks[t.block].animKind, "wordBuilder");
+    assert.notEqual(plan!.entries[t.section].kind, "wordBuilder", `${t.section + 1}. fejezet a tervben wordBuilder — meg kell maradnia`);
+    after.wordBuilder--; after[t.to] = (after[t.to] ?? 0) + 1;
+  }
+  assert.ok(maxShare(after) <= MAX_KIND_SHARE, JSON.stringify(after));
+  assert.deepEqual(kindRebalanceTargets(s10.lesson, null), [], "terv nélkül nincs cél");
+});
+
+test("P-030: az ábrakészítő kérése a tervvel BE változatosságnál bővül; terv nélkül / KI állapotban bájtra a régi; KI-ben nincs terv", async () => {
+  const { animatorKindPlan, buildAnimatorPrompt } = await import("../server/studio/step-io");
+  const { runWithLessonVariety } = await import("../server/studio/lesson-variety-flag");
+  const { standardFusionFixture } = await import("../shared/fixtures/lesson-fusion");
+  const fixture = standardFusionFixture();
+  const map = { title: "T", subject: s10.subject, classroom: 6, concepts: [{ localId: "area", examWeight: "core" as const, term: "terület" }] };
+  runWithLessonVariety(false, () => {
+    assert.equal(animatorKindPlan(s10.outline, s10.subject), null);
+    const plan = planVisualKinds(s10.outline, s10.subject, fullContract);
+    assert.equal(buildAnimatorPrompt(fixture, map, plan), buildAnimatorPrompt(fixture, map));
+  });
+  runWithLessonVariety(true, () => {
+    const plan = animatorKindPlan(s10.outline, s10.subject);
+    assert.ok(plan);
+    assert.equal(plan.entries.filter((e) => e.kind === "wordBuilder").length, 4);
+    const withPlan = buildAnimatorPrompt(fixture, map, plan);
+    assert.ok(withPlan.includes(kindPlanLine(plan)));
+    assert.equal(withPlan.replace(`${kindPlanLine(plan)}\n`, ""), buildAnimatorPrompt(fixture, map), "csak a tervsor az eltérés");
+    assert.equal(animatorKindPlan(s10.outline.slice(0, 4), s10.subject), null);
+  });
 });
