@@ -195,18 +195,25 @@ const WORD = /[\p{L}\p{N}]+/gu;
  */
 export function revealSchedule(step: { say: string; visual: CodeVisual; words?: ReadonlyArray<{ w: string; t: number }> }, ms: number): number[] {
   const items = visualItems(step.visual);
-  const heard = step.words?.length ? step.words.map((x) => ({ w: norm(x.w).replace(/[^\p{L}\p{N}]/gu, ""), t: x.t })) : null;
+  const heard = step.words?.length ? step.words.flatMap((x) => (norm(x.w).match(WORD) ?? []).map((w) => ({ w, t: x.t }))) : null;
   const say = norm(step.say);
+  const sayTokens = [...say.matchAll(WORD)].map((m) => ({ w: m[0], at: m.index ?? 0 }));
   const span = Math.max(500, ms);
   const lead = 250, end = span * 0.9;
   const even = (i: number) => Math.round(lead + ((end - lead) * i) / Math.max(1, items.length));
-  let last = 0;
+  // Review #723: szám csak TELJES tokenként egyezik („3” ≠ „35”); szövegnél a szótő elég („negyedet” ~ „negyed”), legalább 3 betűvel.
+  const same = (a: string, b: string) => (/\d/.test(a) || /\d/.test(b) ? a === b : Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
+  // A keresés az előző elem találata UTÁN folytatódik (ismétlődő szónál a későbbi kimondás számít), különben elölről.
+  const find = <T extends { w: string }>(list: readonly T[], words: readonly string[], from: number): number => {
+    for (const start of [from, 0]) for (const w of words) { const k = list.findIndex((x, j) => j >= start && same(x.w, w)); if (k >= 0) return k; }
+    return -1;
+  };
+  let last = 0, heardFrom = 0, sayFrom = 0;
   return items.map((item, i) => {
     const words = (norm(item).match(WORD) ?? []).filter((w) => w.length >= 3 || /\d/.test(w));
     let at = -1, measured = -1;
-    // Mért szóidő: az elem első jelentős szavának első kimondása (a szótő egyezése elég: „negyedet” ~ „negyed”).
-    if (heard) for (const w of words) { const hit = heard.find((x) => x.w && (x.w.startsWith(w) || w.startsWith(x.w)) && x.w.length >= Math.min(3, w.length)); if (hit) { measured = hit.t; break; } }
-    if (measured < 0) for (const w of words) { const k = say.indexOf(w); if (k >= 0) { at = k; break; } }
+    if (heard) { const k = find(heard, words, heardFrom); if (k >= 0) { measured = heard[k].t; heardFrom = k + 1; } }
+    if (measured < 0) { const k = find(sayTokens, words, sayFrom); if (k >= 0) { at = sayTokens[k].at; sayFrom = k + 1; } }
     const raw = measured >= 0 ? Math.max(0, measured - 120) : at >= 0 ? Math.max(0, (at / Math.max(1, say.length)) * span - lead) : even(i);
     const t = Math.round(Math.min(end, Math.max(last, i === 0 ? Math.min(raw, lead) : raw)));
     last = t;

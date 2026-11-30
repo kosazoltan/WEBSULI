@@ -114,3 +114,11 @@ test("revealSchedule: mért szóidő esetén az dönt (nem a karakterarány)", (
 test("visualItems: minden ábrafajtának van felfedhető eleme", () => {
   for (const draft of [FIXTURE_DRAFT_PLAY, FIXTURE_DRAFT_STUDIO, FIXTURE_DRAFT_CINEMA]) for (const s of draft.steps) assert.ok(visualItems(s.visual).length >= 1, s.visual.kind);
 });
+
+test("revealSchedule (review #723): a szám csak teljes tokenként egyezik, ismétlődésnél a későbbi kimondás számít", () => {
+  const step = { say: "Előbb 35 jön, majd a 3 következik.", visual: { kind: "equation" as const, lines: ["35", "3"] }, words: [{ w: "Előbb", t: 0 }, { w: "35", t: 1000 }, { w: "jön,", t: 1500 }, { w: "majd", t: 2500 }, { w: "a", t: 3500 }, { w: "3", t: 4000 }, { w: "következik.", t: 4300 }] };
+  assert.deepEqual(revealSchedule(step, 6000), [250, 3880]);
+  const noWords = revealSchedule({ say: step.say, visual: step.visual }, 6000);
+  const at3 = (step.say.indexOf(" 3 ") + 1) / step.say.length * 6000 - 250;
+  assert.ok(Math.abs(noWords[1] - at3) < 2, `${noWords} vs ${at3}`);
+});
