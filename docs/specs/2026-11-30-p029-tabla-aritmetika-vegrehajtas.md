@@ -11,7 +11,11 @@ Terv: docs/specs/2026-11-30-p029-tabla-aritmetika.md
 3. Kód: `server/studio/tools/fraction-operation-claims.ts`; bekötés `arithmetic-claims.ts`, `source-corrections.ts`,
    `single-run/engine.ts` (`validateLesson`).
 4. Ellenőrzés: az új teszt + `arithmetic-false-alarms` (28) + `source-arithmetic-corrections` + a bank / katalógus tesztjei.
+5. Bekötés még: `server/improve/verify-lesson-method.ts` (javított / webes HTML-lecke: `htmlFractionOperationClaims`).
+6. Mérés (ingyenes, helyi): élő 22 lecke (72 716 szöveg-sztring, bank is) → 0 riasztás; S10 törtek-lecke → 1 riasztás (a valódi
+   9/16) és a 3. állomás kapuja (`lessonFractionOperationProblems`) a 2. fejezetre 1 hibát ad; szavak-lecke 0. Tesztek: új 32 +
+   `arithmetic-false-alarms` 28 zöld; az érintett modulok 73 tesztfájlja 785/785 zöld; tsc 0, `check:test` 0, eslint 0.
 
 ## Eltérés a tervtől
 
-- Nincs.
+- A javított HTML-lecke ellenőrzése (`verifyLessonMethodHtml`) is bekötve (a terv „HTML-táblázat a lecke tartalmában” pontja).

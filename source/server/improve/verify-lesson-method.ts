@@ -6,10 +6,13 @@ import { verifyImprovedHtml, type HtmlVerification } from "./verify-html";
 import { ZodError } from "zod";
 import { verifyLessonSkillBank } from "../../shared/lesson-skill-checks";
 import { practiceMetaProblems } from "../../shared/practice-policy";
+import { htmlFractionOperationClaims } from "../studio/tools/fraction-operation-claims";
 
 /** Shape and sample checks, not a substitute for rendering or source review. */
 export function verifyLessonMethodHtml(html: string): HtmlVerification {
   const problems = [...verifyImprovedHtml(html).problems, ...verifyHtmlNavigation(html)];
+  // P-029-TABLA-ARITMETIKA: a lecke HTML-tartalmának (táblázat, bekezdés) hibás törtbővítése / -egyszerűsítése.
+  for (const bad of htmlFractionOperationClaims(html)) problems.push(`Hibás törtművelet a tananyagban: ${bad}`);
   let data;
   try {
     readRawHtmlLessonData(html, true);

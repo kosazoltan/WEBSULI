@@ -12,6 +12,7 @@
 
 import { ATOM, NUM, OPS, SIGN, evaluateExpression } from "../../../shared/arithmetic-expression";
 import { referenceValueProblems, type TypedAnswer } from "../../../shared/answer-value";
+import { fractionOperationClaims } from "./fraction-operation-claims";
 
 // Spec 2026-09-29 (egy-helyes-valasz): a kiértékelő a `shared/arithmetic-expression.ts`-be költözött (a kliens és a
 // `shared/single-choice-check.ts` is használja); itt változatlanul újraexportálva.
@@ -155,6 +156,8 @@ export function falseArithmeticClaims(text: string): string[] {
       if (Math.abs(a - b) > 1e-6) { problems.push(`${segments[i - 1].replace(/\s+/g, " ")} = ${segments[i].replace(/\s+/g, " ")} (helyesen: ${a})`); break; }
     }
   }
+  // P-029-TABLA-ARITMETIKA: a „3/4 bővítve 3-mal: 9/16” szerkezet és a törttáblázat-sor nem `=`-es — külön ellenőrző.
+  problems.push(...fractionOperationClaims(text));
   return problems;
 }
 

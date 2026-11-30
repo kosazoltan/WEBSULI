@@ -9,6 +9,7 @@ import {
 } from "../server/studio/tools/fraction-operation-claims";
 import { falseArithmeticClaims } from "../server/studio/tools/arithmetic-claims";
 import { arithmeticSourceCorrections } from "../server/studio/source-corrections";
+import { verifyLessonMethodHtml } from "../server/improve/verify-lesson-method";
 
 /*
  * P-029-TABLA-ARITMETIKA (terv: docs/specs/2026-11-30-p029-tabla-aritmetika.md) — a „bővítve k-val: c/d” szerkezet, a
@@ -107,4 +108,10 @@ test("forrás: a táblázatsor-idézet hibás cellája helyesbítés lesz", () =
   assert.deepEqual(fixes[0].studentError, { expression: "3/4 bővített alakja", written: "9/16", expected: "9/12" });
   assert.match(fixes[0].definition ?? "", /9\/12/);
   assert.deepEqual(arithmeticSourceCorrections([{ localId: "x", term: ctx.term, definition: ctx.definition, quote: "2/3 | 4/6 | 6/9 | 8/12" }]), []);
+});
+
+test("javított HTML-lecke ellenőrzése jelzi a táblázat hibás celláját", () => {
+  const table = "<table><tr><th>tört</th><th>bővítve 3-mal</th></tr><tr><td>3/4</td><td>9/16</td></tr></table>";
+  assert.ok(verifyLessonMethodHtml(table).problems.some((p) => /Hibás törtművelet a tananyagban: 3\/4 bővítve 3-mal: 9\/16/.test(p)));
+  assert.ok(!verifyLessonMethodHtml(table.replace("9/16", "9/12")).problems.some((p) => /törtművelet/.test(p)));
 });
