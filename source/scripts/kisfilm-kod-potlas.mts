@@ -68,12 +68,19 @@ async function main(): Promise<void> {
       if ((await dbClipStore.mediaBytes()) >= budget) { summary.stoppedBy = `médiakeret (${Math.round(budget / 1048576)} MB)`; break outer; }
       if (process.memoryUsage().rss > CLIP_RSS_LIMIT_BYTES) { summary.stoppedBy = `memóriaőr (${Math.round(process.memoryUsage().rss / 1048576)} MB)`; break outer; }
       // A szerver háttérköre ugyanazt a zárat használja: egyszerre csak egy gyártó dolgozik.
-      let outcome = null as Awaited<ReturnType<typeof makeAndStoreCodeClip>> | null;
+      // A zár alatt a várólistát ÚJRA olvassuk (review #725): ha közben a szerver háttérköre elkészítette a fejezetet, kihagyjuk —
+      // különben a régi lista alapján újragyártanánk, és az upsert a kész kisfilmet felülírná.
+      let outcome = null as Awaited<ReturnType<typeof makeAndStoreCodeClip>> | "kesz" | null;
       for (let wait = 0; wait < 20 && !outcome; wait++) {
-        outcome = await dbClipStore.exclusive(() => makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section, attempts: section.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL }));
+        outcome = await dbClipStore.exclusive(async () => {
+          const fresh = clipTodo(lesson, await dbClipStore.rows(id), true).find((s) => s.sectionIndex === section.sectionIndex);
+          if (!fresh) return "kesz" as const;
+          return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL });
+        });
         if (!outcome) await new Promise((r) => setTimeout(r, 30_000));
       }
       if (!outcome) { summary.stoppedBy = "a kisfilm-zár 10 percig foglalt"; break outer; }
+      if (outcome === "kesz") { console.log(`[potlas] ${id} / ${section.sectionIndex + 1}. fejezet: közben elkészült — kihagyva`); continue; }
       chapters++;
       summary.totalUsd = Math.round((summary.totalUsd + outcome.usd) * 10000) / 10000;
       if (outcome.status === "ready") summary.ready++; else if (outcome.status === "failed") summary.failed++;

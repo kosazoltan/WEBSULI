@@ -188,14 +188,26 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       const total = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
       if (deps.tempo) {
         const factor = Math.min(CODE_CLIP_MAX_TEMPO, Math.max(CLIP_NARRATION_TEMPO, total / CODE_CLIP_TARGET_MS));
-        stats.tempo = Math.round(factor * 1000) / 1000;
-        for (const step of steps) {
-          if (!step.audio || !step.ms) continue;
-          const bytes = await deps.tempo(audioBytes.get(step.audio)!, factor);
-          const ms = deps.audioMs(bytes);
-          step.audio = await put("audio", "audio/mpeg", bytes);
-          if (ms >= 500) step.ms = Math.min(60_000, ms);
-          if (step.words) step.words = step.words.map((x) => ({ ...x, t: Math.round(x.t / factor) }));
+        // Előbb minden lépés gyorsított hangja elkészül, csak utána cserélünk: hibázó átalakításnál (pl. nincs ffmpeg) az eredeti
+        // hang marad (review #725, mint a videós `narrationTempo`); ha az így 75 s fölött van, a séma-kapu utasítja el.
+        try {
+          const sped: ({ bytes: Buffer; ms: number } | null)[] = [];
+          for (const step of steps) {
+            if (!step.audio || !step.ms) { sped.push(null); continue; }
+            const bytes = await deps.tempo(audioBytes.get(step.audio)!, factor);
+            sped.push({ bytes, ms: deps.audioMs(bytes) });
+          }
+          for (const [i, step] of steps.entries()) {
+            const s = sped[i];
+            if (!s) continue;
+            step.audio = await put("audio", "audio/mpeg", s.bytes);
+            if (s.ms >= 500) step.ms = Math.min(60_000, s.ms);
+            if (step.words) step.words = step.words.map((x) => ({ ...x, t: Math.round(x.t / factor) }));
+          }
+          stats.tempo = Math.round(factor * 1000) / 1000;
+        } catch (error) {
+          if (error instanceof ClipAbortError) throw error;
+          logger.warn(`[lesson-clips] tempó-átalakítás sikertelen, az eredeti hang marad: ${clipLogDetail(error)}`);
         }
       }
     }
