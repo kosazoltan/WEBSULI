@@ -689,9 +689,10 @@
 "section": 12,
 "attempt": 1,
 "quota": [
-"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell"
+"quiz: 8 tételből 4 igazolt alkalmazás; legalább 5 kell",
+"tasks: 4 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-27T08:06:58Z",
@@ -1213,18 +1214,20 @@
 "section": 8,
 "attempt": 1,
 "quota": [
-"quiz: 11 tételből 6 igazolt alkalmazás; legalább 7 kell"
+"quiz: 11 tételből 6 igazolt alkalmazás; legalább 7 kell",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T13:55:03Z",
 "section": 6,
 "attempt": 1,
 "quota": [
-"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell"
+"quiz: 13 tételből 7 igazolt alkalmazás; legalább 8 kell",
+"tasks: 6 tételből 6 igazolt alkalmazás; legfeljebb 4 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T13:55:11Z",
@@ -1320,18 +1323,20 @@
 "section": 11,
 "attempt": 1,
 "quota": [
-"quiz: 3 tételből 1 igazolt alkalmazás; legalább 2 kell"
+"quiz: 3 tételből 1 igazolt alkalmazás; legalább 2 kell",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T13:59:29Z",
 "section": 10,
 "attempt": 1,
 "quota": [
-"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell"
+"quiz: 6 tételből 3 igazolt alkalmazás; legalább 4 kell",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T13:59:31Z",
@@ -1383,9 +1388,10 @@
 "section": 11,
 "attempt": 1,
 "quota": [
-"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell"
+"quiz: 15 tételből 8 igazolt alkalmazás; legalább 9 kell",
+"tasks: 8 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T14:03:56Z",
@@ -1721,9 +1727,10 @@
 "section": 10,
 "attempt": 1,
 "quota": [
-"quiz: 4 tételből 2 igazolt alkalmazás; legalább 3 kell"
+"quiz: 4 tételből 2 igazolt alkalmazás; legalább 3 kell",
+"tasks: 3 tételből 3 igazolt alkalmazás; legfeljebb 2 lehet"
 ],
-"other": true
+"other": false
 },
 {
 "at": "2026-11-28T19:19:13Z",
@@ -1886,7 +1893,8 @@
 "section": 8,
 "attempt": 1,
 "quota": [
-"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet"
+"quiz: 10 tételből 8 igazolt alkalmazás; legfeljebb 6 lehet",
+"tasks: 5 tételből 4 igazolt alkalmazás; legfeljebb 3 lehet"
 ],
 "other": true
 },

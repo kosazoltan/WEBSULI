@@ -113,10 +113,28 @@ test("élő visszajátszás: tartósan sáv feletti csomag — 2. hívás célzo
   assert.match(prompts[1], /fogalmi felidézés/u);
   assert.ok(fixes.some((f) => /nyitott lelet/.test(f)), "a felső határ túllépése nyitott leletként átmegy");
   assert.ok(result.quiz.length > 0 && result.tasks.length > 0);
-  // A célzott körben a válaszkulcs-teszt csak a cserélhető feladatokat kapja (az első kör az összeset).
-  assert.equal(keyed.length, 2);
+  // A válaszkulcs-teszt tartalom szerint gyorsítótáras: az első kör az összes feladatot kapja, a célzott kör a változatlanul
+  // visszaadott feladatokat már nem (új modellhívás nélkül).
   assert.equal(keyed[0].length, packet.tasks.length);
-  assert.ok(keyed[1].length > 0 && keyed[1].length < packet.tasks.length, `célzott kör: ${keyed[1].length} feladat`);
+  assert.equal(keyed.slice(1).flat().length, 0, `célzott kör: ${keyed.slice(1).flat().length} feladat`);
+});
+
+test("célzott kvóta-kör: a megváltozott feladat újra válaszkulcs-tesztet kap, a változatlan nem", async () => {
+  const { lesson, packet } = quotaLesson();
+  const keyed: string[][] = [];
+  await withQuota(() => buildLessonExperience(lesson, [], {
+    memory: "M",
+    call: async (_s, user) => {
+      if (!/JAVÍTÁSI MÓD/u.test(user)) return structuredClone(packet);
+      const allowed = new Set([...user.matchAll(/(?:^|; |JOGOSULTSÁG[^:]*: )([A-Za-z0-9_-]+): /gu)].map((m) => m[1]));
+      const changed = packet.tasks.filter((t) => allowed.has(t.id)).slice(0, 1).map((t) => ({ ...structuredClone(t), minWords: (t.minWords ?? 1) + 1 }));
+      assert.equal(changed.length, 1, "van cserélhető feladat");
+      return { methods: [], tasks: changed, quiz: [], glossary: [] };
+    },
+    answerKeys: async (tasks) => { keyed.push(tasks.map((t) => t.id)); return new Map(); },
+  }));
+  assert.equal(keyed[0].length, packet.tasks.length);
+  assert.deepEqual(keyed.slice(1).map((k) => k.length), [1], "csak a megváltozott feladat");
 });
 
 test("a célzott kvóta-kör a kijelölt tételeken kívül semmit nem cserél (a többi tétel tartalma változatlan)", async () => {

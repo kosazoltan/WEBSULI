@@ -20,10 +20,10 @@ A bank-javító fordulók oka (Render-napló, 11-27…11-29, 187 bukott csomagk�
 
 | Ok | Kísérlet | Arány |
 |---|---|---|
-| CSAK gyakorlati kvóta (`practiceQuotaProblems`) | 167 | 89% |
+| CSAK gyakorlati kvóta (`practiceQuotaProblems`) | 174 | 93% |
 | — ebből a felső határ túllépése („legfeljebb N lehet”) részt vesz | 144 (az összes bukásból) | 77% |
 | — csak alsó határ („legalább N kell”) | 32 | 17% |
-| kvóta + más hiba | 10 | 5% |
+| kvóta + más hiba | 3 | 2% |
 | kvóta nélküli hiba | 10 | 5% |
 
 97 csomag bukott legalább egyszer (a ~115 csomagból, ≈ 84%); 32 csomag háromszor egymás után ugyanazzal a kvóta-hibával
@@ -50,16 +50,16 @@ A bank-javító fordulók oka (Render-napló, 11-27…11-29, 187 bukott csomagk�
 2. **Felső határ: legfeljebb 1 célzott kör.** Ha a csomag hibája CSAK a felső határ túllépése, és már volt rá célzott javító kör,
    a csomag nyitott leletként átmegy (`practice-quota` jelzés; a végleges bank mérése — P4c `practiceAudit` „magas” — jelzi).
    Az alsó határ (túl kevés alkalmazás) javítása a régi körszámmal, de célzottan fut — a gyakorlati arány nem csökken.
-3. **Válaszkulcs-teszt csak a cserélt feladatokra** a célzott (nem lektori) javító körben — a változatlan feladat az előző körben
-   már átment rajta (ugyanaz a minta, mint a `previousRepair` útján).
+3. **Válaszkulcs-teszt tartalom szerinti gyorsítótárral** a csomag körein át — a változatlanul visszaadott (vagy csak gépileg
+   kalibrált) feladat nem kér új ellenőrző hívást; a célzott körben csak a cserélt feladat fut újra.
 4. **Szerződéssor pontosítása** (`practiceQuotaLine`, csak `STUDIO_PRACTICE_QUOTA=on`): kimondja, hány tétel legyen tiszta
    fogalmi felidézés, és hogy a kérdésben lévő szám / idézet / leírt helyzet alkalmazásnak számít — az első kísérlet találja el
    a sávot (a felső határ ne utólagos vágással / újragyártással teljesüljön).
 
 ## Becslés a javítás után (élő telemetria visszajátszása, `scripts/measure/gyak-kvota-koltseg.mts`)
 
-A 187 bukott kísérletből a determinisztikus rész (1–3.) után: 58 kör elmarad (felső határ, 2+. kör), 109 célzott (≈ 30–50%
-kimenet), 20 változatlan. Lecke-medián: **13,0 → ≈ 11,0–11,4 USD** (csak 1–3.); a 4. pont (első kísérlet a sávban) a maradék
+A 187 bukott kísérletből a determinisztikus rész (1–3.) után: 58 kör elmarad (felső határ, 2+. kör), 116 célzott (≈ 30–50%
+kimenet), 13 változatlan. Lecke-medián: **13,0 → ≈ 11,2–11,5 USD** (csak 1–2., az ellenőrzés-megtakarítás nélkül, óvatos); a 4. pont (első kísérlet a sávban) a maradék
 kvóta-kört is megszünteti — várhatóan **≈ 7,5–8,5 USD**, ezt csak a következő élő gyártások igazolhatják (fizetős gyártás most
 nem engedélyezett).
 
