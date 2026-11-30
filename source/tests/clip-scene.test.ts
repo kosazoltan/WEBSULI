@@ -122,3 +122,18 @@ test("revealSchedule (review #723): a szám csak teljes tokenként egyezik, ism�
   const at3 = (step.say.indexOf(" 3 ") + 1) / step.say.length * 6000 - 250;
   assert.ok(Math.abs(noWords[1] - at3) < 2, `${noWords} vs ${at3}`);
 });
+
+test("K5: a szerepsorrend-hibát a program rendezi (fizetős javító kör nélkül); az összkarakter-plafon 700 / 900 / 900", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const { CODE_CLIP_LIMITS } = await import("../shared/clip-scene");
+  assert.deepEqual(CODE_CLIP_LIMITS.total, { play: 700, studio: 900, cinema: 900 });
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  const why = draft.steps.findIndex((s) => s.role === "why");
+  const [moved] = draft.steps.splice(why, 1);
+  const ex = draft.steps.map((s) => s.role).lastIndexOf("example");
+  draft.steps.splice(ex + 1, 0, moved);
+  const r = checkCodeDraftAnswer(JSON.stringify(draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: draft.title });
+  assert.ok("draft" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  const roles = r.draft.steps.map((s) => s.role);
+  assert.deepEqual(roles, FIXTURE_DRAFT_STUDIO.steps.map((s) => s.role));
+});
