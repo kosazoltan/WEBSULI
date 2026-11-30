@@ -79,7 +79,7 @@ test("a tanító ív kötelező: kérdés → fogalmak → szabály → miért �
   assert.ok(codeClipProblems(misplaced, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("\"mistake\" szerepű")));
   const long = clone(FIXTURE_DRAFT_PLAY);
   long.steps[1].say = "Helyi érték szerint írjuk egymás alá a számokat. ".repeat(4);
-  assert.ok(codeClipProblems(long, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("legfeljebb 110")));
+  assert.ok(codeClipProblems(long, "play", FIXTURE_SOURCE_PLAY, "").some((p) => p.includes("legfeljebb 100")));
   assert.equal(codeClipDraftSchema.safeParse({ ...FIXTURE_DRAFT_PLAY, steps: FIXTURE_DRAFT_PLAY.steps.slice(0, 6) }).success, false, "6 lépés kevés");
 });
 
