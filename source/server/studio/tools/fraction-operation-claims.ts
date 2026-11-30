@@ -21,6 +21,11 @@ const ITEM_RE = new RegExp(
   "giu",
 );
 const TRIGGER = /bővít|egyszerűsít|alakj|egyenlő|egyenértékű/iu;
+/**
+ * Címkézett negatív példa (review #716): a forrás-helyesbítés KÉRI, hogy a hibás alakot „Gyakori hiba:” jelöléssel mutassa be a
+ * lecke — az ilyen tagmondat és közvetlen szomszédja nem állítás.
+ */
+const NEGATIVE_EXAMPLE = /gyakori hiba|(?<!\p{L})(?:hibás|hibásan|téves|tévesen|helytelen|helytelenül|rossz|nem helyes|nem igaz|tévedés)(?!\p{L})/iu;
 const OP_CELL = /^([×x·*]|[:÷])\s*(\d{1,4})$/u;
 
 const kOf = (m: RegExpMatchArray | RegExpExecArray, digitIdx: number): number => (m[digitIdx] ? Number(m[digitIdx]) : NUMBER_WORDS[m[digitIdx + 1].toLowerCase()]);
@@ -58,8 +63,8 @@ function clauseClaims(clause: string): string[] {
     return { k: kOf(m, 1), kText: m[0].match(K_RE)![0], c: Number(m[3]), d: Number(m[4]), start: m.index!, fracStart: m.index! + m[0].length - fracText.length };
   }).filter((it) => it.k > 0 && it.d > 0);
   if (!items.length) return [];
-  const itemFracStarts = new Set(items.map((it) => it.fracStart));
-  const fracs = fractionsIn(clause).filter((f) => !itemFracStarts.has(f.start) && f.b > 0);
+  // Review #716: a lépéssorban („3/4-et bővítjük 3-mal: 9/12, majd egyszerűsítjük 3-mal: 3/4”) az előző lépés eredménye is alaptört.
+  const fracs = fractionsIn(clause).filter((f) => f.b > 0);
   const out: string[] = [];
   for (const it of items) {
     const bases = fracs.filter((f) => f.end <= it.start);
@@ -67,7 +72,9 @@ function clauseClaims(clause: string): string[] {
     if (bases.some((base) => holds(mode, base, it.k, it.c, it.d))) continue;
     // Több alaptörtes mondat („a 2/3-ot 4-gyel, majd a 3/4-et 3-mal: 8/12 és 9/12”): az értékegyezés elég — nem riasztunk hamisan.
     if (bases.length > 1 && bases.some((base) => base.a * it.d === base.b * it.c)) continue;
-    const base = bases[bases.length - 1];
+    // Az üzenet alaptörtje a legközelebbi NEM-eredmény tört (a lista alapja: „A 3/4 alakjai: 2-vel: 6/8; 3-mal: 9/16”).
+    const itemFracStarts = new Set(items.map((x) => x.fracStart));
+    const base = bases.filter((f) => !itemFracStarts.has(f.start)).at(-1) ?? bases[bases.length - 1];
     const label = mode === "reduce" ? "egyszerűsítve" : mode === "expand" ? "bővítve" : base.a % it.k === 0 && base.b % it.k === 0 && it.c < base.a ? "egyszerűsítve" : "bővítve";
     out.push(`${base.text} ${label} ${it.kText.replace(/\s+/g, "")}: ${it.c}/${it.d} (helyesen: ${expectedOf(mode, base, it.k, it.c)})`);
   }
@@ -147,7 +154,11 @@ export function fractionOperationClaims(text: string): string[] {
   for (const line of lines) {
     if (line.includes("|")) { block.push(line); continue; }
     flush();
-    for (const clause of line.split(/(?<=[.!?])\s+/u)) out.push(...clauseClaims(clause));
+    const clauses = line.split(/(?<=[.!?])\s+/u);
+    clauses.forEach((clause, i) => {
+      if ([clauses[i - 1], clause, clauses[i + 1]].some((c) => c !== undefined && NEGATIVE_EXAMPLE.test(c))) return;
+      out.push(...clauseClaims(clause));
+    });
   }
   flush();
   return [...new Set(out)];
@@ -160,6 +171,8 @@ export function htmlFractionOperationClaims(html: string): string[] {
   if (!html) return [];
   const text = html
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/giu, " ")
+    // Review #716: a HTML-ben a forrássortörés nem jelent semmit — a külön sorba írt cellák is egy táblázatsorhoz tartoznak.
+    .replace(/\s+/gu, " ")
     .replace(/<tr\b[^>]*>/giu, "\n")
     .replace(/<\/t[hd]>/giu, " | ")
     .replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|li|tr|table|caption|section|ul|ol)>/giu, "\n")

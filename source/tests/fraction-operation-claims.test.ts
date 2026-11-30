@@ -115,3 +115,16 @@ test("javított HTML-lecke ellenőrzése jelzi a táblázat hibás celláját", 
   assert.ok(verifyLessonMethodHtml(table).problems.some((p) => /Hibás törtművelet a tananyagban: 3\/4 bővítve 3-mal: 9\/16/.test(p)));
   assert.ok(!verifyLessonMethodHtml(table.replace("9/16", "9/12")).problems.some((p) => /törtművelet/.test(p)));
 });
+
+test("review #716: címkézett negatív példa nem riaszt, a lépéssor előző eredménye alaptört", () => {
+  assert.deepEqual(fractionOperationClaims("Gyakori hiba: 3/4 bővítve 3-mal: 9/16. Ez hibás, a helyes alak 9/12."), []);
+  assert.deepEqual(fractionOperationClaims("Figyeld meg! 3/4 bővítve 3-mal: 9/16. Ez téves, mert a nevezőt is 3-mal kell szorozni."), []);
+  assert.deepEqual(fractionOperationClaims("A 3/4-et bővítjük 3-mal: 9/12, majd egyszerűsítjük 3-mal: 3/4."), []);
+  // a negatív példa jelölése csak a szomszédos tagmondatra hat
+  assert.equal(fractionOperationClaims("Gyakori hiba a nevező elfelejtése. Jó példa. Másik példa. 3/4 bővítve 3-mal: 9/16.").length, 1);
+});
+
+test("review #716: soronként írt HTML-cellák is egy táblázatsor", () => {
+  const html = "<table>\n<tr>\n<th>tört</th>\n<th>bővítve 3-mal</th>\n</tr>\n<tr>\n<td>3/4</td>\n<td>9/16</td>\n</tr>\n</table>";
+  assert.deepEqual(htmlFractionOperationClaims(html), ["3/4 bővítve 3-mal: 9/16 (helyesen: 9/12)"]);
+});
