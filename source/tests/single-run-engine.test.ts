@@ -1272,3 +1272,89 @@ test("review #688: a forráspótló illesztő a base-ben már elfogadott, fogalo
   // Leltár nélkül (KI-út) a régi viselkedés: a meg nem nevezett fogalmú korábbi blokk eltűnik.
   assert.deepEqual(ids(coveragePatchedLesson(base, JSON.parse(coveragePatch()), concepts, true).lesson), ["v2"]);
 });
+
+/* IRODALOM-IDEZET-KAPU (docs/specs/2026-11-29-irodalom-idezet-kapu.md): a csatolt hiteles műszöveggel mért idézet-kapu a motorban —
+   `report`: közzétesz, jelez; `enforce`: PONTOSAN EGY célzott javító forduló, utána bukásnál nincs közzététel (piszkozat + gateStop). */
+const INVENTED = "S az asszonyok rokkolni, fonni / Házunk előtt ülének össze";
+const AUTHENTIC_LINE = "Feketén bólingat az eperfa lombja";
+const QUOTE_STATION = "irodalmi idézet-kapu";
+function quoteRun(repair: string | null = null) {
+  const { experience: _bank, ...teaching } = fixture;
+  const withQuote = structuredClone(teaching);
+  const explain = withQuote.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} A vers 5. versszaka így szól: „${INVENTED}”.`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(withQuote) : station === QUOTE_STATION ? (repair ?? "{}") : null));
+  return { client, mem: memoryStore() };
+}
+async function quoteAuthentic() {
+  const { corpusTextsFor } = await import("../server/studio/gates/quote-gate");
+  const [ck] = corpusTextsFor(["Családi kör"]);
+  return { title: ck.title, author: ck.author, text: ck.text };
+}
+type QuoteOut = { quoteGate?: { ok: boolean; metrics: Record<string, number>; badQuotes: string[] }; qualityNotes?: Array<{ reason?: string; note?: string }>;
+  gateStop?: { gate?: string; problems?: string[] }; authenticText?: { text?: string }; telemetry: RunTelemetry & { gateResults?: GateRow[] } };
+const quoteOutOf = (mem: ReturnType<typeof memoryStore>) => mem.steps.at(-1)!.output as QuoteOut;
+const quoteRows = (mem: ReturnType<typeof memoryStore>) => (quoteOutOf(mem).telemetry.gateResults ?? []).filter((r) => r.gate === "quote");
+const lessonText = (mem: ReturnType<typeof memoryStore>) => JSON.stringify(mem.lessons.get("lesson1"));
+
+test("IRODALOM-IDEZET-KAPU report: a kitalált idézet jelzés (qualityNotes + quoteGate), a lecke közzétéve, javító forduló nincs", async () => {
+  const { client, mem } = quoteRun();
+  const authenticText = await quoteAuthentic();
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", authenticText }, { ...deps(client, mem, []), quoteGateMode: "report" });
+  assert.equal(r.htmlFileId, "html1");
+  assert.equal(mem.published(), 1);
+  assert.ok(!client.calls.includes(QUOTE_STATION), "report módban nincs javító forduló");
+  const out = quoteOutOf(mem);
+  assert.equal(out.quoteGate?.ok, false);
+  assert.deepEqual(out.quoteGate?.badQuotes, [INVENTED]);
+  assert.ok(out.qualityNotes?.some((n) => n.reason === "quote_gate" && n.note?.includes("rokkolni")), JSON.stringify(out.qualityNotes));
+  assert.ok(r.warnings.some((w) => w.includes("Irodalmi idézet-kapu")));
+  assert.deepEqual(quoteRows(mem).map((g) => [g.mode, g.ok]), [["report", false]]);
+  assert.equal(out.authenticText?.text, authenticText.text, "a csatolt szöveg a jobon (folytatáshoz)");
+});
+
+test("IRODALOM-IDEZET-KAPU enforce: egy célzott javító forduló kicseréli a kitalált idézetet → közzététel a javított leckével", async () => {
+  const { client, mem } = quoteRun(JSON.stringify({ replacements: [{ from: INVENTED, to: AUTHENTIC_LINE }] }));
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", authenticText: await quoteAuthentic() }, { ...deps(client, mem, []), quoteGateMode: "enforce" });
+  assert.equal(r.htmlFileId, "html1");
+  assert.equal(client.calls.filter((c) => c === QUOTE_STATION).length, 1, "pontosan egy javító forduló");
+  assert.ok(lessonText(mem).includes(AUTHENTIC_LINE) && !lessonText(mem).includes("rokkolni"));
+  assert.equal(quoteOutOf(mem).quoteGate?.ok, true);
+  assert.equal(quoteOutOf(mem).gateStop, undefined);
+});
+
+test("IRODALOM-IDEZET-KAPU enforce: ha a javítás után is bukik → nincs közzététel, a lecke piszkozatként mentve, gateStop quote", async () => {
+  const fresh = quoteRun("{}");
+  const authenticText = await quoteAuthentic();
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", authenticText }, { ...deps(fresh.client, fresh.mem, []), quoteGateMode: "enforce" }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.includes("rokkolni")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.equal(fresh.mem.published(), 0, "közzététel nincs");
+  assert.equal(fresh.mem.lessons.size, 1, "a lecke piszkozatként mentve");
+  assert.equal(fresh.client.calls.filter((c) => c === QUOTE_STATION).length, 1);
+  assert.equal(quoteOutOf(fresh.mem).gateStop?.gate, "quote");
+});
+
+test("IRODALOM-IDEZET-KAPU: irodalmi lecke hiteles szöveg nélkül → report: jelzés + közzététel; nem irodalmi lecke → nincs jelzés; off → nem fut", async () => {
+  const lit = quoteRun();
+  const loadMap = lit.mem.store.loadMap.bind(lit.mem.store);
+  (lit.mem.store as { loadMap: typeof loadMap }).loadMap = async (id: string) => {
+    const m = await loadMap(id);
+    return m && { ...m, meta: { ...m.meta, subject: "Magyar irodalom", title: "Petőfi Sándor: Az alföld" } };
+  };
+  await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(lit.client, lit.mem, []), quoteGateMode: "report" });
+  assert.equal(lit.mem.published(), 1);
+  assert.ok(quoteOutOf(lit.mem).qualityNotes?.some((n) => n.reason === "authentic_text_missing"), JSON.stringify(quoteOutOf(lit.mem).qualityNotes));
+  assert.deepEqual(quoteRows(lit.mem).map((g) => [g.mode, g.ok, g.metrics.noAuthentic]), [["report", false, 1]]);
+  const plain = quoteRun();
+  await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(plain.client, plain.mem, []), quoteGateMode: "report" });
+  assert.ok(!quoteOutOf(plain.mem).qualityNotes?.some((n) => /quote_gate|authentic_text_missing/u.test(n.reason ?? "")));
+  assert.deepEqual(quoteRows(plain.mem), []);
+  const off = quoteRun();
+  await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", authenticText: await quoteAuthentic() }, { ...deps(off.client, off.mem, []), quoteGateMode: "off" });
+  assert.deepEqual(quoteRows(off.mem), []);
+  assert.equal(quoteOutOf(off.mem).quoteGate, undefined);
+});

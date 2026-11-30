@@ -660,7 +660,8 @@ async function runOneStepCore(runId: string, data: OneStepRequest, userId: strin
   const { runSingleUpload } = await import("./single-run/live");
   try {
     const result = await runSingleUpload(
-      { files: data.files as ExtractorFile[], instruction: normalizeOwnerInstruction(data.instructions), title: data.title, ownerId: userId, ...(target ? { targetHtmlFileId: target.htmlFileId, targetBaseline: target.baseline } : {}) },
+      { files: data.files as ExtractorFile[], instruction: normalizeOwnerInstruction(data.instructions), title: data.title, ownerId: userId,
+        ...(data.authenticText?.trim() ? { authenticText: data.authenticText } : {}), ...(target ? { targetHtmlFileId: target.htmlFileId, targetBaseline: target.baseline } : {}) },
       (p) => updateRun(runId, progressPatch(p)),
     );
     // Review #415: a végállapot (kész / hiba) az adatbázisban legyen, mielőtt a workflow (és a leállás kivárása) véget ér — `flushRun`.

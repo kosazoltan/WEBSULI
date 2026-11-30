@@ -112,6 +112,8 @@ export function SourceUploadForm({
   const [title, setTitle] = useState("");
   // Spec 2026-09-23: a pársoros kérés az ügynöknek (évfolyam, terjedelem, hangsúly, elírások).
   const [instructions, setInstructions] = useState("");
+  // IRODALOM-IDEZET-KAPU: irodalmi leckénél a mű hiteles, teljes szövege (a szerver `AUTHENTIC_TEXT_MAX_CHARS` határa: 400 000 karakter).
+  const [authenticText, setAuthenticText] = useState("");
   const [files, setFiles] = useState<SourceFile[]>([]);
 
   const addFiles = async (list: FileList | null) => {
@@ -231,7 +233,7 @@ export function SourceUploadForm({
         "/api/studio/lessons/one-step",
         // The source determines subject and grade; the author supplies files/title and an optional request
         // (spec 2026-09-23: an explicit grade in the request wins over the source estimate).
-        { ...(title.trim() !== "" ? { title: title.trim() } : {}), ...(instructions.trim() !== "" ? { instructions: instructions.trim() } : {}), files, ...(opts?.forceNew ? { forceNew: true } : {}) },
+        { ...(title.trim() !== "" ? { title: title.trim() } : {}), ...(instructions.trim() !== "" ? { instructions: instructions.trim() } : {}), ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files, ...(opts?.forceNew ? { forceNew: true } : {}) },
       ),
     onSuccess: (r) => {
       prevFinished.current = false;
@@ -405,6 +407,16 @@ export function SourceUploadForm({
             className="min-h-20 text-sm"
             aria-label="Kérés az ügynöknek"
             data-testid="extract-instructions"
+          />
+          <Textarea
+            placeholder={"Hiteles műszöveg (irodalmi leckénél, nem kötelező) — a vers / részlet teljes, hiteles szövege (pl. ELTE, MEK, Wikiforrás). A lecke idézeteit ehhez ellenőrizzük, nem a feltöltött anyaghoz."}
+            value={authenticText}
+            onChange={(e) => setAuthenticText(e.target.value.slice(0, 400_000))}
+            rows={3}
+            maxLength={400_000}
+            className="min-h-20 text-sm"
+            aria-label="Hiteles műszöveg"
+            data-testid="extract-authentic-text"
           />
         </div>
         {!headerless && <p className="text-sm text-muted-foreground">A tantárgyat és az osztályt a program a feltöltött tananyagból határozza meg.</p>}
