@@ -26,5 +26,8 @@ ez a fennmaradó célzott körök zöme.
 - Az alkalmazó / címke nélküli kérdésnél a megadott esetről döntés („Ha …, akkor mi igaz?”) is alkalmazás lett (élő: 74 →
   25 „bizonytalan” apply-kérdés) — a döntés („keep correct application items counted”) része; a felidéző címkéjű „Ha …” kérdés
   szabály-felidézés marad.
+- Review #720: a recall-címkénél is alkalmazás az alakválasztás új mondatban (hiányos mondat, az opciók ugyanannak a szónak
+  alakjai: ment / megy / menni; „Egészítsd ki az új mondatot: …”) és a leírt változás következménye („Az alap marad, a magasság
+  a kétszeresére nő. Hogyan változik a terület?”). Az élő mérés (14 recall-„alkalmazás”, 22 / 90 alá kerülő bank) nem változott.
 
 Állapot: GYAK-KVOTA-KOLTSEG felső-jelzés 3/3 egység kész — következő: kapulánc, PR, merge, élő próba

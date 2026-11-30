@@ -61,7 +61,7 @@ const DIGIT = /\d/;
  * választ alakot / szót, vagy számol) (mért: az élő leckék 248 recall-címkéjű „alkalmazása” jórészt ilyen).
  */
 const RECALL_USE =
-  /(javítsd|számold ki|számítsd ki|számold össze|döntsd el|alakítsd át|írd át|fordítsd le|válaszd el|választod el|bontsd szótagokra|rendezd|melyik (?:mondat|alak|szó|változat|sortörés|elválasztás|helyzet|példa|írásmód)\w*(?! hiányzik| jelzi)|helyesen|helyes (?:alak|elválasztás|írásmód)|melyik helyes|melyik a (?:helyes|jó)|hány \w+ (?:lett|maradt)|mennyi lesz)/;
+  /(javítsd|egészítsd ki (?:az? )?(?:új |következő |alábbi )?mondatot|számold ki|számítsd ki|számold össze|döntsd el|alakítsd át|írd át|fordítsd le|válaszd el|választod el|bontsd szótagokra|rendezd|melyik (?:mondat|alak|szó|változat|sortörés|elválasztás|helyzet|példa|írásmód)\w*(?! hiányzik| jelzi)|helyesen|helyes (?:alak|elválasztás|írásmód)|melyik helyes|melyik a (?:helyes|jó)|hány \w+ (?:lett|maradt)|mennyi lesz)/;
 /** Számolás a kérdésben: két szám közti művelet, egyenlőség számmal, vagy művelet a hiánnyal („12 + ___ = 20”). A kötőjeles tartomány
  *  („5100–6371 km”, „1985-ös”), a kémiai képlet („CuSO4·5H2O”) és a szám nélküli betűképlet („□ − b = c”) nem számolás. */
 /** Döntés / következtetés egy megadott esetről („Ha a gyökérszőr …, akkor mi igaz?”, „… mire következtethetsz?”, „Hány tagú … vársz?”).
@@ -72,6 +72,16 @@ const ARITH = /\d ?[+−×·÷] ?\d+(?![a-z])|\d - \d|\d ?=|= ?\d/;
  *  területe?”). Szám nélkül („Mekkora érték tartozik a chilei földrengéshez?”, „Hány sziklevele van…?”) adat-felidézés. */
 const COMPUTE_ASK = /(mekkora|mennyi|hány\b|hányszor|hányad|hány \w+)/;
 const computes = (t: string): boolean => COMPUTE_ASK.test(t) && (t.match(/\d+(?:[,.]\d+)?/g) ?? []).length >= 2;
+/** Review #720 (Vercel): a leírt változás következménye („Az alap marad, a magasság a kétszeresére nő. Hogyan változik a terület?”)
+ *  alkalmazás; az önálló „Hogyan változik lefelé haladva a hőmérséklet?” felidézés. */
+const changeCase = (t: string): boolean => /hogyan változik/.test(t) && /[.!:]\s+\S/.test(t.replace(/\?.*$/, ""));
+/** Review #720 (Codex): hiányos mondatba ugyanannak a szónak a megfelelő ALAKJÁT kell választani (pl. ment / megy / menni) —
+ *  alakválasztás új mondatban = alkalmazás. Az opciók egy-egy szóalak, közös (legalább kétbetűs) kezdettel. */
+const formChoice = (t: string, options: readonly string[]): boolean => {
+  if (!GAP.test(t) || options.length < 2 || options.some((o) => !/^[\p{L}-]{2,20}$/u.test(o))) return false;
+  const p = options[0].slice(0, 2);
+  return options.every((o) => o.startsWith(p)) && new Set(options).size === options.length;
+};
 
 function classifyText(text: string, opts: { options?: string[]; format?: string; intent?: string } = {}): PracticeVerdict {
   const t = norm(text);
@@ -94,7 +104,7 @@ function classifyText(text: string, opts: { options?: string[]; format?: string;
   // GYAK-KVOTA-FELSO-JELZES: a felidéző címkéjű kérdésnél csak a használat (számolás, döntés, átalakítás, kiegészítés, azonosítás új
   // példán) alkalmazás — a konkrét adat / idézet / leírt eset önmagában nem.
   if (opts.intent === "recall") {
-    if (!RECALL.test(t) && (RECALL_USE.test(t) || ARITH.test(t) || computes(t))) return v("alkalmazas", "felidéző címkéjű, de a tanuló konkrét példán számol / dönt / átalakít / kiegészít / azonosít");
+    if (!RECALL.test(t) && (RECALL_USE.test(t) || ARITH.test(t) || computes(t) || changeCase(t) || formChoice(t, options))) return v("alkalmazas", "felidéző címkéjű, de a tanuló konkrét példán számol / dönt / átalakít / kiegészít / azonosít");
     return v("fogalmi", "felidéző címkéjű kérdés — a konkrét szám, dátum, idézet vagy leírás önmagában nem alkalmazás");
   }
   // Képlet / definíció hiányzó tagja: felidézés (review #625); egyéb hiányos szöveg kiegészítése alkalmazás.

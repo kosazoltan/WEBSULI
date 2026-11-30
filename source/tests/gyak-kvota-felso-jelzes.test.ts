@@ -43,8 +43,16 @@ test("a recall-címkéjű, de valódi használat (számol, dönt, átalakít, ki
     // A tesztlecke (shared/fixtures/lesson-fusion.ts) recall-címkéjű számolása: a kérdés adja az adatokat.
     recall("A háromszög alapja 4 cm, magassága 2 cm. Mekkora a területe?", ["4 cm²", "8 cm²", "5 cm²"]),
     recall("Mennyi 12 + 8?", ["20", "18", "22"]),
+    // Review #720 (Codex): alakválasztás új mondatban — címkétől függetlenül alkalmazás.
+    recall("Egészítsd ki az új mondatot: Tegnap Anna ___ a boltba.", ["ment", "megy", "menni"], "fillGap"),
+    recall("Tegnap Anna ___ a boltba.", ["ment", "megy", "menni"], "fillGap"),
+    // Review #720 (Vercel): a leírt változás következménye alkalmazás.
+    recall("Az alap marad, a magasság a kétszeresére nő. Hogyan változik a terület?", ["Nem változik", "Kétszeres lesz", "A felére csökken"]),
   ];
   for (const q of live) assert.equal(classifyQuizItem(q).kind, "alkalmazas", q.question);
+  // Az önálló (helyzet nélküli) „Hogyan változik …?” és a tanult szólás kiegészítése felidézés marad.
+  assert.equal(classifyQuizItem(recall("Hogyan változik lefelé haladva a hőmérséklet, a nyomás és a sűrűség?")).kind, "fogalmi");
+  assert.equal(classifyQuizItem(recall("Egészítsd ki a szóláshasonlatot: Hallgat, ___ a sír.", ["mint", "akár", "ahogy"], "fillGap")).kind, "fogalmi");
 });
 
 test("alkalmazó (intent=apply) és címke nélküli kérdés besorolása nem romlik; megadott esetről döntés alkalmazás", () => {
