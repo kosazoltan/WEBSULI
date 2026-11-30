@@ -951,7 +951,10 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         if (!repairBase) seeded = false; // J1: teljes újraírás következik — arra a tartalékos séma vonatkozik
         // Review #635: teljes újraíráskor az új csomag a friss hash-sel és saját bélyegzéssel épül (a célzott javítás állapota megszűnik).
         if (!repairBase && previousRepair) { previousRepair = false; previousRepairIds = new Set(); hash = freshHash; unit.sourceHash = hash; }
-        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id))).map(t => t.id));
+        // Review #715: a kvóta miatt felidézéssé / alkalmazóvá alakítandó feladat új kérdést és így új rubrikát kap — a rubrika-megőrzés
+        // (kötelező csoport nem törölhető) rá nem vonatkozik (a csomaghatár-sértő feladathoz hasonlóan).
+        const quotaRewriteIds = new Set(planIssues.filter(i => !issues.includes(i)).map(i => i.slice(0, i.indexOf(": "))));
+        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id)) || quotaRewriteIds.has(t.id)).map(t => t.id));
         repairAllowed = repairBase ? new Map<string, string[] | "*">([
           ...[...(allowedReviewIds ?? [])].map(id => [id, "*"] as const),
           ...plan.allows.map(a => [a.itemId, a.fields] as const),

@@ -137,6 +137,27 @@ test("célzott kvóta-kör: a megváltozott feladat újra válaszkulcs-tesztet k
   assert.deepEqual(keyed.slice(1).map((k) => k.length), [1], "csak a megváltozott feladat");
 });
 
+test("review #715: a kvóta miatt felidézéssé alakított feladat új rubrikát kaphat (a régi kötelező csoport elhagyható)", async () => {
+  const { lesson, packet } = quotaLesson();
+  const prompts: string[] = [];
+  let rewritten = "";
+  const result = await withQuota(() => buildLessonExperience(lesson, [], {
+    memory: "M",
+    call: async (_s, user) => {
+      prompts.push(user);
+      if (!/JAVÍTÁSI MÓD/u.test(user)) return structuredClone(packet);
+      const allowed = new Set([...user.matchAll(/(?:^|; |JOGOSULTSÁG[^:]*: )([A-Za-z0-9_-]+): /gu)].map((m) => m[1]));
+      const target = packet.tasks.find((t) => allowed.has(t.id) && t.required.length)!;
+      rewritten = target.id;
+      return { methods: [], quiz: [], glossary: [], tasks: [{ ...structuredClone(target), q: "Mit jelent a háromszög területe?", required: [["alap"], ["magasság"]], bonus: [],
+        sample: "Az alap és a magasság szorzatának fele.", minWords: 1, needsSentence: false, typedAnswers: undefined }] };
+    },
+  }));
+  assert.ok(rewritten, "volt kijelölt feladat");
+  assert.equal(prompts.length, 2, `hívások: ${prompts.length}`);
+  assert.equal(result.tasks.find((t) => t.q === "Mit jelent a háromszög területe?")?.required.length, 2, "az új rubrika bekerült");
+});
+
 test("a célzott kvóta-kör a kijelölt tételeken kívül semmit nem cserél (a többi tétel tartalma változatlan)", async () => {
   const { lesson, packet } = quotaLesson();
   const prompts: string[] = [];

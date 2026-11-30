@@ -65,11 +65,13 @@ export function estimateAfterFix(fx: CostFixture, opts: { since: string; targete
   const banks = jobs.map((j) => j.stations["gyakorlóbank"]).filter(Boolean);
   const sum = (k: keyof StationTokens) => banks.reduce((a, b) => a + b[k], 0);
   const turns = sum("turns");
+  // LR #715: üres időszak (nincs bankhívás / bukás) → nincs becslés (nullával osztás helyett).
+  if (!turns) throw new Error(`Nincs gyakorlóbank-hívás ${opts.since} óta — a becslés nem számolható.`);
   const perIn = ((sum("input") - sum("cached")) * fx.prices.input + sum("cached") * fx.prices.cached) / 1e6 / turns;
   const perOut = (sum("output") * fx.prices.output) / 1e6 / turns;
   const extraIn = (sum("output") / turns) * fx.prices.input / 1e6;
   const r = replayQuotaPolicy(fx.failures.filter((f) => f.at >= opts.since));
-  const perFix = (r.counts.elmarad * (perIn + perOut) + r.counts.celzott * (perOut * (1 - opts.targetedOutputShare) - extraIn)) / r.total;
+  const perFix = !r.total ? 0 : (r.counts.elmarad * (perIn + perOut) + r.counts.celzott * (perOut * (1 - opts.targetedOutputShare) - extraIn)) / r.total;
   const totals = jobs.map((j) => Object.values(j.stations).reduce((a, s) => a + usd(s, fx.prices), 0));
   const after = jobs.map((j, i) => totals[i] - (j.stations["gyakorlóbank"]?.fixTurns ?? 0) * perFix);
   return { jobs: jobs.length, perTurnIn: perIn, perTurnOut: perOut, savingPerFixTurn: perFix, before: median(totals), after: median(after), replay: r };
@@ -77,7 +79,8 @@ export function estimateAfterFix(fx: CostFixture, opts: { since: string; targete
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith("--")) ?? fileURLToPath(new URL("./fixtures/gyak-kvota-koltseg.json", import.meta.url));
+  // Review #715: a `--since <dátum>` értéke nem fájlnév.
+  const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--since") ?? fileURLToPath(new URL("./fixtures/gyak-kvota-koltseg.json", import.meta.url));
   const since = args.includes("--since") ? args[args.indexOf("--since") + 1] : "2026-11-27";
   const fx = JSON.parse(readFileSync(file, "utf8")) as CostFixture;
   const round = (x: number) => Math.round(x * 100) / 100;
