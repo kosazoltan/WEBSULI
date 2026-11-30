@@ -22,7 +22,8 @@ export const CODE_CLIP_LIMITS = {
   steps: [7, 10] as const,
   sayMin: 12,
   say: { play: 100, studio: 130, cinema: 140 } satisfies Record<ClipFamily, number>,
-  total: { play: 620, studio: 800, cinema: 800 } satisfies Record<ClipFamily, number>,
+  // K5 (mérve): 1000 karakter = 88 s nyers hang; 900 ≈ 79 s → ×1,08 tempóval 73 s, a ×1,18-as plafonon belül (a 75 s-os hangkapu tart).
+  total: { play: 700, studio: 900, cinema: 900 } satisfies Record<ClipFamily, number>,
   totalMs: 75_000,
 } as const;
 
