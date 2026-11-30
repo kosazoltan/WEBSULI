@@ -68,11 +68,11 @@ test("isPracticeQuotaOverOnly: csak a felső határ túllépése", () => {
   assert.equal(isPracticeQuotaOverOnly([]), false);
 });
 
-test("a szerződéssor kimondja a fogalmi felidézések darabszámát és hogy a szám / idézet alkalmazásnak számít", () => {
+test("a szerződéssor kimondja a fogalmi felidézések darabszámát és a pontos alkalmazás-kritériumot (GYAK-KVOTA-FELSO-JELZES)", () => {
   const line = practiceQuotaLine(12, 2, 8);
   const { quiz, tasks } = practiceQuota(12, 2, 8);
   assert.match(line, new RegExp(`legalább ${12 - quiz.max} kvízkérdés és ${8 - tasks.max} feladat tiszta fogalmi felidézés`));
-  assert.match(line, /szám, idézet vagy leírt helyzet/);
+  assert.match(line, /számol, dönt, átalakít, kiegészít/);
 });
 
 // Élő visszajátszás (Render-napló 2026-11-29 19:10–19:15, 6./7. fejezet): a modell háromszor egymás után ugyanazzal a sáv feletti

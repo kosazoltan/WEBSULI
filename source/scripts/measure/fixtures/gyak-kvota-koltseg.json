@@ -4679,5 +4679,12 @@
 }
 }
 }
-]
+],
+"reclassification": {
+"source": "D:/tmp/s10/live-lessons.json (élő leckék 2026-11-27…11-29), fejezetenkénti kvízbank, #715 osztályozó → GYAK-KVOTA-FELSO-JELZES osztályozó",
+"lessons": 10,
+"quizBanks": 90,
+"newlyUnder": 22,
+"overToOk": 2
+}
 }
