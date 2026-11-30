@@ -16,7 +16,7 @@ import "./lesson-clips2.css";
  */
 export type Clip2PlaylistItem = { sectionIndex: number; heading: string; clip: Clip2; section?: Section };
 
-export function Clip2Player({ playlist, audio, onClose }: { playlist: Clip2PlaylistItem[]; audio: HTMLAudioElement; onClose: () => void }) {
+export function Clip2Player({ playlist, audio, onClose, onDone }: { playlist: Clip2PlaylistItem[]; audio: HTMLAudioElement; onClose: () => void; onDone?: () => void }) {
   const [chapter, setChapter] = useState(0);
   const [sceneIdx, setSceneIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -39,8 +39,10 @@ export function Clip2Player({ playlist, audio, onClose }: { playlist: Clip2Playl
   const next = useCallback(() => {
     if (!lastScene) goTo(chapter, sceneIdx + 1);
     else if (!lastChapter) goTo(chapter + 1, 0);
+    // KISFILM-KODBOL K2: vegyes listában a következő (kódos) szakasz jön.
+    else if (onDone) onDone();
     else { setPlaying(false); setFinished(true); }
-  }, [chapter, sceneIdx, lastScene, lastChapter, goTo]);
+  }, [chapter, sceneIdx, lastScene, lastChapter, goTo, onDone]);
   const prev = () => {
     if (sceneIdx > 0) goTo(chapter, sceneIdx - 1);
     else if (chapter > 0) goTo(chapter - 1, 0);
