@@ -178,6 +178,28 @@ function kindsLesson(max: boolean): Lesson {
   };
 }
 
+/**
+ * TGM S6c-2c (docs/specs/2026-12-01-tgm-s6c2c-folyamat-idovonal.md): `?flow=1` — folyamat (4 lépés) és idővonal (4 esemény); `?flow=max`
+ * — 5 és 8 hosszú lépés, 12 esemény. `&variety=1`-gyel a jelölt lecke új megjelenítője, nélküle a régi.
+ */
+function flowLesson(max: boolean): Lesson {
+  const long = (s: string) => `${s} — a lépést gondosan, a mértékegységre figyelve végezd el, és írd le az eredményt is`;
+  const steps = (n: number, words: readonly string[]) => Array.from({ length: n }, (_, i) => (max ? long(words[i % words.length]) : words[i % words.length]));
+  const WORDS = ["Mérd meg az oldalakat", "Szorozd össze őket", "Írd mellé a mértékegységet", "Ellenőrizd becsléssel", "Válaszolj egész mondattal"] as const;
+  const events = max
+    ? Array.from({ length: 12 }, (_, i) => `${1825 + i * 4}: ${["reformkori országgyűlés", "a Lánchíd építése", "forradalom és szabadságharc Pesten és vidéken", "a kiegyezés előkészítése"][i % 4]}`)
+    : ["1825: reformkori országgyűlés", "1848: forradalom", "1849: szabadságharc", "1867: kiegyezés"];
+  return {
+    ...VISUALS_LESSON,
+    title: "Folyamat és idővonal próbája",
+    sections: [
+      visualSection("A terület kiszámítása", "A téglalap területét lépésről lépésre számoljuk ki.", "process", { steps: steps(max ? 5 : 4, WORDS) }, "A számolás lépései"),
+      ...(max ? [visualSection("Hosszú eljárás", "A hosszabb eljárás lépései egymás alatt.", "process", { steps: steps(8, WORDS) }, "Nyolc lépés")] : []),
+      visualSection("A reformkortól a kiegyezésig", "A fontos események időrendben.", "timeline", { events }, "Események időrendben"),
+    ],
+  };
+}
+
 /** Spec 2026-09-30 (ábratervező + 3D): `?scene3d=1` — a forgatható 3D-jelenet külön mérőleckéje (a `?visuals=1` öt ábrája változatlan). */
 const SCENE3D_LESSON: Lesson = {
   ...VISUALS_LESSON,
@@ -232,6 +254,7 @@ function probeLesson(search: string): Lesson {
   if (q.has("scene3d")) return SCENE3D_LESSON;
   if (q.has("visuals")) return VISUALS_LESSON;
   if (q.has("kinds")) return kindsLesson(q.get("kinds") === "max");
+  if (q.has("flow")) return flowLesson(q.get("flow") === "max");
   if (q.has("cycle-long")) return CYCLE_LONG_LESSON;
   if (q.has("fusion")) {
     const lesson = fusionFixture();

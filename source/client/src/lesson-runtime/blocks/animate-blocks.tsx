@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { useContext, type ComponentType } from "react";
 
 import type { AnimKind } from "@shared/lesson-schema";
 import { TriangleAreaLab } from "./TriangleAreaLab";
@@ -8,7 +8,8 @@ import { Scene3dAnim } from "./scene3d-anim";
 import { CompareCardsAnim, RuleBoxAnim, TableAnim } from "./source-visuals";
 import { DecisionTreeAnim, PictureCardsAnim } from "./tree-cards";
 import { SourceImageAnim } from "./source-image";
-import { FractionVisual, MapVisual, SentencePartsVisual, WordBuilderVisual } from "./variety-visuals";
+import { FractionVisual, MapVisual, ProcessVisual, SentencePartsVisual, TimelineVisual, WordBuilderVisual } from "./variety-visuals";
+import { FeedbackVarietyContext } from "../feedback-variety";
 
 /**
  * LS-4 — the eight planned animation kinds (master plan §4).
@@ -35,7 +36,7 @@ const FRAME = "motion-safe:animate-draw border rounded-lg bg-card p-4 motion-red
 
 /* ------------------------------------------------------------------ */
 
-function TimelineAnim({ params, caption }: AnimProps) {
+function LegacyTimelineAnim({ params, caption }: AnimProps) {
   // Spec 2026-09-24: kitalált alapesemény („Kezdet”) helyett nincs ábra.
   const events = strArray(params.events, []);
   if (events.length < 2) return null;
@@ -74,7 +75,7 @@ function GeometryAnim({ params, caption }: AnimProps) {
   );
 }
 
-function ProcessAnim({ params, caption }: AnimProps) {
+function LegacyProcessAnim({ params, caption }: AnimProps) {
   // Spec 2026-09-24: kitalált alaplépés („1. lépés”) helyett nincs ábra.
   const steps = strArray(params.steps, []);
   if (steps.length < 2) return null;
@@ -91,6 +92,19 @@ function ProcessAnim({ params, caption }: AnimProps) {
       <figcaption className="text-sm text-muted-foreground mt-2">{str(caption, "Folyamat")}</figcaption>
     </figure>
   );
+}
+
+/**
+ * TGM S6c-2c (docs/specs/2026-12-01-tgm-s6c2c-folyamat-idovonal.md, V22 / L1): the new process / timeline look only on a lesson saved
+ * with the variety marker (`FeedbackVarietyContext`); an unmarked lesson keeps the legacy DOM byte for byte. The chapter clip panel
+ * resets the context to `null` (L5), so its fixed-height frame always gets the compact legacy renderer.
+ */
+function ProcessAnim(props: AnimProps) {
+  return useContext(FeedbackVarietyContext) ? <ProcessVisual params={props.params} caption={props.caption} /> : <LegacyProcessAnim {...props} />;
+}
+
+function TimelineAnim(props: AnimProps) {
+  return useContext(FeedbackVarietyContext) ? <TimelineVisual params={props.params} caption={props.caption} /> : <LegacyTimelineAnim {...props} />;
 }
 
 /** Every planned animate kind mapped to its renderer — the LS-4 guard test pins this. */

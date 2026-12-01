@@ -110,6 +110,16 @@ ellenőrzés helyett ezt használd. Opcionális PR-onkénti próba: `docs/specs/
 `URL|várt részszöveg` (a `/`-rel kezdődő az API-hoszthoz) vagy `LOG|regex|N` (N percen belül megjelenik a naplóban).
 Részletek: `docs/specs/2026-11-29-elo-proba.md`.
 
+### E2E-karantén (tulajdonosi döntés 2026-12-01)
+
+A PR-hoz nem kapcsolódó, mérten instabil e2e-teszt a `source/tests/e2e-karanten.json` listára kerülhet: a CI hat szelete
+kihagyja (nem buktatja a kötelező „Playwright E2E”-t), de az `E2E rész (kiegeszito)` nem blokkoló lépése lefuttatja, és a job
+összesítőjében + `::warning::` annotációban látszik. Felvétel csak ha: (1) a PR nem érinti a teszt területét; (2) legalább 2
+különböző, egymástól független CI-futásban VÉGLEGESEN bukott (minden újrapróba piros — a csak `flaky` teszt nem blokkol, nem
+karanténjelölt); (3) van nyitott feladat-DB tétele (a javításé); (4) `lejarat` ≤ felvétel + 30 nap. A javítás PR-ja ugyanabban
+a PR-ban törli a bejegyzést. Lejárt bejegyzésre a CI figyelmeztet; hosszabbítás csak új bizonyítékkal + feladat-DB eseménnyel.
+Őr: `scripts/qa/e2e-quarantine.test.mjs` (séma + a tétel létezik, nem lezárt). Részletek: `docs/specs/2026-12-01-e2e-karanten.md`.
+
 ## Git
 
 - Feature branch → PR → zöld CI → merge; közbenső commitok lokálisak.
