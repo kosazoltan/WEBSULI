@@ -14,7 +14,8 @@
 - Gép elleni meccsben a viselkedés változatlan (a koppintás azonnal visszaszámlálást indít).
 
 ## Megoldás
-- A gombsor feltétele: `canRematch && (!ui || (ui.mode === "waiting" && ui.byMe))`; várakozás alatt `disabled`, felirat
+- A gombsor feltétele: `(canRematch && !ui) || (!closed && ui?.mode === "waiting" && ui.byMe)` (a kérés alatt a szoba már
+  `lobby` fázisban van, ezért a `canRematch` itt hamis — mérve a RED-ből: az első változat így sem mutatta); várakozás alatt `disabled`, felirat
   „Kérés elküldve…”, `aria-disabled`, `data-state="sent"`.
 
 ## Ellenőrzés
