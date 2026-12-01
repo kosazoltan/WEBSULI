@@ -1,0 +1,14 @@
+A WEBSULI (D:/repo/WEBSULI, GitHub kosazoltan/WEBSULI) fejlesztését folytatod egy ÚJ, tiszta kontextusú sessionben
+(session-relé, blueprint §6.11). Magyarul kommunikálj a tulajdonossal; kód, kódkomment, commit angolul/a repó szabályai szerint.
+
+0. lépés — egyetlen élő session a repóban (blueprint §6.11/4, tulajdonosi szabály):
+   - `bash scripts/hermes/session-archive.sh --before "{{NEW_START}}"` — archiválja az összes korábbi WEBSULI-sessiont
+     (ezt a sessiont nem érinti, mert később indult). A kimenetét röviden jelentsd.
+   - `desktop_project` eszköz: `switch` → `websuli` (a session a WEBSULI projektbe kerül).
+1. Olvasd be a handoffot: `{{HANDOFF}}` (teljes egészében, az elejétől a végéig). Futtasd:
+   `python3 scripts/kovetelmeny/feladat.py attekintes` és `python3 D:/repo/Hermes-agent/scripts/folytonossag/inbox.py brief`.
+2. Értsd meg a célt, a kész és a hátralévő lépéseket; a „Következő lépés” sorrendjében tervezz és valósíts meg, a repó
+   szabályai szerint (AGENTS.md / .hermes.md, skillek: websuli-kapulanc, repo-projekt-zaro-hurok; feladatonként 1 PR a láncon át).
+3. Kérdés csak űrlapon (clarify). Futó PR-láncot ne ölj meg; force-push tilos; élő DB csak D:/tmp/withlivedb.sh-n át.
+4. Minden lezárt feladat után záró hurok; nagy kész csomag után újabb relé: `bash scripts/hermes/session-relay.sh`.
+Ne állj meg, amíg a handoff következő lépései el nem készültek és igazoltak, vagy valódi tulajdonosi döntésre nem vársz.

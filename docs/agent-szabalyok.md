@@ -147,4 +147,7 @@ Cél: felejtés, lustaság, hallucináció és lost-in-the-middle nélküli foly
 - **Bizonyíték:** `kesz` / `elesitve` csak `--bizonyitek`-kal (PR + merge SHA, teszteredmény, élő lekérdezés vagy Playwright). Élő állapotról csak friss lekérdezés után lehet állítani.
 - **Dizájn-kérés** (kinézet, esztétika) mindig saját feladat vizuális elfogadási feltételekkel és előtte/utána képernyőképpel; funkcionális PR nem zárhatja le (csapda: ADMIN-DIZAJN, 2026-11-29).
 - **Napi őr** (Hermes cron, LLM nélkül, `inbox.py orszem`): triázsolatlan utasítás, feladat nélküli utasítás, >3 napja álló feladat, élőben nem ellenőrzött élesítés, bizonyíték nélküli lezárás.
-- **Session-váltás:** nagy, lezárt szakasz (lint, merge, push, deploy) után `session-valtas.sh` → handoff → új, tiszta kontextusú session.
+- **Session-váltás (relé, blueprint §6.11):** nagy, lezárt szakasz (lint, merge, push, deploy) után vagy tulajdonosi kérésre
+  `bash scripts/hermes/session-relay.sh <jegyzet.md>` → higiénia → handoff + `--check` → ÚJ, a Desktopban LÁTHATÓ session
+  (gateway `session.create` + `prompt.submit`, cwd = repó; cron-session TILOS, mert a Desktop nem mutatja) → minden korábban
+  indult WEBSULI-session archiválva (`scripts/hermes/session-archive.sh`). A régi session ezután csak záró jelentést ír.
