@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeTableData } from "./source-visual-normalize";
 
 /**
  * A forrás vizuális leltára (docs/specs/2026-11-18-tananyag-gyartas-minoseg.md, S1a): a forrás táblázatai, folyamatai, döntési ábrái,
@@ -61,7 +62,9 @@ const item = <K extends SourceVisualKind, D extends z.ZodTypeAny>(kind: K, data:
 
 export const sourceVisualSchema = z.discriminatedUnion("kind", [
   // A cella lehet üres (a forrás táblázatának üres mezője is adat).
-  item("table", z.object({ headers: z.array(filled(SOURCE_VISUAL_TABLE.headerChars)).min(1).max(SOURCE_VISUAL_TABLE.columns),
+  item("table", z.object({ headers: z.array(z.string().trim().max(SOURCE_VISUAL_TABLE.headerChars)).min(1).max(SOURCE_VISUAL_TABLE.columns)
+    // S3a-2a (tt J5 a): az üres sarokfejléc érvényes, csak a csupa üres fejléc nem.
+    .refine((h) => h.some((x) => x.length > 0), "minden fejléc üres"),
     rows: z.array(z.array(z.string().trim().max(SOURCE_VISUAL_TABLE.cellChars)).min(1).max(SOURCE_VISUAL_TABLE.columns)).min(1).max(SOURCE_VISUAL_TABLE.rows), headerTones: z.array(tone).max(SOURCE_VISUAL_TABLE.columns).optional() })),
   item("process", z.object({ steps: z.array(filled(200)).min(2).max(12) })),
   item("decisionTree", z.object({ root: nodeSchema.refine((root) => depthOf(root) <= SOURCE_VISUAL_TREE_DEPTH, { message: `A döntési fa legfeljebb ${SOURCE_VISUAL_TREE_DEPTH} szint mély lehet.` }) })),
@@ -161,7 +164,9 @@ export type SourceVisualsResult = { visuals: SourceVisual[]; dropped: DroppedSou
   /** A törölt, nem létező fogalom-hivatkozások (a tétel marad): tételazonosító + a törölt azonosítók (review J2). */
   removedConceptRefs: Array<{ id: string; conceptIds: string[] }>;
   /** A megtartott táblázatok csonkolt (túl hosszú) cellái és fejlécei: tételazonosító + darabszám (review U1). */
-  truncatedCells: Array<{ id: string; cells: number }> };
+  truncatedCells: Array<{ id: string; cells: number }>;
+  /** S3a-2a (tt J5): a séma előtt normalizált (számcella, rövid sor) megtartott táblázatok száma; 0-nál hiányzik. */
+  normalized?: number };
 
 /** Review J7: a modell szövege naplózás és tárolás előtt — vezérlőkarakter (sortörés, NUL) és magányos helyettesítő helyett szóköz. */
 /**
@@ -242,6 +247,7 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
   const dropped: DroppedSourceVisual[] = [];
   const removedConceptRefs: SourceVisualsResult["removedConceptRefs"] = [];
   const truncatedCells: SourceVisualsResult["truncatedCells"] = [];
+  let normalized = 0;
   const seen = new Set<string>();
   let chars = 0;
   // A függvény SOHA nem dob (review J3, U2): a védelmi határ a bejárást (hossz, elem olvasása) és az azonosító olvasását is fedi —
@@ -261,7 +267,11 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     // SOURCEFILE-URES, S10: a leltár 100%-a kiesett). A nem üres, de más név egy fájlnál is hibajelzés marad (nem létező forrásfájl).
     // A `verified` mezőt a program tölti: a modell értéke eldobódik.
     const { verified: _model, ...cleaned } = entry && typeof entry === "object" && !Array.isArray(entry) ? cleanEntry(entry) : {} as Record<string, unknown>;
-    const { fields, clipped } = clipTableTexts(cleaned);
+    const clippedTexts = clipTableTexts(cleaned);
+    const clipped = clippedTexts.clipped;
+    // S3a-2a (tt J5 b / d): a táblázat-adat ugyanazzal a normalizálással megy a sémára, mint a blokk (szám → szöveg, rövid sor kitöltve).
+    const tableFix = clippedTexts.fields.kind === "table" ? normalizeTableData(clippedTexts.fields.data) : { params: clippedTexts.fields.data, fixes: [] };
+    const fields = tableFix.fixes.length ? { ...clippedTexts.fields, data: tableFix.params } : clippedTexts.fields;
     const noFile = fields.sourceFile === undefined || fields.sourceFile === null || (typeof fields.sourceFile === "string" && !fields.sourceFile.trim());
     const candidate = ctx.fileNames.length === 1 && noFile ? { ...fields, sourceFile: ctx.fileNames[0] } : fields;
     const parsed = sourceVisualSchema.safeParse(candidate);
@@ -282,10 +292,11 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     const unknownRefs = v.conceptIds.filter((c) => !ctx.conceptIds.has(c));
     if (unknownRefs.length) removedConceptRefs.push({ id: v.id, conceptIds: unknownRefs.map((c) => c.slice(0, 40)) });
     if (clipped) truncatedCells.push({ id: v.id, cells: clipped });
+    if (tableFix.fixes.length) normalized++;
     visuals.push({ ...v, conceptIds: v.conceptIds.filter((c) => ctx.conceptIds.has(c)), verified: share >= SOURCE_VISUAL_TEXT_SHARE ? "text" : "visual-only" });
     } catch (error) { drop(`váratlan hiba: ${errorText(error)}`); }
   }
-  return { visuals, dropped, removedConceptRefs, truncatedCells };
+  return { visuals, dropped, removedConceptRefs, truncatedCells, ...(normalized ? { normalized } : {}) };
 }
 
 /** A térkép `source_files` jsonb elemeiből a leltár egy listában (betöltés; hiányzó vagy hibás kulcs → nincs tétel). */

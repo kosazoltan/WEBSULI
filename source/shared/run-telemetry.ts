@@ -30,6 +30,10 @@ export type RunGates = {
   undrawableVisualsDropped?: number;
   /** Ebből ennyi kivétel OKA került a modellnek szóló javító üzenetbe (a kivétel után kapu bukott — vak ellenőr B1). */
   undrawableVisualsExplained?: number;
+  /** S3a-2a (vak J4): a szerzői kimenet séma előtt normalizált (üres opcionális, számcella, rövid sor, extra kulcs, táblabontás) forrás-ábra blokkjai. */
+  visualBlocksNormalized?: number;
+  /** S3a-2a (tt J5): a leltár séma előtt normalizált (számcella, rövid sor) táblázatai. */
+  visualsNormalized?: number;
   /** A megtartott tételekből törölt, nem létező fogalom-hivatkozások száma (review J2). */
   visualsConceptRefsRemoved?: number;
   /** A megtartott táblázatok csonkolt (túl hosszú) celláinak és fejléceinek száma (review U1). */
@@ -118,6 +122,8 @@ export function telemetryView(t: RunTelemetry): TelemetryView {
       ...(g.visualsFound ? [`A forrás vizuális leltára: ${g.visualsFound} tétel`] : []),
       ...(g.visualsDropped ? [`A vizuális leltárból kihagyott hibás tétel: ${g.visualsDropped}`] : []),
       ...(g.undrawableVisualsDropped ? [`Hibás paraméterű (kirajzolhatatlan) táblázat / szabálydoboz / kártya blokk kivéve: ${g.undrawableVisualsDropped}`] : []),
+      ...(g.visualsNormalized ? [`A vizuális leltár normalizált táblázatai (számcella / rövid sor): ${g.visualsNormalized}`] : []),
+      ...(g.visualBlocksNormalized ? [`Normalizált (nem kivett) forrás-ábra blokk: ${g.visualBlocksNormalized}`] : []),
       ...(g.visualsConceptRefsRemoved ? [`A vizuális leltárból törölt, nem létező fogalom-hivatkozás: ${g.visualsConceptRefsRemoved}`] : []),
       ...(g.visualsCellsTruncated ? [`A vizuális leltár csonkolt (túl hosszú) cellái: ${g.visualsCellsTruncated}`] : []),
       ...(g.visualsMissing ? ["A forrás-állomás válaszából hiányzott a vizuális leltár"] : []),

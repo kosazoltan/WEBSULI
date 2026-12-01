@@ -33,7 +33,7 @@ test("N1 (J4): a normalizálható apróságok — esetenként a séma előtt jav
   }
   const padded = normalizeSourceVisualParams("table", { headers: ["a", "b", "c"], rows: [["4", "5"]] }).params as { rows: string[][] };
   assert.deepEqual(padded.rows, [["4", "5", ""]], "a rövid sor üres cellákkal kitöltve, a meglévő cellák változatlanok");
-  const numbers = normalizeSourceVisualParams("table", { headers: ["a", "b", "c"], rows: [[2, 3, 6]] }).params as { rows: string[][] };
+  const numbers = normalizeSourceVisualParams("table", { headers: ["a", "b", "c"], rows: [[2, 3, 6]] }).params as unknown as { rows: string[][] };
   assert.deepEqual(numbers.rows, [["2", "3", "6"]]);
 });
 
@@ -119,4 +119,33 @@ test("N4: teljes lánc — leltár → blokk-paraméter → sourceVisualProblems
   const data = visuals[0].data as { headers: string[]; rows: string[][] };
   const params = { headers: data.headers, rows: data.rows };
   assert.equal(sourceVisualProblems(animate("table", params, "t1")), null);
+});
+
+test("N1: a telemetria-nézet kapusora a normalizált blokkokat és leltártáblákat megnevezi", async () => {
+  const { TelemetryRecorder } = await import("../server/studio/single-run/telemetry");
+  const { telemetryView } = await import("../shared/run-telemetry");
+  const rec = new TelemetryRecorder(null, () => 0);
+  assert.deepEqual(telemetryView(rec.snapshot("m")).gates.filter((g) => /ormaliz/.test(g)), [], "normalizálás nélkül nincs sor");
+  rec.gates.visualBlocksNormalized = 2; rec.gates.visualsNormalized = 1;
+  const gates = telemetryView(rec.snapshot("m")).gates;
+  assert.ok(gates.includes("Normalizált (nem kivett) forrás-ábra blokk: 2"), JSON.stringify(gates));
+  assert.ok(gates.includes("A vizuális leltár normalizált táblázatai (számcella / rövid sor): 1"), JSON.stringify(gates));
+});
+
+test("N1: az ábrafolt (BE) a forrás-tábla apróságait a séma előtt normalizálja, jegyzettel; KI-nél a főág útja (elutasítás)", async () => {
+  const { applyVisualPatch } = await import("../server/studio/visual-patch");
+  const base = { title: "Igeidők", subject: "magyar", classroom: 5, mapId: "m1", sourceOnly: true, misconceptions: [],
+    sections: [{ heading: "Az ige", probaEnabled: true, blocks: [{ kind: "explain", text: "Az ige ideje lehet jelen vagy múlt.", depth: "core", readAloud: true, coversConceptIds: ["c1"] }] }] };
+  const inventory = [{ id: "t1", kind: "table", sourceFile: "f.pdf", page: 1, role: "Igeidők", conceptIds: [], verified: "text", data: { headers: ["", "jelen"], rows: [["én", "írok"]] } }];
+  const patch = { sections: [{ index: 0, visuals: [{ animKind: "table", sourceVisualId: "t1", caption: "Igeidők", coversConceptIds: ["c1"],
+    params: { caption: "", headers: ["", "jelen"], rows: [["én", 1], ["te"]], hidden: true } }] }] };
+  const on = applyVisualPatch(base as never, patch, [], { sourceVisualKinds: true, sourceVisuals: inventory as never });
+  assert.ok(on);
+  assert.equal(on.added, 1, JSON.stringify(on.rejected));
+  const block = on.lesson.sections[0].blocks.at(-1) as unknown as { params: { rows: string[][]; caption?: string; hidden?: unknown } };
+  assert.deepEqual(block.params.rows, [["én", "1"], ["te", ""]]);
+  assert.equal(block.params.hidden, undefined);
+  assert.ok(on.notes.some((n) => /normalizálva/.test(n)), JSON.stringify(on.notes));
+  const off = applyVisualPatch(base as never, patch, [], { sourceVisualKinds: false });
+  assert.equal(off?.added ?? 0, 0, "KI: az új fajta a főág szerint elutasítva");
 });
