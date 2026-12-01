@@ -232,3 +232,22 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`), stats };
   return { clip: clip.data, stats };
 }
+
+/** KISFILM-AOEDE-UJRAHANG: a kész kódos kisfilm tárolt forgatókönyve vázlat-válaszként (újrahangoláskor nincs szöveghívás). */
+export function codeClipDraftAnswer(clip: CodeClip): string {
+  return JSON.stringify({ title: clip.title, steps: clip.steps.map(({ audio: _audio, ms: _ms, words: _words, ...step }) => step) });
+}
+
+/**
+ * KISFILM-AOEDE-UJRAHANG (mérve 12-01: a pótlás 43 kisfilmje a Nova-tartalékhangon készült, Gemini 402): a forgatókönyv marad,
+ * CSAK a hang készül újra a megadott szolgáltatóval (alap: gemini → Aoede) a gyártás saját útján (hangkapu, egységesítés, tempó,
+ * szóidők). A tárolt forgatókönyv a „modellválasz”, így szöveghívás nem történik (a költségben sem szerepel).
+ */
+export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, only = "gemini"): ReturnType<typeof makeChapterCodeClip> {
+  const speech = deps.speech;
+  if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats: { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 } };
+  const answer = codeClipDraftAnswer(clip);
+  const result = await makeChapterCodeClip(input, band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia);
+  result.stats.chats = 0;
+  return result;
+}
