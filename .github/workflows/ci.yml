@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: '24'
       - name: Unit test (az ellenőrző saját tesztje)
-        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs
+        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs
       # Minőségkapuk (docs/minosegkapuk.md, tulajdonosi utasítás 2026-11-17): a kapuk és a kapu-bizonyíték hook saját tesztjei,
       # valamint a .agents ↔ .claude skill-tükör ellenőrzése (a tartalom nem csúszhat szét).
       - name: Minőségkapuk saját tesztjei
@@ -233,7 +233,7 @@ jobs:
         if: matrix.part != 'kiegeszito'
         run: |
           npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs plan --list "$RUNNER_TEMP/e2e-list.json" --weights ../scripts/qa/e2e-shard-weights.json --total "$E2E_SHARDS" --part "$E2E_PART" --out "$RUNNER_TEMP/e2e-shard.txt"
+          node ../scripts/qa/e2e-shards.mjs plan --list "$RUNNER_TEMP/e2e-list.json" --weights ../scripts/qa/e2e-shard-weights.json --total "$E2E_SHARDS" --part "$E2E_PART" --out "$RUNNER_TEMP/e2e-shard.txt" --quarantine tests/e2e-karanten.json
 
       - name: Run Playwright tests (a szelet tesztjei; webServer starts dist/index.js)
         if: matrix.part != 'kiegeszito'
@@ -267,6 +267,33 @@ jobs:
       - name: Verify varied feedback openers on a variety-marked lesson
         if: matrix.part == 'kiegeszito'
         run: npx playwright test --config playwright.lesson-variety.config.ts
+
+      # E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md, tulajdonosi döntés 2026-12-01): a source/tests/e2e-karanten.json
+      # tesztjei a szeletekből kimaradnak, itt futnak (fő konfig, a szokásos újrapróbával). A lépés bukása NEM buktatja a jobot
+      # (continue-on-error) — az eredmény az összesítőben, `::warning::` annotációban és az e2e-quarantine-report artefaktban látszik.
+      - name: Karanténos tesztek (nem blokkol — E2E-karantén)
+        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
+        continue-on-error: true
+        run: |
+          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
+          node ../scripts/qa/e2e-shards.mjs quarantine-list --list "$RUNNER_TEMP/e2e-list.json" --quarantine tests/e2e-karanten.json --out "$RUNNER_TEMP/e2e-quarantine.txt"
+          if [ -s "$RUNNER_TEMP/e2e-quarantine.txt" ]; then
+            PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-quarantine-report.json npx playwright test --test-list "$RUNNER_TEMP/e2e-quarantine.txt" --reporter=dot,json
+          fi
+
+      - name: Karantén-összesítő (nem blokkol)
+        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
+        run: node ../scripts/qa/e2e-shards.mjs quarantine-report --quarantine tests/e2e-karanten.json --report e2e-quarantine-report.json
+
+      - name: Upload the quarantine run's JSON report
+        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-quarantine-report
+          path: source/e2e-quarantine-report.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
 
       # A számláló-ellenőr bemenete: a rész JSON-jelentése (bukott tesztek mellett is; megszakított futásnál nem).
       - name: Upload the part's JSON report (számláló-ellenőr)
@@ -336,7 +363,7 @@ jobs:
       - name: Számláló-ellenőr (a részekben lefutott tesztek összege = a teljes lista)
         run: |
           npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs check --list "$RUNNER_TEMP/e2e-list.json" --reports "$RUNNER_TEMP/e2e-reports" --total "$E2E_SHARDS" --weights ../scripts/qa/e2e-shard-weights.json --weights-out "$RUNNER_TEMP/e2e-shard-weights.measured.json"
+          node ../scripts/qa/e2e-shards.mjs check --list "$RUNNER_TEMP/e2e-list.json" --reports "$RUNNER_TEMP/e2e-reports" --total "$E2E_SHARDS" --weights ../scripts/qa/e2e-shard-weights.json --weights-out "$RUNNER_TEMP/e2e-shard-weights.measured.json" --quarantine tests/e2e-karanten.json
         env:
           CI: "true"
 

@@ -11,10 +11,17 @@
 // Függőség nélküli Node ESM. Használat:
 //   node scripts/qa/e2e-shards.mjs plan  --list <lista.json> --weights <sulyok.json> --total <N> --part <k> --out <szelet.txt>
 //   node scripts/qa/e2e-shards.mjs check --list <lista.json> --reports <mappa> --total <N> [--weights-out <mert-sulyok.json>]
+//
+// E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md): `plan` / `check` `--quarantine <karanten.json>`-nal a karanténos teszteket
+// kihagyja / nem várja; `quarantine-list` a karantén-futás `--test-list`-jét írja, `quarantine-report` az összesítőt (sosem buktat):
+//   node scripts/qa/e2e-shards.mjs quarantine-list   --list <lista.json> --quarantine <karanten.json> --out <karanten.txt>
+//   node scripts/qa/e2e-shards.mjs quarantine-report --quarantine <karanten.json> --report <jelentes.json> [--today YYYY-MM-DD]
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { matchQuarantine, quarantineSummary, validateQuarantine } from './e2e-quarantine.mjs';
 
 /** A Playwright `--test-list` sorának elválasztója (`loadTestList`: a sort a `›` mentén bontja, a darabokat levágja). */
 export const SEP = ' › ';
@@ -178,6 +185,23 @@ function need(opts, names) {
   for (const n of names) if (!opts[n]) throw new Error(`Hiányzó kapcsoló: --${n}`);
 }
 
+/**
+ * `--quarantine` nélkül a teljes lista; vele a karanténos tesztek nélküli lista. Érvénytelen karanténlista vagy semmire nem
+ * illeszkedő (elavult) bejegyzés hiba — a kötelező kör ne fusson csendben elavult karanténnal.
+ * @returns {{ tests: object[], quarantined: object[] }}
+ */
+function applyQuarantine(tests, opts) {
+  if (!opts.quarantine) return { tests, quarantined: [] };
+  const json = readJson(opts.quarantine);
+  const problems = validateQuarantine(json);
+  if (problems.length) throw new Error(`Érvénytelen karanténlista (${opts.quarantine}):\n${problems.join('\n')}`);
+  const m = matchQuarantine(tests, json.tesztek);
+  if (m.unmatched.length) {
+    throw new Error(`A karanténlista elavult bejegyzése egyetlen tesztre sem illeszkedik (átnevezett / törölt teszt — javítsd vagy töröld):\n${m.unmatched.map((e) => `${e.fajl} › ${e.cim}`).join('\n')}`);
+  }
+  return { tests: m.rest, quarantined: m.quarantined };
+}
+
 const table = (head, rows) => [head, ...rows].map((r) => r.map((c, i) => String(c).padStart(i === 0 ? 8 : 12)).join(' ')).join('\n');
 
 function plan(opts, log) {
@@ -185,8 +209,9 @@ function plan(opts, log) {
   const total = Number(opts.total);
   const part = Number(opts.part);
   if (!(Number.isInteger(part) && part >= 1 && part <= total)) throw new Error(`--part 1 és ${opts.total} közötti egész legyen (kaptam: ${opts.part}).`);
-  const tests = flattenTests(readJson(opts.list));
+  const { tests, quarantined } = applyQuarantine(flattenTests(readJson(opts.list)), opts);
   if (!tests.length) throw new Error('A tesztlista üres.');
+  if (quarantined.length) log(`[e2e-shards] karanténban (nem kötelező, a kiegészítő rész futtatja): ${quarantined.length} teszt`);
   const bad = inexpressible(tests);
   if (bad.length) throw new Error(`A --test-list nem tudja kifejezni ezeket a címeket (ne legyen bennük „›”, se szélső szóköz):\n${bad.join('\n')}`);
   const keys = new Set(tests.map((t) => t.key));
@@ -205,7 +230,7 @@ function check(opts, log) {
   need(opts, ['list', 'reports', 'total']);
   const total = Number(opts.total);
   if (!(Number.isInteger(total) && total >= 1)) throw new Error(`--total pozitív egész legyen (kaptam: ${opts.total}).`);
-  const listed = flattenTests(readJson(opts.list));
+  const { tests: listed, quarantined } = applyQuarantine(flattenTests(readJson(opts.list)), opts);
   const shards = new Map();
   for (let part = 1; part <= total; part++) {
     const path = join(opts.reports, reportName(part));
@@ -215,6 +240,7 @@ function check(opts, log) {
   const text = [
     table(['szelet', 'teszt', 'átment', 'kihagyott', 'tesztperc'], res.rows.map((r) => [r.part, r.count, r.ran, r.skipped, r.minutes.toFixed(1)])),
     `[e2e-shards] a szeletekben lefutott (átment) tesztek összege: ${res.sum}; a lista teljes száma: ${res.expected} → ${res.ok ? 'EGYEZIK' : 'ELTÉR'} (deklarált kihagyás: ${res.skipped})`,
+    ...(quarantined.length ? [`[e2e-shards] karanténban (nem számít, a kiegészítő rész futtatja): ${quarantined.length} teszt`] : []),
   ].join('\n');
   log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### E2E számláló-ellenőr\n\n\`\`\`text\n${text}\n\`\`\`\n`);
@@ -229,13 +255,42 @@ function check(opts, log) {
   return 0;
 }
 
+/** A karantén-futás `--test-list`-je: pontosan a karanténos tesztek (üres karanténnál üres fájl). */
+function quarantineList(opts, log) {
+  need(opts, ['list', 'quarantine', 'out']);
+  const { quarantined } = applyQuarantine(flattenTests(readJson(opts.list)), opts);
+  writeFileSync(opts.out, quarantined.length ? testListText(quarantined) : '');
+  log(`[e2e-shards] karantén-futás: ${quarantined.length} teszt → ${opts.out}`);
+  return 0;
+}
+
+/**
+ * A karantén-futás összesítője a job „Summary”-jába + `::warning::` annotáció minden nem átment / nem futott / lejárt tesztre.
+ * Sosem buktat (a karanténos teszt a döntés szerint nem blokkol); csak érvénytelen karanténlista hiba.
+ */
+function quarantineReport(opts, log) {
+  need(opts, ['quarantine']);
+  const json = readJson(opts.quarantine);
+  const problems = validateQuarantine(json);
+  if (problems.length) throw new Error(`Érvénytelen karanténlista (${opts.quarantine}):\n${problems.join('\n')}`);
+  const report = opts.report && existsSync(opts.report) ? flattenTests(readJson(opts.report)) : [];
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const { text, warnings } = quarantineSummary(json.tesztek, report, today);
+  log(text);
+  for (const w of warnings) log(`::warning title=E2E-karantén::${w}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  return 0;
+}
+
 export function main(argv, log = console.log) {
   const [cmd, ...rest] = argv;
   try {
     const opts = argsOf(rest);
     if (cmd === 'plan') return plan(opts, log);
     if (cmd === 'check') return check(opts, log);
-    throw new Error('Használat: e2e-shards.mjs plan|check … (lásd a fájl fejlécét)');
+    if (cmd === 'quarantine-list') return quarantineList(opts, log);
+    if (cmd === 'quarantine-report') return quarantineReport(opts, log);
+    throw new Error('Használat: e2e-shards.mjs plan|check|quarantine-list|quarantine-report … (lásd a fájl fejlécét)');
   } catch (err) {
     log(`[e2e-shards] HIBA: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
