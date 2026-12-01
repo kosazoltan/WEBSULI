@@ -247,6 +247,12 @@
 /* disabled: solid, quiet, readable (not 50 % opacity) */
 .ws-admin :is(button, a)[data-variant]:disabled,
 .ws-admin :is(button, a)[data-variant][aria-disabled="true"] { opacity: 1; background-color: #E2E8F0; color: #334155; border-color: #CBD5E1; }
+/* V5.4 (docs/specs/2026-12-01-admin-dizajn-kedveles.md): on an admin file card the like toggle is one of the quiet icon buttons —
+   no frame, no fill, the icon buttons' height (the mobile 44 px min-height below still wins); liked = filled heart in primary blue,
+   never a second solid primary next to "Megnyitás". Declared after the disabled rule so the loading state looks the same. */
+.ws-admin .ws-file-card button[data-testid^="button-like-"] { height: 36px; padding: 0 10px; background-color: transparent; border-color: transparent; color: var(--wa-text); }
+.ws-admin .ws-file-card button[data-testid^="button-like-"]:hover { background-color: var(--wa-neutral-soft); border-color: transparent; color: var(--wa-ink); }
+.ws-admin .ws-file-card button[data-testid^="button-like-"][aria-pressed="true"] { color: var(--wa-primary); }
 @media (max-width: 1023.98px) {
   .ws-admin :is(button, a)[data-variant],
   .ws-admin :is(button, a)[data-variant]:is([data-size="sm"], [data-size="icon"], .p-0) { min-height: 44px; min-width: 44px; }
@@ -297,3 +303,7 @@
 /* ---------- loading / empty ---------- */
 .ws-admin .animate-pulse.bg-muted { background-color: var(--wa-neutral-soft); }
 .ws-admin .ws-empty { text-align: center; color: var(--wa-muted); padding: 32px 16px; }
+/* in-card / in-section empty note (V9.1): same look, compact padding */
+.ws-admin .ws-empty.ws-empty-sm { padding: 8px 12px; }
+/* an empty state's own title is quiet too (review #747: EmptyState's h3 stayed ink) */
+.ws-admin .ws-empty :is(h2, h3, h4) { color: var(--wa-muted); }

@@ -109,7 +109,7 @@ export default function LearnersPanel() {
         </div>
       </div>
       {isLoading && <Skeleton className="h-40 w-full" />}
-      {data && data.length === 0 && <p className="text-sm text-muted-foreground">Még nincs tanuló. Az „E-mail címzettek” fülön a címhez rendelt név hozza létre.</p>}
+      {data && data.length === 0 && <p className="ws-empty text-sm">Még nincs tanuló. Az „E-mail címzettek” fülön a címhez rendelt név hozza létre.</p>}
       <div className="grid gap-3 md:grid-cols-2">
         {data?.map(l => (
           <Card key={l.id} data-testid={`learner-${l.id}`}>
@@ -126,7 +126,7 @@ export default function LearnersPanel() {
                     <li key={i} className="flex justify-between gap-2"><span className="truncate">{r.at} — {r.title}</span><strong>{r.percent === null ? "—" : `${r.percent}%`}</strong></li>
                   ))}
                 </ul>
-              ) : <p className="text-sm text-muted-foreground">Még nincs beküldött eredmény.</p>}
+              ) : <p className="ws-empty ws-empty-sm text-sm">Még nincs beküldött eredmény.</p>}
               {/* Review #312: a kulcs a szerver értéke — frissítés vagy más admin módosítása után a szerkesztő azzal indul újra. */}
               <NewsletterPrefs key={`${l.id}:${l.interests.join("\u0001")}:${l.newsletter}`} learner={l} />
               <div className="flex flex-wrap gap-2">

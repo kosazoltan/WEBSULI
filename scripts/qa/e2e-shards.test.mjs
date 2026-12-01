@@ -253,6 +253,82 @@ test('main: plan minden részre → a részek „lefutott” jelentései → che
   }
 });
 
+// E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md): a karanténos teszt kimarad a szeletekből, a számláló nem várja, a
+// karantén-futás listája pontosan a karanténos teszteket tartalmazza, az összesítő sosem buktat; elavult bejegyzés → a plan bukik.
+test('main: --quarantine — plan kihagyja, check nem várja, quarantine-list / quarantine-report; elavult bejegyzés bukás', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-shards-q-'));
+  try {
+    const files = { 'a.spec.ts': 5, 'b.spec.ts': 3 };
+    const list = join(dir, 'lista.json');
+    const weights = join(dir, 'sulyok.json');
+    const quarantine = join(dir, 'karanten.json');
+    writeFileSync(list, JSON.stringify(listOf(files)));
+    writeFileSync(weights, JSON.stringify(W));
+    const qEntry = (cim) => ({
+      fajl: 'b.spec.ts', cim, ok: 'flaky', feladat: 'FLAKE-X', felvetel: '2026-12-01', lejarat: '2026-12-20',
+      bizonyitek: ['111111111 main@aaaaaaaa: unexpected', '222222222 main@bbbbbbbb: unexpected'],
+    });
+    writeFileSync(quarantine, JSON.stringify({ leiras: 'teszt', tesztek: [qEntry('eset 2')] }));
+    const ran = flattenTests(listOf(files, true));
+    const out = [];
+    const log = (s) => out.push(s);
+    const total = 2;
+    const planned = [];
+    for (let part = 1; part <= total; part++) {
+      const shard = join(dir, `szelet-${part}.txt`);
+      assert.equal(main(['plan', '--list', list, '--weights', weights, '--total', String(total), '--part', String(part), '--out', shard, '--quarantine', quarantine], log), 0, out.join('\n'));
+      const keys = new Set(readFileSync(shard, 'utf8').split('\n').filter(Boolean));
+      planned.push(...keys);
+      const report = { suites: [{ title: 'mind', file: 'mind', specs: ran.filter((t) => keys.has(t.key)).map((t) => spec(t.file, t.titles.at(-1), t.id.split('::')[0], [500])) }] };
+      writeFileSync(join(dir, reportName(part)), JSON.stringify(report));
+    }
+    const qKey = `[chromium]${SEP}b.spec.ts${SEP}eset 2`;
+    assert.equal(planned.length, 7);
+    assert.ok(!planned.includes(qKey), 'a karanténos teszt nem kerülhet szeletbe');
+    assert.equal(main(['check', '--list', list, '--reports', dir, '--total', String(total), '--quarantine', quarantine], log), 0, out.join('\n'));
+    assert.match(out.join('\n'), /összege: 7; a lista teljes száma: 7 → EGYEZIK/);
+    assert.match(out.join('\n'), /karantén/);
+    // Karantén nélkül ugyanez a jelentés-készlet hiányos → bukás (a karanténos teszt egyik szeletben sem futott).
+    assert.equal(main(['check', '--list', list, '--reports', dir, '--total', String(total)], log), 1);
+
+    // A karantén-futás listája: pontosan a karanténos teszt.
+    const qList = join(dir, 'karanten.txt');
+    const qInvert = join(dir, 'karanten-invert.txt');
+    assert.equal(main(['quarantine-list', '--list', list, '--quarantine', quarantine, '--out', qList, '--invert-out', qInvert], log), 0, out.join('\n'));
+    assert.deepEqual(readFileSync(qList, 'utf8').split('\n').filter(Boolean), [qKey]);
+    // A kiegészítő konfigok kihagyási listája projekt nélkül (más projektnévvel is illeszkedik).
+    assert.equal(readFileSync(qInvert, 'utf8'), `b.spec.ts${SEP}eset 2\n`);
+    // Összesítő: bukott karanténos teszt → figyelmeztetés, de 0-s kilépési kód; hiányzó jelentés → „nem futott”, szintén 0.
+    const qReport = join(dir, 'karanten-jelentes.json');
+    writeFileSync(qReport, JSON.stringify({ suites: [{ title: 'b.spec.ts', file: 'b.spec.ts', specs: [spec('b.spec.ts', 'eset 2', 'b.spec.ts-2', [900], { status: 'unexpected' })] }] }));
+    const before = out.length;
+    assert.equal(main(['quarantine-report', '--quarantine', quarantine, '--report', qReport, '--today', '2026-12-02'], log), 0);
+    assert.match(out.slice(before).join('\n'), /::warning title=E2E-karantén::.*BUKOTT.*FLAKE-X/);
+    assert.equal(main(['quarantine-report', '--quarantine', quarantine, '--report', join(dir, 'nincs.json'), '--today', '2026-12-02'], log), 0);
+    assert.match(out.join('\n'), /nem futott/);
+    // Csonka (megszakadt futásból maradt) jelentés: figyelmeztetés + összesítő, 0-s kilépési kód (review #743).
+    writeFileSync(qReport, '{"suites": [');
+    const cut = out.length;
+    assert.equal(main(['quarantine-report', '--quarantine', quarantine, '--report', qReport, '--today', '2026-12-02'], log), 0);
+    assert.match(out.slice(cut).join('\n'), /::warning title=E2E-karantén::a karantén-futás jelentése olvashatatlan/);
+    assert.match(out.slice(cut).join('\n'), /nem futott/);
+
+    // Üres karantén: a lista üres fájl, a plan a teljes listát osztja.
+    const emptyQ = join(dir, 'ures.json');
+    writeFileSync(emptyQ, JSON.stringify({ leiras: 'üres', tesztek: [] }));
+    assert.equal(main(['quarantine-list', '--list', list, '--quarantine', emptyQ, '--out', qList], log), 0);
+    assert.equal(readFileSync(qList, 'utf8'), '');
+    // Elavult (semmire nem illeszkedő) és érvénytelen bejegyzés → a plan és a check bukik.
+    writeFileSync(quarantine, JSON.stringify({ leiras: 'teszt', tesztek: [qEntry('nincs ilyen')] }));
+    assert.equal(main(['plan', '--list', list, '--weights', weights, '--total', '2', '--part', '1', '--out', join(dir, 'x.txt'), '--quarantine', quarantine], log), 1);
+    assert.match(out.join('\n'), /elavult/);
+    writeFileSync(quarantine, JSON.stringify({ leiras: 'teszt', tesztek: [{ ...qEntry('eset 2'), bizonyitek: [] }] }));
+    assert.equal(main(['check', '--list', list, '--reports', dir, '--total', '2', '--quarantine', quarantine], log), 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /* ---------------- őr a valódi fájlokra ---------------- */
 
 const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');

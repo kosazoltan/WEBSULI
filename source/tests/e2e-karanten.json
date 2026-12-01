@@ -1,0 +1,4 @@
+{
+  "leiras": "E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md; szabály: docs/agent-szabalyok.md „E2E-karantén”). Csak PR-tól független teszt, amely legalább 2 független CI-futásban VÉGLEGESEN bukott; kötelező nyitott feladat-DB tétel; lejárat ≤ felvétel + 30 nap. Bejegyzés: fajl (source/tests-hez képest), cim (describe-ok › teszt), ok, feladat, felvetel, lejarat, bizonyitek (≥ 2 „<run-id> <ág>@<sha>: …”). A javítás PR-ja törli a bejegyzést. Kezdő lista (2026-12-01, 297 CI-futás mérése): üres — lásd docs/specs/2026-12-01-e2e-karanten-vegrehajtas.md.",
+  "tesztek": []
+}

@@ -4,7 +4,7 @@ import { CLIP_BAND_STYLE } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
 import { mediaId } from "./lesson-clip-media";
-import { ClipAbortError, CLIP_NARRATION_TEMPO, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
+import { ClipAbortError, CLIP_NARRATION_TEMPO, CLIP_SPEECH_ATTEMPTS, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
 
 /**
  * KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos kisfilm szerveres gyártása. A szövegmodell (a meglévő
@@ -232,3 +232,35 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`), stats };
   return { clip: clip.data, stats };
 }
+
+/** KISFILM-AOEDE-UJRAHANG: a kész kódos kisfilm tárolt forgatókönyve vázlat-válaszként (újrahangoláskor nincs szöveghívás). */
+export function codeClipDraftAnswer(clip: CodeClip): string {
+  return JSON.stringify({ title: clip.title, steps: clip.steps.map(({ audio: _audio, ms: _ms, words: _words, ...step }) => step) });
+}
+
+/**
+ * KISFILM-AOEDE-UJRAHANG (mérve 12-01: a pótlás 43 kisfilmje a Nova-tartalékhangon készült, Gemini 402): a forgatókönyv marad,
+ * CSAK a hang készül újra a megadott szolgáltatóval (alap: gemini → Aoede) a gyártás saját útján (hangkapu, egységesítés, tempó,
+ * szóidők). A tárolt forgatókönyv a „modellválasz”, így szöveghívás nem történik (a költségben sem szerepel).
+ */
+export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, only = "gemini"): ReturnType<typeof makeChapterCodeClip> {
+  const speech = deps.speech;
+  if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats: { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 } };
+  const answer = codeClipDraftAnswer(clip);
+  // #735 review: the stored look stays — the stored band drives the voice style, and band / family / variant / fallback video
+  // of the stored clip are kept (a theme change since then must not swap the graphics or orphan the fallback media)
+  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia);
+  result.stats.chats = 0;
+  if (!("clip" in result)) return result;
+  return { ...result, clip: { ...result.clip, band: clip.band, family: clip.family, variant: clip.variant, ...(clip.fallback ? { fallback: clip.fallback } : {}) } };
+}
+
+/** #735 review: worst-case cost of one re-voice — every step × every speech attempt + recognition, TWICE (the first pass
+ * and the unifyVoice re-record pass when providers mix), plus one word-timing call per step.
+ * A function, not a constant: lesson-clips ⇄ lesson-clips-code import each other (module-load order). */
+export const revoiceMaxUsd = (): number => codeClipCostUsd({
+  chats: 0,
+  speeches: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+  hears: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+  timings: CODE_CLIP_LIMITS.steps[1],
+});

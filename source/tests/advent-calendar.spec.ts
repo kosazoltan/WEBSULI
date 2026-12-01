@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import pg from "pg";
 
 import { ADVENT_GIFT_MESSAGE } from "../shared/advent/rules";
-import { chooseGrade, clearAdventTime, contrastOf, pickOption, playDoor, proxyHeaders, seedProgress, setAdventServerTime, setAdventTime, settle, shot, tapDoor } from "./support/advent-e2e";
+import { chooseGrade, clearAdventTime, correctOption, contrastOf, pickOption, playDoor, proxyHeaders, seedProgress, setAdventServerTime, setAdventTime, settle, shot, tapDoor } from "./support/advent-e2e";
 import { MOBILE_VIEWPORTS, emulateSafeArea, hideAndShowPage, measureOverflow, overlappingTargets, safeAreaViolations, smallFonts, smallTargets } from "./support/game-mobile-quality";
 
 /**
@@ -108,11 +108,15 @@ test("a bankból eltűnt kérdés (S2b C5 szerződés): újranyitáskor `questio
   await expect(page.getByTestId("advent-feedback")).not.toContainText("A helyes válasz");
   await page.getByTestId("advent-next").tap();
   await expect(page.getByTestId("advent-door-2")).toHaveAttribute("data-state", "solved");
-  // 2) A megoldott ablak újranyitása kérdés nélkül: a naptár áll tovább, a felület megmondja, mi történt.
-  await page.route("**/api/advent/doors/2/open", (route) => route.fulfill({ json: { day: 2, question: null, answered: null } }));
+  // 2) A megoldott ablak újranyitása (ADVENT-PONT P2): a kérdést nem kéri le újra — a dicsérő nézet nyílik, akkor is, ha a kérdés eltűnt.
+  // A 2. ablak itt már `solved`: a koppintás a klienst a dicsérő nézetre viszi, `/open` kérés NEM indul — ezért várt a 0.
+  let opens = 0;
+  await page.route("**/api/advent/doors/2/open", (route) => { opens++; return route.fulfill({ json: { day: 2, question: null, answered: null } }); });
   await tapDoor(page, 2);
-  await expect(page.getByText("Ez a kérdés már nem érhető el, de az eredményed megmaradt.")).toBeAttached();
+  await expect(page.getByTestId("advent-praise")).toBeVisible();
   await expect(page.getByTestId("advent-dialog")).toHaveCount(0);
+  expect(opens).toBe(0);
+  await page.getByTestId("advent-praise-close").tap();
   await expect(page.getByTestId("advent-door-2")).toHaveAttribute("data-state", "solved");
   // Más ablak tovább játszható.
   await playDoor(page, 3, true);
@@ -648,6 +652,90 @@ test("csökkentett mozgás: nincs hóesés és futó animáció; rendes módban 
   expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
 });
 
+test("ADVENT-PONT: jó válasz → gratuláló animáció és +10 pont; a megoldott ablak a kérdés helyett dicsér; a pont a szerverről jön (P1–P4)", async ({ page }) => {
+  await openCalendar(page, DEC5, 5);
+  await expect(page.getByTestId("advent-points")).toContainText("0 / 100 pont");
+  await shot(page, "p1-pontsav-0");
+  await tapDoor(page, 1);
+  await pickOption(page, true);
+  await expect(page.getByTestId("advent-celebrate")).toBeVisible();
+  await expect(page.getByTestId("advent-celebrate")).toContainText("+10 pont");
+  await shot(page, "p2-gratulalas");
+  await page.getByTestId("advent-next").tap();
+  await expect(page.getByTestId("advent-points")).toContainText("10 / 100 pont");
+  // Megoldott ablak: nincs új /open kérés és nincs kérdés — a dicsérő nézet jelenik meg a nap képével.
+  let opens = 0;
+  page.on("request", (r) => { if (/\/doors\/\d+\/open$/.test(r.url())) opens++; });
+  await tapDoor(page, 1);
+  await expect(page.getByTestId("advent-praise")).toBeVisible();
+  await expect(page.getByTestId("advent-praise")).toContainText("+10 pont");
+  await expect(page.getByTestId("advent-question")).toHaveCount(0);
+  expect(opens).toBe(0);
+  await shot(page, "p3-dicseret");
+  await page.getByTestId("advent-praise-close").tap();
+  await expect(page.getByTestId("advent-praise")).toHaveCount(0);
+  await expect(page.getByTestId("advent-door-1")).toBeFocused();
+  // Hibás válasznál nincs gratulálás és nincs pont; újratöltés után a pont a szerver tárolt válaszaiból ugyanannyi.
+  await tapDoor(page, 2);
+  await pickOption(page, false);
+  await expect(page.getByTestId("advent-celebrate")).toHaveCount(0);
+  await page.getByTestId("advent-next").tap();
+  await page.reload();
+  await expect(page.getByTestId("advent-points")).toContainText("10 / 100 pont");
+});
+
+test("ADVENT-PONT: a 10. megfejtésnél egyszer nyílik az Adventi csillag ajándék; újratöltés után a gombbal elérhető, magától nem nyílik (P5)", async ({ page }) => {
+  await openCalendar(page, DEC24);
+  await seedProgress(page, DEC24, { grade: 5, days: range(1, 9) });
+  await page.reload();
+  await expect(page.getByTestId("advent-points")).toContainText("90 / 100 pont");
+  await expect(page.getByTestId("advent-gift-open")).toHaveCount(0);
+  await playDoor(page, 10, true);
+  await expect(page.getByTestId("advent-star-gift")).toBeVisible();
+  await expect(page.getByTestId("advent-star-gift")).toHaveAttribute("data-surprise", "true");
+  await expect(page.getByTestId("advent-star-gift")).toContainText("Adventi csillag");
+  await shot(page, "p4-ajandek-meglepetes");
+  await page.getByTestId("advent-star-gift-close").tap();
+  await expect(page.getByTestId("advent-star-gift")).toHaveCount(0);
+  await expect(page.getByTestId("advent-points")).toContainText("100 pont");
+  // A következő jó válasz után már nem nyílik magától újra.
+  await playDoor(page, 11, true);
+  await expect(page.getByTestId("advent-star-gift")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("advent-grid")).toBeVisible();
+  await expect(page.getByTestId("advent-star-gift")).toHaveCount(0);
+  await page.getByTestId("advent-gift-open").tap();
+  await expect(page.getByTestId("advent-star-gift")).toBeVisible();
+  await expect(page.getByTestId("advent-star-gift")).toHaveAttribute("data-surprise", "false");
+  await shot(page, "p5-ajandek-ujra");
+});
+
+test("ADVENT-PONT review #752: ha a gyerek a 10. jó válasz megérkezése előtt bezárja a kérdést, az Adventi csillag a késő válasz után is megnyílik", async ({ page }) => {
+  await openCalendar(page, DEC24);
+  await seedProgress(page, DEC24, { grade: 5, days: range(1, 9) });
+  await page.reload();
+  await expect(page.getByTestId("advent-points")).toContainText("90 / 100 pont");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/advent/doors/10/answer", async (route) => {
+    const response = await route.fetch({ headers: proxyHeaders(route.request().headers()) });
+    await held;
+    await route.fulfill({ response });
+  });
+  await tapDoor(page, 10);
+  const right = await correctOption(page);
+  await page.getByTestId(`advent-option-${right}`).tap();
+  await expect(page.getByTestId("advent-sending")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("advent-dialog")).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("advent-star-gift")).toBeVisible();
+  await expect(page.getByTestId("advent-star-gift")).toHaveAttribute("data-surprise", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("advent-star-gift")).toHaveCount(0);
+  await expect(page.getByTestId("advent-points")).toContainText("100 pont");
+});
+
 test("billentyűzet: az ablak és a válaszok elérhetők, a párbeszédablak visszaadja a fókuszt (A30)", async ({ page }) => {
   await openCalendar(page, DEC5, 5);
   await page.getByTestId("advent-door-1").focus();
@@ -752,6 +840,26 @@ test.describe("asztali nézet 1366×768", () => {
     await expect(page.getByTestId("advent-gift-message")).toHaveText(ADVENT_GIFT_MESSAGE);
     await settle(page);
     await shot(page, "d-ajandek-uzenet");
+  });
+
+  test("ADVENT-PONT asztali méretben: pontsáv, gratulálás, dicsérő nézet és az Adventi csillag a nézeten belül (P1–P6)", async ({ page }) => {
+    await openCalendar(page, DEC24);
+    await seedProgress(page, DEC24, { grade: 5, days: range(1, 9) });
+    await page.reload();
+    await expect(page.getByTestId("advent-points")).toContainText("90 / 100 pont");
+    await shot(page, "dp1-pontsav");
+    await tapDoor(page, 10, { how: "click" });
+    await pickOption(page, true, "click");
+    await expect(page.getByTestId("advent-celebrate")).toBeVisible();
+    await shot(page, "dp2-gratulalas");
+    await page.getByTestId("advent-next").click();
+    await expect(page.getByTestId("advent-star-gift")).toBeVisible();
+    expect(await measureOverflow(page)).toEqual({ x: 0, y: 0 });
+    await shot(page, "dp3-ajandek");
+    await page.getByTestId("advent-star-gift-close").click();
+    await tapDoor(page, 3, { how: "click" });
+    await expect(page.getByTestId("advent-praise")).toBeVisible();
+    await shot(page, "dp4-dicseret");
   });
 });
 
