@@ -2712,6 +2712,11 @@ export default function SpeedQuizMath() {
           qRef.current.abort(); // a nyitott rendes kérdés „megszakítva” (nem hiba) — a következő a gyenge pont
           driverRef.current?.core.forceBoss(patch.phase === "factory" ? "factory" : "zero");
         }
+        if (patch.raiderAt && worldRef.current) {
+          const rect = worldRef.current.getBoundingClientRect();
+          const { w, h } = sizeRef.current;
+          driverRef.current?.core.forceRaiderAt((patch.raiderAt.x - rect.left) / w, (patch.raiderAt.y - rect.top) / h);
+        }
         if (patch.phase === "menu") setPhase("menu");
         if (patch.phase === "won" || patch.phase === "over") endRun(patch.phase === "won", typeof patch.correctCount === "number" ? patch.correctCount : undefined);
       },
