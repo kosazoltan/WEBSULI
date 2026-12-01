@@ -9,6 +9,7 @@ import { Gift, Printer } from "lucide-react";
 import { doorArtId } from "@shared/advent/art";
 import { ADVENT_GIFT_POINTS, ADVENT_POINTS_PER_DOOR, adventGiftEarned } from "@shared/advent/points";
 import AdventArt from "@/advent/AdventArt";
+import { escapeMissedByLayer } from "@/advent/dialog-escape";
 
 const SPARKS = ["✨", "❄️", "⭐", "✨", "❄️", "⭐", "✨", "❄️"];
 const PRAISE = ["Ügyes vagy!", "Szuper megfejtés!", "Nagyon ügyes!", "Remek munka!"];
@@ -70,6 +71,7 @@ export function PraiseDialog({ day, points, onClose, onClosed }: { day: number |
         <Dialog.Content
           className="advent-dialog advent-praise" data-testid="advent-praise" aria-describedby="advent-praise-text"
           onCloseAutoFocus={(event) => { event.preventDefault(); onClosed(); }}
+          onKeyDown={(event) => { if (escapeMissedByLayer(event)) onClose(); }}
         >
           {day !== null ? (
             <>
@@ -108,6 +110,7 @@ export function StarGiftDialog({ open, surprise, firstName, dateLabel, onClose, 
         <Dialog.Content
           className="advent-dialog advent-star-gift" data-testid="advent-star-gift" data-surprise={surprise ? "true" : "false"} aria-describedby="advent-star-gift-text"
           onCloseAutoFocus={(event) => { event.preventDefault(); onClosed(); }}
+          onKeyDown={(event) => { if (escapeMissedByLayer(event)) onClose(); }}
         >
           <Dialog.Title className="advent-dialog__title">{surprise ? "Meglepetés! Megvan a 100 pont!" : "Az ajándékod"}</Dialog.Title>
           {surprise ? (

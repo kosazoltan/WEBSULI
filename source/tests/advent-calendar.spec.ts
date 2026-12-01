@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import pg from "pg";
 
 import { ADVENT_GIFT_MESSAGE } from "../shared/advent/rules";
-import { chooseGrade, clearAdventTime, contrastOf, pickOption, playDoor, proxyHeaders, seedProgress, setAdventServerTime, setAdventTime, settle, shot, tapDoor } from "./support/advent-e2e";
+import { chooseGrade, clearAdventTime, correctOption, contrastOf, pickOption, playDoor, proxyHeaders, seedProgress, setAdventServerTime, setAdventTime, settle, shot, tapDoor } from "./support/advent-e2e";
 import { MOBILE_VIEWPORTS, emulateSafeArea, hideAndShowPage, measureOverflow, overlappingTargets, safeAreaViolations, smallFonts, smallTargets } from "./support/game-mobile-quality";
 
 /**
@@ -708,6 +708,32 @@ test("ADVENT-PONT: a 10. megfejtésnél egyszer nyílik az Adventi csillag aján
   await expect(page.getByTestId("advent-star-gift")).toBeVisible();
   await expect(page.getByTestId("advent-star-gift")).toHaveAttribute("data-surprise", "false");
   await shot(page, "p5-ajandek-ujra");
+});
+
+test("ADVENT-PONT review #752: ha a gyerek a 10. jó válasz megérkezése előtt bezárja a kérdést, az Adventi csillag a késő válasz után is megnyílik", async ({ page }) => {
+  await openCalendar(page, DEC24);
+  await seedProgress(page, DEC24, { grade: 5, days: range(1, 9) });
+  await page.reload();
+  await expect(page.getByTestId("advent-points")).toContainText("90 / 100 pont");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/advent/doors/10/answer", async (route) => {
+    const response = await route.fetch({ headers: proxyHeaders(route.request().headers()) });
+    await held;
+    await route.fulfill({ response });
+  });
+  await tapDoor(page, 10);
+  const right = await correctOption(page);
+  await page.getByTestId(`advent-option-${right}`).tap();
+  await expect(page.getByTestId("advent-sending")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("advent-dialog")).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("advent-star-gift")).toBeVisible();
+  await expect(page.getByTestId("advent-star-gift")).toHaveAttribute("data-surprise", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("advent-star-gift")).toHaveCount(0);
+  await expect(page.getByTestId("advent-points")).toContainText("100 pont");
 });
 
 test("billentyűzet: az ablak és a válaszok elérhetők, a párbeszédablak visszaadja a fókuszt (A30)", async ({ page }) => {

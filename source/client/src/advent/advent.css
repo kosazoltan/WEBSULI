@@ -250,6 +250,8 @@
 @media print {
   body.advent-print * { visibility: hidden !important; }
   body.advent-print .advent-certificate, body.advent-print .advent-certificate * { visibility: visible !important; }
+  /* The dialog is transformed and scrolls: undo that, or the certificate would be clipped to the dialog box (review #752). */
+  body.advent-print .advent-dialog { position: static; transform: none; animation: none; max-height: none; overflow: visible; border: 0; box-shadow: none; }
   body.advent-print .advent-certificate { position: fixed; left: 10%; right: 10%; top: 15%; padding: 40px; }
 }
 

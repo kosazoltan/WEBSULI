@@ -126,6 +126,8 @@ function AdventCalendarView() {
   const rewardOpener = useRef<HTMLElement | null>(null);
   // Set when an answer crossed the 100-point line: the surprise opens after the question (or the summary that follows it) closes.
   const giftPending = useRef(false);
+  // The dialogs that are open right now (read after an await: a late answer must not open the gift over another modal).
+  const openDialogs = useRef({ question: false, other: false });
   const [muted, setMuted] = useState(() => isMuted());
   const [hidden, setHidden] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -158,6 +160,7 @@ function AdventCalendarView() {
   const wantsAuto = useRef(false);
   // Új párbeszédablak nyílásakor a korábbi bezárás függőben lévő fókusz-visszaadása érvényét veszti.
   const dialogOpen = open !== null || summaryOpen || praiseDay !== null || starGift !== null;
+  useEffect(() => { openDialogs.current = { question: open !== null, other: summaryOpen || praiseDay !== null || starGift !== null }; });
   useEffect(() => { if (dialogOpen) cancelReturnFocus(); }, [dialogOpen]);
   const volatileDevice = useMemo(() => adventDevice().volatile, []);
 
@@ -306,6 +309,8 @@ function AdventCalendarView() {
     if (!open || open.result || busy || !armed) return;
     if (writeBlocked()) { say(CHOOSE_FIRST_TEXT); return; }
     const { day, question } = open;
+    // The points at SENDING time (review #752): a state refresh landing before the answer must not hide the 90 → 100 crossing.
+    const pointsBefore = state?.points;
     const started = generation;
     setBusy(true);
     setError(null);
@@ -316,9 +321,12 @@ function AdventCalendarView() {
       if (adventSubjectGeneration() !== started) return;
       setOpen((current) => (current && current.day === day && current.question.id === question.id ? { ...current, result, picked: result.pick } : current));
       if (result.correct && result.recorded && !muted) sfxSuccess();
-      // The surprise plays only when THIS answer crossed the gift line, once per device and season (P5).
-      const before = queryClient.getQueryData<AdventState | null>(adventStateKey(started, mode))?.points;
-      if (result.recorded && typeof before === "number" && adventGiftJustEarned(before, result.points) && state && !starGiftSeen(state.season)) giftPending.current = true;
+      // The surprise plays only when THIS answer crossed the gift line, once per device and season (P5). With the question still
+      // open it follows the question's close; if the child already closed everything, it opens now (review #752).
+      if (result.recorded && typeof pointsBefore === "number" && adventGiftJustEarned(pointsBefore, result.points) && state && !starGiftSeen(state.season)) {
+        if (openDialogs.current.question || openDialogs.current.other) giftPending.current = true;
+        else openStarGift(questionOpener.current, true);
+      }
       // Az állapot a válasz eredményéből helyben frissül — nem megy utána külön olvasás (osztálynyi terhelésnél ez számít).
       // A teljes ablaklista az összesítéssel együtt (élesítés előtti L6: a másik eszközön megoldott ablak is világít); a függő régebbi
       // olvasás megszakad, és nem írja vissza a régi állást (PR-C 2. vak L2).
@@ -570,7 +578,7 @@ function AdventCalendarView() {
           {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
         </button>
       </header>
-      {typeof state.points === "number" ? <PointsBar points={state.points} onGift={(el) => openStarGift(el, false)} /> : null}
+      {typeof state.points === "number" ? <PointsBar points={state.points} onGift={(el) => { if (busy) { say("Egy pillanat — még nyílik az előző ablak."); return; } openStarGift(el, false); }} /> : null}
 
       {mustChoose ? (
         <div className="advent-banner" role="alert" data-testid="advent-pairing-invalid">
@@ -783,7 +791,7 @@ function AdventCalendarView() {
         </Dialog.Portal>
       </Dialog.Root>
 
-      <PraiseDialog day={praiseDay} points={state.points} onClose={() => setPraiseDay(null)} onClosed={() => returnFocus(rewardOpener.current)} />
+      <PraiseDialog day={praiseDay} points={state.points} onClose={() => setPraiseDay(null)} onClosed={() => { if (!takePendingGift(rewardOpener.current)) returnFocus(rewardOpener.current); }} />
       <StarGiftDialog
         open={starGift !== null} surprise={starGift?.surprise ?? false} firstName={state.firstName} dateLabel={adventDateLabel(state.today)}
         onClose={() => setStarGift(null)} onClosed={() => returnFocus(rewardOpener.current?.isConnected ? rewardOpener.current : summaryButton.current)}
