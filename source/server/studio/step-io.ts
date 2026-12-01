@@ -387,7 +387,7 @@ function outlineShape(visual: boolean, inventory: boolean, sourceVisuals = false
     ? `"heading": string, "emoji": string, "keyPhrases": string[], "conceptIds": string[], "plannedBlocks": string[]${kind}, "animationSuggestions": string[]`
     : `"heading": string, "conceptIds": string[], "plannedBlocks": string[]${kind}, "animationSuggestions": string[]`;
   const withPoints = `${inventory ? `${section}, "instructionPointIds": string[]` : section}${sourceVisuals ? ', "sourceVisualIds": string[]' : ""}`;
-  return `{ "sections": [{ ${withPoints} }], "misconceptions": [{ "conceptId": string, "text": string }]${visual ? ', "visual": { "world": string }' : ""}${sourceVisuals ? ', "skippedVisuals": [{ "id": string, "reason": string, "duplicateOf"?: string }]' : ""} }`;
+  return `{ "sections": [{ ${withPoints} }], "misconceptions": [{ "conceptId": string, "text": string }]${visual ? `, "visual": { "world": "<az egyik: ${VISUAL_WORLD_IDS.join(" | ")}>" }` : ""}${sourceVisuals ? ', "skippedVisuals": [{ "id": string, "reason": string, "duplicateOf"?: string }]' : ""} }`;
 }
 /** S6a (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 12. szakasz): BE kapcsolónál a fogalom-fejezetek ívét a program osztja ki. */
 const VARIETY_ARC_PLANNING = "- Fogalomcsoportonként egy fejezet. Fejezetenként add meg a típusát (sectionKind): procedure = eljárás, lépések; description = leírás, tulajdonságok; comparison = összehasonlítás, két eset; any = egyéb. A fogalom-fejezetek blokksorrendjét (plannedBlocks) a program osztja ki a típusból egy változatos mintakészletből — te egy ívnek megfelelő javaslatot adsz. Ez a pont felülírja a tervkészítő szerepleírás rögzített fejezetívét és JSON-alakját: a fejezet objektuma a `sectionKind` mezőt is tartalmazza.";
@@ -574,7 +574,7 @@ export const TEACHING_CONTRACT = [
 function terjedelmiKeretLines(map: Pick<PromptMap, "classroom" | "concepts">): string[] {
   const b = lessonLengthBudget(map);
   return [
-    `TERJEDELMI KERET (a program a fejezetszámot kikényszeríti — a túllépő fejezet az utolsóba olvad —, a szókeret túllépését minőségi jelzésként rögzíti): ${b.requiredConcepts} tanítandó fogalom → legfeljebb ${b.maxSections} fejezet (kb. 3 fogalom fejezetenként); a teljes Tananyag lap kb. ${b.targetWords} látható szó (legfeljebb ${b.maxWords}).`,
+    `TERJEDELMI KERET (a program a fejezetszámot kikényszeríti — a túllépő fejezet az utolsóba olvad —, a szókeret túllépésénél rövidítő fordulót kér): ${b.requiredConcepts} tanítandó fogalom → legfeljebb ${b.maxSections} fejezet (kb. 3 fogalom fejezetenként); a teljes Tananyag lap kb. ${b.targetWords} látható szó (legfeljebb ${b.maxWords}).`,
     "Rövid forrásból rövid lecke: ami nincs a térképen, azt nem bővíted általános tudással, érdekességgel vagy ismétléssel.",
   ];
 }
@@ -622,7 +622,7 @@ export function buildAuthorPrompt(
     // Spec 2026-10-14-tananyag-tomorseg-lefedettseg (S2): a korábbi „Ne rövidítsd vázlattá a bankok kedvéért” a hosszítás felé
     // tolt (mérve: medián 2210 látható szó); a tömörség és a teljesség együtt a mérce.
     "Most kizárólag a Tananyag lapot írd a sections tömbbe a hat megengedett blokktípussal. Az experience bankokat külön lépés gyártja; ha previousLesson experience mezőt tartalmaz, a bankszöveget nem kell újra kiírnod; a javított tanításból frissül.",
-    `TÖMÖR ÉS TELJES (a program méri, túllépésnél jelzést rögzít): a teljes Tananyag lap kb. ${lessonLengthBudget(map).targetWords} látható szó (legfeljebb ${lessonLengthBudget(map).maxWords}). Minden kötelező fogalmat EGYSZER tanítasz meg, a legrövidebb érthető magyarázattal és egy kidolgozott példával; amit egy blokk már elmondott, azt a következő nem ismétli; a recap 2–3 pont; kitöltő általánosság és forráson kívüli érdekesség nem kell. A tömörség nem vázlatosság: a hogyan és a miért lépései megmaradnak.`,
+    `TÖMÖR ÉS TELJES (a program méri, túllépésnél a program rövidítő fordulót kér): a teljes Tananyag lap kb. ${lessonLengthBudget(map).targetWords} látható szó (legfeljebb ${lessonLengthBudget(map).maxWords}). Minden kötelező fogalmat EGYSZER tanítasz meg, a legrövidebb érthető magyarázattal és egy kidolgozott példával; amit egy blokk már elmondott, azt a következő nem ismétli; a recap 2–3 pont; kitöltő általánosság és forráson kívüli érdekesség nem kell. A tömörség nem vázlatosság: a hogyan és a miért lépései megmaradnak.`,
     // Kalibrálva (próbaharness 2026-10-14): tényvédelem nélkül a rövidítés a kötelező fogalmak tartalmát is vágta (−9…−17 pont).
     // Mérve (próbaharness, Hunyadi): a minta `"probaEnabled": true`-ja miatt a tömör (1 kérdéses) fejezetek Próbája elérhetetlen
     // lett → ív-hiba → szerzői javítókör, amely a kérdések pótlásával a leckét újra hosszítja. Az ív-szerződés választást enged.

@@ -1854,7 +1854,10 @@ export default function SpaceAsteroidQuiz() {
         // `phase: "quiz"` a `question: true` kompatibilis álneve (terv 9.): azonnal nyit egy kérdést.
         if (patch.question || patch.phase === "quiz") {
           setPaused(false);
-          qRef.current.request("trigger", driverRef.current?.clockMs() ?? 0);
+          // FLAKE-E2E-SA-BC715 (measured 2026-12-01): a "trigger" request inside the director's minGapMs returns null SILENTLY —
+          // a test forcing a question right after the previous one lost it (CI: 5 s with no crystals). The hook uses the
+          // gap-free "rescue" path, which runStats leaves out of the gap measurement; the real scheduling is unchanged.
+          qRef.current.request("rescue", driverRef.current?.clockMs() ?? 0);
         }
         if (typeof patch.gameWon === "boolean") setGameWon(patch.gameWon);
         if (typeof patch.correctCount === "number") {
