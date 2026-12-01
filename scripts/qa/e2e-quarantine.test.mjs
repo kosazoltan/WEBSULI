@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
-  CLOSED_TASK_STATES, MAX_QUARANTINE_DAYS, QUARANTINE_FILE, expiredEntries, matchQuarantine, quarantineSummary, taskDbPath,
-  validateQuarantine,
+  CLOSED_TASK_STATES, MAX_QUARANTINE_DAYS, QUARANTINE_FILE, expiredEntries, invertListText, matchQuarantine, quarantineSummary,
+  taskDbPath, validateQuarantine,
 } from './e2e-quarantine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +100,18 @@ test('quarantineSummary: táblázat a feladat-kóddal; bukás / flaky / meg nem 
   assert.deepEqual(empty.warnings, []);
 });
 
+test('taskDbPath: KOVETELMENY_DB elsőbbség, különben LOCALAPPDATA, annak hiányában ~/AppData/Local (mint a feladat.py)', () => {
+  assert.equal(taskDbPath({ KOVETELMENY_DB: '/x/k.db', LOCALAPPDATA: '/l' }, '/h'), '/x/k.db');
+  assert.equal(taskDbPath({ LOCALAPPDATA: '/l' }, '/h'), join('/l', 'hermes', 'projekt-tudas', 'websuli', 'kovetelmenyek.db'));
+  assert.equal(taskDbPath({}, '/h'), join('/h', 'AppData', 'Local', 'hermes', 'projekt-tudas', 'websuli', 'kovetelmenyek.db'));
+});
+
+test('invertListText: projekt nélküli „fájl › címút” sorok, ismétlés nélkül; üres listára üres szöveg', () => {
+  const a = flat('lesson-fusion.spec.ts', ['prepared audio', 'két koppintás']);
+  assert.equal(invertListText([a, { ...a, key: `[firefox]${a.key.slice(10)}` }]), 'lesson-fusion.spec.ts › prepared audio › két koppintás\n');
+  assert.equal(invertListText([]), '');
+});
+
 /* ---------------- őr a valódi fájlokra ---------------- */
 
 const realPath = join(root, QUARANTINE_FILE);
@@ -130,7 +142,16 @@ test('a CI és a preflight bekötése: szeletek + számláló --quarantine-nel, 
   const step = /- name: Karanténos tesztek[\s\S]*?(?=\n      - name:)/.exec(ci)?.[0] ?? '';
   assert.match(step, /continue-on-error: true/);
   assert.match(step, /matrix\.part == 'kiegeszito'/);
-  assert.match(step, /e2e-shards\.mjs quarantine-list /);
+  // Saját időkorlát: időtúllépő karanténos tesztek se fogyasszák el a kötelező job keretét (review #743).
+  assert.match(step, /timeout-minutes: \d+/);
+  const listStep = /- name: Karantén-lista[\s\S]*?(?=\n      - name:)/.exec(ci)?.[0] ?? '';
+  assert.match(listStep, /e2e-shards\.mjs quarantine-list .*--invert-out "\$RUNNER_TEMP\/e2e-quarantine-invert\.txt"/);
+  // A kiegészítő konfigok (pl. learning-flow → lesson-fusion.spec.ts) mind kihagyják a karanténos teszteket (review #743), és a
+  // lista a konfig-futások ELŐTT készül.
+  const configRuns = ci.match(/npx playwright test --config playwright\.[a-z-]+\.config\.ts[^\n]*/g) ?? [];
+  assert.ok(configRuns.length >= 6, `kevés kiegészítő konfig-futás: ${configRuns.length}`);
+  for (const run of configRuns) assert.match(run, /--test-list-invert "\$RUNNER_TEMP\/e2e-quarantine-invert\.txt"/, run);
+  assert.ok(ci.indexOf('- name: Karantén-lista') < ci.indexOf('--config playwright.'), 'a karantén-lista a konfig-futások előtt készüljön');
   assert.match(ci, /e2e-shards\.mjs quarantine-report /);
   assert.match(ci, /name: e2e-quarantine-report/);
   assert.match(ci, /node --test .*scripts\/qa\/e2e-quarantine\.test\.mjs/);

@@ -24,6 +24,7 @@ Feladat-DB: `E2E-KARANTEN`. Ág: `test/e2e-karanten`.
    - a hat szelet felosztója (`e2e-shards.mjs plan --quarantine`) kihagyja a karanténos teszteket;
    - a számláló-ellenőr (`check --quarantine`) a karanténos teszteket nem várja a szeletekben (de ha egy szeletben mégis
      futna, az hiba — kettős futás ellen);
+   - a kiegészítő konfigok (pl. learning-flow → `lesson-fusion.spec.ts`) `--test-list-invert`-tel szintén kihagyják őket;
    - a kiegészítő rész (`E2E rész (kiegeszito)`) egy `continue-on-error` lépésben a karanténos teszteket a fő konfiggal
      lefuttatja (a szokásos 2 újrapróbával), a JSON-jelentésből a `quarantine-report` parancs összesítőt ír a job
      „Summary”-jába (teszt, eredmény, feladat-kód, lejárat), bukásnál / lejárt bejegyzésnél `::warning::` annotációt ad.

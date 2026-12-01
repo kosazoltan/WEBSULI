@@ -5,6 +5,7 @@
 // Tiszta, függőség nélküli függvények (Node ESM); a parancssori felület az `e2e-shards.mjs` `plan` / `check --quarantine`,
 // `quarantine-list` és `quarantine-report` parancsa.
 
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /** A karanténlista helye a repó gyökeréhez képest (a CI a `source/` mappából `tests/e2e-karanten.json`-ként olvassa). */
@@ -126,8 +127,20 @@ export function quarantineSummary(entries, reportTests, today) {
   return { text, warnings };
 }
 
-/** A helyi feladat-DB útja (a `scripts/kovetelmeny/feladat.py` alapértéke), vagy `null`, ha nem határozható meg (CI). */
-export function taskDbPath(env) {
+/**
+ * A helyi feladat-DB útja — ugyanaz, mint a `scripts/kovetelmeny/feladat.py` alapértéke (`KOVETELMENY_DB`, különben
+ * `LOCALAPPDATA`, annak hiányában `~/AppData/Local`). Hogy létezik-e (CI-ben nem), azt a hívó ellenőrzi.
+ */
+export function taskDbPath(env, home = homedir()) {
   if (env.KOVETELMENY_DB) return env.KOVETELMENY_DB;
-  return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'hermes', 'projekt-tudas', 'websuli', 'kovetelmenyek.db') : null;
+  return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'hermes', 'projekt-tudas', 'websuli', 'kovetelmenyek.db');
+}
+
+/**
+ * A `--test-list-invert` sorai projekt nélkül (`fájl › címút`): a kiegészítő konfigok (más projektnévvel is) ugyanazokat a
+ * spec-fájlokat választhatják ki (pl. learning-flow → lesson-fusion.spec.ts), a karanténos teszt ott sem blokkolhat.
+ */
+export function invertListText(tests) {
+  const lines = [...new Set(tests.map(testKey))];
+  return lines.length ? `${lines.join('\n')}\n` : '';
 }

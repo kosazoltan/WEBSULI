@@ -34,6 +34,21 @@ Eredmény: a felvételi szabálynak (≥ 2 független végleges bukás, nem a f�
 a kezdő lista üres. A mechanizmus a lista első bejegyzésétől működik; az őr-teszt és a CI-lépések üres listára is futnak
 (üres karantén → a lépés „nincs karanténos teszt” sort ír, a böngészőt nem indítja).
 
+## Review #743 (Copilot, 4 szál) — javítva
+
+1. Átfedő kiegészítő konfig: a `playwright.learning-flow.config.ts` a fő konfigos `lesson-fusion.spec.ts`-t is futtatja,
+   blokkolóan. Javítás: a kiegészítő rész elején „Karantén-lista” lépés (`quarantine-list --invert-out`, projekt nélküli
+   `fájl › címút` sorok), és MINDEN `--config playwright.*.config.ts` futás `--test-list-invert`-tel kihagyja a karanténos
+   teszteket (mérve: learning-flow 53 → 52 teszt egy próbabejegyzéssel; üres lista = nincs kihagyás).
+2. Időkeret: a karantén-futás saját `timeout-minutes: 25` (a kiegészítő rész ~7 perc, a job kerete 60), az összesítő és a
+   feltöltés 5–5 perc — időtúllépő karanténos teszt nem fogyaszthatja el a kötelező job keretét.
+3. `taskDbPath`: `LOCALAPPDATA` hiányában `~/AppData/Local` (mint a `feladat.py`), a kihagyást a fájllétezés dönti el.
+4. `quarantine-report`: csonka / olvashatatlan jelentésre figyelmeztetés + összesítő („nem futott”), 0-s kilépés; a
+   karanténlista érvényessége szigorú marad.
+
+Ellenőrzés: `node --test scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs scripts/qa/gates/preflight.test.mjs`
+→ 37/37; `actionlint` tiszta.
+
 ## Eltérés a tervtől
 
-Nincs.
+A kiegészítő konfigok `--test-list-invert`-je (review 1.) a tervben nem szerepelt — a terv csak a hat szeletet szűrte.

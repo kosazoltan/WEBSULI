@@ -293,8 +293,11 @@ test('main: --quarantine — plan kihagyja, check nem várja, quarantine-list / 
 
     // A karantén-futás listája: pontosan a karanténos teszt.
     const qList = join(dir, 'karanten.txt');
-    assert.equal(main(['quarantine-list', '--list', list, '--quarantine', quarantine, '--out', qList], log), 0, out.join('\n'));
+    const qInvert = join(dir, 'karanten-invert.txt');
+    assert.equal(main(['quarantine-list', '--list', list, '--quarantine', quarantine, '--out', qList, '--invert-out', qInvert], log), 0, out.join('\n'));
     assert.deepEqual(readFileSync(qList, 'utf8').split('\n').filter(Boolean), [qKey]);
+    // A kiegészítő konfigok kihagyási listája projekt nélkül (más projektnévvel is illeszkedik).
+    assert.equal(readFileSync(qInvert, 'utf8'), `b.spec.ts${SEP}eset 2\n`);
     // Összesítő: bukott karanténos teszt → figyelmeztetés, de 0-s kilépési kód; hiányzó jelentés → „nem futott”, szintén 0.
     const qReport = join(dir, 'karanten-jelentes.json');
     writeFileSync(qReport, JSON.stringify({ suites: [{ title: 'b.spec.ts', file: 'b.spec.ts', specs: [spec('b.spec.ts', 'eset 2', 'b.spec.ts-2', [900], { status: 'unexpected' })] }] }));
@@ -303,6 +306,12 @@ test('main: --quarantine — plan kihagyja, check nem várja, quarantine-list / 
     assert.match(out.slice(before).join('\n'), /::warning title=E2E-karantén::.*BUKOTT.*FLAKE-X/);
     assert.equal(main(['quarantine-report', '--quarantine', quarantine, '--report', join(dir, 'nincs.json'), '--today', '2026-12-02'], log), 0);
     assert.match(out.join('\n'), /nem futott/);
+    // Csonka (megszakadt futásból maradt) jelentés: figyelmeztetés + összesítő, 0-s kilépési kód (review #743).
+    writeFileSync(qReport, '{"suites": [');
+    const cut = out.length;
+    assert.equal(main(['quarantine-report', '--quarantine', quarantine, '--report', qReport, '--today', '2026-12-02'], log), 0);
+    assert.match(out.slice(cut).join('\n'), /::warning title=E2E-karantén::a karantén-futás jelentése olvashatatlan/);
+    assert.match(out.slice(cut).join('\n'), /nem futott/);
 
     // Üres karantén: a lista üres fájl, a plan a teljes listát osztja.
     const emptyQ = join(dir, 'ures.json');

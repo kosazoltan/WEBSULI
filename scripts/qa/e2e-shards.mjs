@@ -15,13 +15,14 @@
 // E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md): `plan` / `check` `--quarantine <karanten.json>`-nal a karanténos teszteket
 // kihagyja / nem várja; `quarantine-list` a karantén-futás `--test-list`-jét írja, `quarantine-report` az összesítőt (sosem buktat):
 //   node scripts/qa/e2e-shards.mjs quarantine-list   --list <lista.json> --quarantine <karanten.json> --out <karanten.txt>
+//                                                     [--invert-out <projekt-nelkul.txt>]   (a kiegészítő konfigok --test-list-invert-je)
 //   node scripts/qa/e2e-shards.mjs quarantine-report --quarantine <karanten.json> --report <jelentes.json> [--today YYYY-MM-DD]
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { matchQuarantine, quarantineSummary, validateQuarantine } from './e2e-quarantine.mjs';
+import { invertListText, matchQuarantine, quarantineSummary, validateQuarantine } from './e2e-quarantine.mjs';
 
 /** A Playwright `--test-list` sorának elválasztója (`loadTestList`: a sort a `›` mentén bontja, a darabokat levágja). */
 export const SEP = ' › ';
@@ -260,7 +261,8 @@ function quarantineList(opts, log) {
   need(opts, ['list', 'quarantine', 'out']);
   const { quarantined } = applyQuarantine(flattenTests(readJson(opts.list)), opts);
   writeFileSync(opts.out, quarantined.length ? testListText(quarantined) : '');
-  log(`[e2e-shards] karantén-futás: ${quarantined.length} teszt → ${opts.out}`);
+  if (opts['invert-out']) writeFileSync(opts['invert-out'], invertListText(quarantined));
+  log(`[e2e-shards] karantén-futás: ${quarantined.length} teszt → ${opts.out}${opts['invert-out'] ? ` (kiegészítő konfigok kihagyási listája: ${opts['invert-out']})` : ''}`);
   return 0;
 }
 
@@ -273,9 +275,16 @@ function quarantineReport(opts, log) {
   const json = readJson(opts.quarantine);
   const problems = validateQuarantine(json);
   if (problems.length) throw new Error(`Érvénytelen karanténlista (${opts.quarantine}):\n${problems.join('\n')}`);
-  const report = opts.report && existsSync(opts.report) ? flattenTests(readJson(opts.report)) : [];
+  // A futás jelentése lehet hiányzó vagy csonka (időtúllépés, megszakadt futás): ez figyelmeztetés, az összesítő akkor is elkészül
+  // (minden teszt „nem futott”) — a karanténos futás a döntés szerint nem blokkol. A karanténlista érvényessége szigorú marad.
+  let report = [];
+  let readProblem = null;
+  if (opts.report && existsSync(opts.report)) {
+    try { report = flattenTests(readJson(opts.report)); } catch (err) { readProblem = `a karantén-futás jelentése olvashatatlan (${opts.report}): ${err instanceof Error ? err.message : String(err)}`; }
+  }
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const { text, warnings } = quarantineSummary(json.tesztek, report, today);
+  if (readProblem) warnings.unshift(readProblem);
   log(text);
   for (const w of warnings) log(`::warning title=E2E-karantén::${w}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);

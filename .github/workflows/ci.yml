@@ -241,52 +241,63 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report-${{ matrix.part }}.json
 
+      # E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md): a karanténos tesztek listája a kiegészítő rész elején. A kiegészítő
+      # konfigok is választhatnak fő-konfigos spec-et (learning-flow → lesson-fusion.spec.ts), ezért mind `--test-list-invert`-tel
+      # fut (projekt nélküli sorok, üres lista = nincs kihagyás) — karanténos teszt itt sem blokkol.
+      - name: Karantén-lista (kiegészítő rész)
+        if: matrix.part == 'kiegeszito'
+        run: |
+          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
+          node ../scripts/qa/e2e-shards.mjs quarantine-list --list "$RUNNER_TEMP/e2e-list.json" --quarantine tests/e2e-karanten.json --out "$RUNNER_TEMP/e2e-quarantine.txt" --invert-out "$RUNNER_TEMP/e2e-quarantine-invert.txt"
+
       - name: Verify scored HTML banks and reload persistence
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.html-persistence.config.ts
+        run: npx playwright test --config playwright.html-persistence.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       - name: Verify the open-answer arbiter in both lesson players (T7.2)
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-arbiter.config.ts
+        run: npx playwright test --config playwright.lesson-arbiter.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       - name: Verify service worker install keeps the previous offline cache (#207)
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.service-worker.config.ts
+        run: npx playwright test --config playwright.service-worker.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       # docs/specs/2026-11-02-maradek-kockazatok.md: ez a két böngészős konfig nem futott a CI-ben, ezért észrevétlenül
       # elavult (borító-spec 2026-10-17, válaszkeverés 2026-11-02). Most minden PR-on futnak.
       - name: Verify lesson cover, continuous exercise lists and the fusion lesson (learning flow)
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.learning-flow.config.ts
+        run: npx playwright test --config playwright.learning-flow.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       - name: Verify saved practice rounds (first answer, retry, reload, reward)
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-practice.config.ts
+        run: npx playwright test --config playwright.lesson-practice.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       # docs/specs/2026-11-20-tgm-valtozatossag-abrak.md (S5a, V7): kódszótári visszajelzés-nyitás a jelölt leckén, három nézetben.
       - name: Verify varied feedback openers on a variety-marked lesson
         if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-variety.config.ts
+        run: npx playwright test --config playwright.lesson-variety.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
 
       # E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md, tulajdonosi döntés 2026-12-01): a source/tests/e2e-karanten.json
       # tesztjei a szeletekből kimaradnak, itt futnak (fő konfig, a szokásos újrapróbával). A lépés bukása NEM buktatja a jobot
       # (continue-on-error) — az eredmény az összesítőben, `::warning::` annotációban és az e2e-quarantine-report artefaktban látszik.
+      # Saját időkorlát (a kiegészítő rész ~7 perc, a job kerete 60): időtúllépő karanténos tesztek se fogyasszák el a job keretét.
       - name: Karanténos tesztek (nem blokkol — E2E-karantén)
         if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
         continue-on-error: true
+        timeout-minutes: 25
         run: |
-          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs quarantine-list --list "$RUNNER_TEMP/e2e-list.json" --quarantine tests/e2e-karanten.json --out "$RUNNER_TEMP/e2e-quarantine.txt"
           if [ -s "$RUNNER_TEMP/e2e-quarantine.txt" ]; then
             PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-quarantine-report.json npx playwright test --test-list "$RUNNER_TEMP/e2e-quarantine.txt" --reporter=dot,json
           fi
 
       - name: Karantén-összesítő (nem blokkol)
         if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
+        timeout-minutes: 5
         run: node ../scripts/qa/e2e-shards.mjs quarantine-report --quarantine tests/e2e-karanten.json --report e2e-quarantine-report.json
 
       - name: Upload the quarantine run's JSON report
         if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-quarantine-report
