@@ -39,11 +39,27 @@ test("session-relay.sh never uses cron and archives the older sessions after the
   assert.ok(start > 0 && archive > start, "archive must run after the new session is proven");
   assert.match(code, /lanc-futtat/); // running chain guard
   assert.match(code, /--check/); // handoff check before the switch
+  assert.match(code, /set -u -o pipefail/);
+  assert.match(code, /exit 10/); // a failed archive is not reported as success
+});
+
+test("session-archive.sh: usage error exits 2, failures propagate, the newest interactive session is kept", () => {
+  const archive = read("scripts/hermes/session-archive.sh");
+  assert.match(archive, /set -u -o pipefail/);
+  assert.match(archive, /exit \$fail/);
+  assert.match(archive, /source NOT IN \('cron', 'subagent'\)/);
+  const r = spawnSync("bash", [join(ROOT, "scripts/hermes/session-archive.sh")], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+});
+
+test("uj-session.mjs --dry-run returns before session.create (no stray session)", () => {
+  const src = read("scripts/hermes/uj-session.mjs");
+  assert.ok(src.indexOf("if (dry)") < src.indexOf("'session.create'"), "dry-run must stop before session.create");
 });
 
 test("session-start.md: step 0 archives the other sessions and moves the chat into the WEBSULI project", () => {
   const prompt = read("scripts/hermes/session-start.md");
-  for (const token of ["{{HANDOFF}}", "{{NEW_START}}", "session-archive.sh", "desktop_project", "clarify"]) {
+  for (const token of ["{{HANDOFF}}", "session-archive.sh --keep-newest", "desktop_project", "clarify", "session-relay.sh <jegyzet.md>"]) {
     assert.ok(prompt.includes(token), `missing ${token}`);
   }
 });

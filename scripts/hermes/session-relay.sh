@@ -10,7 +10,7 @@
 #   6) archive every WEBSULI session that started before the new one (this old session included; restorable)
 # Never via cron: a cron-started session is invisible in the Desktop (owner, 2026-12-01).
 # Usage: bash scripts/hermes/session-relay.sh <agent-notes.md> [--no-start]
-set -u
+set -u -o pipefail
 notes=${1:?usage: session-relay.sh <agent-notes.md> [--no-start]}
 nostart=""; [ "${2:-}" = "--no-start" ] && nostart=1
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,15 +40,17 @@ printf '%s\n%s\n' "$old_sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$base/egyiro.lo
 rm -f "$base/lecsengo"
 [ -n "$nostart" ] && { echo "új session indítása kihagyva (--no-start)"; exit 0; }
 
-# 5) new visible session
-start_local=$(date '+%Y-%m-%d %H:%M')
+# 5) new visible session (its step 0 archives every older session with --keep-newest = itself)
 prompt="${TMPDIR:-$LOCALAPPDATA/hermes/cache/scratch}/session-start-$$.md"
 latest="$base/handoff/LATEST.md"
-sed -e "s#{{HANDOFF}}#$(printf '%s' "$latest" | sed 's#\\#/#g')#g" -e "s#{{NEW_START}}#$start_local#g" "$here/session-start.md" > "$prompt"
+sed -e "s#{{HANDOFF}}#$(printf '%s' "$latest" | sed 's#\\#/#g')#g" "$here/session-start.md" > "$prompt"
 res=$(node "$here/uj-session.mjs" --cwd "$(cygpath -w "$repo" 2>/dev/null || echo "$repo")" --prompt-file "$prompt" --timeout-s 180)
 echo "új session: $res"
 printf '%s' "$res" | grep -q '"ok":true' || { echo "HIBA: az új session nem indult — a régi session folytatja (exit 9)"; exit 9; }
 
-# 6) archive the older sessions (this one included)
-bash "$here/session-archive.sh" --before "$start_local"
+# 6) archive the older sessions (this one included): the new session is the newest interactive WEBSULI session
+if ! bash "$here/session-archive.sh" --keep-newest; then
+  echo "HIBA: az új session fut, de a régiek archiválása bukott — kézzel: bash scripts/hermes/session-archive.sh --keep-newest (exit 10)"
+  exit 10
+fi
 echo "OK: az új session fut a Desktopban — ez a session NEM ír tovább (záró jelentés után kész)."

@@ -71,13 +71,13 @@ ws.addEventListener('error', (e) => out(5, { ok: false, error: `websocket: ${e.m
 ws.addEventListener('open', async () => {
   let sessionId = null;
   try {
-    await rpc('runtime.describe', {});
+    const desc = await rpc('runtime.describe', {});
+    if (dry) { clearTimeout(guard); ws.close(); out(0, { ok: true, dry: true, gateway: attach.state, runtime: Object.keys(desc ?? {}).length }); }
     const created = await rpc('session.create', {
       request_id: `relay-${randomUUID()}`, source: 'gui', cwd,
       client: { name: 'websuli-session-relay', version: '1', kind: 'desktop' },
     });
     sessionId = created.session_id;
-    if (dry) { clearTimeout(guard); ws.close(); out(0, { ok: true, dry: true, session_id: sessionId }); }
     await rpc('prompt.submit', { session_id: sessionId, submission_id: randomUUID(), text });
     const deadline = Date.now() + timeoutS * 1000;
     for (;;) {
