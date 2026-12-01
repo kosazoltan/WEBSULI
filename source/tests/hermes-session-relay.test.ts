@@ -130,3 +130,11 @@ test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of s
   assert.doesNotMatch(fn, /\.catch\(\s*\(\)\s*=>\s*\(\{\}\)\s*\)/);
   assert.match(fn, /throw new Error/);
 });
+
+test("SESSION-EGY-ELO: the stopped session gets a standing stop order (background-process notifications wake it again)", () => {
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  const submit = src.indexOf("'prompt.submit'");
+  assert.ok(submit > 0, "the take-over must leave a stop order in the old session");
+  assert.ok(src.includes("LEÁLLVA"), "the stop order asks for the one-word answer");
+  assert.ok(submit > src.indexOf("still-running") && submit < src.indexOf("'archive', '--chat-id'"), "order: idle → stop order → archive");
+});
