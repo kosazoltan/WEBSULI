@@ -132,8 +132,47 @@ export function beep(
 ): void {
   loadSettings();
   if (settings.muted) return;
-  const ac = getOrCreateAudioContext();
-  if (!ac) return;
+  withAudioContext((ac) => playTone(ac, freq, durationSec, type, vol, freqEnd));
+}
+
+/** Pending sound requests waiting for the deferred (post-handler) context construction. */
+let pendingPlays: Array<(ac: AudioContext) => void> | null = null;
+
+/**
+ * Runs `play` with the audio context. When no context exists yet and the browser reports transient activation
+ * (`navigator.userActivation.isActive`), the expensive constructor (88–495 ms, measured) is NOT run inside the caller (e.g. a
+ * Start button's click handler calling `sfxClick()`), but right after it, still within the activation window; the queued sounds
+ * play then. Without the `userActivation` API (old Safari) the context must be created synchronously inside the gesture.
+ */
+function withAudioContext(play: (ac: AudioContext) => void): void {
+  const ua = userActivation();
+  if (ctx || typeof window === "undefined" || !ua || typeof ua.isActive !== "boolean") {
+    const ac = getOrCreateAudioContext();
+    if (ac) play(ac);
+    return;
+  }
+  if (pendingPlays === null) {
+    pendingPlays = [];
+    window.setTimeout(() => {
+      const queued = pendingPlays ?? [];
+      pendingPlays = null;
+      loadSettings();
+      if (settings.muted) return;
+      const ac = getOrCreateAudioContext();
+      if (ac) queued.forEach((f) => f(ac));
+    }, 0);
+  }
+  pendingPlays.push(play);
+}
+
+function playTone(
+  ac: AudioContext,
+  freq: number,
+  durationSec: number,
+  type: OscillatorType,
+  vol: number,
+  freqEnd?: number,
+): void {
   try {
     const o = ac.createOscillator();
     const g = ac.createGain();
