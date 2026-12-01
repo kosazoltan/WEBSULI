@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { illustrationLayoutProblems, sanitizeIllustration } from "./illustration-svg";
 import { readDecisionTreeParams } from "./source-visual-render";
+import { normalizeSourceVisualParams, splitSourceTable, SOURCE_TABLE_BLOCK_ROWS } from "./source-visual-normalize";
 import { FRACTION_MAX_DENOMINATOR, MAP_MAX_SPOTS, SENTENCE_MAX_PARTS, WORD_MAX_PARTS } from "./variety-visual-layout";
 import type { CompareCardsVisualParams, DecisionTreeVisualNode, DecisionTreeVisualParams, PictureCardsVisualParams, RuleBoxVisualParams, TableVisualParams } from "./source-visual-render";
 
@@ -122,16 +123,18 @@ export const scene3dParamsSchema = z.object({
  *    8 pontos / 240 karakteres szabálydoboz. Egyetlen kivétel a sorszám: egy blokk legfeljebb `SOURCE_TABLE_BLOCK_ROWS` sor — a
  *    hosszabb forrástáblát a gyártó több, ugyanarra a tételre hivatkozó blokkra bontja (a kapu a hivatkozó blokkokat összeadja).
  */
-export const SOURCE_TABLE_BLOCK_ROWS = 20;
+export { SOURCE_TABLE_BLOCK_ROWS };
 const toneSchema = z.enum(["a", "b", "c", "neutral"]);
 export const tableParamsSchema = z.object({
   caption: label(160).optional(),
-  headers: z.array(label(80)).min(1).max(8),
+  /** S3a-2a (tt J5 a): az üres sarokfejléc (`["", "jelen", "múlt"]`) érvényes — legalább egy fejléc nem üres. */
+  headers: z.array(z.string().trim().max(80)).min(1).max(8),
   /** A cella lehet üres (a forrás üres mezője is adat); minden sor a fejléc sorrendjében, a fejléccel azonos hosszban. */
   rows: z.array(z.array(z.string().trim().max(120)).min(1).max(8)).min(1).max(SOURCE_TABLE_BLOCK_ROWS),
   headerTones: z.array(toneSchema).max(8).optional(),
 }).strict().superRefine((p, ctx) => {
   p.rows.forEach((row, i) => { if (row.length !== p.headers.length) ctx.addIssue({ code: "custom", path: ["rows", i], message: `a sor ${row.length} cellás, a fejléc ${p.headers.length} oszlopos` }); });
+  if (!p.headers.some((h) => h.length > 0)) ctx.addIssue({ code: "custom", path: ["headers"], message: "minden fejléc üres" });
   if (p.headerTones && p.headerTones.length !== p.headers.length) ctx.addIssue({ code: "custom", path: ["headerTones"], message: "oszloponként egy tónus kell" });
   if (!p.rows.some((row) => row.some((cell) => cell.length > 0))) ctx.addIssue({ code: "custom", path: ["rows"], message: "minden cella üres" });
 });
@@ -206,17 +209,34 @@ export function sourceVisualProblems(block: unknown): string[] | null {
   return problems.length ? problems : null;
 }
 export type DroppedSourceVisual = { path: string; animKind: string; problems: string[] };
-export function dropUndrawableSourceVisuals<L extends { sections: ReadonlyArray<{ blocks: ReadonlyArray<unknown> }> }>(lesson: L): { lesson: L; dropped: DroppedSourceVisual[] } {
+export function dropUndrawableSourceVisuals<L extends { sections: ReadonlyArray<{ blocks: ReadonlyArray<unknown> }> }>(lesson: L): { lesson: L; dropped: DroppedSourceVisual[]; normalized: number; split: number } {
   const dropped: DroppedSourceVisual[] = [];
+  let normalized = 0, split = 0;
   const sections = lesson.sections.map((section, i) => {
-    const blocks = section.blocks.filter((block, j) => {
-      const problems = sourceVisualProblems(block);
-      if (problems) dropped.push({ path: `sections[${i}].blocks[${j}]`, animKind: String((block as { animKind?: unknown }).animKind), problems: problems.slice(0, 5) });
-      return !problems;
+    let changed = false;
+    const blocks = section.blocks.flatMap((block, j) => {
+      // S3a-2a (vak J4): a séma ELŐTT determinisztikus normalizálás és táblabontás — csak a normalizálhatatlan blokk esik ki.
+      const b = block as { kind?: unknown; animKind?: unknown; params?: unknown };
+      const kind = b && b.kind === "animate" && typeof b.animKind === "string" && (SOURCE_VISUAL_SCHEMA_KINDS as readonly string[]).includes(b.animKind) ? b.animKind : null;
+      let candidates: unknown[] = [block];
+      if (kind) {
+        const fixed = normalizeSourceVisualParams(kind, b.params);
+        const parts = kind === "table" ? splitSourceTable(fixed.params) : [fixed.params];
+        if (fixed.fixes.length || parts.length !== 1 || parts[0] !== fixed.params) candidates = parts.map((params) => ({ ...(block as object), params }));
+      }
+      // Review #740: a bontott tábla darabjai együtt állnak vagy esnek — egy hibás darab az EGÉSZ blokkot kiejti (egy kiesési sorral),
+      // csonkolt tábla nem maradhat.
+      const failing = candidates.map((candidate) => sourceVisualProblems(candidate)).find((p) => p !== null) ?? null;
+      if (failing) dropped.push({ path: `sections[${i}].blocks[${j}]`, animKind: String(b?.animKind), problems: failing.slice(0, 5) });
+      const kept = failing ? [] : candidates;
+      // Csak a normalizálással MEGMENTETT blokk számít (a normalizálás után is hibás a `dropped` sora).
+      if (kept.length && kept[0] !== block) { normalized++; split += kept.length - 1; }
+      if (kept.length !== 1 || kept[0] !== block) changed = true;
+      return kept;
     });
-    return blocks.length === section.blocks.length ? section : { ...section, blocks };
+    return changed ? { ...section, blocks } : section;
   });
-  return dropped.length ? { lesson: { ...lesson, sections }, dropped } : { lesson, dropped };
+  return dropped.length || normalized ? { lesson: { ...lesson, sections }, dropped, normalized, split } : { lesson, dropped, normalized, split };
 }
 
 export const VISUAL_PARAM_SCHEMAS = {

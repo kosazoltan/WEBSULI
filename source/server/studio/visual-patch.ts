@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ANIM_KINDS, legacyAnimKindSchema, modelBlockSchema, type Block, type Lesson } from "../../shared/lesson-schema";
 import { renderedVisualTexts, visualParamProblems } from "../../shared/lesson-visual-params";
+import { normalizeSourceVisualParams } from "../../shared/source-visual-normalize";
 import { sanitizeIllustration, ungroundedLabels } from "../../shared/illustration-svg";
 import { blockText, checkGrounding } from "./grounding";
 import type { MapConcept } from "./coverage";
@@ -89,7 +90,11 @@ export function applyVisualPatch(original: Lesson, json: unknown, concepts: Read
         dropped.push({ section: entry.index, ...rawTags(raw, inventory), reason });
         continue;
       }
-      const v = parsed.data;
+      // S3a-2a (vak J4): BE kapcsolónál a forrás-ábra paraméterei a séma ELŐTT normalizálva (üres opcionális, számcella, rövid sor,
+      // ismeretlen kulcs) — csak a normalizálhatatlan ábra esik ki. KI-nél a főág útja (az új fajta a blokk-sémán bukik).
+      const normalized = sourceVisualKinds ? normalizeSourceVisualParams(parsed.data.animKind, parsed.data.params) : { params: parsed.data.params, fixes: [] };
+      if (normalized.fixes.length) notes.push(`${where}: a forrás-ábra paraméterei normalizálva (${normalized.fixes.join("; ").slice(0, 160)})`);
+      const v = normalized.fixes.length ? { ...parsed.data, params: normalized.params } : parsed.data;
       let sourceVisualId = "sourceVisualId" in v && typeof v.sourceVisualId === "string" ? v.sourceVisualId : undefined;
       if (sourceVisualId && inventory && !inventory.has(sourceVisualId)) {
         notes.push(`${where}: a leltárban nincs ${sourceVisualId} azonosítójú tétel — a sourceVisualId törölve`);

@@ -87,7 +87,7 @@
   "$rtStatusFallbackUrls": "Ugyanaz a végpont az eredeten (source/vercel.json: /api/* → websuli-api-eu.onrender.com); csak hálózati hibánál (docs/specs/2026-11-29-lanc-gyokerok.md).",
   "rtStatusFallbackUrls": ["https://websuli-api-eu.onrender.com/api/rt/status"],
   "$preflightTests": "Repó-szintű őr-tesztek, amelyek nem célzottak, de a teljes futás késői bukásai voltak — a preflight a nehéz-zár előtt futtatja.",
-  "preflightTests": ["tests/no-lookbehind-client.test.ts", "tests/e2e-readiness-guard.test.ts"],
+  "preflightTests": ["tests/no-lookbehind-client.test.ts", "tests/e2e-readiness-guard.test.ts", "../scripts/qa/e2e-quarantine.test.mjs"],
   "auditSentinel": ".audit-ok",
   "auditMaxAgeMinutes": 10
 }
