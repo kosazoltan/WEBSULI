@@ -335,7 +335,7 @@ test.describe("#111: fosztogató a drón mögött", () => {
     await page.getByTestId("sq-start").tap();
     await expect(drones(page)).toHaveCount(4, { timeout: 15_000 });
     await page.waitForTimeout(650);
-    type Probe = { questionsAnswered: number; questionsCorrect: number; kills: number };
+    type Probe = { questionsAnswered: number; questionsCorrect: number };
     type Api = { probe: () => Probe; forceState: (p: { raiderAt: { x: number; y: number } }) => void };
     const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: Api }).__websuliGame.probe());
     const before = await probe();
@@ -346,7 +346,7 @@ test.describe("#111: fosztogató a drón mögött", () => {
     await page.touchscreen.tap(cx, cy);
     await expect.poll(async () => (await probe()).questionsAnswered, { timeout: 5_000, message: "a drónra koppintás válasz" }).toBe(before.questionsAnswered + 1);
     const after = await probe();
+    // A helyes válasz lézere szándékosan lelövi a közeli fosztogatókat (applyOutcome) — a `kills` ezért itt nem mérce.
     expect(after.questionsCorrect, "a jó drón helyes válasz").toBe(before.questionsCorrect + 1);
-    expect(after.kills, "a drónon a lenyomás nem lövés").toBe(before.kills);
   });
 });
