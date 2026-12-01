@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { db, dbPool } from "./db";
+import { db } from "./db";
+import { withSessionLock } from "./db-advisory-lock";
 import { getHtmlFilesCache } from "./cache/HtmlFilesCache";
 import { designAssets } from "../shared/schema";
 import { computeLessonArt } from "../shared/lesson-art-compute";
@@ -247,14 +248,8 @@ export const dbCoverStore: CoverStore = {
     });
   },
   async exclusive(work) {
-    const client = await dbPool.connect();
-    try {
-      const { rows } = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [COVER_LOCK_KEY]);
-      if (!rows[0]?.ok) return null;
-      try { return await work(); } finally { await client.query("SELECT pg_advisory_unlock($1)", [COVER_LOCK_KEY]).catch(() => undefined); }
-    } finally {
-      client.release();
-    }
+    // K5d: session-level lock on its own direct (non-pooler) connection (the pooler would strand it on a shared backend).
+    return withSessionLock(COVER_LOCK_KEY, () => work());
   },
   async insertedToday() {
     const { rows } = await db.execute(sql`SELECT count(*)::int AS n FROM design_assets WHERE origin = ${AUTO_ORIGIN} AND approved_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`);

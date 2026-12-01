@@ -103,7 +103,7 @@ test("review #287: két egyidejű admin-jog megvonás / törlés sem hagyja admi
     assert.match(body, /release = await lock\(\);[\s\S]*checkAdminUserAction[\s\S]*await storage\./, route);
     assert.match(body, /finally \{\s*await release\?\.\(\);/, route);
   }
-  assert.match(read("server/routes.ts"), /pg_advisory_lock\(hashtext\('admin-users'\)\)/, "élesben adatbázis-zár sorosít");
+  assert.match(read("server/routes.ts"), /acquireSessionLock\("admin-users", \{ wait: true \}\)/, "élesben adatbázis-zár sorosít (K5d: közvetlen kapcsolaton)");
 });
 
 test("review #287: a prototípus-kulcsok nem fül-azonosítók", () => {

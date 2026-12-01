@@ -32,6 +32,7 @@ import { generateMaterialQuiz, QuizMaterialNotFound } from "./gameQuizGeneratorS
 // checkIsAdmin import removed
 
 import { db, dbPool } from "./db";
+import { acquireSessionLock } from "./db-advisory-lock";
 import { getMaterialPreviewUrl, getBaseUrl } from "./utils/config";
 import { triggerEventBackup } from "./autoBackup";
 import { getHtmlFilesCache } from "./cache/HtmlFilesCache";
@@ -992,17 +993,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Spec 2026-10-18-admin-korszerusites: a Felhasználók fül végpontjai (a kliens régóta hívta, a szerveren hiányoztak).
   // Review #287: az ellenőrzés és az írás egy adatbázis-zár alatt fut (több példány esetén is sorosít).
   registerAdminUserRoutes(adminRouter, storage, async () => {
-    const client = await dbPool.connect();
-    try {
-      await client.query("SELECT pg_advisory_lock(hashtext('admin-users'))");
-    } catch (error) {
-      client.release();
-      throw error;
-    }
-    return async () => {
-      // A feloldás hibájánál a kapcsolat eldobódik (release(true)) — a munkameneti zár így sem ragad a poolban.
-      try { await client.query("SELECT pg_advisory_unlock(hashtext('admin-users'))"); client.release(); } catch { client.release(true); }
-    };
+    // K5d: session-level lock on its own direct (non-pooler) connection; release unlocks and closes it (never throws).
+    const held = await acquireSessionLock("admin-users", { wait: true });
+    if (!held) throw new Error("admin-users lock not acquired");
+    return () => held.release();
   });
 
   // Auth endpoint - Get current user session
