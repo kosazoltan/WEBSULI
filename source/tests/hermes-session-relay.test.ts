@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -94,4 +95,38 @@ test("SESSION-EGY-ELO: session-atvetel.mjs cancels the other live session, archi
 test("SESSION-EGY-ELO: session-start.md stops on a second live session (take over or stop)", () => {
   const prompt = read("scripts/hermes/session-start.md");
   assert.ok(prompt.includes("MÁSIK ÉLŐ SESSION") && prompt.includes("session-atvetel.mjs"));
+});
+
+test("SESSION-EGY-ELO review: take-over honours HERMES_HOME like the relay and folytat.mjs", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-"));
+  try {
+    mkdirSync(join(home, "projekt-tudas", "websuli"), { recursive: true });
+    writeFileSync(join(home, "projekt-tudas", "websuli", "aktiv-session.txt"), "regi-session\n");
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--dry-run", "--to", "uj-session"], {
+      encoding: "utf8",
+      env: { ...process.env, HERMES_HOME: home, LOCALAPPDATA: join(home, "nem-ez") },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const res = JSON.parse(r.stdout.trim());
+    assert.equal(res.action, "would-take-over");
+    assert.equal(res.from, "regi-session");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("SESSION-EGY-ELO review: no ownership change while the old session still works or the cron retarget fails", () => {
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  const archive = src.indexOf("'archive', '--chat-id'");
+  const stillBusy = src.indexOf("still-running");
+  assert.ok(stillBusy > 0 && stillBusy < archive, "a still-running old session must stop the take-over before the archive");
+  assert.doesNotMatch(src, /cron-atiranyit\.py[^;]*;\s*\}\s*catch\s*\{\s*\/\*/, "a failed cron retarget must not be swallowed");
+  assert.ok(src.indexOf("cron-atiranyit.py") < src.lastIndexOf("writeFileSync(aktivFile"), "record the new writer only after the crons follow");
+});
+
+test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of silently using the gateway default", () => {
+  const src = read("scripts/hermes/uj-session.mjs");
+  const fn = src.slice(src.indexOf("function inheritedModel"), src.indexOf("function openInDesktop"));
+  assert.doesNotMatch(fn, /\.catch\(\s*\(\)\s*=>\s*\(\{\}\)\s*\)/);
+  assert.match(fn, /throw new Error/);
 });
