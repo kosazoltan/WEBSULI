@@ -145,3 +145,24 @@ test("relay scripts hand node a native script path (Git Bash /d/... paths fail i
     assert.match(read(f), /pwd -W 2>\/dev\/null \|\| pwd/, f);
   }
 });
+
+test("cron-atiranyit.py: jobs delivering to the old chat are retargeted to the new session, others untouched", () => {
+  const home = mkdtempSync(join(tmpdir(), "cronretarget-"));
+  mkdirSync(join(home, "cron"));
+  const jobs = [
+    { id: "watchdog", deliver: "origin", origin: { platform: "local", chat_id: "old-s" } },
+    { id: "explicit", deliver: "local:old-s,telegram:42", origin: null },
+    { id: "index", deliver: "local", origin: { platform: "local", chat_id: "old-s" } },
+    { id: "other", deliver: "origin", origin: { platform: "local", chat_id: "masik" } },
+  ];
+  writeFileSync(join(home, "cron", "jobs.json"), JSON.stringify({ jobs }));
+  const r = spawnSync("python3", [join(ROOT, "scripts/hermes/cron-atiranyit.py"), "--old", "old-s", "--new", "new-s", "--dry-run"], {
+    encoding: "utf8",
+    env: { ...process.env, HERMES_HOME: home },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split(/\r?\n/);
+  assert.deepEqual(lines, ["TERV watchdog: origin -> local:new-s", "TERV explicit: local:old-s,telegram:42 -> local:new-s,telegram:42"]);
+  const relay = read("scripts/hermes/session-relay.sh");
+  assert.ok(relay.indexOf("cron-atiranyit.py\" --old \"$old_sid\" --new \"$new_sid\"") > relay.indexOf("uj-session.mjs\" --cwd"));
+});

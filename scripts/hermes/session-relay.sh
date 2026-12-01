@@ -42,13 +42,15 @@ out=$(LOCALAPPDATA="$hlocal" python3 "$H/session-valtas/handoff.py" --repo "$rep
 echo "handoff: $out"
 chk=$(LOCALAPPDATA="$hlocal" python3 "$H/session-valtas/handoff.py" --repo "$repo" --projekt "$projekt" --check --since "$(date -u -d '-10 min' +%Y-%m-%dT%H:%M:%SZ)")
 echo "handoff-check: $chk"; [ "$chk" = PASS ] || exit 8
-if [ -n "$dry" ]; then
-  echo "DRY-RUN OK: handoff + check PASS ($hlocal) — zár, új session, archiválás kihagyva"; exit 0
-fi
 
 # 4) single-writer lock: the calling session's own id (Hermes sets HERMES_SESSION_CHAT_ID for its tool processes);
 #    the plugin's _utolso-session.txt is only a fallback (measured 2026-12-01: it held a stale test value)
 old_sid="${HERMES_SESSION_CHAT_ID:-$(cat "${LOCALAPPDATA}/hermes/projekt-tudas/_utolso-session.txt" 2>/dev/null || true)}"
+if [ -n "$dry" ]; then
+  echo "dry-run: régi session = ${old_sid:-ismeretlen}; cron-átirányítás terve:"
+  [ -n "$old_sid" ] && python3 "$here/cron-atiranyit.py" --old "$old_sid" --new "UJ-SESSION" --dry-run
+  echo "DRY-RUN OK: handoff + check PASS ($hlocal) — zár, új session, archiválás kihagyva"; exit 0
+fi
 mkdir -p "$base"
 printf '%s\n%s\n' "$old_sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$base/egyiro.lock"
 rm -f "$base/lecsengo"
@@ -64,6 +66,11 @@ printf '%s' "$res" | grep -q '"ok":true' || { echo "HIBA: az új session nem ind
 # the autonomous continuation cron (scripts/hermes/folytat.mjs) nudges exactly this session
 new_sid=$(printf '%s' "$res" | sed -n 's/.*"session_id":"\([^"]*\)".*/\1/p')
 [ -n "$new_sid" ] && printf '%s\n' "$new_sid" > "$base/aktiv-session.txt"
+# crons created in the old chat deliver to `origin` = the old (soon archived) chat: retarget them to the new session
+if [ -n "$new_sid" ] && [ -n "$old_sid" ]; then
+  python3 "$here/cron-atiranyit.py" --old "$old_sid" --new "$new_sid" \
+    || echo "FIGYELEM: cron-átirányítás részben bukott — kézzel: python3 scripts/hermes/cron-atiranyit.py --old $old_sid --new $new_sid"
+fi
 
 # 6) archive the older sessions (this one included): the new session is the newest interactive WEBSULI session
 if ! bash "$here/session-archive.sh" --keep-newest; then
