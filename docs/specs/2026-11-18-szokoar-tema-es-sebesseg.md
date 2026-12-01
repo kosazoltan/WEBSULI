@@ -351,3 +351,13 @@ fej 90b3f83f egyszeri bukása ugyanez.
   megérkezés képkockáján) minden képkockán méri, így a jelzéskori doboz ugyanabból a képkockából való.
 - Bukó tesztek előbb (`tsunami-play.spec.ts`): lapos tartalék (pixelből mért figura), kontextusvesztés beállás közben, újrakezdés
   ugyanazzal a kérdés-azonosítóval, 6×-es eset 600 ms-mal.
+### 7.8 A kirajzolt figura és a takarás-modell egyeztetése (5. alügynök, 2026-12-01)
+
+- Mért ok (ideiglenes diagnosztika, 844×390, 6× CPU, `tsunami-play.spec.ts` „nincs takart rácspont”): a lap takarás-modellje a
+  mag vízszintjéből (`st.water`) számolja a figura talppontját, a jelenet viszont a KIRAJZOLT, a mag felé simuló vízszintre
+  (`level`, csillapítás) + hullámhegyre + deszka-emelésre teszi. A kísérleti eset (víz hirtelen 35 %-ra) a jelzéskor a kirajzolt
+  talppont 15–64 px-re a modell alatt volt; a kamera-eltolás maga pontos (tiszta eltolás, a figura mélységén ×22/21,5).
+- Javítás: a jelenet visszaírja (a) a kirajzolt talppont eltérését a SAJÁT vízvonalától (`figureAnchorDyPx`: hullám, deszka,
+  mélység), (b) a kirajzolt talppontot eltolás nélkül (`figureAnchorYPx`). A lap figura-téglalapja a mag-vízvonal + (a) és a
+  kirajzolt talppont (b) UNIÓJA: a döntés a mostani és a beálló helyzetre is szabad helyet keres. A lapos tartalék ugyanígy ír.
+- Elfogadás: a meglévő mérce változatlan (`tsunami-play.spec.ts` 6×-es eset: 0 takart rácspont a jelzéskor, ≤ 600 ms).

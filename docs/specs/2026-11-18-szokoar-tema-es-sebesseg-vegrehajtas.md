@@ -133,3 +133,10 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
    e. **BLOKKOLT (2026-12-01):** a PR-hoz a `TsunamiScene3D.tsx` eltolás ↔ vetítés egyeztetése kell (vagy a döntés a kirajzolt
       dobozból), és nyugodt gépen a teljes `tsunami-play.spec.ts`. Következő lépés: a jelenet `worldPerPx`-ét a figura mélységére
       számolni (vagy a kamera célpontját is eltolni), utána a `:704` 6× CPU-n ismételve (`--repeat-each 3`).
+16. **A :704-es (most :515) 6× CPU-eset feloldása (5. alügynök, 2026-12-01; terv 7.8):**
+   a. Diagnosztika (ideiglenes probe-mező, nem commitolva): a kamera-eltolás pontos; az eltérés a mag vízszintje és a kirajzolt,
+      simuló vízszint között van (15–64 px a jelzéskor).
+   b. Javítás: `TsunamiScene3D.tsx` `figureAnchorDyPx` + `figureAnchorYPx`; `TsunamiEscapeEnglish.tsx` `figureRect` a modell és a
+      kirajzolt talppont uniója; a lapos tartalék is írja.
+   c. Mérés: `test:e2e -- tsunami-play -g "nincs takart" --repeat-each 4` → 0 takart rácspont 4/4, egy futás 636 ms (> 600);
+      `--repeat-each 6` → 6/6 zöld (7–264 ms). Javítás előtt ugyanez 3/3 bukott (5–10 takart rácspont).
