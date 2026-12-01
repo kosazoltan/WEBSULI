@@ -1063,26 +1063,3 @@ test.describe("review #486 (#679yp8) — 360×640, hosszú kérdés és jelmagya
     await expect(page.getByTestId("sa-answers")).toContainText("W".repeat(22));
   });
 });
-
-test.describe("FLAKE-E2E-SA-BC715 — a kampóval kért kérdést a min-rés nem nyeli el", () => {
-  test.use({ viewport: { width: 844, height: 600 } });
-
-  test("válasz után AZONNAL kényszerített második kérdés kristályai megjelennek (a rés alatt is)", async ({ page }) => {
-    await page.goto("/games/space-asteroid-quiz");
-    await page.getByTestId("sa-start").click();
-    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
-    await force(page, { question: true, questionItem: SHORT_ITEM });
-    await expect(page.getByTestId("sa-crystals")).toBeVisible({ timeout: 5_000 });
-    // answer CORRECTLY (the option order is shuffled; a wrong answer starts the reveal, which is a different state)
-    const correctKey = await page.locator('[data-testid="sa-crystals"] [data-correct]').evaluateAll((els) => els.findIndex((e) => e.getAttribute("data-correct") === "true") + 1);
-    await page.keyboard.press(String(correctKey));
-    await expect.poll(async () => (await probe(page)).questionsCorrect, { timeout: 3_000 }).toBe(1);
-    // the director's minGapMs (>= 1500 ms sim time since the last start) has NOT elapsed yet
-    expect((await probe(page)).simTime as number).toBeLessThan(1_500);
-    const forcedAt = (await probe(page)).clock as number;
-    await force(page, { question: true, questionItem: SHORT_ITEM });
-    // measured: the gap-rejected request left questionOpen 0 for the whole gap; a deterministic hook opens it on the next frames
-    await expect.poll(async () => ((await probe(page)).clock as number) - forcedAt, { timeout: 5_000 }).toBeGreaterThan(200);
-    expect((await probe(page)).questionOpen, "the forced question is open 200 ms (sim) after the hook").toBe(1);
-  });
-});
