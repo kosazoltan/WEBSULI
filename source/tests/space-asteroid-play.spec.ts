@@ -1073,8 +1073,10 @@ test.describe("FLAKE-E2E-SA-BC715 — a kampóval kért kérdést a min-rés nem
     await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
     await force(page, { question: true, questionItem: SHORT_ITEM });
     await expect(page.getByTestId("sa-crystals")).toBeVisible({ timeout: 5_000 });
-    await page.keyboard.press("2");
-    await expect.poll(async () => (await probe(page)).questionsAnswered, { timeout: 3_000 }).toBe(1);
+    // answer CORRECTLY (the option order is shuffled; a wrong answer starts the reveal, which is a different state)
+    const correctKey = await page.locator('[data-testid="sa-crystals"] [data-correct]').evaluateAll((els) => els.findIndex((e) => e.getAttribute("data-correct") === "true") + 1);
+    await page.keyboard.press(String(correctKey));
+    await expect.poll(async () => (await probe(page)).questionsCorrect, { timeout: 3_000 }).toBe(1);
     // the director's minGapMs (>= 1500 ms sim time since the last start) has NOT elapsed yet
     expect((await probe(page)).simTime as number).toBeLessThan(1_500);
     const forcedAt = (await probe(page)).clock as number;
