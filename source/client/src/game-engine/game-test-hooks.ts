@@ -23,6 +23,11 @@ export type GameForcePatch = {
   question?: boolean;
   /** KAPU-WIN (Tornádó): a turbó-kérdés a közepes címkés mérő-tétel legyen (álló gomb-mód túlcsordulás mérése). */
   answers?: "medium";
+  /**
+   * #111 (Neon védőtorony): egy élő fosztogató a megadott képernyőpontra (client px) — a bevillanás (`WARP_MS`) alatt helyben
+   * marad, így a „drón mögötti fosztogató” eset determinisztikusan mérhető. Más játék figyelmen kívül hagyja.
+   */
+  raiderAt?: { x: number; y: number };
 };
 
 /**

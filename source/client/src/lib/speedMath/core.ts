@@ -295,6 +295,8 @@ export type TowerCore = {
   hitBossCore(): boolean;
   /** Teszt-kampó / képernyőkép: azonnal a főellenfél-harc (a fosztogatók eltűnnek). A játékmenet nem hívja. */
   forceBoss(kind: BossKind): void;
+  /** Teszt-kampó (#111): egy élő fosztogató a (nx, ny) pontra; a bevillanás alatt helyben marad. A játékmenet nem hívja. */
+  forceRaiderAt(nx: number, ny: number): void;
   /** A lépések óta kibocsátott események (a nézet képkockánként üríti: hang, rezgés, részecske, rázás, hitstop). */
   drainEvents(visit: (e: TowerEvent) => void): void;
   /** Él-e még a menet (play / intermission). */
@@ -803,6 +805,22 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       for (const r of raiders) if (r.alive) remove(r);
       if (kind === "zero") st.wave = TOWER_WAVES.length - 1;
       spawnBoss(kind);
+    },
+    forceRaiderAt(nx, ny) {
+      if (!api.running()) return;
+      const r = raiders.find((x) => !x.alive);
+      if (!r) return;
+      const spec = RAIDERS.scout;
+      r.alive = true;
+      r.kind = "scout";
+      r.hp = spec.hp;
+      r.sx = r.x = r.px = nx;
+      r.sy = r.y = r.py = ny;
+      r.age = 0;
+      r.travelMs = spec.travelMs;
+      r.phase = 0;
+      r.hitAgo = 1e9;
+      spawnedInWave += 1;
     },
     mostAdvanced,
     progressOf(id) {
