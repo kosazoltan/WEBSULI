@@ -490,6 +490,16 @@ class Szinkron(Alap):
         self.futtat()
         self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-j")["status"], "review")
 
+    def test_lezart_pr_esemeny_mar_az_elso_futasban(self):  # R6/R7 (#753 review: closed PR linked late)
+        self._terv_agon("feat/terv-k", "terv-k")
+        F.new_task(self.c, "SPEC:2026-11-26-terv-k", "régi", origin="spec:refs/remotes/origin/feat/terv-k",
+                   status="tervezve", spec="docs/specs/2026-11-26-terv-k.md", source="szinkron", actor="szinkron")
+        F.link(self.c, "SPEC:2026-11-26-terv-k", "spec", "docs/specs/2026-11-26-terv-k.md")
+        self.prs.append(self._pr(101, "CLOSED", "feat/terv-k"))
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-k")["status"], "tervezve")
+        self.assertEqual(self.futtat()["valtozas"], 0)
+
 class Visszatoltes(Alap):
     def test_kurallt_json_idempotens(self):
         p = self.dir / "f.json"
