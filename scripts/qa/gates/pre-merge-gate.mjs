@@ -97,7 +97,7 @@ export function smallFromPullFiles(files, smallFix) {
   })), smallFix);
 }
 
-export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null }) {
+export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null, deployMode = 'commit' }) {
   const out = [];
   const add = (name, status, note = '') => out.push({ name, status, note });
 
@@ -122,15 +122,24 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
   out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid, small) });
   out.push({ name: 'külső (Gemini) ellenőr — második vélemény', ...externalResult(external, pr.headRefOid) });
 
+  // KAPU-VARAKOZAS S2 (docs/specs/2026-12-01-deploy-utemezo.md): ütemezett deploynál a merge NEM élesít — az élő futás csak a
+  // deployt tartja vissza (scripts/ops/deploy-utemezo.mjs újra ellenőriz), ezért itt figyelmeztetés, nem bukás.
+  const scheduled = deployMode === 'scheduled';
+  const later = 'a merge mehet, a deployt az ütemező indítja, ha nincs aktív futás';
   if (guard.code === 0) add('futásőr (active-runs-guard.sh)', STATUS.PASS, guard.summary || 'nincs aktív futás');
+  else if (scheduled) add('futásőr (active-runs-guard.sh)', STATUS.WARN, `${guard.code === 1 ? 'van aktív gyártás / javítás' : `az őr hibát adott (kilépési kód ${guard.code})`} — ${later}; ${guard.summary}`);
   else if (guard.code === 1) add('futásőr (active-runs-guard.sh)', STATUS.FAIL, `van aktív gyártás / javítás — NE vonj össze; ${guard.summary}`);
   else add('futásőr (active-runs-guard.sh)', STATUS.FAIL, `az őr hibát adott (kilépési kód ${guard.code}) — vakon összevonni tilos; ${guard.summary}`);
 
-  add('telepítés', STATUS.PASS, files.some((f) => f.startsWith('source/'))
+  add('telepítés', STATUS.PASS, scheduled
+    ? 'a merge nem élesít — a deployt a deploy-ütemező indítja (scripts/ops/deploy-utemezo.mjs, futásőrrel)'
+    : files.some((f) => f.startsWith('source/'))
     ? 'TELEPÍTÉST INDÍT (source/ változott) — a zöld PR-okat egy összevonási ablakban, mindegyik előtt futásőrrel'
     : 'nem indít telepítést (nincs source/ változás)');
 
-  if (rt.error) add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `a végpont nem olvasható (${rt.error}) — hálózati hiba = bukás`);
+  const rtBusy = rt.error || !(String(rt.json?.mode ?? '').toLowerCase() === 'off' || Number(rt.json?.activeMatches) === 0);
+  if (scheduled && rtBusy) add('valós idejű meccsek (/api/rt/status)', STATUS.WARN, `${rt.error ? `a végpont nem olvasható (${rt.error})` : `mode=${rt.json?.mode}, activeMatches=${rt.json?.activeMatches}`} — ${later}`);
+  else if (rt.error) add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `a végpont nem olvasható (${rt.error}) — hálózati hiba = bukás`);
   else if (String(rt.json?.mode ?? '').toLowerCase() === 'off') add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `MP_MODE=off${rt.via ? ` (tartalék hoszt: ${rt.via})` : ''}`);
   else if (Number(rt.json?.activeMatches) === 0) add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `mode=${rt.json?.mode}, activeMatches=0${rt.via ? ` (tartalék hoszt: ${rt.via}; ${rt.note})` : ''}`);
   else add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `mode=${rt.json?.mode}, activeMatches=${rt.json?.activeMatches} — várd meg a meccsek végét`);
@@ -435,6 +444,7 @@ export function mergeSteps({ data, evidence, external, guard, rt, cfg, small = n
     repoWideScopes: cfg?.repoWideScopes ?? [], mainFiles: data.mainFiles, mainFilesTruncated: data.mainFilesTruncated,
     // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a kis javítást a GitHub fájllistájából számoljuk, a helyi bizonyítéktól függetlenül.
     small,
+    deployMode: cfg?.deployMode ?? 'commit',
   });
 }
 

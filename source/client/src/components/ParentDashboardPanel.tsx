@@ -269,7 +269,7 @@ export default function ParentDashboardPanel() {
             </CardHeader>
             <CardContent>
               {data.students.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nincs aktív tanuló az időszakban.</p>
+                <p className="ws-empty text-sm">Nincs aktív tanuló az időszakban.</p>
               ) : (
                 <div className="space-y-2">
                   {data.students.map((s) => (
