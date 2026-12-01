@@ -22,3 +22,7 @@ Terv: `docs/specs/2026-11-19-hang-elomelegites.md`. Ág: `fix/hang-elomelegites`
    halasztott létrehozás, némítás, leválasztás), külön commitban; utána a javítás a `useAudioPrewarm()`-ban (a `prewarmAudio()`
    blokk a Szökőár-ággal bájtazonos marad); utána-mérés a végső kódon (`docs/measurements/hang-elomelegites/elotte-utana.txt`
    frissítése); `gate:stage`. Az iOS „interrupted” állapot jegy.
+10. **Integrálás a friss mainre (4. alügynök, 2026-12-01):** `git merge origin/main` (44764921) — import-sor ütközés a
+    `BlockCraftQuiz.tsx` / `SpaceAsteroidQuiz.tsx` fejében (a főág hang-importjai + `useAudioPrewarm`), más változás nincs.
+    Ellenőrzés: `audio-engine-prewarm(-hook).test.ts` 8/8, `tsc` 0, `check:test` 0; `game-mobile-quality.spec.ts`, `duel-bot`,
+    `duel-online`, `joystick-response` → 239 passed (`--workers=2`). Az `audioEngine.ts` a mainen azóta változatlan (lusta létrehozás).
