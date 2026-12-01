@@ -141,3 +141,9 @@ cards:
     observed: "kódos kisfilm pótlás: ~1 fejezet/perc soros, ~0,035-0,045 USD/fejezet, első körben 19-25% bukás (modell: sorrend, karakterplafon, null válasz, 75 s határ)"
     fix: "folytatható futtató 3 körrel (CLIP_MAX_ATTEMPTS=2 újrapróba), plafon 149 USD, médiakeret-megállás"
     rule: "2000 fejezetes pótlást ~33 órás háttérfutásként tervezz, a bukott fejezeteket újrapróba-kör viszi; a minőségjavítás a következő kör előtt olvadjon be"
+  - id: 24
+    status: rule
+    date: "2026-12-01"
+    observed: "E2E-bukás okát a CI-napló failed/flaky vegyes listájából olvasták (blockcraft:715 merge-akadálynak tűnt)"
+    fix: "297 futás e2e-json artefaktjának status-mérése (unexpected vs flaky); a 715 0 végleges bukás"
+    rule: "Karantén / FLAKE-prioritás csak az artefakt status-mezője alapján; karantén: unexpected ≥2 független futásban"
