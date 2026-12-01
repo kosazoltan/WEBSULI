@@ -78,6 +78,26 @@ test("a five-chapter language lesson with 150 glossary entries builds (≤ 100, 
   for (let s = 0; s < 5; s++) assert.ok(keys.some(k => k.startsWith(`c${s}word`)), `chapter ${s + 1} kept`);
 });
 
+test("review #751: a rebuild from the stored lesson reuses a packet whose glossary the merge shortened (no paid call)", async () => {
+  const base = standardFusionFixture(), e = base.experience!;
+  const lesson = lessonSchema.parse({ ...base, subject: "angol", experience: undefined,
+    sections: Array.from({ length: 2 }, (_, s) => ({ ...base.sections[0], heading: `${s + 1}. fejezet ugyanarról` })) });
+  const words = [["water", "light", "leaf", "root"], ["Water", "Light!", "LEAF", "tree"]];
+  const packetFor = (sectionIndex: number) => {
+    const sfx = ` (${sectionIndex + 1}. fejezet)`;
+    return { methods: e.methods.map((m) => ({ ...m, sectionIndex, title: m.title + sfx, prompt: m.prompt + sfx })),
+      tasks: e.tasks.map((t) => ({ ...t, sectionIndex, q: t.q + sfx })),
+      quiz: e.quiz.map((q) => ({ ...q, sectionIndex, question: q.question + sfx })), glossary: words[sectionIndex].map(w => entry(w)) };
+  };
+  const first = await buildLessonExperience(lesson, [], { concurrency: 1, call: async (_s, user) => packetFor(Number(/sectionIndex=(\d+)/.exec(user)![1])) });
+  assert.deepEqual(first.glossary.map(g => g.word), ["water", "light", "leaf", "root", "tree"], "the second packet keeps 1 of its 4 words");
+  let calls = 0;
+  const second = await buildLessonExperience(lesson, [], { concurrency: 1, previous: first, previousSections: lesson.sections,
+    call: async (_s, user) => { calls++; return packetFor(Number(/sectionIndex=(\d+)/.exec(user)![1])); } });
+  assert.equal(calls, 0, "both packets come from the stored lesson");
+  assert.deepEqual(second.glossary, first.glossary);
+});
+
 test("describeWorkflowError turns the live Zod JSON into a Hungarian sentence and keeps the raw text as detail", () => {
   const d = describeWorkflowError(LIVE_ERROR);
   assert.equal(d.summary, "A szójegyzék túl hosszú: legfeljebb 100 elem lehet.");
@@ -88,6 +108,9 @@ test("describeWorkflowError turns the live Zod JSON into a Hungarian sentence an
     { code: "too_small", minimum: 1, type: "array", inclusive: true, message: "x", path: ["tasks"] },
     { code: "invalid_type", expected: "string", received: "undefined", message: "Required", path: ["quiz", 3, "question"] }]));
   assert.match(two.summary, /feladatok/); assert.match(two.summary, /kvíz/);
+  // review #751: the index belongs to the labelled inner list
+  const nested = describeWorkflowError(JSON.stringify([{ code: "too_big", maximum: 400, type: "string", message: "x", path: ["sections", 2, "blocks", 5, "text"] }]));
+  assert.equal(nested.summary, "A blokkok listája 6. elemének „text” mezője túl hosszú: legfeljebb 400 karakter lehet.");
   assert.ok(two.details);
 });
 
@@ -99,4 +122,8 @@ test("WorkflowGraph shows the readable message; the raw Zod JSON only inside a c
   const visible = html.replace(/<details[\s\S]*?<\/details>/g, "");
   assert.doesNotMatch(visible, /too_big/, "no raw Zod JSON outside <details>");
   assert.match(html, /<details[^>]*>[\s\S]*too_big[\s\S]*<\/details>/);
+  // review #751: an earlier execution keeps the raw detail too (collapsed)
+  const later = renderToStaticMarkup(React.createElement(WorkflowGraph, { run: { ...run, state: "running", error: undefined, visits: [],
+    history: [{ state: "error", visits: run.visits, error: LIVE_ERROR }] } }));
+  assert.match(later, /Korábbi végrehajtás 1[\s\S]*A szójegyzék túl hosszú[\s\S]*<details[^>]*>[\s\S]*too_big/);
 });

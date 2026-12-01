@@ -15,7 +15,9 @@ const FIELD_LABELS: Record<string, string> = {
 function fieldLabel(path: unknown[]): string {
   const keys = path.filter((p): p is string => typeof p === "string");
   const root = [...keys].reverse().find(k => FIELD_LABELS[k]);
-  const index = path.find((p): p is number => typeof p === "number");
+  // Review #751: the index of the labelled (innermost known) list, not the first number of the path (sections[2].blocks[5] → 6.).
+  const rootAt = root ? path.lastIndexOf(root) : -1;
+  const index = rootAt >= 0 && typeof path[rootAt + 1] === "number" ? path[rootAt + 1] as number : undefined;
   const base = root ? FIELD_LABELS[root] : keys.length ? `A(z) „${keys.join(".")}” mező` : "Az eredmény";
   const last = keys.at(-1);
   return index !== undefined && root ? `${base} ${index + 1}. elemének ${last && last !== root ? `„${last}” mezője` : "értéke"}` : base;

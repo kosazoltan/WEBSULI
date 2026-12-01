@@ -617,7 +617,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // Review #633: a gyakorlati arány (TG-P4b) CSAK a generálási ciklus kérése/javítókör-jelzése (`quota: true`) — az átvétel
     // többi pontja (vakellenőr kivétele, folytatás, lektori javítási alap, tartalékos kivétel) nem méri, így az utolsó kísérlet
     // engedménye nem vész el később (és egy már átvett csomag folytatáskor sem gyártódik újra).
-    const validate = (packet: Packet, opts: { quota?: boolean } = {}): string[] => {
+    const validate = (packet: Packet, opts: { quota?: boolean; mergedGlossary?: boolean } = {}): string[] => {
       // Spec 2026-10-05-bank-determinisztikus-normalizalas: a gépies hibák (rubrika↔minta, ismétlődés) javítása modellhívás NÉLKÜL.
       const normalized = normalizeBankPacket(packet, { tasks: before.tasks.map((t) => t.q), quiz: before.quiz }, { tasks: taskTarget, quiz: quizTarget }, questionKey, quizDuplicateKey); // a tartalékos célig (spec 2026-10-04): a kapu kivétele így sem sérti a 45/75-öt
       if (normalized.length) logger.info(`[STUDIO] Bankcsomag gépi normalizálás (${unit.sectionIndex + 1}. fejezet): ${normalized.slice(0, 12).join("; ")}`);
@@ -626,7 +626,10 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // J1 (2026-11-10): itt csak a csomagon belüli kapukérdés-ismétlődés; a korábbi csomagokkal ütközőt a `crossProblems` tétellel nevezi meg.
       problems.push(...gateQuestionProblems(packet.methods));
       // Spec 2026-10-21-nyelvlecke-kiejtes (review #360): nyelvleckén a csomag szószedete a kiejtésgyakorló alapja — legalább 4 elem.
-      if (language && (packet.glossary?.length ?? 0) < GLOSSARY_MIN_PER_PACKET) problems.push(`glossary: nyelvleckén legalább ${GLOSSARY_MIN_PER_PACKET} szószedet-elem kell (most ${packet.glossary?.length ?? 0}) — a fejezet tanított idegen szavai / kifejezései, példamondattal.`);
+      // Spec 2026-12-01-gyartas-glosszarium-100 (review #751): a packet rebuilt from the stored lesson carries the MERGED glossary
+      // (normalized duplicates and the 100-cap removed) — one kept word is enough there, otherwise every rebuild pays for it again.
+      const glossaryMin = opts.mergedGlossary ? 1 : GLOSSARY_MIN_PER_PACKET;
+      if (language && (packet.glossary?.length ?? 0) < glossaryMin) problems.push(`glossary: nyelvleckén legalább ${glossaryMin} szószedet-elem kell (most ${packet.glossary?.length ?? 0}) — a fejezet tanított idegen szavai / kifejezései, példamondattal.`);
       problems.push(...quizCorrectIndexProblems(packet.quiz));
       // V4: ≥ 6 kérdésnél legalább 2 kvíztípus (változatosság BE).
       if (effectiveLessonVariety()) problems.push(...quizFormatProblems(packet.quiz));
@@ -691,7 +694,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // Review #245 (P2): a mentett csomag a tartalék terhére szűkülhetett (előszűrő, T2-kivétel, salvage) — az elfogadási minimummal olvassuk
       // vissza, különben folytatáskor fizetős teljes újragyártás jönne az ellenőrzött tételek helyett.
       const parsed = salvageSchema.safeParse(saved);
-      const savedProblems = parsed.success ? validate(parsed.data) : [];
+      const savedProblems = parsed.success ? validate(parsed.data, { mergedGlossary: source === "previous" }) : [];
       // P7C-ARANYJAVITAS: a csak-bank javításnál a kvóta ALATTI régi csomag a hiányzó számú fogalmi tételre célzott cserét kap. Az átvétel
       // ellenőrzése kvóta nélkül fut (Review #633), ezért itt külön mérjük (csak `keepLegacy` + `STUDIO_PRACTICE_QUOTA=on`).
       const ratio = deps.keepLegacy && parsed.success && practiceQuotaEnabled() && practiceQuotaProblems(parsed.data, unit.conceptIds.length).length

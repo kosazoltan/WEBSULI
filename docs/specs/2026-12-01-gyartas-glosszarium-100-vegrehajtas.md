@@ -23,3 +23,9 @@ Terv: docs/specs/2026-12-01-gyartas-glosszarium-100.md
 ## Eredmény
 
 - Célzott teszt 6/6, kapcsolódó bank-/lecke-tesztek 75/75, `tsc` 0, `check:test` 0, eslint 0.
+
+## Review #751
+
+- Tárolt leckéből visszaépített csomag: az összevont (rövidített) szójegyzékre ≥ 1 szó elég (előtte 1 fizetős hívás a 2. építésnél, utána 0).
+- Beágyazott Zod-útvonal: a belső lista indexe; a korábbi végrehajtások is összecsukott részletet mutatnak.
+- Célzott teszt 7/7, kapcsolódó 80/80.
