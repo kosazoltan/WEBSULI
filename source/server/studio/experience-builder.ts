@@ -3,7 +3,7 @@ import { gateQuestionProblems, hasFigureReference, questionKey, quizDuplicateKey
 import { normalizeBankPacket } from "./bank-normalize";
 import { logger } from "../lib/logger";
 import { z } from "zod";
-import { LESSON_BANK_RESERVE, LESSON_BANK_SIZES, LESSON_METHOD_CONTRACT, LESSON_METHOD_VERSION, bankPacketContract, experienceSchema, experiencePacketSchema, experienceTheme, experienceQuizSchema, glossaryEntrySchema, lessonLanguage, methodSchema, openTaskSchema, bankPlanSchema, type LessonExperience } from "../../shared/lesson-experience";
+import { LESSON_BANK_RESERVE, LESSON_BANK_SIZES, LESSON_METHOD_CONTRACT, LESSON_METHOD_VERSION, bankPacketContract, experienceSchema, experiencePacketSchema, experienceTheme, experienceQuizSchema, glossaryEntrySchema, lessonLanguage, mergeLessonGlossary, methodSchema, openTaskSchema, bankPlanSchema, type LessonExperience } from "../../shared/lesson-experience";
 import { lessonOpenerVersion, playfulQuestioningContract } from "../../shared/lesson-opener";
 import { lessonOpenerEnabled } from "./lesson-opener-flag";
 import { effectiveLessonVariety } from "./lesson-variety-flag";
@@ -512,7 +512,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     ? unitCatalog(deps.catalog, concepts.filter(c => unit.conceptIds.includes(c.localId)), { quizTarget: bankUnitQuota(plan, unitIndex).quizTarget, used: catalogUsed })
     : undefined);
   const catalogOf = (unitIndex: number) => { const u = unitCatalogs[unitIndex]; return u && (u.verbatim.length || u.samples.length) ? u : undefined; };
-  const methods: LessonExperience["methods"] = [], tasks: LessonExperience["tasks"] = [], quiz: LessonExperience["quiz"] = [], glossary: LessonExperience["glossary"] = [];
+  const methods: LessonExperience["methods"] = [], tasks: LessonExperience["tasks"] = [], quiz: LessonExperience["quiz"] = [], glossaryPackets: LessonExperience["glossary"][] = [];
   type Prior = { methods: LessonExperience["methods"]; tasks: LessonExperience["tasks"]; quiz: LessonExperience["quiz"] };
   /** Questions/methods a packet must not repeat: the packets that were complete before it started. */
   const crossProblems = (packet: PacketContent, prior: Prior): string[] => {
@@ -617,7 +617,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // Review #633: a gyakorlati arány (TG-P4b) CSAK a generálási ciklus kérése/javítókör-jelzése (`quota: true`) — az átvétel
     // többi pontja (vakellenőr kivétele, folytatás, lektori javítási alap, tartalékos kivétel) nem méri, így az utolsó kísérlet
     // engedménye nem vész el később (és egy már átvett csomag folytatáskor sem gyártódik újra).
-    const validate = (packet: Packet, opts: { quota?: boolean } = {}): string[] => {
+    const validate = (packet: Packet, opts: { quota?: boolean; mergedGlossary?: boolean } = {}): string[] => {
       // Spec 2026-10-05-bank-determinisztikus-normalizalas: a gépies hibák (rubrika↔minta, ismétlődés) javítása modellhívás NÉLKÜL.
       const normalized = normalizeBankPacket(packet, { tasks: before.tasks.map((t) => t.q), quiz: before.quiz }, { tasks: taskTarget, quiz: quizTarget }, questionKey, quizDuplicateKey); // a tartalékos célig (spec 2026-10-04): a kapu kivétele így sem sérti a 45/75-öt
       if (normalized.length) logger.info(`[STUDIO] Bankcsomag gépi normalizálás (${unit.sectionIndex + 1}. fejezet): ${normalized.slice(0, 12).join("; ")}`);
@@ -626,7 +626,10 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // J1 (2026-11-10): itt csak a csomagon belüli kapukérdés-ismétlődés; a korábbi csomagokkal ütközőt a `crossProblems` tétellel nevezi meg.
       problems.push(...gateQuestionProblems(packet.methods));
       // Spec 2026-10-21-nyelvlecke-kiejtes (review #360): nyelvleckén a csomag szószedete a kiejtésgyakorló alapja — legalább 4 elem.
-      if (language && (packet.glossary?.length ?? 0) < GLOSSARY_MIN_PER_PACKET) problems.push(`glossary: nyelvleckén legalább ${GLOSSARY_MIN_PER_PACKET} szószedet-elem kell (most ${packet.glossary?.length ?? 0}) — a fejezet tanított idegen szavai / kifejezései, példamondattal.`);
+      // Spec 2026-12-01-gyartas-glosszarium-100 (review #751): a packet rebuilt from the stored lesson carries the MERGED glossary
+      // (normalized duplicates and the 100-cap removed) — one kept word is enough there, otherwise every rebuild pays for it again.
+      const glossaryMin = opts.mergedGlossary ? 1 : GLOSSARY_MIN_PER_PACKET;
+      if (language && (packet.glossary?.length ?? 0) < glossaryMin) problems.push(`glossary: nyelvleckén legalább ${glossaryMin} szószedet-elem kell (most ${packet.glossary?.length ?? 0}) — a fejezet tanított idegen szavai / kifejezései, példamondattal.`);
       problems.push(...quizCorrectIndexProblems(packet.quiz));
       // V4: ≥ 6 kérdésnél legalább 2 kvíztípus (változatosság BE).
       if (effectiveLessonVariety()) problems.push(...quizFormatProblems(packet.quiz));
@@ -691,7 +694,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // Review #245 (P2): a mentett csomag a tartalék terhére szűkülhetett (előszűrő, T2-kivétel, salvage) — az elfogadási minimummal olvassuk
       // vissza, különben folytatáskor fizetős teljes újragyártás jönne az ellenőrzött tételek helyett.
       const parsed = salvageSchema.safeParse(saved);
-      const savedProblems = parsed.success ? validate(parsed.data) : [];
+      const savedProblems = parsed.success ? validate(parsed.data, { mergedGlossary: source === "previous" }) : [];
       // P7C-ARANYJAVITAS: a csak-bank javításnál a kvóta ALATTI régi csomag a hiányzó számú fogalmi tételre célzott cserét kap. Az átvétel
       // ellenőrzése kvóta nélkül fut (Review #633), ezért itt külön mérjük (csak `keepLegacy` + `STUDIO_PRACTICE_QUOTA=on`).
       const ratio = deps.keepLegacy && parsed.success && practiceQuotaEnabled() && practiceQuotaProblems(parsed.data, unit.conceptIds.length).length
@@ -1058,11 +1061,15 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         ({ packet } = await buildUnit(start + i, chunk[i], { methods: [...methods], tasks: [...tasks], quiz: [...quiz] }, { packet: result.raw, issues: conflicts }));
       }
       // Review #534 (Copilot): BE állapotban a kész bank módszersorrendje a kiosztásé (a magé), nem a modell válaszáé; KI: változatlan.
-      methods.push(...orderMethodsByQuota(packet.methods, effectiveLessonVariety() ? unitTeaching(start + i, chunk[i]).methodKinds : undefined)); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossary.push(...packet.glossary);
+      methods.push(...orderMethodsByQuota(packet.methods, effectiveLessonVariety() ? unitTeaching(start + i, chunk[i]).methodKinds : undefined)); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossaryPackets.push(packet.glossary);
     }
     progress({ done: Math.min(start + chunk.length, plan.units.length), total: plan.units.length });
   }
-  const experience = experienceSchema.parse({ version: LESSON_METHOD_VERSION, scoringVersion: scoringVersionFor(tasks, deps.previous?.scoringVersion), theme: deps.theme ?? deps.previous?.theme ?? experienceTheme(`${lesson.subject}:${lesson.title}`), methods, tasks, quiz, language, bankPlan: plan, glossary: glossary.filter((g, i) => glossary.findIndex(other => other.word === g.word && other.translation === g.translation) === i) });
+  // Spec 2026-12-01-gyartas-glosszarium-100: dedupe + cap BEFORE the schema (a long language lesson merged 126 > 100 entries
+  // and stopped the run with a deterministic ZodError that no repair round can fix).
+  const mergedGlossary = mergeLessonGlossary(glossaryPackets);
+  if (mergedGlossary.dropped) logger.warn(`[STUDIO] Szójegyzék levágva (${lesson.title}): ${mergedGlossary.glossary.length + mergedGlossary.dropped} egyedi elemből ${mergedGlossary.glossary.length} maradt (${mergedGlossary.dropped} levágva, ${mergedGlossary.duplicates} ismétlődés kiszűrve), fejezetenként arányosan.`);
+  const experience = experienceSchema.parse({ version: LESSON_METHOD_VERSION, scoringVersion: scoringVersionFor(tasks, deps.previous?.scoringVersion), theme: deps.theme ?? deps.previous?.theme ?? experienceTheme(`${lesson.subject}:${lesson.title}`), methods, tasks, quiz, language, bankPlan: plan, glossary: mergedGlossary.glossary });
   const problems = experienceProblems(lesson, experience);
   if (problems.length) throw new Error(`A fúziós lecke nem teljes: ${problems.join("; ")}`);
   return experience;
