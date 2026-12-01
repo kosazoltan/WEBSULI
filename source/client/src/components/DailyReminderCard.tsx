@@ -64,7 +64,7 @@ export default function DailyReminderCard() {
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm text-muted-foreground">Nincs nevesített, aktív cím (vagy az évfolyamán nincs anyag).</p>}
+            ) : <p className="ws-empty ws-empty-sm text-sm">Nincs nevesített, aktív cím (vagy az évfolyamán nincs anyag).</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending} data-testid="button-daily-reminder-test">
                 <Mail className="h-4 w-4 mr-1.5" aria-hidden="true" /> {test.isPending ? "Küldés…" : "Próbalevél nekem"}

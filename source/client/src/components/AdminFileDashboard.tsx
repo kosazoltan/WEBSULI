@@ -646,7 +646,7 @@ export default function AdminFileDashboard({
           </SortableContext>
         </DndContext>
       ) : (
-        <div className="text-center py-16">
+        <div className="ws-empty py-16">
           <p className="text-muted-foreground">
             Nincs találat a keresésre: "{searchQuery}"
           </p>

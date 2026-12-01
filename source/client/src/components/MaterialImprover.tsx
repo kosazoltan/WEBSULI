@@ -576,7 +576,7 @@ export default function MaterialImprover() {
               <Loader2 className="h-8 w-8 animate-spin text-red-600" />
             </div>
           ) : improvedFiles.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
+            <div className="ws-empty">
               <FileText className="h-12 w-12 mx-auto mb-3 opacity-20" />
               <p>Még nincsenek javított fájlok</p>
             </div>

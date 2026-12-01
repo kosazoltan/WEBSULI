@@ -129,7 +129,7 @@ export default function PlayersPanel() {
         ) : isError ? (
           <p className="text-sm text-destructive" role="alert">A játékosok listája nem tölthető be.</p>
         ) : players.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="players-empty">Még nincs regisztrált játékos.</p>
+          <p className="ws-empty text-sm" data-testid="players-empty">Még nincs regisztrált játékos.</p>
         ) : (
           <ul className="divide-y rounded-md border" data-testid="players-list">
             {players.map((p) => (
