@@ -93,7 +93,7 @@ export type ClipStore = {
   /** A tárolt média összmérete bájtban — a tárkerethez. */
   mediaBytes(): Promise<number>;
   /** Példányok közötti kizárás (advisory lock); foglalt zárnál null, a kör kimarad. */
-  exclusive<T>(work: () => Promise<T>): Promise<T | null>;
+  exclusive<T>(work: (signal?: AbortSignal) => Promise<T>): Promise<T | null>;
   /** A `graceMs`-nél régebbi, sehol nem hivatkozott média törlése (a zár alatt hívandó). */
   pruneOrphanMedia(graceMs: number): Promise<{ rows: number; bytes: number }>;
 };
@@ -575,7 +575,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
   // Memóriaőr: ha a folyamat már sokat foglal, a kör kimarad — a gyártás soha nem dönthetik be a szervert.
   const rss = () => opts.rss?.() ?? 0;
   if (overMemory(rss(), "a kör")) return null;
-  return store.exclusive(async () => {
+  return store.exclusive(async (signal) => {
     const report: ClipRoundReport = { made: 0, failed: 0, lessons: 0, videos: 0, stoppedByBudget: false, stoppedByMemory: false };
     let stopped = false;
     const pruned = await store.pruneOrphanMedia(CLIP_ORPHAN_GRACE_MS);
@@ -599,7 +599,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
         // Memóriaőr fejezetenként is: egy kör sok fejezetet visz végig (review M2).
         if (report.stoppedByMemory || overMemory(rss(), "a következő fejezet")) { report.stoppedByMemory = true; return; }
         // Leállításkor új fejezet nem indul (vak kör L5).
-        if (stopped || opts.shouldStop?.()) { stopped = true; return; }
+        if (stopped || signal?.aborted || opts.shouldStop?.()) { stopped = true; return; }
         const base = { lessonId: lesson.id, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: section.attempts + 1, model: opts.model };
         if (code) {
           // KISFILM-KODBOL K3: kódos kisfilm (JSON + hang, kép és mozgókép nélkül).
@@ -625,7 +625,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
           return;
         }
         // Leállítás közben a hiba többnyire az elvágott kérésé: a fejezet nem kap hibás sort (nem ég el próbálkozás; 2. vak kör L2).
-        if (opts.shouldStop?.()) { stopped = true; return; }
+        if (signal?.aborted || opts.shouldStop?.()) { stopped = true; return; }
         await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION } });
         report.failed++;
         logger.warn(`[lesson-clips] nem készült el (${lesson.id} / ${section.sectionIndex + 1}. fejezet, ${base.attempts}. kör): ${result.problems.join(" | ").slice(0, 300)}`);

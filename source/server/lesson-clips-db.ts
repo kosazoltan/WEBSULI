@@ -112,12 +112,14 @@ export const dbClipStore: ClipStore = {
     const direct = clipLockUrl(dbUrl());
     if (direct !== dbUrl()) {
       const lock = new pg.Client({ ...dbSslOptions(), connectionString: direct, connectionTimeoutMillis: 10_000 });
-      lock.on("error", () => undefined);
+      // K5c review T1: ha a zárkapcsolat megszakad, a work()-ot le kell állítani — az advisory lock elenged, másik worker megszerezhetné
+      const ac = new AbortController();
+      lock.on("error", () => ac.abort());
       await lock.connect();
       try {
         const { rows } = await lock.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [CLIP_LOCK_KEY]);
         if (!rows[0]?.ok) return null;
-        try { return await work(); } finally { await lock.query("SELECT pg_advisory_unlock($1)", [CLIP_LOCK_KEY]).catch(() => undefined); }
+        try { return await work(ac.signal); } finally { await lock.query("SELECT pg_advisory_unlock($1)", [CLIP_LOCK_KEY]).catch(() => undefined); }
       } finally {
         await lock.end().catch(() => undefined);
       }
