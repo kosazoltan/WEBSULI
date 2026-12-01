@@ -23,7 +23,8 @@ export type DrawableCandidate = { lesson: Lesson; dropped: DroppedSourceVisual[]
  */
 export function drawableCandidate(lesson: Lesson, log?: (line: string) => void, label = "Javítás"): DrawableCandidate {
   const { lesson: kept, dropped } = dropUndrawableSourceVisuals(lesson);
-  if (!dropped.length) return { lesson, dropped, notes: [] };
+  // Review #740: kiesés nélkül is a normalizált (S3a-2a) jelölt megy tovább — változatlan leckénél ez ugyanaz az objektum.
+  if (!dropped.length) return { lesson: kept, dropped, notes: [] };
   for (const d of dropped) log?.(`[STUDIO] ${label}: kirajzolhatatlan ábrablokk kivéve a jelöltből: ${d.path} (${d.animKind}) — ${d.problems.join("; ").slice(0, 300)}`);
   log?.(`[STUDIO] ${label}: ${dropped.length} kirajzolhatatlan ábrablokk kimaradt a jelöltből.`);
   const notes = undrawableDropNotes(dropped);

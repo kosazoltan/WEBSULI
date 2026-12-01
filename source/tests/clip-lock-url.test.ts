@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clipLockUrl } from "../server/lesson-clips-lock-url";
+import { directDbUrl as clipLockUrl } from "../server/db-advisory-lock";
 
 // K5c (mért): a Neon pooler (tranzakció-módú pgbouncer) mögött a munkamenet-szintű advisory-zár más háttér-folyamaton ragad;
 // a zárnak közvetlen (pooler nélküli) kapcsolaton kell futnia.

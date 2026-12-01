@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { isClipVisualBlock, type ClipOverlay as Overlay } from "@shared/lesson-clip";
 import type { Section } from "@shared/lesson-schema";
 import { ANIMATE_REGISTRY } from "../blocks/animate-blocks";
+import { FeedbackVarietyContext } from "../feedback-variety";
 
 /**
  * A v2 kisfilm PONTOS ábrái (spec 2026-11-10-fejezet-kisfilmek-v2, 3. és 8.): a rajzolt képre úszó, programból rajzolt elemek. Minden
@@ -77,7 +78,9 @@ export function ClipOverlay({ overlay, ms, section }: { overlay: Overlay; ms: nu
       // S2b-2 (vak J6): a régi kisfilm forrás-ábrára / hibás blokkra mutató hivatkozása sem rajzolódik ki.
       if (block?.kind !== "animate" || !isClipVisualBlock(block)) return null;
       const Anim = ANIMATE_REGISTRY[block.animKind];
-      return <div className="clip2-visual"><Anim params={block.params} caption="" /></div>;
+      // TGM S6c-2c (L5): the fixed-height 16:9 panel (`.clip2-visual`, overflow hidden) always gets the compact legacy renderer —
+      // the marked lesson's taller vertical timeline would be cut off here.
+      return <FeedbackVarietyContext.Provider value={null}><div className="clip2-visual"><Anim params={block.params} caption="" /></div></FeedbackVarietyContext.Provider>;
     }
   }
 }

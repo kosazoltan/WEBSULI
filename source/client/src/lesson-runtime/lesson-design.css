@@ -495,3 +495,40 @@
 }
 [data-ws-theme] .vv-role { display: block; font-size: 13px; font-weight: 700; text-transform: lowercase; color: var(--lesson-muted); }
 [data-ws-theme] .vv-part-text { display: block; font-weight: 700; overflow-wrap: anywhere; }
+/* ---------- TGM S6c-2c (docs/specs/2026-12-01-tgm-s6c2c-folyamat-idovonal.md): a folyamat és az idővonal új megjelenése, CSAK a
+   változatossági jelölővel mentett leckén (blocks/variety-visuals.tsx `ProcessVisual` / `TimelineVisual`). Szín a sáv tokenjeiből;
+   a szám / időpont szövege a felület színén áll (kontraszt a címszínnel). Szűk helyen egymás alatt, a nyíl lefelé mutat. ---------- */
+[data-ws-theme] .vv-flow { container-type: inline-size; min-width: 0; }
+[data-ws-theme] .vv-steps { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+[data-ws-theme] .vv-step {
+  position: relative; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--sv-tone) 12%, var(--lesson-surface)); border-left: 4px solid var(--sv-mark);
+}
+[data-ws-theme] .vv-step-num {
+  flex: none; display: inline-grid; place-items: center; width: 2em; height: 2em; border-radius: 999px; font-weight: 800;
+  background: var(--lesson-surface); color: var(--ws-title); border: 3px solid var(--sv-mark);
+}
+[data-ws-theme] .vv-step-text { display: block; min-width: 0; padding-top: 0.3em; font-weight: 600; overflow-wrap: anywhere; }
+[data-ws-theme] .vv-step:not(:last-child)::after {
+  content: "↓" / ""; position: absolute; left: calc(16px + 1em); bottom: -17px; transform: translateX(-50%);
+  font-size: 15px; font-weight: 800; line-height: 16px; color: var(--lesson-muted);
+}
+@container (min-width: 40rem) {
+  [data-ws-theme] .vv-steps[data-layout="row"] { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 22px; }
+  [data-ws-theme] .vv-steps[data-layout="row"] > .vv-step { flex-direction: column; align-items: flex-start; }
+  [data-ws-theme] .vv-steps[data-layout="row"] > .vv-step:not(:last-child)::after {
+    content: "→" / ""; left: auto; right: -19px; top: 50%; bottom: auto; transform: translateY(-50%);
+  }
+}
+[data-ws-theme] .vv-timeline { position: relative; display: grid; gap: 12px; margin: 0; padding: 0 0 0 30px; list-style: none; }
+[data-ws-theme] .vv-timeline::before {
+  content: ""; position: absolute; left: 10px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px;
+  background: color-mix(in srgb, var(--lesson-ink) 16%, var(--lesson-surface));
+}
+[data-ws-theme] .vv-event { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+[data-ws-theme] .vv-event-dot {
+  position: absolute; left: -27px; top: 0.25em; width: 16px; height: 16px; border-radius: 999px;
+  background: var(--sv-tone); border: 3px solid var(--lesson-surface); box-shadow: 0 0 0 2px var(--sv-mark);
+}
+[data-ws-theme] .vv-event-when { display: inline-block; font-weight: 800; color: var(--ws-title); border-bottom: 3px solid var(--sv-mark); overflow-wrap: anywhere; }
+[data-ws-theme] .vv-event-what { display: inline-block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

@@ -6,9 +6,9 @@
 import { LESSON_MODELS } from "../../ai/models";
 import { OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import type { ModelReply } from "./conversation";
-import { RUN_GATE_RESULT_LIMITS, RUN_VISUALS_LIMITS, type RunGateResult, type RunGates, type RunTelemetry, type RunVisuals, type StationTelemetry } from "../../../shared/run-telemetry";
+import { RUN_FIX_REASON_LIMITS, RUN_GATE_RESULT_LIMITS, RUN_VISUALS_LIMITS, type RunFixReason, type RunGateResult, type RunGates, type RunTelemetry, type RunVisuals, type StationTelemetry } from "../../../shared/run-telemetry";
 
-export type { RunGateResult, RunGates, RunTelemetry, RunVisuals, StationTelemetry } from "../../../shared/run-telemetry";
+export type { RunFixReason, RunGateResult, RunGates, RunTelemetry, RunVisuals, StationTelemetry } from "../../../shared/run-telemetry";
 export { telemetryOf } from "../../../shared/run-telemetry";
 
 const emptyGates = (): RunGates => ({ answerKeyNotes: 0, answerKeyFails: 0, quizBlindRemoved: 0, lektorRemoved: 0, rubricTightened: 0, outputTruncated: 0, lengthOverBudget: false, lengthShortened: false });
@@ -23,6 +23,7 @@ export class TelemetryRecorder {
   readonly gates: RunGates;
   private readonly gateResults: RunGateResult[];
   private visuals: RunVisuals | undefined;
+  private readonly fixReasons: RunFixReason[];
 
   constructor(previous?: RunTelemetry | null, private readonly now: () => number = Date.now) {
     this.started = now();
@@ -33,6 +34,15 @@ export class TelemetryRecorder {
     this.gates = { ...emptyGates(), ...(previous?.gates ?? {}) };
     this.gateResults = structuredClone(previous?.gateResults ?? []);
     this.visuals = previous?.visuals ? structuredClone(previous.visuals) : undefined;
+    this.fixReasons = structuredClone(previous?.fixReasons ?? []);
+  }
+
+  /** P-029 S4b: egy javító forduló / bankkísérlet oka — legfeljebb 60 tétel (utána csak számláló), az ok 300 karakterre vágva. */
+  addFixReason(r: RunFixReason): void {
+    const L = RUN_FIX_REASON_LIMITS;
+    if (this.fixReasons.length >= L.reasons) { this.gates.fixReasonsDropped = (this.gates.fixReasonsDropped ?? 0) + 1; return; }
+    this.fixReasons.push({ station: r.station, ...(r.section !== undefined ? { section: r.section } : {}),
+      ...(r.attempt !== undefined ? { attempt: r.attempt } : {}), reason: r.reason.slice(0, L.reasonChars) });
   }
 
   /** S3a-1b: az ábrafolt eredménye — legfeljebb 40 eldobott sor, az okok 200 karakterre vágva. */
@@ -69,12 +79,17 @@ export class TelemetryRecorder {
     return { version: 1, model, fallback: models.includes(LESSON_MODELS.fallback), models, totalMs: this.baseMs + Math.max(0, this.now() - this.started),
       stations: structuredClone(this.stations), fresh: { ...this.freshTotals }, gates: { ...this.gates },
       ...(this.gateResults.length ? { gateResults: structuredClone(this.gateResults) } : {}), rulesVersion: OPEN_ANSWER_RULES_VERSION,
-      ...(this.visuals ? { visuals: structuredClone(this.visuals) } : {}) };
+      ...(this.visuals ? { visuals: structuredClone(this.visuals) } : {}),
+      ...(this.fixReasons.length ? { fixReasons: structuredClone(this.fixReasons) } : {}) };
   }
 }
 
-/** Egy állomás-forduló időmérése és rögzítése (a hiba változatlanul továbbmegy). */
-export async function timed(recorder: TelemetryRecorder | undefined, station: string, send: () => Promise<ModelReply>, opts: { fix?: boolean; fresh?: boolean } = {}): Promise<ModelReply> {
+/**
+ * Egy állomás-forduló időmérése és rögzítése (a hiba változatlanul továbbmegy). `reason` (P-029 S4b, review #737): a közvetlenül
+ * indított javító forduló oka a `fixReasons`-be — a `runStation` és a bankkísérlet a saját okát maga rögzíti, ott nincs `reason`.
+ */
+export async function timed(recorder: TelemetryRecorder | undefined, station: string, send: () => Promise<ModelReply>, opts: { fix?: boolean; fresh?: boolean; reason?: string } = {}): Promise<ModelReply> {
+  if (opts.reason !== undefined) recorder?.addFixReason({ station, reason: opts.reason });
   const start = Date.now();
   const reply = await send();
   recorder?.record(station, reply, Date.now() - start, opts);
