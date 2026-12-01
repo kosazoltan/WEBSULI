@@ -554,8 +554,16 @@ function startRematchIfAccepted(s: RoomState, nowMs: number): void {
 function removePlayer(s: RoomState, id: string, nowMs: number, effects: RoomEffect[], cfg: RoomConfig): void {
   const p = player(s, id);
   if (!p) return;
-  // Visszavágó közben bármelyik fél kilépése lezárja a folyamatot (`left`): a maradó érthető szöveget lát, nem indul semmi.
-  if (s.rematch) s.rematch = { ...s.rematch, status: "left", deadlineMs: null };
+  // Visszavágó közben: ha 2-nél kevesebben maradnak, a folyamat lezárul (`left`: a maradó érthető szöveget lát, nem indul semmi).
+  // M-1 (#73): 3–4 fős szobában a maradók kérése él tovább; a KÉRŐ kilépésekor „lejárt” — bárki újra kérhet.
+  if (s.rematch) {
+    const remaining = s.players.filter((x) => !x.left && x.id !== id).length;
+    if (remaining < RT_MIN_PLAYERS) s.rematch = { ...s.rematch, status: "left", deadlineMs: null };
+    else if (s.rematch.by === id && s.rematch.status !== "left") {
+      for (const x of s.players) x.ready = false;
+      s.rematch = { ...s.rematch, status: "expired", deadlineMs: null };
+    }
+  }
   const inMatch = isMatchPhase(s.phase) && !!s.match && s.match.ids.includes(id);
   if (inMatch) {
     p.left = true;
@@ -593,6 +601,8 @@ function removePlayer(s: RoomState, id: string, nowMs: number, effects: RoomEffe
     return;
   }
   effects.push({ type: "notice", code: "PLAYER_LEFT", deadlineMs: null }, { type: "emitState" });
+  // M-1 (#73): ha a kilépő volt az utolsó, akire a visszavágó várt, a maradók elfogadott kérése most indul.
+  if (s.phase === "lobby" && s.rematch && (s.rematch.status === "pending" || s.rematch.status === "accepted")) startRematchIfAccepted(s, nowMs);
 }
 
 /** Ha minden aktív, kapcsolódó, élő játékos válaszolt, a kör azonnal zárul (nem kell kivárni az ablakot). */
