@@ -1720,6 +1720,10 @@ const BRAIN_ROT_CSS = `
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] .br-board { width: auto; flex: 1 1 auto; }
     .br-controls { flex-direction: column-reverse; justify-content: space-between; padding: 4px 0; width: auto; max-width: 30vw; }
     .br-controls-side { align-items: center; flex: 0 1 auto; }
+    /* JK (review #745): in the narrow landscape side column the quiz pause would sit on the joystick side — pin it to the
+       opposite bottom corner of the screen (mirrored for left-handed). */
+    [data-game="BrainRotSteal"] .br-controls .br-quiz-pause { position: fixed; z-index: 6; bottom: max(10px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
   }
 
   .brainrot-creature { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; }

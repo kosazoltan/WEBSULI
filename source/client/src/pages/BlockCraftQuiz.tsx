@@ -24,7 +24,7 @@ import { useReducedMotion } from "@/game-engine/useReducedMotion";
 import { ArrowLeft, Pickaxe, Flame, ArrowBigUp, Blocks, Gem, Pause, RefreshCw } from "lucide-react";
 import VirtualJoystick from "@/game-engine/VirtualJoystick";
 import { HandednessPicker } from "@/game-engine/HandednessPicker";
-import { useHandedness } from "@/game-engine/handedness";
+import { isLookZone, useHandedness } from "@/game-engine/handedness";
 import { countRender, registerInputProbe } from "@/game-engine/inputProbe";
 import HoldButton from "@/game-engine/HoldButton";
 import { shapeJoystick } from "@/game-engine/joystick";
@@ -1093,14 +1093,6 @@ function MenuBlock({ t }: { t: number }) {
  */
 type Phase = "menu" | "play" | "levelComplete" | "over";
 
-/**
- * S11 kétujjas vezérlés: érintéssel a körbenézés csak a vászon JOBB 60%-án indulhat (a bal 40% a joystick
- * hüvelykujjáé). `x` a vászonhoz relatív érintési pont, `width` a vászon szélessége.
- */
-const LOOK_ZONE_START = 0.4;
-function isLookZone(x: number, width: number): boolean {
-  return width <= 0 || x >= width * LOOK_ZONE_START;
-}
 
 /** A nap kulcsa a seedhez (KSZ-3: `seedFrom(gameId, dátum, kör)`), helyi idő szerint. */
 function dayKey(): string {
@@ -3756,12 +3748,13 @@ export default function BlockCraftQuiz() {
       }
       canvas.setPointerCapture?.(e.pointerId);
       const rect = canvas.getBoundingClientRect();
-      const look = isLookZone(e.clientX - rect.left, rect.width);
+      // S11 + JK: a körbenézés csak a joystickkal SZEMBENI 60%-on indul (balkezesnél tükrözve, review #745).
+      const look = isLookZone(e.clientX - rect.left, rect.width, hand);
       // B1: a lenyomás kérdés-órás ideje — csak a zár élesítése UTÁN indult koppintás választhat rúnakövet.
       const downAt = mineRef.current?.clockMs() ?? 0;
       touchLookRef.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, moved: 0, look, downAt };
     },
-    [phase, paused, startMine, tryPlaceLook],
+    [phase, paused, startMine, tryPlaceLook, hand],
   );
 
   const onCanvasPointerMove = useCallback((e: ReactPointerEvent<HTMLCanvasElement>) => {

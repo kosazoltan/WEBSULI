@@ -235,7 +235,9 @@ for (const v of VIEWS.filter((x) => x.width < x.height).concat([{ name: "kis ál
       });
       expect(report.stones, "mind a négy kő mérve").toBe(4);
       expect(report.overlaps, "a kövek nem fedik a tükrözött vezérlőket").toEqual([]);
-      test.info().annotations.push({ type: "kősáv", description: report.belowRunes ? "alsó sáv (a rúnagombok alatt)" : "más sáv" });
+      // Mérve (2026-12-01): a 360×640-es álló nézet a rúnagombok ALATTI sávot (`belowBand`) használja — ez az eset a tükrözött
+      // joystick / Ugrás közé eső alsó sávot ténylegesen méri; a 390×844-es a felső sávot.
+      if (v.width === 360) expect(report.belowRunes, "a 360×640-es eset az alsó kősávot használja").toBe(true);
     });
   });
 }

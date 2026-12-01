@@ -29,7 +29,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VirtualJoystick from "@/game-engine/VirtualJoystick";
-import { saveHand } from "@/game-engine/handedness";
+import { HandednessPicker } from "@/game-engine/HandednessPicker";
+import { saveHand, type Hand } from "@/game-engine/handedness";
 import { countRender, registerInputProbe } from "@/game-engine/inputProbe";
 import { Card, CardContent } from "@/components/ui/card";
 import { correctDataAttrs, installGameTestApi, readGameSeed, GAME_TEST_HOOKS_ENABLED } from "@/game-engine/game-test-hooks";
@@ -503,6 +504,11 @@ export default function TornadoHunter200() {
                 onHighscore={() => setScreen("highscore")}
                 onStats={() => setScreen("stats")}
                 onSettings={() => setScreen("settings")}
+                onHand={(h) => {
+                  // JK (review #745): the start-screen picker writes the shared preference AND the game's own setting.
+                  saveHand(h);
+                  setProgress((latest) => updateSettings(latest, { leftHanded: h === "left" }));
+                }}
               />
             }
           />
@@ -591,10 +597,12 @@ function MenuExtras(props: {
   onHighscore: () => void;
   onStats: () => void;
   onSettings: () => void;
+  onHand: (hand: Hand) => void;
 }) {
   const { progress, selectedVehicle } = props;
   return (
     <div className="flex flex-col gap-3">
+      <HandednessPicker hand={progress.settings.leftHanded ? "left" : "right"} onChange={props.onHand} />
       {props.levels.active && props.levels.level != null && props.levelWorld != null ? (
         <div className="rounded-xl border border-sky-400/30 bg-slate-900/60 p-3 flex flex-col gap-2" data-testid="tornado-grade-levels">
           <GradeLevelPicker

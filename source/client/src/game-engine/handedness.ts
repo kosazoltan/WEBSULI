@@ -66,3 +66,15 @@ export function useHandedness(legacyKey?: string): [Hand, (hand: Hand) => void] 
   );
   return [hand, choose];
 }
+
+/**
+ * Two-thumb touch control: camera look may only start on the side OPPOSITE the joystick. Right-handed (default): the joystick
+ * owns the left 40% of the canvas, look starts on the right 60%; left-handed: mirrored (look on the left 60%). `x` is relative to
+ * the canvas, `width` is the canvas width (unknown width → always look).
+ */
+export const LOOK_ZONE_JOYSTICK_SHARE = 0.4;
+export function isLookZone(x: number, width: number, hand: Hand): boolean {
+  if (width <= 0) return true;
+  const fromJoystickEdge = hand === "left" ? width - x : x;
+  return fromJoystickEdge >= width * LOOK_ZONE_JOYSTICK_SHARE;
+}
