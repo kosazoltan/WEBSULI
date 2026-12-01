@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { budgetAlerts, budgetBaseline, PRICE_PER_MTOK, RUN_BUDGET_ALERT, RUN_ROUND_LIMITS, runBudgetThresholds, runCostUsd, trialBudgetVerdict } from "../shared/run-budget";
+import { budgetAlerts, budgetBaseline, PRICE_PER_MTOK, RUN_BUDGET_ALERT, RUN_ROUND_LIMITS, runBudgetThresholds, runCostUsd, runCostUsdUpper, trialBudgetVerdict } from "../shared/run-budget";
+import { TelemetryRecorder } from "../server/studio/single-run/telemetry";
 import { SINGLE_RUN_FIX_ROUNDS, SINGLE_RUN_REVIEW_ROUNDS } from "../server/studio/single-run/engine";
 import { PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS } from "../server/studio/experience-builder";
 
@@ -11,13 +12,26 @@ const station = (input: number, cached: number, output: number) => ({ turns: 1, 
 const telemetry = (stations: Record<string, ReturnType<typeof station>>) => ({ version: 1 as const, model: "m", fallback: false, models: ["m"], totalMs: 0, stations, fresh: { calls: 0, input: 0, cached: 0, output: 0 }, gates: {} });
 
 test("K1: a futás költsége az állomások tokenjeiből (a gyorsítótárból olvasott bemenet olcsóbb); régi / hiányzó telemetria → 0", () => {
-  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.4, output: 20 });
+  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.4, cacheWrite: 5, output: 20 });
   // tananyag: 1 M bemenet, ebből 0,5 M gyorsítótárból, 0,1 M kimenet → 0,5·4 + 0,5·0,4 + 0,1·20 = 4,2 USD; lektor: 0,2 M + 0,05 M → 0,8 + 1 = 1,8 USD.
   const t = telemetry({ tananyag: station(1_000_000, 500_000, 100_000), lektor: station(200_000, 0, 50_000) });
   assert.equal(Math.round(runCostUsd(t) * 1e6) / 1e6, 6);
   assert.equal(runCostUsd(null), 0);
   assert.equal(runCostUsd({} as never), 0, "állomások nélkül 0");
   assert.equal(runCostUsd(telemetry({ x: station(Number.NaN, 0, 0) })), 0, "nem véges szám nem számít");
+  // Review #757: a gyorsítótár-írás (cache_creation) a bemeneti ár 125%-a — 1 M írás = 5 USD, nem 4; a régi (mező nélküli) telemetria alsó becslés.
+  const written = { ...station(1_000_000, 0, 0), cacheWrite: 1_000_000 };
+  assert.equal(Math.round(runCostUsd(telemetry({ a: written })) * 1e6) / 1e6, 5);
+  assert.equal(Math.round(runCostUsd(telemetry({ a: station(1_000_000, 0, 0) })) * 1e6) / 1e6, 4, "mező nélkül alapáron (alsó becslés)");
+  assert.equal(Math.round(runCostUsdUpper(telemetry({ a: station(1_000_000, 400_000, 0) })) * 1e6) / 1e6, 3.16, "felső becslés: 0,6 M írás · 5 + 0,4 M olvasás · 0,4");
+  assert.equal(Math.round(runCostUsd(telemetry({ a: { ...station(100, 50, 0), cacheWrite: 999 } })) * 1e9) / 1e9, (50 * 5 + 50 * 0.4) / 1e6, "az írás nem lehet több a nem olvasott bemenetnél");
+  const rec = new TelemetryRecorder(null, () => 0);
+  rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 200, output: 10, cacheWrite: 300 } }, 5);
+  rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 900, output: 10, cacheWrite: 0 } }, 5);
+  rec.record("lektor", { model: "m", usage: { input: 10, cachedInput: 0, output: 1 } }, 5);
+  const snap = rec.snapshot("m");
+  assert.equal(snap.stations.tananyag.cacheWrite, 300);
+  assert.ok(!("cacheWrite" in snap.stations.lektor), "írás nélkül a mező nem jelenik meg (régi alak)");
 });
 
 test("K2: a körkorlátok egy helyen, a mai értékekkel; a motor és a bank állandói onnan jönnek", () => {
@@ -51,6 +65,7 @@ test("K4: a próbakeret ítélete — a keret elérésekor megáll, alatta megy"
   // 7,49 USD = 1 872 500 kimeneti token · 20 / 1e6; 7,50 USD = 1 875 000.
   assert.deepEqual(trialBudgetVerdict(telemetry({ a: station(0, 0, 374_500) }), 7.5), { state: "ok" });
   assert.equal(Math.round(runCostUsd(telemetry({ a: station(0, 0, 374_500) })) * 100) / 100, 7.49);
+  assert.deepEqual(trialBudgetVerdict(telemetry({ a: station(0, 0, 374_900) }), 7.5), { state: "ok" }, "7,498 USD még a 7,50-es keret alatt (review #757: nincs centes kerekítés)");
   const stop = trialBudgetVerdict(telemetry({ a: station(0, 0, 375_000) }), 7.5);
   assert.equal(stop.state, "stop");
   assert.match(stop.reason ?? "", /7\.50 USD.*7\.50 USD/);
