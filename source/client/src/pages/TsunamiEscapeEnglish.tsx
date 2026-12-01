@@ -1829,15 +1829,16 @@ export default function TsunamiEscapeEnglish() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const figureRect = (): FigureRect | null => {
+  const figureRect = (withDrawn = false): FigureRect | null => {
     const st = driverRef.current?.core.state();
     const sr = stageRect();
     if (!sr || !st) return null;
     const fx = sr.left + (st.x / 100) * sr.width;
-    // The core-state water line plus the drawn anchor's offset (wave crest, board lift, rider depth) — and, while the drawn
-    // water level still eases toward the core state, the drawn anchor too: the rect covers both (measured 844x390 6x CPU).
+    // The core-state water line plus the drawn anchor's offset (wave crest, board lift, rider depth). For the settle gate
+    // (`withDrawn`) the drawn anchor too: while the drawn water level still eases toward the core state, the rect covers both
+    // (measured 844x390 6x CPU: 15-64 px apart at the signal).
     const fy = sr.top + (1 - (st.water * WATER_VIEW_SCALE) / 100) * sr.height + (liveRef.current.figureAnchorDyPx ?? 0);
-    const drawnY = liveRef.current.figureAnchorYPx;
+    const drawnY = withDrawn ? liveRef.current.figureAnchorYPx : undefined;
     const fyTop = drawnY === undefined ? fy : Math.min(fy, sr.top + drawnY);
     const fyBottom = drawnY === undefined ? fy : Math.max(fy, sr.top + drawnY);
     const ext = liveRef.current.figureExtentPx ?? { up: FIGURE_HEIGHT_PX, down: 10, left: FIGURE_HALF_WIDTH_PX, right: FIGURE_HALF_WIDTH_PX };
@@ -1877,7 +1878,7 @@ export default function TsunamiEscapeEnglish() {
    * a jelzés a régi módon megy.
    */
   const freeWithFreshBoxes = (id: number): boolean => {
-    const fig = figureRect();
+    const fig = figureRect(true);
     if (!fig) return true;
     const obs = withQuestion(questionBoxes());
     const shown = reducedMotion ? (liveRef.current.shiftPx ?? 0) : (liveRef.current.shownShiftPx ?? liveRef.current.shiftPx ?? 0);
@@ -1957,7 +1958,10 @@ export default function TsunamiEscapeEnglish() {
     quizPlaceRef.current = chosen.place;
     quizHighRef.current = chosen.high;
     const before = liveRef.current.shiftPx ?? 0;
-    const shift = solveShift(obs, fig, before);
+    // The layout is chosen on the core-state figure; the first shift also frees the drawn figure when it can (the drawn water
+    // level may still be easing toward the core state — measured 844x390 6x CPU), so the settle signal need not wait twice.
+    const drawnFig = figureRect(true);
+    const shift = (drawnFig ? findShift(obs, drawnFig, before) : null) ?? solveShift(obs, fig, before);
     liveRef.current.shiftPx = shift;
     trackRef.current = { at: performance.now(), obs, id: presIdNow };
     // A nyugalom a kirajzolt eltoláshoz kötött: ha már megérkezett (változatlan eltolás, csökkentett mozgás, WebGL nélkül), most;
