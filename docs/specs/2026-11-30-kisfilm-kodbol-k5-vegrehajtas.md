@@ -3,8 +3,10 @@
 Terv: docs/specs/2026-11-30-kisfilm-kodbol.md
 
 ## Futtatás
-- Futtató: `D:/tmp/kisfilm-kodbol-potlas/futtat.sh` (főági checkoutból, soros, folytatható; 3 kör — a 2–3. kör a bukott fejezetek
-  újrapróbája, `CLIP_MAX_ATTEMPTS=2`), halmozott plafon 149 USD (a próbával együtt < 150), médiakeret- és memóriaőr-megállás.
+- Futtató: `D:/tmp/kisfilm-kodbol-potlas/futtat.sh` (főági checkoutból, soros, folytatható; legfeljebb 3 kör, de fejezetenként
+  legfeljebb 2 próba (`CLIP_MAX_ATTEMPTS=2`): a 2. kör az egyszer bukott fejezeteket próbálja újra, a 3. kör csak a megszakadt futást
+  folytatja). A javítások előtti bukások 1 próbát használtak el, így az újrapróbájuk már az új kóddal fut (a futtató a javítások
+  beolvadásáig szünetel), halmozott plafon 149 USD (a próbával együtt < 150), médiakeret- és memóriaőr-megállás.
 - Napló: `D:/tmp/kisfilm-kodbol-potlas/<lecke>.json`, `osszesito.json`, `run-<kör>.log`, `futtato.log`; mentés előtte:
   `backup/lesson_clips-20261130.csv` (320 sor).
 - Száraz futás (2026-11-30): 229 lecke / 2001 fejezet vár.

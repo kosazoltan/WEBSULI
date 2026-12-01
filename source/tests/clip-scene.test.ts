@@ -137,3 +137,19 @@ test("K5: a szerepsorrend-hibát a program rendezi (fizetős javító kör nélk
   const roles = r.draft.steps.map((s) => s.role);
   assert.deepEqual(roles, FIXTURE_DRAFT_STUDIO.steps.map((s) => s.role));
 });
+
+test("K5 review #727: 801–900 karakteres studio-forgatókönyv átmegy a kapun, 900 fölött nem", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const pad = (target: number) => {
+    const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+    const total = () => draft.steps.reduce((n, s) => n + s.say.length, 0);
+    for (let k = 0; total() < target && k < 400; k++) { const s = draft.steps[k % draft.steps.length]; if (s.say.length + 6 <= 130) s.say += " Igen."; }
+    return { draft, total: total() };
+  };
+  const ok = pad(850);
+  assert.ok(ok.total > 800 && ok.total <= 900, String(ok.total));
+  const r = checkCodeDraftAnswer(JSON.stringify(ok.draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: ok.draft.title });
+  assert.ok("draft" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  const long = pad(905);
+  if (long.total > 900) assert.ok("problems" in checkCodeDraftAnswer(JSON.stringify(long.draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: long.draft.title }));
+});

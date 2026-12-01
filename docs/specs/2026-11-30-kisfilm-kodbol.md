@@ -43,7 +43,7 @@ mozgógrafika, mélységi tipográfia, 3D térkép, részecskék) stílusában a
 ```
 - `role` (ebben a sorrendben, ismétlődhet): `hook` (első, `title` ábrával) · `terms` · `rule` · `why` · `proof` · `example` ·
   `simplify` · `mistake` · `recap` (utolsó, `recap` ábrával). Kötelező: hook, terms, rule, why, example, mistake, recap.
-- Plafonok: lépésenként 110 / 160 / 170 karakter, összesen 800 / 1000 / 1050 (play / studio / cinema), a hang összesen ≤ 75 mp.
+- Plafonok (K3/K5 mérés után, a kód `CODE_CLIP_LIMITS`): lépésenként 100 / 130 / 140 karakter, összesen 700 / 900 / 900 (play / studio / cinema), a hang összesen ≤ 75 mp.
 - `visual` (zárt lista): `title`, `statement`, `formula`, `equation`, `steps`, `compare`, `mistake`, `bars`, `fraction`,
   `numberLine`, `groups`, `timeline`, `cycle`, `recap`. Minden mező hossza / darabszáma korlátos; szám csak véges.
 - Tartalmi kapuk (a v2-vel közösek): csak a fejezet számai, nincs HTML / markdown / webcím, nincs bemutatkozás.
