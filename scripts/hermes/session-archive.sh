@@ -29,8 +29,9 @@ home = os.environ.get("HERMES_HOME") or os.path.join(os.environ.get("LOCALAPPDAT
 db = sqlite3.connect(f"file:{os.path.join(home, 'state.db')}?mode=ro", uri=True)
 row = db.execute(
     "SELECT max(started_at) FROM sessions WHERE archived = 0 AND source NOT IN ('cron', 'subagent')"
-    " AND (lower(coalesce(cwd, '')) LIKE ? OR lower(coalesce(title, '')) LIKE '%websuli%')",
-    (repo + "%",),
+    " AND (lower(coalesce(cwd, '')) IN (?, ?) OR lower(coalesce(cwd, '')) LIKE ? OR lower(coalesce(cwd, '')) LIKE ?"
+    " OR lower(coalesce(title, '')) LIKE '%websuli%')",
+    (repo, repo + "\\", repo + "\\%", repo + "/%"),  # separator-bounded: WEBSULI-backup is not the repo
 ).fetchone()
 if row and row[0]:
     print(datetime.datetime.fromtimestamp(float(row[0])).strftime("%Y-%m-%d %H:%M:%S"))

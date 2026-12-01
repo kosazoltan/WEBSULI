@@ -151,3 +151,7 @@ Cél: felejtés, lustaság, hallucináció és lost-in-the-middle nélküli foly
   `bash scripts/hermes/session-relay.sh <jegyzet.md>` → higiénia → handoff + `--check` → ÚJ, a Desktopban LÁTHATÓ session
   (gateway `session.create` + `prompt.submit`, cwd = repó; cron-session TILOS, mert a Desktop nem mutatja) → minden korábban
   indult WEBSULI-session archiválva (`scripts/hermes/session-archive.sh`). A régi session ezután csak záró jelentést ír.
+  A relét a munkát végző session MAGA futtatja a záró hurok után (nem cron). Autonóm folytatás: script-only cron (10 perc)
+  `scripts/hermes/folytat-cron.sh --idle-min 20` → `folytat.mjs` a relé `aktiv-session.txt`-jében álló sessiont tétlenség
+  után `[FOLYTAT]` üzenettel folytattatja; tulajdonosra váró forduló végén `[VÁR-TULAJDONOSRA]`, kész handoff végén
+  `[MUNKA-KÉSZ]` (ezeknél nincs nudge). Próba mellékhatás nélkül: `session-relay.sh <jegyzet> --dry-run`.

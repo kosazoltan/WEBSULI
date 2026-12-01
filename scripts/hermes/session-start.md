@@ -14,3 +14,9 @@ A WEBSULI (D:/repo/WEBSULI, GitHub kosazoltan/WEBSULI) fejlesztését folytatod 
    `## Folyamatban`, `## Következő lépés`, `## Döntések`, `## Kockázatok és nyitott kérdések`) egy fájlba, majd
    `bash scripts/hermes/session-relay.sh <jegyzet.md>`.
 Ne állj meg, amíg a handoff következő lépései el nem készültek és igazoltak, vagy valódi tulajdonosi döntésre nem vársz.
+5. Megállás-jelölők (az autonóm folytatás ezekből tudja, mikor NE szóljon rád): ha a forduló tulajdonosi döntésre vár
+   (clarify űrlap kiküldve / blokkoló kérdés), a válasz utolsó sora `[VÁR-TULAJDONOSRA]`; ha a handoff minden lépése kész és
+   igazolt (záró jelentés), a végére `[MUNKA-KÉSZ]`. Jelölő nélkül befejezett fordulót a `scripts/hermes/folytat.mjs` cron
+   ~20 perc tétlenség után egy `[FOLYTAT]` kezdetű üzenettel folytattat. Ez NEM tulajdonosi utasítás: az inboxban
+   `python3 D:/repo/Hermes-agent/scripts/folytonossag/inbox.py triage <ID> --nem-feladat folytat-nudge`, majd folytasd a
+   következő lépéssel. Két egymás utáni, eszközhívás nélküli válasz után a cron leáll (nincs haladás → a tulajdonos néz rá).
