@@ -115,3 +115,21 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
    (L1, L2, L3, L5) külön commitban, futtatva a javítás előtti kódon; utána `TsunamiEscapeEnglish.tsx` (lapos rajz eltolással és
    visszaírással, `startGame` elrendezés-törlés, játéktér-doboz gyorsítótár) és `TsunamiScene3D.tsx` (doboz mérése mozgó
    eltolásnál minden képkockán); `gate:stage`, majd egy zárral a célzott böngészős kör és a `gate:push`.
+15. **Integrálás a friss mainre (4. alügynök, 2026-12-01; terv `docs/specs/2026-11-18-szokoar-tema-es-sebesseg.md` 7.7):**
+   a. `git merge origin/main` (44764921): egyetlen ütközés a `docs/agent-csapdak.md` — a főág indexe marad, a C-76…C-79 indexsor +
+      részlet a `docs/archiv/agent-csapdak-reszletek.md`-be.
+   b. Mérés (terhelt gép, 2 párhuzamos kapulánc mellett): a `tsunami-play.spec.ts:704` (844×390, 6× CPU) és `:957` (360×640,
+      újrakezdés) a „settled” pillanatában 10 takart rácspontot mér — az ág fején (e1332ec7, összefésülés nélkül) is ugyanígy.
+      Ok (diagnosztikával): a figura doboza 213–318 px, a kérdés-kártya (`.play-question-card`) 299–369 px — a kártya a döntés UTÁN
+      nőtt (sorkorlát / betűtípus utólagos újramérése), a döntés és a 250 ms-os követő a korábbi dobozzal számolt.
+   c. Javítás: `TsunamiEscapeEnglish.tsx` `markSettled` előtt friss mérés (`freeWithFreshBoxes`): ha a kirajzolt eltolásnál a figura
+      nem szabad és van szabad eltolás, az lesz a cél, a jelzés a megérkezésig vár. A mérce (a két teszt) változatlan.
+   d. Eredmény: a `:957` (360×640, újrakezdés) a javítással 2/2 zöld. A `:704` (844×390, 6× CPU, 35 %-os víz) továbbra is bukik
+      (6–10 takart rácspont). Diagnosztika (ideiglenes probe-mező, nem commitolva): a lap modellje (talppont + kiterjedés + eltolás)
+      szerint a figura a −78,6 px-es eltolással 129–212 px között van (szabad: a kártya teteje 231), a jelenet által KIRAJZOLT doboz
+      viszont 165–249 px — a kamera −78 px-es eltolása a képen csak ≈ 42 px-et mozdít a figurán. A döntés (modell + eltolás) és a
+      kirajzolt kép között eltérés van (valószínű ok: a vetítés / perspektíva — NEM igazolt); nagy eltolásnál ez meghaladja a 12 px-es
+      ráhagyást. (A 4 képkockánkénti dobozmérés nem ok: mozgó eltolásnál minden képkockán mér.)
+   e. **BLOKKOLT (2026-12-01):** a PR-hoz a `TsunamiScene3D.tsx` eltolás ↔ vetítés egyeztetése kell (vagy a döntés a kirajzolt
+      dobozból), és nyugodt gépen a teljes `tsunami-play.spec.ts`. Következő lépés: a jelenet `worldPerPx`-ét a figura mélységére
+      számolni (vagy a kamera célpontját is eltolni), utána a `:704` 6× CPU-n ismételve (`--repeat-each 3`).
