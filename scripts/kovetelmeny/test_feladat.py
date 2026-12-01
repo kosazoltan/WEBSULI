@@ -443,6 +443,30 @@ class Szinkron(Alap):
         self.futtat()
         self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-f")["status"], "blokkolt")
 
+    def test_kezzel_ujranyitott_spec_sort_a_regi_merge_nem_zarja_ujra(self):  # R7 (#753 review)
+        self._terv_agon("feat/terv-g", "terv-g")
+        self.prs.append(self._pr(96, "OPEN", "feat/terv-g"))
+        self.futtat()
+        sha = self._beolvaszt("feat/terv-g", 96)
+        self.prs[-1] = self._pr(96, "MERGED", "feat/terv-g", merge=sha)
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-g")["status"], "kesz")
+        F.set_status(self.c, "SPEC:2026-11-26-terv-g", "folyamatban", actor="teszt", force=True, reason="regresszió")
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-g")["status"], "folyamatban")
+
+    def test_nyitott_elfogadasi_feltetel_nem_szakitja_meg_a_szinkront(self):  # R4 (#753 review)
+        self._terv_agon("feat/terv-h", "terv-h")
+        self.prs.append(self._pr(97, "OPEN", "feat/terv-h"))
+        self.futtat()
+        F.add_criterion(self.c, "SPEC:2026-11-26-terv-h", "élő megtekintés")
+        sha = self._beolvaszt("feat/terv-h", 97)
+        self.prs[-1] = self._pr(97, "MERGED", "feat/terv-h", merge=sha)
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-h")
+        self.assertEqual(t["status"], "beolvadt")
+        self.assertIn("nyitott elfogadási feltétel", t["next_step"] or "")
+
 class Visszatoltes(Alap):
     def test_kurallt_json_idempotens(self):
         p = self.dir / "f.json"
