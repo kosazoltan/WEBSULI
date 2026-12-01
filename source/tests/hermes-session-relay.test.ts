@@ -138,3 +138,21 @@ test("SESSION-EGY-ELO: the stopped session gets a standing stop order (backgroun
   assert.ok(src.includes("LEÁLLVA"), "the stop order asks for the one-word answer");
   assert.ok(submit > src.indexOf("still-running") && submit < src.indexOf("'archive', '--chat-id'"), "order: idle → stop order → archive");
 });
+
+test("session-relay.sh hands node.exe a native prompt path even when TMPDIR is an MSYS path (SESSION-RELAY-TMPDIR)", () => {
+  const relay = read("scripts/hermes/session-relay.sh");
+  const lines = relay.split(/\r?\n/);
+  const def = lines.findIndex((l) => /^prompt="\$\{TMPDIR/.test(l));
+  const conv = lines.findIndex((l) => /^prompt=\$\(cygpath -m "\$prompt" 2>\/dev\/null \|\| echo "\$prompt"\)$/.test(l));
+  const call = lines.findIndex((l) => l.includes("uj-session.mjs") && l.includes("--prompt-file"));
+  assert.ok(def >= 0 && conv > def && call > conv, "the prompt path must be converted with cygpath -m before node runs");
+  // behaviour: MSYS TMPDIR -> native path where cygpath exists (Git Bash), unchanged where it does not (Linux CI)
+  const r = spawnSync("bash", ["-c", `prompt="\${TMPDIR}/x.md"; ${lines[conv]}; printf %s "$prompt"`], {
+    encoding: "utf8",
+    env: { ...process.env, TMPDIR: "/tmp" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const hasCygpath = spawnSync("bash", ["-c", "command -v cygpath"], { encoding: "utf8" }).status === 0;
+  if (hasCygpath) assert.match(r.stdout, /^[A-Za-z]:\/.*\/x\.md$/);
+  else assert.equal(r.stdout, "/tmp/x.md");
+});

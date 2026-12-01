@@ -59,6 +59,8 @@ rm -f "$base/lecsengo"
 
 # 5) new visible session (its step 0 archives every older session with --keep-newest = itself)
 prompt="${TMPDIR:-$LOCALAPPDATA/hermes/cache/scratch}/session-start-$$.md"
+# node.exe cannot resolve an MSYS path (Hermes terminal: TMPDIR=/tmp) -> hand it a native one; unchanged without cygpath
+prompt=$(cygpath -m "$prompt" 2>/dev/null || echo "$prompt")
 latest="$base/handoff/LATEST.md"
 sed -e "s#{{HANDOFF}}#$(printf '%s' "$latest" | sed 's#\\#/#g')#g" "$here/session-start.md" > "$prompt"
 res=$(node "$here/uj-session.mjs" --cwd "$(cygpath -w "$repo" 2>/dev/null || echo "$repo")" --prompt-file "$prompt" --timeout-s 180)
