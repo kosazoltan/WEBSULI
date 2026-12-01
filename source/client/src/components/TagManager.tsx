@@ -195,7 +195,7 @@ export default function TagManager() {
               ))}
             </div>
           ) : (
-            <p className="text-center text-muted-foreground py-8">
+            <p className="ws-empty">
               Még nincs tag létrehozva
             </p>
           )}

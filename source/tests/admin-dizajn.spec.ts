@@ -360,3 +360,49 @@ test("V10.3 nincs vízszintes kilógás 360 / 390 / 768 / 1024 / 1366 / 1920 px-
   }
   expect(bad).toEqual([]);
 });
+
+/**
+ * V9.1 (docs/specs/2026-12-01-admin-dizajn-ures.md): every visible empty-list sentence ("Még nincs…", "Nincs …") sits in the shared
+ * `.ws-empty` block, centred and muted. --muted-foreground is the HSL mapping of --wa-muted (off by ≤ 2/255), both accepted.
+ */
+test("V9.1 üres állapot: minden fülön .ws-empty, középre igazított, halk", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await mockAll(page);
+  // Review #747: empty lists here (registered later = consulted first), so the file list, the improver and the backups render
+  // their empty state too — the other tests keep the filled fixtures.
+  for (const api of ["/api/html-files", "/api/admin/improved-files", "/api/admin/improvement-backups"]) {
+    await page.route(`**${api}`, (route) => route.fulfill({ json: [] }));
+  }
+  const bad: string[] = [];
+  const perTab = new Map<string, number>();
+  let seen = 0;
+  for (const tab of ADMIN_TAB_VALUES) {
+    await openTab(page, tab);
+    const r = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="admin-content"]') ?? document.body;
+      const out: { text: string; inEmpty: boolean; align: string; color: string }[] = [];
+      for (const el of root.querySelectorAll<HTMLElement>("p, div, h2, h3, h4")) {
+        const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(" ").trim();
+        if (!/^(Még nincs|Nincs)/.test(own) || own.length > 160 || el.getBoundingClientRect().width === 0) continue;
+        const s = getComputedStyle(el);
+        out.push({ text: own.slice(0, 40), inEmpty: !!el.closest(".ws-empty"), align: s.textAlign, color: s.color });
+      }
+      return out;
+    });
+    seen += r.length;
+    perTab.set(tab, r.length);
+    for (const x of r) {
+      if (!x.inEmpty || x.align !== "center" || !["rgb(61, 88, 115)", "rgb(62, 89, 117)"].includes(x.color)) {
+        bad.push(`${tab}: „${x.text}” ws-empty=${x.inEmpty} align=${x.align} color=${x.color}`);
+      }
+    }
+  }
+  expect(seen, "legalább 8 üres állapot mérve (ne legyen üres mérés)").toBeGreaterThanOrEqual(8);
+  // every tab whose list is empty under this fixture must actually be measured (a dropped .ws-empty cannot hide behind the total)
+  const expected = ["files", "tags", "material-views", "workflows", "lesson-repair", "improve-materials", "improvement-backups",
+    "emails", "email-debug", "parent-dashboard", "learners", "players"];
+  expect(expected.filter((t) => !perTab.get(t)), "üres állapot nélküli fül a mérésben").toEqual([]);
+  expect(bad, bad.join("\n")).toEqual([]);
+});

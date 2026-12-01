@@ -454,7 +454,7 @@ export default function ExtraEmailsManager() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-8">
+              <p className="ws-empty text-sm">
                 Még nincs hozzáadott extra e-mail cím.
               </p>
             )}

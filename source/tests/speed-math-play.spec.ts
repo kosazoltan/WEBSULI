@@ -321,3 +321,32 @@ test.describe("két ujj egyszerre (K.4/15, terv 8.4)", () => {
     await expect.poll(async () => (await probe()).questionsAnswered).toBe(1);
   });
 });
+
+/**
+ * #111 (G-4, spec 2026-12-01-jatek-aprohibak): a drón közepe alatt álló fosztogató miatt a drónra koppintás LÖVÉS lett, nem válasz
+ * (4×-es CPU-lassításnál 15-ből 4) — a gyerek nem látta az okát. Szabály: a kérdés-drónra koppintás mindig válasz. A fosztogatót a
+ * teszt-kampó (`forceState({ raiderAt })`) teszi pontosan a jó drón közepére; a bevillanás alatt helyben marad.
+ */
+test.describe("#111: fosztogató a drón mögött", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a jó drón közepén álló fosztogató mellett a drónra koppintás válasz (helyes), nem lövés", async ({ page }) => {
+    await page.goto("/games/speed-quiz-math?seed=7");
+    await page.getByTestId("sq-start").tap();
+    await expect(drones(page)).toHaveCount(4, { timeout: 15_000 });
+    await page.waitForTimeout(650);
+    type Probe = { questionsAnswered: number; questionsCorrect: number };
+    type Api = { probe: () => Probe; forceState: (p: { raiderAt: { x: number; y: number } }) => void };
+    const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: Api }).__websuliGame.probe());
+    const before = await probe();
+    const box = (await page.locator('[data-testid="sq-answers"] [data-correct="true"]').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.evaluate(([x, y]) => (window as unknown as { __websuliGame: Api }).__websuliGame.forceState({ raiderAt: { x, y } }), [cx, cy]);
+    await page.touchscreen.tap(cx, cy);
+    await expect.poll(async () => (await probe()).questionsAnswered, { timeout: 5_000, message: "a drónra koppintás válasz" }).toBe(before.questionsAnswered + 1);
+    const after = await probe();
+    // A helyes válasz lézere szándékosan lelövi a közeli fosztogatókat (applyOutcome) — a `kills` ezért itt nem mérce.
+    expect(after.questionsCorrect, "a jó drón helyes válasz").toBe(before.questionsCorrect + 1);
+  });
+});

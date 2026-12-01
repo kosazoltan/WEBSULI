@@ -244,7 +244,7 @@ export default function EmailDiagnosticsPanel() {
             </CardHeader>
             <CardContent>
               {data.recentUploads.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nincs még tananyag-feltöltés.</p>
+                <p className="ws-empty ws-empty-sm text-sm">Nincs még tananyag-feltöltés.</p>
               ) : (
                 <div className="space-y-1.5">
                   {data.recentUploads.map((u) => (
@@ -294,7 +294,7 @@ export default function EmailDiagnosticsPanel() {
             </CardHeader>
             <CardContent>
               {data.recentLogs.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
+                <p className="ws-empty ws-empty-sm text-sm">
                   Nincs e-mail-log bejegyzés. (Ez tipikus, ha még nem volt sikeres küldés vagy a
                   Resend nincs konfigurálva.)
                 </p>
