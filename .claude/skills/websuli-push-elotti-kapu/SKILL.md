@@ -3,6 +3,8 @@ name: websuli-push-elotti-kapu
 description: WEBSULI push előtti kapu (helyi, kötelező). Töltsd be automatikusan minden git push ELŐTT a WEBSULI-repóban (munkafában is) - a check-quality-gates hook zöld pre-push bizonyíték nélkül megtagadja a pusht. Parancs - npm run gate:push.
 ---
 
+> Felejthető lépés = szkript, automatikusan: ismétlődő kézi lépést szkriptbe + hookba/kapuba kötni; a futás végét a Stop hook (`loop.mjs auto` + `check`) zárja — lásd ~/.claude/CLAUDE.md.
+
 # Push előtti kapu
 
 Runbook: `docs/minosegkapuk.md`. A hook (`scripts/qa/hooks/check-quality-gates.mjs`) a `git push` előtt a
@@ -33,7 +35,7 @@ tiszta munkafa → `git fetch` → teljes lint kapu (`--full`) → teljes egysé
 
 - Összesítő tábla, `ZÖLD` / `BUKOTT`; zöld esetben bizonyíték a fej-commitra (`pre-push-<fej>.json`).
 - `KIVÉTEL ismert helyi kivétel: native-arch (C-38)`: CSAK a `native-arch.test.ts` bukik, és a `doctor:arch` is bukik (friss
-  munkafában a `better-sqlite3` natív kötése nem épült fel, `--ignore-scripts`). A CI `native-arch` jobja x64-en és ARM64-en futtatja.
+  munkafában a `better-sqlite3` natív kötése nem épült fel, `--ignore-scripts`). A CI `native-arch` jobja Windows x64-en futtatja.
   Ha más teszt is bukik, vagy a `doctor:arch` zöld: `FAIL`.
 - `WARN A … TÁVOLI FEJÉNEK CI-JA ZÖLD — EZ A PUSH ÚJRAINDÍTJA AZ ~1 ÓRÁS PLAYWRIGHT E2E-T (C-62)`: zöld CI után nincs push (doksi sem);
   csak valódi javításért, egy pushban.

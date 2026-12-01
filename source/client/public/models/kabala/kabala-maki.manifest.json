@@ -1,0 +1,58 @@
+{
+  "name": "A Websuli makija",
+  "file": "kabala-maki.754dfbe0.glb",
+  "sha256": "754dfbe0f218926bd2f02a528d78f5cedd79a9899bda0439abbfac4c7d936127",
+  "bytes": 242912,
+  "triangles": 27792,
+  "bones": 25,
+  "materials": 4,
+  "meshes": [
+    "Maki",
+    "MakiArc"
+  ],
+  "morphTargets": [
+    "blink",
+    "smile"
+  ],
+  "clips": [
+    {
+      "name": "blink",
+      "duration": 1,
+      "channels": 1,
+      "loop": false
+    },
+    {
+      "name": "cheer",
+      "duration": 1.5,
+      "channels": 23,
+      "loop": false
+    },
+    {
+      "name": "idle",
+      "duration": 2,
+      "channels": 12,
+      "loop": true
+    },
+    {
+      "name": "sad",
+      "duration": 2.5,
+      "channels": 15,
+      "loop": false
+    },
+    {
+      "name": "sunbathe",
+      "duration": 3,
+      "channels": 24,
+      "loop": false
+    },
+    {
+      "name": "wave",
+      "duration": 2,
+      "channels": 6,
+      "loop": false
+    }
+  ],
+  "compression": "KHR_draco_mesh_compression",
+  "fps": 24,
+  "generator": "source/scripts/blender/kabala-maki/build.py"
+}

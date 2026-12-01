@@ -1246,7 +1246,7 @@ mérföldkövek), az változatlan marad (a függvények maradnak).
 
 ## J3 — Kockavadász: „Rúnabánya” (J3a, J3b, J3c)
 
-**Állapot (J3a):** nem kezdődött · **Állapot (J3b):** nem kezdődött · **Állapot (J3c):** nem kezdődött
+**Állapot (J3a):** folyamatban – 2026-11-17, ág feat/jatek-j3a-kockavadasz-runabanya, munkafa .claude/worktrees/jatek-j3a, kanban #79 · **Állapot (J3b):** nem kezdődött · **Állapot (J3c):** nem kezdődött
 **Függ:** J0c merge (a 4. hullámban, a J1/J2/J4 tapasztalata után). **Elfogadás:** J-BC, J1–J11, J16, M1–M12. Terv: 5.3.
 
 ### Fájlok
@@ -1292,6 +1292,188 @@ mérföldkövek), az változatlan marad (a függvények maradnak).
 5. Tesztek: `T/blockcraft-core.test.ts` (sima blokk kérdés nélkül; rúnaérc mindig elérhető 15 mp-en belül;
    zár-feloldás), `T/blockcraft-sim.test.ts` (J2 ≥ 7/perc, J3 ≤ 15 mp; kérdés nélküli mód — J3a-ban még nincs
    vereség: a sim ezt az esetet J3b-ig `won()`-nal jelzi; a „van vesztési feltétel” pont J3b elfogadása).
+
+#### Megvalósult eltérések (J3a, mérés alapján)
+
+- **Közös meghajtó:** `createRuneMine` (`L/blockcraft/core.ts`) — a lap és a sim ugyanazt a fix lépésű hurkot, kérdés-sáv
+  állapotgépet (`tick: false`, csak `request("trigger")`) és rúnazár-logikát futtatja; csak a `movePlayer` más (lap: voxel-fizika,
+  sim: rácson járó bot). `slowMo` 0,5; director: `optionCount 4`, `minGap 1,5 s`, `maxGap 15 s`, `7/perc`, ablak 5 s, olvasás-tudatos.
+- **Pálya-cél = a kinyitott zárak száma** (3/4/5/6/7): rossz / lejárt válasznál is kinyílik a zár (a cél nem akad el), csak a
+  zsákmány kisebb (1 kristály a 2 helyett, kombó megszakad, 10 XP a 60 × szorzó helyett). Kérdés nélkül / üres forrásnál zár
+  nélkül törik (1 kristály). A rúnaérc a felszínen álló, önvilágító blokk (`RUNE_ORE`), fényoszloppal és HUD-iránytűvel.
+- **Rúnaérc-elérhetőség:** 500 ms-onként, ha a játékos 8 blokkos körzetében nincs érc, 4–7 blokkra nő egy (legfeljebb 24 a
+  világban; a legtávolabbi átköltözik). Mért (20 seed × 180 s): SIM_AVERAGE 10,8 kérdés/perc (min 9,9), leghosszabb rés ≤ 7,8 s;
+  SIM_WEAK 8,7/perc; az 5 pálya mediánja 139 s.
+- **Rúnakövek:** a világban 4 színkódolt, betűs (A–D) kő az érc körül (U-J3-1), mellettük azonos színű DOM-rúnagombok a válasz
+  szövegével (`bc-quiz` réteg, `bc-rune-<i>`, `pointerTapHandlers`); a kövek a vásznon **koppintással** is választhatók: a
+  találat a kő vetített képernyő-téglalapja alapján, a terep előtt (`tapStone`; review #484 vak K1), az ércre célzott sugár és
+  az élesítés előtti lenyomás nem választ. **Célkereszttel nem** (a kövek a kamerához igazítva a szabad képernyő-sávban
+  lebegnek, a célkereszt — a képernyő közepe, az érc — sosem éri el őket; a bányászó gesztus nem válaszol). A kérdés-sáv `bc-question` / `bc-prompt`; a `bc-quiz-pause` a rúnaréteg saját 52 px-es szünetgombja (a
+  sáv közös 48 px-es ikongombja Pixel 7 sűrűségen 47,x px-re kerekedett — mérve, M2). Nyitott zárnál a Lerak / Bányász rejtett.
+- **A pálya ideje** a menet kezdő sávjából (`adaptiveTimeBudget(timeLimit, runStartBand)`), a válaszok nem módosítják.
+  Review #484: a pálya-cél teljesülése után (a megoldás-kijelzés még fut) a visszaszámlálás áll (`levelClockTick`) — az időkeret
+  végén kinyitott utolsó rúnazár győzelem; ha a lejárat jön előbb (a zár még nyitott), a pálya lejár, a kérdés megszakítva zárul.
+  A „Mutasd” (kibontott hosszú kérdés) alatt szünet (világ, pálya-óra, kérdés-óra). A rúnasor alulról igazodik (a joystick
+  fölé), hosszú válasznál kisebb betűvel felfelé nő — a felirat nem vágódik (mérve a bank leghosszabb válaszaival és ~110
+  karakteres tananyag-válasszal, `T/blockcraft-play.spec.ts`; a régi, felülről igazított elrendezés a ~110 karakteresnél a
+  játéktér alá lógott).
+- **Teszt-változás (SPEC-VÁLTOZÁS, terv 5.3 / 9.):** `T/blockcraft-mobile.test.ts` (a `shouldRun` „quiz” fázis nélkül),
+  `T/block-craft-real-touch.spec.ts` (kérdés helyett kibányászott blokk 20 s-on belül), `T/game-mobile-cases/block-craft-quiz.ts`
+  (rossz válasz → „Miért?” → kártya). A terv 9. szakasza szerint ezek „változatlanul zöldek” lettek volna — a `shouldRun`
+  forrásőr azonban a megszűnt „quiz” fázist szó szerint kérte.
+
+#### J3a — a független review (#484) utáni döntések (a javítás ELŐTT rögzítve, 2026-11-17)
+
+- **B1 — nincs véletlen válasz.** (1) Élesítés: a Rúna-zár a megnyílása után `RUNE_ARM_MS = 400` ms-ig (a kérdés-órában)
+  semmilyen bemenetre nem válaszol, és ez látszik is (a kövek 0-ról nőnek ki, a rúnagombok halványak / „…”) — KSZ-11. (2) Csak az
+  élesítés UTÁN indult lenyomás választhat (a lenyomás kérdés-órás időbélyege ≥ az élesítés vége; a zár előtt / alatt lenyomott ujj
+  felengedése, a billentyű-ismétlés nem). (3) A bányászó gesztusok (E, Bányász gomb, egér-bányászás, tartás) SOHA nem választanak
+  rúnakövet; a válasz szándékos gesztus: a rúnagomb, a vásznon a rúnakőre (nem az ércre) eső koppintás, vagy az 1–4 billentyű.
+  (4) A kövek az érc körül, a nézésre merőleges síkban, az érc FÖLÖTTI íven állnak (1,35 sugár), nem az érc és a játékos között:
+  az ércre célzott sugár 0%-ban talál követ (a review geometria-szkriptje fixture-ként); a kő találati gömbje a látványhoz
+  igazodik (0,3). A vásznon a kőtalálat csak akkor számít, ha a kő közelebb van a sugár első voxel-találatánál.
+- **Kérdés késleltetett megnyitása nincs (L2):** a megoldás-kijelzés / minGap alatt megérintett érc nem nyit később, előjelzés
+  nélkül kérdést; a gyerek újra megérinti.
+- **H1 — a szimuláció bányászik.** A bot az ércig utat vág (a terep a voxel-világ: a lépésnyinél magasabb oszlopot / fejmagasságú
+  blokkot kibányássza `MINE_MS` szerint), és két játékosmodell fut: „rúnavadász” és „bányászó, nem siető” (a zárak között a menetidő
+  ~50%-ában blokkot bányászik). **Rúnaérc-felfedezés (a terv „legkésőbb 15 mp-en belül elérhető rúnaérc” garanciája bányászás
+  közben):** ha az utolsó kérdés indítása óta `RUNE_REVEAL_GAP_MS = 7000` ms telt el, a következő kibányászott sima blokk helyén
+  rúnaérc bukkan elő (a zsákmány megmarad) — így a bányászó gyerek is a célrés szerint kap kérdést. A küszöbök (J2 ≥ 7 / perc, J3
+  ≤ 15 s) nem lazulnak, minden modellre mérve.
+- **M3:** a zár megnyílása, feloldása, a szünet és a lapváltás mindig elengedi a tartást; nyitott zár alatt a tartás nem indul.
+- **M4:** fekvő nézetben a rúnagombok két oszlopban a képernyő szélein (bal: A–B, jobb: C–D), a jelenet közepe (érc, kövek,
+  célkereszt) szabad; a chipsor a zár alatt rejtett.
+- **M1:** a világ-mesh 16×16-os oszlop-darabokban (chunk) épül; blokkváltozáskor csak az érintett (és a szomszédos peremű)
+  darab épül újra, nem a teljes világ.
+- **M5:** a kérdés nélküli zár ugyanannyit ér, mint a rossz válasz (10 XP, 1 kristály). A kupon-kimerülés közös javítása a #483-ból
+  jön (beolvasztás után kupon-eset a szimulációba).
+- **L1/L3/L5:** a WebGL-leállás alatt a pálya órája áll; a lejárat nem a `setTimeLeft` frissítőjében dönt; kibontott kérdésnél
+  (és szünetben) az 1–4 billentyű sem válaszol.
+
+**Megvalósult eltérések és mért eredmények (a review #484 javítása után):**
+
+- **M1 — darabolás helyett cellánkénti frissítés:** a 16×16-os darabok típusonként 9-szer annyi draw call-t adtak volna (mobilon
+  ez drágább, mint amit megspórol). Helyette típusonként EGY `InstancedMesh` marad, és blokkváltozáskor csak a cella és 6
+  szomszédja frissül (cserés törlés + hozzáfűzés, O(1)); a teljes újraépítés csak új pályánál és WebGL-visszaállásnál fut. A
+  rúnaérc „átköltözése” saját eseményt kapott (`runeGone`), hogy a régi helye is frissüljön. Mérés (4× CPU, low tier, folyamatos
+  E-tartás 16 s): a CPU-profilban a világ-építés nem jelenik meg; az egyetlen > 50 ms feladat az első kibányászott blokknál van
+  (egyszeri: a közös `audioEngine` első `AudioContext`-je ~186 ms + az első porfelhő shader-fordítása) — ez közös jegy.
+  K.4/7: geometriák 5 → 7 → 7, textúrák 17 → 20 → 20 a menet elején / 2 / 4 pályaváltás után (nem nő tovább).
+- **H1 / B1 — szimuláció (20 seed, 180 s):** rúnavadász SIM_AVERAGE 10,4 / YOUNG 9,0 / WEAK 8,5 / STRONG 12,7 kérdés/perc,
+  max. rés 8,4 s; bányászó (a menetidő 46–67%-a bányászás) 8,7 / 8,4 / 8,3 / 9,0 kérdés/perc, max. rés 6,4 s, futásonként
+  medián 20 felfedezett rúnaérc. „Tovább bányászó” koppintás: ~980 / modell, téves válasz 0. Ellenpróba: a kövek régi (érc
+  előtti) elhelyezésével a fixture 78/201 sugárnál követ talál, és a bot téves választ ad.
+- **A felfedezés megállítja a tartást:** az előbukkanó rúnaércet a lenyomott ujj nem érinti meg magától (nincs előjelzés nélküli
+  kérdés), a gyerek látja, és szándékosan érinti meg.
+- **L5:** a közös `InlineQuestion` kibontott nézetben már nem fogadja az 1–4-et (`answering` feltétel); a lap a `disabled`-et is
+  átadja (kettős védelem).
+- **Teszt-jelölő az élesítéshez igazítva:** a `data-correct` (csak teszt-kampós buildben) a rúnagombon az élesítés után jelenik
+  meg — a választható célt jelöli. A közös mobil mérő (`T/support/game-mobile-quality.ts`) a kérdés megjelenése után azonnal
+  koppint; élesítés-tudatos várakozás a közös mérőbe: orkesztrátori jegy.
+- **CI-bukás a 3e2a8b18 fejen (a három új e2e teszt), gyökérok: a TESZT időzítése.** A CI-trace szerint egy Playwright-hívás
+  0,5–1,3 s; a B1/M3 teszt 10–12 hívása a zár nyitása után kifutott az 5 s-os válaszablakból (a lap helyesen nem válaszolt, a
+  végső rúnagomb-koppintás már a lejárat után érkezett), az L7-ben a `timeLeft: 2` beállítása és a koppintás között 2 s telt el
+  (lejárat). Javítás a mérce lazítása nélkül: a koppintások pillanatában a zár állapotát a LAPON rögzítjük (≥ 2 koppintás a
+  nyitott, élesített záron, válasz 0), az ellenpróba válasza és az L7 óra-beállítás + válasz egy lapfeladatban fut, hosszú
+  (9 s) válaszablakú kérdéssel. Reprodukció helyben: `BC_CPU_THROTTLE` (CPU-lassítás) és `BC_CI_LAG_MS` (a CI hívás-késése)
+  környezeti változó a `T/blockcraft-play.spec.ts`-ben; a régi teszt 18×-on (L7) és 1200 ms késéssel (M3) bukott, az új 18× +
+  1200 ms mellett 5/5 egymást követő futásban zöld.
+- **Fekvő nézet maradéka:** az érc fölötti rúnakövek alacsony fekvő képernyőn részben a fent középen álló kérdéskártya alá
+  esnek (a válasz a két oldali rúnagombbal megy, a célkereszt és az érc szabad) — J3c-jegy (kisebb ív fekvőben vagy a kártya
+  eltolása).
+
+#### J3a — a második visszaellenőrzés (N1–N3) utáni döntések (a javítás ELŐTT rögzítve, 2026-11-17)
+
+Mért kiinduló állapot (böngésző, a lap saját vetítésével; a kő képernyő-téglalapjának takaratlan része a kártya, rúnagombok,
+HUD, tárcsa, akciógombok, chipsor, hotbar ellen): 360×640 rövid kérdésnél B 0%, C 0%; leghosszabb kérdés + leghosszabb
+válaszok mellett mind a négy kő 0%, és a kérdéskártya rátakar az A/B rúnagombra; 390×844 leghosszabbnál B, C 0%; 844×390 mind 0%.
+
+- **N1 — a kövek a képernyő szabad sávjában.** A lap képkockánként a kamerához igazítja a köveket: a sáv a kérdéskártya alja és
+  a rúnagombok (álló) / az alsó vezérlők (fekvő) teteje között, fekvőben a két rúnaoszlop között. Elrendezés 2×2, a
+  rúnagombok kiosztása szerint (álló: A bal-fent, B jobb-fent, C bal-lent, D jobb-lent; fekvő: A, B bal oszlop, C, D jobb). A
+  kövek a világban maradnak (a kamera előtt, a vetített érc mellett, ha van hely), a terep nem takarja őket (`depthTest` ki).
+- **A kérdéskártya zár alatt a szabad helyhez igazodik:** a prompt sorszáma (`--bc-pq-lines`) úgy csökken, hogy a kártya, a
+  kősáv és a rúnagombok ne fedjék egymást; a hosszabb szöveg a közös „Mutasd”-dal olvasható (a játék közben áll). Ez javítja a
+  360×640-es gombtakarást is.
+- **B1 nem gyengül, N2 megszűnik:** a vászon-koppintás (`tapRay`) nem választ, ha a sugár az ércet metszi (bármelyik
+  kőelrendezésnél, a játékos bármely helyzetéből). A mag `runeStoneLayout`-ja (kezdő elrendezés, sim) változatlan; a reviewer
+  `stone-overlap` mérője fixture marad (0 / 1500), a `stone-overlap2` (körbejárás) a `tapRay` szabályával 0%.
+- **Elfogadás:** mindhárom mérőnézetben, a leghosszabb kérdés + leghosszabb válaszok és a rövid kérdés mellett mind a négy kő
+  vetülete ≥ 70%-ban takaratlan; a kő ↔ rúnagomb megfeleltetés (szín / betű, elhelyezés) egyezik; e2e mért értékkel, mutációs
+  ellenpróba. Az álló és fekvő képernyőképek újrakészülnek.
+- **Nem ebben a PR-ban:** N3, L4 maradéka, L6 (tulajdonosi döntés), a közös `pointerTap.ts`.
+
+**A vak, hibakereső ellenőrzés (b663204) leletei és javításuk (2026-11-19):**
+- **K1** (közepes): a látható kőre koppintás telefonon nem válaszolt (a sávba tett kő ~7,7 egységre volt, a 3D sugár a
+  6 egységes határnál / a talajnál elakadt). Javítás: a vászon-koppintás a kő vetített téglalapjából választ (8 px ráhagyás,
+  a terep előtt), a mag `tapStone`-ja tartja az érc-szabályt és az élesítést; az elhelyezés az érc vetületét is kerüli (ott az
+  érc-szabály miatt nem választana). E2e valódi érintéssel mind a 4 kőre 360×640, 390×844 és 412×915 méretben.
+- **K2**: 360×640-en a megoldás-kijelzéskor a kártya („Miért?” sorral) a rúnaréteg szünetgombjára lógott → ilyenkor a gomb
+  rejtett (`visibility: hidden`, a helye megmarad, a HUD szünetgombja mindig elérhető), új kérdésnél újra látszik.
+- **K3**: fekvőben a leghosszabb kérdés kártyája a jelenet közepét takarja — J3c-jegy marad (a válasz az oldalsó gombokkal megy).
+- **K4**: a végeredmény „Rúnaérc” a menet összesítése (`runOpened`), a pálya-vége képernyő „Jó válaszok” sora a pályáé.
+- **K5**: a célkereszt-cél újrahasznált objektum (nincs képkockánkénti foglalás).
+- **K6**: a HUD-intervallum csak változáskor állít állapotot; nyitott kérdés alatt 20,3 → 11,3 render/s (a maradék a közös
+  kérdés-sáv 10 Hz-es lépése). Renderszám-teszt ≤ 13/s.
+
+**D-04 (tulajdonosi döntés, 2026-11-19) — új pontskála, új verziókulcs, a régi rekordok archívak:** a Rúnabánya pontskálája
+(rúnaérc, kombó, pálya-XP) nem hasonlítható a régi Kockavadász XP-jéhez, ezért a #484 a merge ELŐTT új pontkulcsra áll át.
+Nincs nullázás és nincs átváltás: a régi rekordok érintetlenül megmaradnak a régi kulcs alatt (archív), az új menetek az új
+kulcs alá kerülnek, a két lista nem keveredik.
+- **Kulcs:** `shared/game-score-keys.ts` → `BLOCK_CRAFT_SCORE_KEY = "block-craft-quiz-v2"` (a régi:
+  `BLOCK_CRAFT_LEGACY_SCORE_KEY = "block-craft-quiz"`, egyben a játék azonosítója — útvonal, kérdésbank, napi kihívás,
+  jelvények, helyi statisztika változatlanul ezt használja; csak a pontszám-tárolás kulcsa új).
+- **Szerver-ranglista (`game_scores`):** a lap `postGameScore` hívása az új kulccsal küld; a `GET /api/games/leaderboard`
+  `gameId=block-craft-quiz-v2` lekérdezése így a régi sorokat nem látja. A `game_scores.game_id` idegen kulcs a
+  `games_catalog`-ra, ezért új, csak hozzáadó migráció: `migrations/0044_games_catalog_block_craft_v2.sql`
+  (`INSERT … ON CONFLICT DO NOTHING`, a 0012-es minta; séma- és indexváltozás nincs, a régi sorokhoz nem nyúl). A
+  pontkulcs nem külön játék: a `listGamesCatalog` a csak pontkulcs-sorokat kiszűri (`lobbyCatalog`), így a lobbiban és a
+  Stúdió visszajelzés-paneljén nem jelenik meg második csempe.
+- **Helyi rekord (`websuli.gameBest.v1`):** a lap `useBestScore` kulcsa is az új kulcs; a régi `block-craft-quiz` bejegyzés
+  a térképben marad (archív), az első új menet „Új rekord!” lehet.
+- **Admin / szülői nézet:** a `ParentDashboardPanel` címkéi: `block-craft-quiz` → „Kockavadász (régi pontozás)”,
+  `block-craft-quiz-v2` → „Kockavadász — Rúnabánya”.
+- **Régi kliens:** egy beolvasztás előtt nyitott, régi lap továbbra is a régi kulccsal küld — a régi pontskálájú menet így
+  helyesen a régi listára kerül.
+- **Elvetett változatok:** (a) `score_version` oszlop a `game_scores`-ban — egyedi index cseréje éles táblán, migráció és
+  Drizzle-séma változás, nagyobb kockázat ugyanazért; (b) a kulcs a `difficulty` mezőben — szemantikailag hibás, az admin
+  összesítők keverednének.
+- **Bukó teszt először** (`T/blockcraft-score-version.test.ts`): a régi helyi rekord nem látszik az új kulcson és nem vész
+  el; a lap az új kulccsal küld és ment; van migráció, amely az új kulcsot a katalógusba teszi, és egy migráció sem ír / töröl
+  `game_scores`-t a régi kulcsra; a lobbi-katalógus a pontkulcsot kiszűri. Valódi adatbázison
+  (`T/blockcraft-score-version-db.integration.ts`, a `run-learning-db-tests` listáján): a migráció kétszer futtatható; régi
+  rekord + új menet után az új ranglista csak az új sort adja, a régi sor értékei változatlanok, a régi ranglista csak a régi.
+
+**M5 (a #483 beolvasztása után, 2026-11-18):** a közös kupon-ismétlés (#483) a Kockavadász magján és lapján változtatás
+nélkül érvényes. A sim kapott `couponOnly` opciót és kérdés nélküli zár-számlálót; teszt: 3 / 5 / 8 tételes leckével 20 seed ×
+180 s — ≥ 7 kérdés/perc, ≤ 15 s rés, 0 kérdés nélküli zár, nincs közvetlen ismétlés, csak a lecke tételei, mind sorra kerül
+(ellenpróba: a közös kupon-ismétlés nélkül a teszt bukik). A lapon e2e: ugyanez 3 / 5 / 8 tétellel, méret + 3 rúnazárral
+(`questionKey`, `questionSource`, `freeLocks` probe-mezők).
+
+**Meglévő tesztelvárások változásai ebben a PR-ban (tételes, a gépi teszt-integritás ellenpróba nyomán):**
+- `T/blockcraft-play.spec.ts` M3-teszt, a felengedés utáni render-lépés várakozás: a d296f39b-ben „a felengedés UTÁN > 3
+  képkocka” volt (egy beragadt tartás ezalatt bányászna / választana). A 40e12749 ezt „a zár nyitása óta > 2”-re
+  rövidítette, mert helyben a teszt a válaszablak lejárta miatt bukott — ez a mérce lazítása volt. **Visszaállítva** „a
+  felengedés után > 3”-ra; a válasz lépése ma már nem függ az ablaktól (`answerArmedLockNow`).
+- B1-teszt: a „taps után a zár még nyitva (`lockOpen` 1, `reveal` 0)” elvárás helyett (9083a7c0) a lapon belüli mérés: ≥ 2
+  koppintás érte a nyitott, élesített zárat, és 0 válasz. Ok: a CI-n (0,5–1,3 s / Playwright-hívás) a válaszablak a hívássor
+  alatt lejárt; a mérés tárgya (a bányászó koppintás nem válasz) nem változott, a lapon mért feltétel szigorúbb a koppintás
+  pillanatára nézve.
+- B1 / M3 ellenpróba és L7: a jó rúnagomb választása valódi érintés helyett a gomb billentyűs útján (`click`, `detail === 0`)
+  egy lapfeladatban; a valódi érintéses rúnagomb-út a „Rúna-zár” és „jó rúnakő” tesztekben marad. Az L7 szigorodott: 1 s
+  maradék idővel, és a győzelem után az óra nem léphet.
+- A korábbi, megjelölt SPEC-VÁLTOZÁS-ok (élesítés a `openLock`-ban és a mobil eset `answerWrong`-jában; új arany lenyomat; a
+  mag-tesztek kőelrendezés és L2) a sorok fölötti megjegyzésben.
+
+**Megvalósult (mérve):**
+- A kövek takaratlan része (rövid / leghosszabb kérdés): 360×640 100/100/100/100% mindkettőnél (kis álló nézetben a sáv a
+  gombsor alatt, a tárcsa és az Ugrás között); 390×844 100% (leghosszabbnál 92–100%); 844×390 83–100%. A 360×640-es
+  kártya–gomb átfedés megszűnt (a prompt ott 2 sor + „Mutasd”).
+- A kövek az áttetsző menetben, utolsóként rajzolódnak, mélységteszt nélkül (a lomb különben fölülírta őket — böngészőben
+  látott hiba, javítva).
+- B1: a reviewer `stone-overlap` mérője 0 / 1500; N2: a körbejárásos mérés (`stone-overlap2` mintájára, 6 szög × 3 távolság × 4
+  magasság) a `tapRay`-jel 0 találat, a nyers geometria érc-szabály nélkül talál (ellenpróba a tesztben). Mutációs ellenpróba: az
+  érc-szabály nélkül az N2-teszt bukik; a sávos elhelyezés nélkül mind a 6 N1 e2e eset bukik.
 
 ### J3b — nappal–éjjel ciklus, sebző mobok, kard, életek
 
@@ -1643,6 +1825,8 @@ fizika-esetek (pattogás, határok) változatlanok.
     tétel visszajön, a győzelmi arány nem rosszabb a kupon nélkülinél (tűrés 1/20); lap: e2e 3 tételes kuponos leckével.
     Jegyre (a közös szabály kérdése, a tesztelt ≤ 8 tételes tartományon kívül): 10–12 tételes kupon-leckénél a hibázott
     tétel 80 seedből 14–43 esetben nem jön vissza a menetben (a közös director `LATE_RETURN_MAX = 10` határa).
+    → P-010 (2026-11-23, `docs/specs/2026-11-23-kuponos-ismetles-hatarido.md`): kupon módban a `LATE_RETURN_MAX` határidő, a
+    plafon alatti hibázott tétel bármely leckeméretnél ≤ 10 kérdésen belül visszajön (`game-question-director-kupon.test.ts`).
 21. **Mérőkép az élesítés után (Ú5).** A kérdés-képek a beúszás és a 600 ms-os előjelzés után készülnek.
     Jegyre: Ú3 (≥ 600 ms tartott joystick — a mechanika szándékolt alakja, a J5b-ben újramérve); a 7-es küszöb az átlagosnak
     könnyű (a J5b rivális-győzelme váltja ki).
@@ -1677,7 +1861,7 @@ fizika-esetek (pattogás, határok) változatlanok.
 
 ## J6 — Galaktikus Aszteroida: folyamatos lövöldözős kérdés-kristályokkal (J6a, J6b)
 
-**Állapot (J6a):** nem kezdődött · **Állapot (J6b):** nem kezdődött
+**Állapot (J6a):** folyamatban – 2026-11-17, ág feat/jatek-j6a-aszteroida-kristaly, munkafa .claude/worktrees/jatek-j6a, kanban #81 · **Állapot (J6b):** nem kezdődött
 **Függ:** J0c merge (3. hullám). **Elfogadás:** J-SA, J1–J10, J16, M1–M12. Terv: 5.6.
 
 ### Fájlok
@@ -1747,6 +1931,165 @@ fizika-esetek (pattogás, határok) változatlanok.
 
 ---
 
+#### Megvalósult eltérések (J6a — Kristály-válasz, kapuk nélkül; kanban #81; J6b ezekre épül)
+
+- **Meghajtó:** a lap és a szimuláció közös `createAsteroidDriver` (`L/spaceAsteroid/sim.ts`): fix 1/60 s-os `createFixedLoop`,
+  a nyitott kérdés alatti `slowMo: 0.7` időskála, `createFeel` (hitstop, rázás: a lap a kamerát a `feel.shakeOffset`-ből mozgatja),
+  mini-Director (`pace`: sérülés → `damage`, közeli veszély → `nearThreat`, rossz válasz → `wrong`) és a kérdés-sáv képkockája
+  (`q.frame(clock, { calm })` → a director `tick`-je). A világ egy lépése az `opts.step`: a lapon a `tick(1/60)`, a szimulációban
+  az `createAsteroidWorld`. **A szimuláció a SZABÁLYOK modellje, nem a 3D lap másolata** (hullám-képlet, hasadás, életek, 2 mp
+  sérthetetlenség, boss 90 HP / 3 fázis, kristály-következmények, a FELVEHETŐ ELEMEK — élet / pajzs / erő / bomba — és az évfolyam-
+  sáv szerinti könnyítés közös kóddal (`physics.ts`); a lövedék-fizikát és a célzást egy ügyességi dobás helyettesíti, kalibrált
+  küszöbökkel — a valós ügyesség nem mérhető, UNVERIFIED). Review #486 óta: a sim ugyanazt a pickup-táblát (`dropChance`,
+  `pickDropKind`, `applyPickupEffect`) és ugyanazt a „csak a hajót érő ellenfél ütközik” szabályt használja, mint a lap. A lapon mért kérdés/perc és szimuláció-arány:
+  `T/space-asteroid-play.spec.ts`.
+- **A kristály ÁLLÓ célpont** (`CRYSTAL_DRIFT_X / Y = 0`; a modul a nem nulla lebegést is kezeli): ujjal így könnyebb eltalálni /
+  megérinteni, a kristályok soha nem fedik egymást, és a mobil mérők (M2, joystick-mérő) stabil dobozt várnak. A „lassú lebegés” a
+  nézeté: a 3D kristály billeg, a gomb fénye lüktet (csökkentett mozgásnál nem).
+- **A kristály-zóna a kérdés-kártya ALATT van, nem „a felső harmadban”:** keskeny telefonon (360×640) a HUD + kártya a vászon
+  felső harmadát elfoglalja. A zóna a kártya BECSÜLT aljától indul (tiszta becslő: `promptLayout` / `estimateLines`, a képernyő és a
+  prompt a MAG bemenete — KSZ-1), legalább 72 px magas; hosszú kérdésnél lejjebb csúszik. A zónát a kérdés megjelenésekor EGYSZER
+  számoljuk (review #486: a rajzoló kód nem ír vissza a mag állapotába, nincs képkockánkénti DOM-mérés / újrazónázás); a kristályok a
+  JÁTÉKTÉR (±9 egység) fölött maradnak.
+- **Élesítési idő és szándékos célzás (review #486 M2, K.3 / KSZ-11):** a kristály a megjelenése után `CRYSTAL_ARM_MS` = 500 ms-ig
+  „élesedik” (látható előjelzés, `data-armed="false"`), ez alatt a lövedék nem választ (a koppintás / 1–4 billentyű szándékos, célzott művelet, azonnal válaszol — a közös mérő M10 is így kattint); és csak olyan lövedék választ,
+  amelynek tűz-megnyomása a kristály megjelenése + élesítés UTÁN történt (`bulletCountsAsAnswer`): a tartott tűz és a kérdés előtt
+  kilőtt lövedék soha nem „válaszol” — a gyerek olvasás nélkül, véletlenül nem lő rossz választ. (Tulajdonosi döntésre: a tűz-
+  felengedés + újranyomás szabály alapértelmezett; ha túl szigorú, a J6b előtt lazítható.)
+- **Két út ugyanahhoz a válaszhoz:** a 3D kristályt a lövedék találja el (`crystalAt`, találati gömb +20%), a hozzá tartozó DOM-gomb
+  (≥ 48 px, `pointerTapHandlers`: pointer-alapú, több ujjnál is) érintéssel / billentyűvel (1–4) is választ. Mindkettő `q.pick`; a
+  választ a director idempotensen egyszer fogadja. A célzássegéd csak az ellenfeleket kapja (**U-J6-1: igen, kizárható — és ki is
+  van zárva**). A felirat ≤ 22 karakter (`crystalLabelsFit`): a hosszabb opciójú tétel hátrébb sorolódik (`promptFits`, az
+  évfolyam-bank választóban „látottnak” véve); ha mégis ilyen jön (tananyag, kupon-mód; a banki tételek ~5,7%-a, a leghosszabb
+  válasz 38 karakter — mérve a `T/space-asteroid-rules.test.ts`-ben), a kristályokon a SORSZÁM áll, a válaszok TELJES szövege a
+  vászonra nyíló „Válaszok” listán (`sa-answers`, törés, nincs vágás, a legrosszabb tétel becsült magassága a vászon 72%-án belül,
+  fölötte görgethető) olvasható; a lista a kérdéssel együtt MAGÁTÓL megnyílik (orkesztrátori döntés, review #486 Ú5 — így nem lehet olvasás nélkül kilőni egy számozott kristályt), nyitva tartása alatt a világ és a kérdés-óra áll; a gyerek zárja be, és csak utána indul az élesítés (a „Válaszok” gomb újranyitja, a zárás újra indítja az élesítést), az 1–4 billentyű és a lista
+  gombjai válaszolnak, a „Vissza a pályához” gomb bezárja, a „Válaszok” gomb újranyitja — NINCS csonkolás (review #486 K2;
+  a „2 sorra vág” engedmény megszűnt).
+- **U-J6-2:** a `space-asteroid-quiz-slot.test.ts` változatlanul zöld; forrás-őre a `pickGradeSlotWithVocab({ pick: () => pickGradeQuiz({
+  grade: sharedGrade …` és a `vocab?.next(` / `markGradeQuizSeen(seen, vq)` mintát rögzíti — a provider `fresh()` ezt a szöveget
+  őrzi (a tananyag-ág, a `material()`, a szóbank-hívás előtt áll: a `vocab-game-wiring` sorrend-őre is zöld).
+- **Hullámok:** 8 hullám + a 9. hullámban a főellenfél (`BOSS_WAVE`); a hullám-képlet (`waveEnemyCount`, `waveSpawnInterval`,
+  `pickEnemyKind`, `pickRockSize`, `enemyHp`, `waveBaseVy`) a `physics.ts`-ben, a lap és a sim közös. Az ellenfelek érkezési
+  magassága a látható sáv teteje fölött (`SPAWN_Y_MIN / MAX` = 8,6–10,2; a kamera a játéksíkból +8,15-ig lát): a korábbi 12,6–14,2
+  magasságról a szikla 4–5 mp-ig a kép fölött utazott, így „az első sziklák 1 mp-nél” nem teljesült volna.
+- **Tanító szakasz (K.4/25):** a menet első 30 mp-ében (`TUTORIAL_SEC`) az ütközés nem von le életet (a kép / hang / rázás megvan, 2 mp
+  sérthetetlenség), az első 8 mp-ben egy soros súgó (`sa-hint`: „Bal ujj: mozgás · jobb ujj: tűz”); a találat színe narancs
+  (K.4/20: nincs telített piros villanás). A szimuláció ugyanezt a szabályt modellezi.
+- **Győzelem véglegessége (review #486 M1):** a főellenfél halálának pillanatában a menet eldőlt: utána az ütközés / lövedék nem sebez
+  (`lifeLossOutcome`, a lap és a szimuláció közös szabálya), az eredmény nem írható felül (`endRun(false)` a győzelmet megtartja);
+  e2e: `forceState({ bossFinale: true })` — egy élet, elesett főellenfél, a hajón repülő ellenséges lövedék → „Legyőzted a főellenfelet!”.
+- **Interpolált rajz (K.4/9, KSZ-4):** a fix lépés előző és mostani helyzete között a rajz az `alpha`-val interpolál (`interpolate`).
+- **A pálya sűrűségét a JÁTÉK-intenzitás hajtja (review #486 Ú1 / V1, terv 4.1/6, KSZ-16):** `waveSpawnInterval(wave, intensity)` =
+  hullám-képlet × `SPAWN_BASE_SCALE` (1,2) × (1 + `intensity` × `SPAWN_RELIEF_MAX`); a `pace.intensity()` (sérülés +0,25, közeli
+  veszély +0,05/s, rossz válasz +0,1) a lemaradás-könnyítést legfeljebb **+10%-ra** korlátozza (KSZ-16: legfeljebb ±10%). A KÉRDÉS-sáv
+  (a jó / rossz válasz sávja) a pálya sűrűségét NEM hajtja, csak a kérdések nehézségét / ablakát. Pontosan: a rossz válasz is ad
+  +0,1 intenzitást, ez legfeljebb **+1%** átmeneti ritkítás az érkezésben (a 3 apró szikla jóval nagyobb, ellenkező hatású); a jó
+  válasz nem ritkít. Így a jó válasz mindig előny. A kicsiknek (3–4. évfolyam) a könnyítés az évfolyam-szabályból jön (`gradeEase`: 1,3×
+  ritkább érkezés, 0,85× sebesség), nem a plafon emeléséből. Sim-teszt: 2 évfolyamsáv (3–4., „5. évfolyamtól” — a világ az 5. évfolyamtól
+  nem függ az évfolyamtól, csak a kérdésbank, ezért ez EGY számítás) × 20 / 45 / 75 / 95%: a győzelem a pontossággal nem csökken
+  (−1/20 tűréssel), és kérdéssel nem kevesebb, mint kérdés nélkül.
+- **A szimuláció bot-kalibrációja (UNVERIFIED a valós gyerek-ügyességre; a győzelmi számok a korábbi PR-táblákkal NEM összehasonlíthatók,
+  mert a modell azóta változott: közös szabálymag, felvehető elemek, oldalirányú átfedés, intenzitás-hajtotta sűrűség):**
+  `DODGE_IMPACT` = 0,40 (a hajó oszlopába érő ellenfél kikerülésének küszöbe: ügyességi dobás < küszöb → kitérés; a lap
+  ütközés-vizsgálatát helyettesíti), `DODGE_FIGHTER` = 0,95 és `DODGE_BOSS` = 0,8 (a vadászgép / főellenfél lövésének kikerülése; a
+  lövés előjelzett, de a bot reakciója véges), `LATERAL_OVERLAP` = 0,6 (ekkora eséllyel ér az ellenfél a hajó oszlopába; kis szikla:
+  `0,55 + 0,15 × méret` szorzóval kisebb eséllyel, a hitbox kisebb), `PICKUP_CATCH_EASE` = 0,85 (a hulló elemet ekkora ügyességi
+  küszöbbel éri el). Az értékeket úgy választottuk, hogy a tervezett viselkedés-tulajdonságok teljesüljenek: az erős modell végigviszi,
+  a gyenge kérdés nélkül nem, a kérdés segít (az `Ú1` teszt), a menet ~3 perc — nem a valós ügyességből mérve. Javasolt horgony (jegyre
+  kerül): a lapon szkriptelt játékos ütközés / perc mérése, amelyhez a `DODGE_*` és a `LATERAL_OVERLAP` illeszthető.
+- **Teszt-elvárások és bot-konstansok átvilágítása (teszt-integritás, 2026-11-17):**
+  - `T/space-asteroid-crystals.test.ts:89` („a kristály nem ér a hajó legfelső helyére”): eredeti elvárás `hit-alj > PLAYER_Y_MAX + 1,5`
+    (a 40ac73b4 commitban, a kristály-zóna merev „hajó fölötti padló + rés” tervével); a 9f0d08c5 commit `− 0,3`-ra lazította, amikor a zónát a
+    kérdés-kártya alá csúsztattuk (hosszú kérdésnél a zóna a hajó felső sávjába nyúlhat). A lazítás a TESZT bemenetén (normál zóna) NEM volt
+    szükséges: a `+1,5` a mai kóddal is teljesül — **mérce-igazítás volt, nem spec-változás, ezért visszaállítva `+1,5`-re** (a szűk zóna esetét
+    a „felső perembe kapaszkodó minimum-magasság” teszt külön őrzi).
+  - Bot-konstansok (`sim.ts`: `DODGE_IMPACT` 1,2 → 0,40, `DODGE_FIGHTER` 1,2 → 0,95, `DODGE_BOSS` 1,1 → 0,8, `PICKUP_CATCH_EASE` 0,95 → 0,85): a
+    6a3c42df-i modell minden nem lelőtt ellenfelet ütköztetett és nem ismert felvehető elemet; a #486 M3 után a sim a lap szabályait
+    (felvehető elemek, oldalirányú átfedés) használja, ezért a küszöbök újrahangolása a MODELLVÁLTÁS következménye, nem a bukás elkerülése.
+    Mérés (20 seed, 900 mp, ugyanazon a mai játékkódon, győzelem kérdéssel / nélkül):
+
+    | konstansok | AVG | STRONG | WEAK | YOUNG (3. évf.) |
+    |---|---|---|---|---|
+    | régi: 1,2 / 1,2 / 1,1 / 0,95 | 20 / 20 | 20 / 20 | 11 / 3 | 19 / 18 |
+    | b526c8cd: 0,65 / 1,1 / 0,85 / 0,95 | 20 / 19 | 20 / 20 | 4 / 0 | 17 / 14 |
+    | mai: 0,40 / 0,95 / 0,8 / 0,85 | 18 / 13 | 20 / 19 | 3 / 0 | 14 / 5 |
+
+    Az új küszöbök a botot NEHEZEBBEN játszatják (kevesebb győzelem) — az elfogadási pontok NEM könnyebben teljesülnek: a régi értékekkel a „kérdés
+    nélkül is el lehet veszíteni” (gyenge: 3/20 nyer) és az „átlagos játékos olykor veszít” (20/20) elbukna, vagyis a régi értékek a mai modellben
+    LAZÁBBAK voltak. A kalibráció a gyerek modellezése, nem a teszt kiszolgálása.
+- **Vak ellenőrzés (L1–L5) javításai:** (L1) a hármas lövés oldalsó lövedéke a kristályon áthalad, NEM válaszol — a lövedékek a magból jönnek
+  (`volleyFor`, `side` jelölés), a választ csak a középső (célzott) lövedék adhatja; teszt: a játék saját függvényeivel 4 nézetben 0% téves, és
+  böngészős eset üres pályán (`noEnemies`) hármas lövéssel; ellenpróbával. (L2) a felirat-regex javítva és a méret-fok a leghosszabb szó szerint
+  (`crystalLabelTier`: 14 / 12 / 11 / 10 px, szélesebb gomb a hosszú szónál, nincs szó közepi törés, nincs csonkolás); böngészős mérés a
+  legnehezebb banki szavakkal (köztük „Dunántúli-középhegység”, „paradicsom”) 3 nézetben. (L3) fekvő nézetben a kristály-zóna a hajó felső
+  sávjába is nyúlhat (a kártya alatt nincs több hely), de MINDEN kristály választható: a hajó alóluk bármelyiket eléri (teszt, 4 nézet); az
+  alsó sor teljes kiemelése a hajó sávja fölé külön tervdöntést kér (jegyre). (L5) a rossz válasz nem jutalmaz: forrás-őr + böngészős teszt
+  (rossz → nincs pajzs / hármas lövés / bomba / pont; jó → fejlesztés), a lapra tett `applyCrystalUpgrade()` a rossz ágban elbuktatja.
+- **Második vak ellenőrzés (GPT-6.2 Sol, 2026-11-19; L1–L6) javításai és döntési pontjai:**
+  - (L1, blokkoló) **az Ú5 automatikus listanyitása visszavonva** (döntési pont: az orkesztrátori Ú5 döntést a vak ellenőrzés blokkoló leletként felülírta — olvasni ÉS lőni
+    ugyanazon az állapoton kell): hosszú / nem férő válasznál a világ NEM áll meg magától; a teljes szövegek NEM blokkoló jelmagyarázatban (`sa-legend`, `pointer-events: none`)
+    látszanak a számozott kristályokkal egyszerre. A kézi lista („Válaszok” gomb) megmarad, megállít, amíg nyitva van.
+  - (L2, blokkoló) nyitott kérdésnél a célzássegéd NEM téríti el a lövést (`shotCenterVx`); az eltérített (segített) középső lövedék `side`-ként jelölt, a kristályon áthalad. Teszt:
+    a vak ellenőrzés számolt ellenpéldája, egység + forrás-őr. (Böngészős érintős teszt: a szintetikus pointer megbízhatatlan — NOT RUN, a fizika számolt.)
+  - (L3) a rossz kristály szilánkja nem jutalmaz: lelövése / bombázása nem ad pontot, kombót, kill-jelvényt és nem ejt zsákmányt (sim + lap; sim-teszt a lelet forgatókönyve szerint).
+    **Mellékhatás:** a szilánk-zsákmány megszűnése nehezítette a játékot, ezért a bot-küszöbök újrahangolva ugyanarra a nyerési sávra (AVG 19/20, SIM_YOUNG 16/20): `DODGE_IMPACT`
+    0,40 → 0,70, `PICKUP_CATCH_EASE` 0,85 → 0,95 (`DODGE_FIGHTER` 0,95, `DODGE_BOSS` 0,8 változatlan). Ez a LAP szabály-változásának következménye (a modell a lapot követi), nem a
+    teszt kiszolgálása; a korábbi (0,40 / 0,85) értékekkel az Ú1-teszt a 3–4. évfolyamon elbukott volna (75% → 18, 95% → 13), mert a szilánk-zsákmány nélkül a rossz válaszok drágábbak.
+  - (L4) a mentésben a kihagyott (lejárt) kérdés KÜLÖN (`timeouts`), a `wrongAnswers` csak a rossz válasz; a tanulási jelvény (`maxStreak`, `perfect`) a válaszsorozatból jön
+    (`perfect`: győzelem, ≥ 3 helyes, 0 rossz, 0 kihagyott), nem a harci kombóból. SPEC-VÁLTOZÁS: a `questionTotals` új alakja és a hozzá tartozó elvárások.
+  - (L5) a kristály-felirat beférése a VALÓDI szélességgel (`canvas.measureText`, `labelFitsChip`): a törhetetlen, széles szó (22 × W) nem csonkul, hanem a sorszám + jelmagyarázat jön.
+  - (L6) a hármas-lövés böngészős teszt determinisztikus: a hajó a célzott kristály alá a teszt-kampóval (`shipX`) kerül, a lövés előtt ellenőrzött állapot (nyitott kérdés, élesített kristályok).
+  - (L7) a lobby leírása (`P/Games.tsx`) közös fájl: ORCHESTRÁTOR-KÉRÉS (a kristályos szöveg).
+- **Harmadik vak ellenőrzés (GPT-6.2 Sol, 2026-11-19, a 8243e5d6 fejre; L1–L7) javításai és döntési pontjai:**
+  - (L1, blokkoló) a „Válaszok” gomb a jelmagyarázat rácsának SAJÁT eleme (portrén a 3. oszlop), nem lebeg a szövegen. Fekvőn a jelmagyarázat a kérdéskártya MELLETT áll
+    (bal oszlop: 1–2., jobb: 3–4. válasz; `position: fixed`, a kártya felső pereme magasságában), a kristály-sorok fölött; a gomb alul középen áll. A kártya a nézet közepén van, a
+    kristályok a kártya ALATT: a szöveg és a kristály nem kerül egy helyre. Böngészős fedés-mérés 4 nézetben (360×640, 390×844, 412×915, 844×390; a banki leghosszabb tétel ÉS egy
+    négy, többsoros válaszú tétel): a szövegsorok (`Range.getClientRects`), a gomb, a kártya és a kristályok páronként nem fedik egymást, és minden kristály közepén a kristály a
+    találat-cél (`elementFromPoint`).
+  - (L2) a csak szilánkokat leölő bomba nem ad combót: a lap és a szimuláció ugyanazt a `bombKillRaisesCombo` feltételt hívja. Böngészős regresszió: rossz kristály → 3 szilánk → bomba → combo 0.
+  - (L3) a kihagyott (lejárt) kérdések száma a `recordRun`-ban: a közös `L/achievements.ts` additív, opcionális `timeouts` mezőt (és `totalTimeouts` élettartam-számlálót) kapott
+    (orkesztrátori engedéllyel); hiányzó mező = 0, régi mentés / régi hívó változatlan (`achievements-timeouts.test.ts`). A lap `runTotalsRef.timeouts`-ot küldi. A szerver-pontséma változatlan.
+  - (L4) a lecke-kupon bónuszra a LEJÁRT kérdés `-1`-et küld (`couponClaimIndex`; a `useCouponSession` szerződése), a megszakított semmit; egység- és forrás-őr teszt.
+  - (L5) a szóbank-forrás a menet magjából (`words` adatfolyam) választ szót és elterelőt; a közös `useVocabQuizSource` egyetlen, additív, visszafelé kompatibilis 3. paramétert kapott (`rng`, alapból
+    `Math.random`, a többi játék változatlan). Teszt: azonos mag → azonos kérdés-sor, más mag → más. A módosítást az orkesztrátor engedélyezte; a többi hívó változatlanságát forrás-őr igazolja.
+  - (L6) az utolsó élet elvesztésekor a megválaszolt kérdés megoldás-kijelzése (≥ 1,8 mp) végigmegy: az eredmény azonnal rögzül (nincs további sebzés), az eredményképernyő a kijelzés VÉGE
+    után nyílik (`endRun(…, afterReveal)`); a megválaszolatlan kérdés megszakad, nincs új kérdés. Böngészős teszt: kijelzés közben `sa-over` nincs, ≥ 1,7 mp után megjelenik.
+  - (L7) a lobby leírása: változatlanul orkesztrátor-kérés (nem érintettem).
+- **Negyedik vak ellenőrzés (GPT-6.2 Sol, 2026-11-19, a c37d79ac fejre; L1–L7) javításai** (az L1 itt FELÜLÍRJA a harmadik kör elrendezését):
+  - (L6, előbb) az átfedésmérő a VALÓDI kártyát (`.play-question-card`) méri, nem a nézetet fedő `sa-question` gyökeret; kontroll-teszt: a mérő a kényszerített (kristályra tolt) jelmagyarázatot elbuktatja, a jó elrendezést átengedi.
+  - (L1, blokkoló) a jelmagyarázat HELYET FOGLAL, a magban számolt elrendezéssel (`legendLayoutFor`, `crystalZoneFor({ reservePx })`): álló nézetben közvetlenül a kérdéskártya ALATT áll (a „Válaszok” gomb a feje, alatta a lista),
+    a kristály-zóna ez alatt kezdődik (a zóna teteje legfeljebb a doboz 70%-ánál, azaz a jelmagyarázat nélküli zóna korlátjával azonos). A lista magassága korlátos (a nézet 28%-a / a hely), a többi a listában BELÜL görgethető (nem nő rá a
+    kristályokra); a magyar szót a jelmagyarázat nem töri közepén. Fekvőn a kártya MELLETT áll (bal: 1–2., jobb: 3–4. válasz, a kártya magasságában, szintén belül görgethető), a gomb alul középen. A hely-becslés óvatos (széles betű), a tiszta
+    mag tesztelt 4 nézetben; a böngészős mérés a valódi dobozokat méri (tananyag-szerű teljes mondatos válaszok hosszú prompttal + a banki leghosszabb tétel).
+  - (L2) a tűz-nyomás idejét a bemeneti kezelő bélyegzi (`markFirePress`, a kristály-órával azonos időalapon), nem a következő fix lépés; teszt: 495 ms-os kristály-korral, ugyanabban a böngészőfeladatban érkező nyomás és tartott tűz nem válaszol.
+  - (L3) a kupon-mód a kupon állapotából jön (`couponActiveRef`), nem a betöltött tananyag-lista hosszából: hibás / üres tananyag-végpontnál sem nyílik évfolyam-bank.
+  - (L4) a kupon lejáratakor a nyitott kérdés megszakítottként zárul (`abort`, idempotens).
+  - (L5) a főellenfél győzelménél is végigmegy a megoldás-kijelzés (`endRun(…, afterReveal)`); böngészős teszt.
+  - (L7) a lobby leírása: változatlanul orkesztrátor-kérés.
+- **Tartott tűz jelzése:** ha a lövedék átmegy a kristályon (nem élesített / régi nyomás), „Engedd el a tűzgombot, és lőj újra a válaszhoz!”
+  jelenik meg 3,5 mp-re, amíg a gyerek lövéssel egyszer még nem válaszolt (`sa-hold-hint`).
+- **Átméretezés nyitott kérdésnél:** a mag új aréna-méretből újraszámolja a kristályok helyét (`rezoneCrystals`), az élesítés újraindul.
+- **Évfolyam-sáv (review #486 M3):** 3–4. évfolyamon a világ könnyebb (`gradeEase`: ritkább érkezés, lassabb ellenfél), hogy a tudás
+  segítsen és egy harmadikos-negyedikes végigvigye; a szimuláció győzelmi arány-állításai: `SIM_YOUNG` ≥ 12/20 kérdéssel, és minden
+  modellre kérdéssel nem több a vereség, mint nélküle.
+- **HUD:** a képkocka-hurok ref-eket ír, a React ≤ 10 Hz-es pillanatképet kap (`publishHud`, KSZ-9); idő helyett hullám / élet, a
+  sáv a menet előrehaladása. A pajzs- és erő-időzítő a tick-ben, játékidőben fogy (a `setInterval` kör-óra megszűnt).
+- **Kanban #69 (havi audit):** a menüben (osztályválasztó / kezdőképernyő) a `render` azonnal kilép — a jelenet nem rajzol. A
+  `requestGameFrame` (#477, lejárt kupon) a hurokban változatlanul megvan.
+- **K.4/7:** `createGameRenderer`, `webglcontextlost` → szünet + „Grafika újraindítása” (új vászon + új renderer, a futó ellenfelek
+  meshe a rajzoláskor újraépül); a shader-előmelegítés (`renderer.compile`) a menü alatt fut.
+- **Spec-változás (terv 9.), a K.1/11 listán túl:** a `T/space-asteroid-mobile.test.ts` 4 esete a „quiz” fázis / kör-óra / saját
+  `shakeRef` megszűnése miatt (SPEC-VÁLTOZÁS 2026-11-17 jelöléssel, a szigor megtartásával), mellette a K.1/11 három esete
+  (`remaining-learning.spec.ts`, `learning-flow.browser.ts`, `coupon-lesson.browser.ts`) és a wiring-guard új esetei. A `wave_10` jelvény
+  („érj el a 10. hullámig”) átnevezése / küszöbe orkesztrátor-kérés (`L/achievements.ts` közös fájl).
+- **J6b-nek:** a főellenfél a pálya tetején áll (`targetY` = 8,5 ≈ a látható sáv teteje: a teste fele a kép fölött) — a gyenge
+  pontoknak lejjebb kell kerülniük; a `feel` és a `pace` a `driverRef.current`-ből érhető el; az új kérdés-fajták a
+  `q.request("boss" | "rescue", clock)`-on át jönnek, a kristály-réteg (`crystalsRef`, `onCrystalOutcome`) a rendes kérdésé.
+- **Nem teljesült (NOT DONE, jelölve a PR K.4 kitöltésében):** K.4/4–5 (a sziklák / lövedékek poolból, `InstancedMesh`: a lap a
+  régi építés-spawnonként modellt őrzi), K.4/8 (a 4×-es CPU-lassításon 6–16 db 50–125 ms-os hosszú feladat 40 mp alatt: a React-újrarajzolás
+  és az elemépítés), K.4/9 teljesült (interpoláció).
+
 ## Joystick-reakció (hibajavítás, kanban #49)
 
 **Állapot:** kész — #456 (9038fce2, 2026-11-16), kanban #49; a valódi telefonos próba (a tulajdonosé) még hátravan — UNVERIFIED
@@ -1800,7 +2143,7 @@ A mért előtte / utána tábla a PR-leírásban.
 
 ## J7 — Tornado Hunter 200: üldözés kérdés-útjelzőkkel (J7a, J7b, J7c)
 
-**Állapot (J7a):** folyamatban – 2026-11-17, ág feat/jatek-j7a-tornado-javitasok, munkafa .claude/worktrees/jatek-j7a, kanban #82 · **Állapot (J7b):** nem kezdődött · **Állapot (J7c):** nem kezdődött
+**Állapot (J7a):** folyamatban – 2026-11-17, ág feat/jatek-j7a-tornado-javitasok, munkafa .claude/worktrees/jatek-j7a, kanban #82 · **Állapot (J7b):** folyamatban – 2026-11-17, ág feat/jatek-j7b-tornado-utelagazas, munkafa .claude/worktrees/jatek-j7b, kanban #87 · **Állapot (J7c):** nem kezdődött
 **Függ:** J0c merge (4. hullám). **Elfogadás:** J-TH, J1–J10, J12, J16, M1–M12. Terv: 5.7.
 
 ### Fájlok
@@ -1852,6 +2195,160 @@ teszt zöld marad; ami a roam-kvízt vagy a horgony-kvízt rögzíti, azt olvasd
 5. Tesztek: `T/tornado-junctions.test.ts` (elágazás-ütemezés, a helyes út rövidebb, 3 opció visszaképezhető), sim
    (J2 ≥ 4/perc, J3 ≤ 20 mp).
 
+#### J7b döntések (2026-11-17, a kód előtt; kanban #87, a szelethez csatolt #84, #83)
+
+1. **Elágazás = virtuális kapu (U-J7-2).** A `world.ts`-ben nincs út-gráf (300 egységes útrács, elágazás-pont nincs), ezért a
+   kérdés megjelenésekor a jármű előtt, a menetirányra merőleges vonalon három kapu áll (bal / egyenes / jobb, 20 egység
+   oldaltávolság); a vonal távolsága `|sebesség| × ablak × 0,85`, 30–110 egység közé vágva. A választás az áthajtás
+   oldaliránya (szektor) → `director.answer`. A kapu ↔ opció hozzárendelés a director seedelt keverése (a helyes kapu helye
+   véletlen): a „helyes a célirány felé” szó szerint elárulná a választ (a tornádó felé kormányzás = jó válasz). A „rövidebb
+   út” a hatásban jelenik meg: helyes = rövidítés + turbó (3 mp nitró); hibás = kerülő (seedelt 8–12 mp: a menet órája ÉS a
+   tölcsér élettartama ennyivel előrébb lép, „Kerülő: −9 mp” felirat); lejárat (nem hajtott át egyik kapun) = külön büntetés
+   nélkül, a tétel az ismétlési sorba kerül.
+2. **Táblák:** a világban 3D oszlop + színes jelölő; a felirat DOM-címke a tábla vetített képernyőhelyén (éles, ≥ 14 px,
+   fekvő nézetben olvasható; a címkék nem fedik egymást), képkockánként közvetlen stílusírással (KSZ-9, nincs `setState`).
+3. **Turbópad (Q3):** seedelten 25–30 mp-enként izzó pad a jármű előtt (45 egység); elérésekor `request("trigger")`,
+   `mode="buttons"`; jó válasz = 3 mp nitró; a pad 12 mp után eltűnik. A közös fekvő elrendezés a válaszokat a két szélre
+   teszi — a jobb oldali, kétoszlopos hüvelykujj-zóna `index.css`-változást kívánna (ORKESZTRÁTOR-KÉRÉS a jelentésben).
+4. **Horgony-kérdés:** a megállító overlay megszűnik; a horgony-kérdés is a kérdés-sávon jön (`request("trigger")`,
+   `mode="buttons"`), a szimuláció nem áll. A J7c teszi Műszer-kalibrálássá.
+5. **Tartás:** horgonyzott állapotban és a mérési sávban nem indul elágazás / turbó (`frame(…, { hold })`).
+6. **Fix lépés:** a lap rAF-je a közös `createFixedLoop`-ot hajtja (1/60 s); a lépésben a fizika és a közös mag
+   (`createChaseCore`, `L/tornado/sim.ts`, a node-szimuláció UGYANEZT hívja), a képkockában a rajz. Interpoláció nincs
+   (a legutolsó lépés állapota rajzolódik) — K.4/9 részben, a J7c-ben pótolható.
+7. **Seed:** `readGameSeed() ?? seedFrom(GAME_ID, nap)`, menetenként `seedFrom(alap, futás)`; a lapon nincs `Math.random`
+   (a szél, a tornádó kezdőszöge és a kérdés-sorsolás a menet RNG-jéből, a villám külön seedelt `fxRng`-ből); a lap a
+   `GAME_PAGE_ALLOW` őr alá kerül.
+8. **#83:** L1 — a szélállóság a `WIND_RESISTANCE_CAP` (110,5) felett nem hat, ezért az `effectiveStats.windResistance`
+   ennél levágva, a garázs sávja ezt mutatja. L2 — a jármű ALAP stabilitása és horgonyereje a játékban nem hat (a hatás a
+   fejlesztésből jön), és ennek bevezetése minden jármű alap-viselkedését megváltoztatná: a garázs ezért a ténylegesen
+   ható számot mutatja — „Stabilitás” = ütközés-tűrés (100 / `crashLossFactor`), „Horgony” = rögzítési gyorsaság
+   (100 × 2600 / `anchorHoldMs`). L3 — a pozíció-bónusz a horgonyzás pillanatának távolságából számol.
+9. **#84:** a `material-quizzes` tétel opcionális `subject` mezőt kap: kanonikus tételnél a lecke `quizTopic(subject)`-je,
+   régi exportnál a lecke (közvetlenül vagy az anyagán át) tudástérképének tantárgya `quizTopic`-pal, a generátor
+   `english` / `math` / `nature` / `hungarian` témájú régi sorainál a téma; egyébként a mező hiányzik. A quiz-bank
+   végpont (gyorsítótár, lenyomat) nem változik. A Tornado a `subject`-et használja; a cím-heurisztika csak tantárgy
+   nélküli tételnél marad, szigorítva (üres téma + „X magyarul:” nem biztos angol; matek-előtag mellett más tantárgy
+   szava → bizonytalan).
+10. **Pontszámítás:** a győzelmi jutalom a `sim.ts` `winReward`-ja (alap sáv, horgonyzáskori távolság), a lap ezt hívja;
+    a K2 viselkedési teszt minden műszer-szinten.
+11. **Director:** `optionCount: 3`, `minGapMs: 1500`, `maxGapMs: 20000`, `targetPerMin: 4`, `baseWindowMs: 5500`,
+    `slowMo: 1`, `readingAware`, `promptFits` (a Matek mintájára); az ütemezett kérdés az elágazás, legkorábban 15–20 mp-cel
+    (seedelt) az előző elágazás után (`calm`), legkésőbb a director `maxGapMs` kényszere szerint.
+
+#### J7b döntések — a PR előtti független ellenőrzés után (2026-11-17, a kód előtt; az 1. és 3. pontot pontosítják)
+
+12. **Szándék (B1, a Szökőár D-J1a-13 mintájára):** válasz csak SZÁNDÉKOS bemenetből lesz a kérdés megjelenése óta:
+    kormány- / tárcsa-elmozdulás a megjelenéskori értéktől > 0,3, előre-hátra gáz / fék-váltás, 1–3 billentyű, koppintás egy
+    táblára. Szándék nélkül nincs kapuátlépés (lásd 13.): a kérdés lejár, a nyilvántartásba „lejárt”-ként kerül (ismétlési sor,
+    statisztika, `recordRun`), kupon-bónusz nincs, a tétel visszatér; játékbeli büntetés nincs.
+13. **Olvasási idő (M1) — „várakozó táblák” (az ellenőr B változata):** a három tábla a megjelenéskori menetirányban a jármű
+    előtt ÁLLANDÓ távolságban halad vele, amíg a gyerek nem jelez szándékot; a szándék pillanatában rögzül, a vonal a
+    pillanatnyi (nitróval együtt vett) sebességgel ≥ 2,4 s-ra kerül (+10 egység). Így a gyerek a kérdés teljes ablakában olvashat,
+    és a döntés után mindig marad idő a kormányzásra; ha a döntés túl későn jön, a kapu az ablak vége után érne — ez lejárat,
+    nem rossz válasz. Indok a teljes-ablaknyi távolság (A) és a kérdés-lassítás (C) helyett: (A) 30 egység/s × 9,4 s = 280
+    egység, a tábla a ködben láthatatlan és sokszor akadály / pályaszél mögé esik; (C) a vezetés lassítása töri a játékérzetet
+    (a terv szerint a vezetés nem áll). A tábla koppintással is választható (mozgó cél: `pointerTapHandlers`), így az
+    elágazás a közös mobil mérő hatókörébe kerül vissza.
+14. **Akadály (M2):** a táblák csak olyan helyre rögzülhetnek, ahová a jármű helyéről mindhárom kapuhoz ütközőmentes egyenes
+    folyosó vezet (a világ ütközői, a jármű fél szélességével bővítve); ha a próbált távolságok (+0…+48 egység) és
+    kapu-közök (20 / 16 / 13) egyike sem szabad, a táblák tovább várnak (a kérdés későbbi rögzüléssel / lejárattal folytatódik).
+15. **Hosszú válasz (M3):** a tábla felirata szóközépen nem törik; ha bármely válasz a tábla valódi szélességén (15 px) 2 sornál
+    hosszabb, a táblák csak a jelet (szám + szín) mutatják, és a kérdés-kártya alatt a teljes válaszok listája jelenik meg
+    ugyanazzal a jelöléssel.
+16. **Kerülő (K1):** a rossz kapu kerülője nem okozhat azonnali vereséget: a menet órája és a tölcsér élettartama legfeljebb úgy
+    lép előre, hogy legalább 5 s maradjon (a megoldás-kijelzés ≥ 1,8 s látszik). Szándék nélküli átlépés nincs (12–13.).
+17. **Fék nitró alatt (K2):** a tárcsa / billentyű hátrahúzása (gáz < −0,2) vagy a fék a nitrót megszakítja.
+18. **Horgony-kérdés (K3):** amíg a horgony-kérdés nyitva van (és a kijelzése tart), a jármű áll a ⚓-kori helyén, és a vereség
+    feltételei nem teljesülhetnek (a kérdés a horgonyzás része).
+19. **Forrás nélkül (K4):** ha a turbópadon a director 1,5 s alatt sem ad kérdést (üres kupon-lecke, kérdés nélküli mód), a pad
+    kérdés nélkül ad nitrót és eltűnik — nem ragad be.
+20. **Teljesítmény (K5):** a gamepadet képkockánként egyszer olvassuk, a fix lépés nem foglal új objektumot a lap kódjában; a
+    nehéz, propjaikban nem változó gyermekek memózva. A K.4/8 (0 hosszú feladat 4× lassítással) a mainen sem teljesül — NOT DONE,
+    jegy.
+
+#### J7b döntések — a második ellenőrzés után (2026-11-17; orkesztrátori döntés: R1 „A”; a 12–14. pontot pontosítják)
+
+21. **Kormány-szándék (R1):** a kormány csak a kérdés megjelenése után ≥ 1 s-mal (minimális olvasás) számít, és FENNTARTOTT
+    kitérés kell hozzá: a megjelenéskori értéktől ≥ 0,6, ugyanabba az irányba, ≥ 0,5 s-ig (a vezetés közbeni rezgés / úttartás
+    nem választ). Koppintás, 1–3 billentyű, fék és a hátrahúzott gáz (R5) azonnal szándék. Rögzüléskor a kapuk a pillanatnyi
+    menetirányhoz igazodnak (a középső egyenesen előre); kormány-szándéknál a fenntartott kitérés KEZDETEKORI irányhoz — a már
+    megkezdett kanyar így a választott oldalkapu felé visz. Az egyenes (középső) kapu koppintással / billentyűvel választható.
+22. **Határidő (R2):** rögzüléskor a nyitott kérdés ablaka legalább a kapuig érés + 0,4 s-ig tart (a mag a közös
+    `QuestionPresentation.windowMs`-t növeli — a kérdés-sáv, a lejárat és az áramlat ugyanazt az értéket olvassa); a kormányzással
+    válaszoló így nem kap rövidebb időt.
+23. **Rögzülés költsége (R3):** sikertelen próba után növekvő várakozás (3, 6, 9 … ≤ 30 lépés), és egy próba csak egy
+    vonal-távolságot néz (a keresés képkockák közé osztva).
+24. **Fekvő lista (R4):** alacsony fekvő nézetben a teljes válaszok listája a bal oldalon áll (a bal felső panel helyén), nem a
+    jármű és az út fölött; a lista méretét kérdésenként egyszer mérjük (nincs képkockánkénti layout-olvasás).
+
+#### J7b döntések — a harmadik ellenőrzés után (2026-11-17; orkesztrátori döntés: (B) opció; a 12., 21. és 22. pontot felülírják)
+
+25. **Szándék csak egyértelmű gesztus (V1, a 21. pont helyett):** a VÁLASZT koppintás egy táblára (az a tábla a válasz) vagy az
+    1–3 billentyű adja azonnal. A kapukat a kérdés megjelenése után ≥ 1 s-mal (minimális olvasás) LENYOMOTT fék vagy hátrahúzott
+    gáz rögzíti (felfutó él: a megjelenés előtt / az első 1 s-ban lenyomott és tovább tartott fék vagy tolatás nem szándék — az
+    akadály miatti fékezés nem válaszol), a pillanatnyi menetirányhoz igazítva; utána a kormány visz a kiválasztott kapuhoz. A
+    kormánymozdulat ÖNMAGÁBAN soha nem szándék és nem rögzít (kanyar, úttartás, egyenesítés, rezgés nem válaszolhat). A
+    feladat-felirat egy sorban megmondja: „koppints a jó táblára, vagy fékezz, és hajts át a kapuján” (a súgóban is).
+26. **Határidő (R2 maradéka, a 22. pont pontosítása):** rögzüléskor az ablak legalább a LEGTÁVOLABBI kapuig vezető út
+    (egyenes táv × 1,3 a fordulás miatt) ideje + 0,6 s; az érkezést legalább 8 egység/s-mal számoljuk, és a hosszabbítás
+    legfeljebb +5 s (álló járműnél nem nő az ablak korlátlanul, Ú5). A rögzítés után a jó kapu felé kormányzó bot nem jár le.
+27. **Időcsík (R2-mellékhatás):** a hosszabbítás a közös `QuestionPresentation.windowMs`-t írja (a lejárat, a `pick` és az
+    áramlat ugyanazt olvassa). A csík nem töltődik vissza: rögzüléskor a lap a csík teljes hosszát úgy számolja (`barWindowMs` =
+    maradék_új × ablak_régi / maradék_régi), hogy a csík a rögzülés pillanatában ugyanott álljon, és simán a végső határidőn
+    fogyjon el. A másodperc-kijelzés a valódi maradékot mutatja.
+28. **Teszt-integritás (V2):** a K4 elvárása (minden modellnél kérdéssel ≥ kérdés nélkül, 20 seed) változatlanul visszaáll; a
+    gyenge modell vereségének okát a játékban javítjuk, nem a tesztben.
+29. **Sim-botok (Ú4, Ú8):** a nem olvasó vezető botok a kérdés ALATT is vezetnek (rezgés, a kérdéssel induló kanyar +
+    egyenesítés, 7 s-onkénti útkanyar, véletlen kormány, az olvasási küszöb előtti fékezés / tolatás) — véletlen válasz 0. A mindig
+    jót választó bot két úton mér: koppintás (közvetlen válasz, mint a lapon) és fék + kormány (rögzítés, áthajtás).
+30. **A kérdés-sáv levélben renderel (orkesztrátori döntés, a `joystick-response` lelete):** a `usePlayQuestion` horga és az
+    `InlineQuestion` a `TornadoQuestionLayer` levél-komponensbe kerül; a ≈ 10 Hz-es időcsík ott renderel, a lap csak a kérdés
+    eseményeire (nyílás, megoldás-kijelzés, lezárás: `presentation` / `reveal` tükör). A horog API-ja a `qRef`-ben. A mag, a
+    sim és a határidő (26.) változatlan. A közös `joystick-response.spec.ts`-hez nem nyúlunk.
+31. **Böngészős keret:** a `tornado-play.spec.ts` 60 s-os tesztkeretet kap (a rögzítés előtti ≥ 1 s olvasás miatt a rossz kapus
+    eset a 30 s-os alapkeret szélére ért); a tényleges futásidőt mérjük, > 40 s külön lelet.
+32. **Alapablak (a 11. pont pontosítása, utólag rögzítve):** `baseWindowMs` 5500 → 6000 (`TORNADO_BASE_WINDOW_MS`, commit
+    `1147b9e9`, az első ellenőrzés M1 lelete): a mindig jót választó bot lassú (8 e/s) tempónál 5,5 s-os ablakkal lejárt a
+    kapu elérése előtt; a 6 s-os alap a director 9 s-os plafonján belül marad, és a J2 / J3 küszöbök teljesülnek.
+
+#### J7b döntések — a vak, hibakereső ellenőrzés után (2026-11-19; a 25. és a 26. pontot pontosítják)
+
+33. **Áthajtás csak oldalsó kapu folyosóján (K1):** a mért hiba: az olvasási küszöb UTÁN, akadály miatt lenyomott fék rögzítette a
+    táblákat, és az egyenes továbbhaladás a középső kaput „választotta” (20 seed × 180 s, 3 s-onként 0,25 s fék: 260 kérdésből 80
+    olvasás nélküli válasz, pont + nitró vagy 8–12 s kerülő). Mostantól a rögzült vonal átlépése csak akkor válasz, ha egy kapu
+    FOLYOSÓJÁN (a kapu közepétől ≤ 4,5 egység) ÉS az egyenestől (a rögzüléskori menetiránytól) ≥ 6 egységgel oldalra történik
+    (`gateAtLateral`). Következmények: az egyenes továbbhaladás, a kapuk közötti és a szélső kapun kívüli átlépés soha nem válasz (a
+    szélső szektor nem tart a végtelenig); az akadály-kerülő kitérés (~2–3 egység) nem éri el a folyosót; a középső (egyenes) kapu
+    csak koppintással / „2” billentyűvel választható (a 21. pont eredeti szabálya tér vissza). A fék a táblákat továbbra is
+    rögzíti (a 25. pont szerint), de a rögzítés önmagában nem válasz és nem büntetés. A feladat-felirat: „koppints a jó táblára, vagy
+    fékezz, és kanyarodj át a bal / jobb kapun”; a súgó: „…egyenesen továbbhajtva nem választasz”. **A 26. pont pontosítása:** a
+    táblák csak olyan elrendezésben rögzülnek, amelynek a legtávolabbi kapuja a hosszabbítási plafonon (eredeti ablak + 5 s) belül
+    elérhető (`freezeJunction` `fits` próbája) — különben tovább várnak; így „a rögzítés után a jó kapu felé kormányzó nem jár le”
+    a messzire tolt (akadály miatti +40 egységes) vonalnál is igaz. Sim-elvárás (új minták: `brake-periodic`, `brake-after`,
+    egyenesen / kitéréssel / a tölcsér felé kormányozva, 15 és 22 e/s): 0 nyilvántartott válasz, 0 kerülő, és van rögzülés (a minta
+    valóban a küszöb utáni utat járja). A fék + kormány úton válaszoló bot a középső kaput koppintással választja.
+34. **Tájékozódás a kérdés alatt (K2):** a céljelző nyíl (G-9b) és a horgony-útmutató nyitott kérdés alatt sem tűnik el: kérdés
+    nélkül a megszokott helyén áll, nyitott kérdésnél egy alsó sávban (`tornado-question-nav`) — álló nézetben és asztalon a
+    vezérlősáv fölött, a kérdés fajtájával egy sorban; alacsony fekvőn legalul, a vezérlők között. A sáv tetejét a lap kérdésenként /
+    tartalomváltáskor egyszer méri (nem képkockánként), és a táblák ennél feljebb rajzolódnak. Böngészős elvárás mind a 4 nézetben
+    (360×640, 390×844, 844×390, 1366×768): a céljelző és az útmutató látszik, és a sáv, a táblák, a kártya, a fajta-címke nem fedik
+    egymást.
+35. **Gomb-módú kérdés álló nézetben (K3):** a turbó- / horgony-kérdés kártyája álló nézetben a képernyő tetején áll (nem a
+    jármű fölött), rövid válaszoknál (a közös elrendezés 2 oszlopos esete) a három gomb egy sorban a kártya alatt — lapra szűkített
+    CSS-felülírás, a közös `index.css` nem változik. Álló nézetben ezért gomb-módban is rejtett a bal felső panel (a kártya helyén
+    állna), és a kérdés fajtája lent, a tájékozódó sávban látszik. Fekvőn a közös elrendezés marad (a gombok a két szélen). Böngészős elvárás
+    360×640-en és 390×844-en: a jármű vetített doboza (`getVehicleScreenBox` teszt-kampó) és előtte egy jármű-magasságnyi (≥ 48 px)
+    út nem esik a kártya vagy a gombok alá.
+36. **Apróságok (a vak ellenőrzés KICSI 1–6):** (1) alacsony fekvőn a kérdés fajta-címkéje legalul áll, nem a táblák alatt; (2) a
+    „Kerülő” / „Rövidítés — turbó!” felirat tömör emerald-700 / orange-700 alapon (fehér 14 px-es szövegnél ≥ 4,5:1); (3) a
+    determinizmus-őr a Tornado `junctions.ts`, `collision.ts` és `world.ts` fájlját is fedi; (4) **a kód a tervhez igazodik** (nem a
+    terv a kódhoz): az alap kapuköz 20, a próbák 20 / 16 / 13 (1., 14. pont), a rögzülő vonal |v| × 2,4 s + 10 (13. pont) — a sim és
+    az M2-mérés ezzel is teljesül (400 útpozícióból 381 rögzül, elzárt kapu 0); (5) a „kérdés nélküli mód — vesztési feltétel” teszt
+    mozdulatlan járművel (`botSpeed: 0`) a vereség útját futtatja, és `won() === false`-t vár; (6) a kérdés-sáv beállítása
+    (`questionSetup`) memózott, a levél renderszámát a teszt-kampós build méri (`countRender("tornado-question-layer")`): kérdés
+    nélkül a levél nem renderel a lap HUD-renderjével, nyitott kérdésnél csak a saját ≈ 10 Hz-es időcsíkja szerint.
+
 ### J7c — zaj-alapú tornádópálya, Műszer-kalibrálás (Q2), szupercella (Opus)
 
 1. Állapot-sor commit.
@@ -1867,8 +2364,8 @@ teszt zöld marad; ami a roam-kvízt vagy a horgony-kvízt rögzíti, azt olvasd
 
 #### #84 — a `material-quizzes` tétel valódi tantárgya (a J7b-hez csatolt kiegészítés, külön PR)
 
-**Állapot (#84):** folyamatban – 2026-11-17, ág fix/material-quizzes-subject, munkafa .claude/worktrees/jatek-j7b-84, kanban #84
-(a J7b — `feat/jatek-j7b-tornado-utelagazas` — erre épül; a méret miatt külön, első PR).
+**Állapot (#84):** kész — #487 (25fc2841, 2026-11-17), kanban #84; a review alacsony leletei (L1, L2 rögzítése, L4, I1, I2) a
+J7b PR-ban (5. pont).
 
 1. **Tünet:** a végpont csak `topic`-ot ad, ami a régi Stúdió-exportoknál a lecke CÍME — a J7a óta a Tornado „csak matek” /
    „csak angol” módja konzervatív, így a címmel exportált valódi matek / angol leckék csak vegyes módban jönnek; a
@@ -1886,6 +2383,11 @@ teszt zöld marad; ami a roam-kvízt vagy a horgony-kvízt rögzíti, azt olvasd
    `lessonId`-n át, kanonikusan, generátor-témából; tantárgy nélküli régi sor → a mező hiányzik, a route JSON-jában is);
    kliens (`T/tornado-material-subject.test.ts`: a J7a 22 cím-témája és 15 téma / kérdés esete a `subject`-tel; a két
    hamis pozitív `T/tornado-math4.test.ts`-ben SPEC-VÁLTOZÁS jelöléssel, szigorúbb elvárással).
+5. **Review #487 utómunka (a J7b PR-ban):** L1 — a tantárgy-keresés csak KÖZZÉTETT leckét néz, a `latestPublishedRows`
+   rendezésével (`version DESC, published_at DESC`); L2 — rögzített döntés: a lecke tudástérképének tantárgya elsőbb a
+   generátor tételenkénti témájánál (a tétel abból a leckéből jön; konzervatív); I1 — DB-teszt a `lessonId` ↔ anyag
+   elsőbbségre, a több leckés anyagra, a generátor ↔ térkép ütközésre és a nem közzétett lecke kizárására; I2 — üres témánál
+   a kérdés címkéje a szerver tantárgya (`questionSubjectLabel`: „Természet”, bizonytalannál „Kvíz”, nem „Matek”).
 
 ### Elfogadás (J7)
 
@@ -2983,3 +3485,23 @@ beállítása (közvetlen WebSocket, kisebb késés) — a terv nélküle is mű
 3. A K.3 etikai lista, a K.4 30 pontos kapu és a K.5 kódszabályok a PR-leírásban.
 4. A követhetőségi táblázat (terv 12.) minden cél-mondatához legalább egy lezárt szelet a J9 végén; a G8–G10 a JM
    véglegesítésével.
+
+### J6a — review #486, 2. kör (2026-11-25)
+- A rögzült menet eredménye végleges: a megoldás-kijelzés alatt tovább futó harc (bomba, lövedék, főellenfél eleste) nem fordítja győzelemre (`runEndedRef`).
+- A kristály-felirat beférése a SOR-számot is méri (mohó tördelés a mért szóközzel, kötőjeles törés); háromnál több sor → jelmagyarázat.
+- A fekvő jelmagyarázat magassága a közös rácssorok maximumából, a 18 px-es sorszámjel minimumával (`landscapeLegendHeightPx`).
+- Álló nézetben helyhiánynál tömör mód: a kártya alatt nincs lista és nincs helyfoglalás, a „Válaszok” gomb a vezérlők fölötti alsó sávban; a teljes lista a gombbal nyílik. SPEC-VÁLTOZÁS a fedés-mérőben: tömör módban nincs mért szövegsor.
+
+### J6a — review #486, 3. kör (2026-11-25)
+- A már rögzített menet (a megoldás-kijelzésre váró utolsó élet) alatt a szünet menü „Kör vége” pontja azonnal az eredményképernyőt nyitja; az eredmény nem íródik át. Ok: az `endRound` a kijelzés-várót is törli, a `runEndedRef` őr pedig korábban csendben visszatért.
+- Teszt: `space-asteroid-play.spec.ts` „review #486 (Vercel) … „Kör vége” pontja azonnal az eredményképernyőt nyitja” (RED `3a76d23b`).
+
+### J7b — review #610 (2026-11-25)
+- Turbópad: a már elért pad a tartás (horgonyzás / mérési sáv) alatt sem kérdez; a tartás elengedése után igen (`sim.ts`, teszt: `tornado-junctions.test.ts`).
+- A tábla-koppintás a kibontott („Mutasd”) kérdés alatt tiltott, mint a közös kérdéskomponensben (különben a kibontás beragad és a mag 0-s időskálán áll).
+- A menet vége kifuttatja a futó megoldás-kijelzést: a mag áll, a kérdés-sáv lezárul, az eredmény a `settled()` után jelenik meg; az újrakezdés törli a halasztást.
+- A „Miért?” / „Mutasd” olvasása alatt a játékóra is áll (a horgonyzás utáni győzelmi időzítő nem zárja be olvasás közben a magyarázatot).
+
+### J7b — review #610, Vercel P1 (2026-11-25)
+- A megoldás-kijelzés alatti menetvég elhalasztott eredménye megakadt: a mag a menet végén áll (0-s időskála), így a kijelzés órája sem haladt, a `settled()` sosem teljesült. Javítás: az elhalasztás alatt a kijelzés óráját a képkocka a valós idővel lépteti (`frame(…, { tick: false, hold: true })`), új kérdés nem indul.
+- Teszt: `tornado-play.spec.ts` „review #610 (Vercel P1) …” (RED `8f436291`, három nézetben bukott); tornado e2e 40 passed + 1 terhelés-érzékeny K3 (külön 6/6 zöld), egységtesztek 259/0.

@@ -1,6 +1,6 @@
 // Minőségkapuk közös könyvtára (docs/specs/2026-11-17-minosegkapuk.md, D1–D5).
 // Lépésenkénti futtató külön kilépési kóddal, összesítő tábla, kimenet-szűrés, git-segédek, bizonyíték-tár.
-// Függőség nélküli Node ESM; Windows (x64, ARM64) és Linux.
+// Függőség nélküli Node ESM; Windows x64 és Linux.
 
 import { spawnSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -22,9 +22,49 @@ const REDACTIONS = [
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, '<email>'],
 ];
 
+/**
+ * Elővágás (docs/specs/2026-11-22-kitakaro-elovagas.md): a fenti, változatlan főági regexek legfeljebb ennyi karakteren futnak
+ * (a főági e-mail-regex `'a'×n`-en négyzetes: 8 KB 20 ms, 16 KB 75 ms, 32 KB 311–440 ms helyben; a CI-futón ~5×-ös). 8 KB: a CI-futó
+ * és a párhuzamos tesztfuttatás lassulása mellett is bőven 1 s alatt (32 KB a gate:pr-ben 1109 ms, 16 KB a CI-n 451 ms volt).
+ */
+export const REDACT_CAP = 8 * 1024;
+
+/** Token-karakter az elővágáshoz: betű, szám, `+ / = _ - . ~ % \ @` (a JSON-escape-ek is ebbe esnek). */
+export const isCutRunChar = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+  || c === 43 || c === 47 || c === 61 || c === 95 || c === 45 || c === 46 || c === 126 || c === 37 || c === 92 || c === 64;
+
+/**
+ * A korlát felett az utolsó REDACT_CAP karakter (a napló vége a lényeg), jelzősorral. A vágás után az első KÉT, szóköz-jellegű
+ * karakterrel határolt szó is kimarad: így a vágáson átnyúló szó (token, DB-URL, cím) teljesen, és egy félbevágott
+ * `Bearer` + hitelesítő pár hitelesítője sem marad előtag nélkül — lineáris, előre lépő keresés.
+ */
+function capTail(text) {
+  if (text.length <= REDACT_CAP) return text;
+  let s = text.length - REDACT_CAP;
+  // A szóhatár PONTOSAN a regex `\s` halmaza (1. vak kör L1): a főági DB-URL-minta (`[^\s"'`<>]+`) ezen nem lép át, az ANSI
+  // ESC-en (27) és más vezérlőkarakteren viszont igen — ezek a szó részei.
+  for (let w = 0; w < 2; w++) {
+    while (s < text.length && WS.test(text[s])) s++;
+    while (s < text.length && !WS.test(text[s])) s++;
+  }
+  return `[… ${s} karakter elhagyva …]\n${text.slice(s)}`;
+}
+const WS = /\s/;
+
+/**
+ * Egy hívó, amely csak az első hibasort írja ki (pl. a merge előtti kapu `gh`-hibája; 1. vak kör L3): a NYERS első sor kitakarva —
+ * nem a teljes szöveg első sora, amely a korlát felett a csonkolásjelző lenne. Túl hosszú első sornál a sor vége látszik.
+ */
+export function redactFirstLine(text) {
+  const t = String(text ?? '');
+  const nl = t.indexOf('\n');
+  const lines = redact(nl >= 0 ? t.slice(0, nl) : t).split('\n');
+  return lines[lines[0].startsWith('[… ') && lines.length > 1 ? 1 : 0];
+}
+
 /** Titok, kapcsolati szöveg és e-mail-cím helyőrzőre cserélve — minden kiírás és napló ezen megy át. */
 export function redact(text) {
-  let out = String(text ?? '');
+  let out = capTail(String(text ?? ''));
   for (const [re, rep] of REDACTIONS) out = out.replace(re, rep);
   return out;
 }
@@ -59,6 +99,10 @@ export function realExec(cmd, args = [], { cwd, env, timeoutMs = 30 * 60_000, in
     cwd, env: env ?? process.env, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, shell,
     maxBuffer: 256 * 1024 * 1024, input,
   });
+  // Q-3 (#168): időtúllépésnél olvasható jelzés és 124-es kód (a `timeout` parancs konvenciója), nem „kilépési kód 127”.
+  if (r.error && /ETIMEDOUT/.test(`${r.error.code ?? ''} ${r.error.message}`)) {
+    return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}\nIDŐTÚLLÉPÉS ${timeoutMs / 1000} s`, ms: Date.now() - t0 };
+  }
   const stderr = `${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}`;
   return { code: r.status ?? (r.error ? 127 : 1), stdout: r.stdout ?? '', stderr, ms: Date.now() - t0 };
 }
@@ -181,8 +225,14 @@ export function writeLog(dir, gate, step, text) {
   try {
     const d = join(dir, 'logs');
     mkdirSync(d, { recursive: true });
-    const p = join(d, `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`);
-    writeFileSync(p, redact(text));
+    const name = `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`;
+    const p = join(d, name);
+    const body = redact(text);
+    writeFileSync(p, body);
+    // docs/specs/2026-11-29-lanc-gyokerok.md 4. pont: a közös .git-beli naplót a párhuzamos lánc felülírja — a lánc saját
+    // könyvtárába (WEBSULI_GATE_LOG_DIR) is kerül másolat, így a bukás bizonyítéka megmarad.
+    const extra = process.env.WEBSULI_GATE_LOG_DIR;
+    if (extra) { try { mkdirSync(extra, { recursive: true }); writeFileSync(join(extra, name), body); } catch { /* csak diagnosztika */ } }
     return p;
   } catch { return null; } // a napló csak diagnosztika; a hiánya a lépés eredményét nem változtatja (ártalmatlan)
 }
@@ -262,7 +312,12 @@ export function verdictLine(verdict, head) {
  * @returns {{ verdict: string, source: string } | null}
  */
 export function resolveVerdict({ head, evidence, texts = [] }) {
-  if (evidence && evidence.head === head && VERDICTS.includes(evidence.verdict)) return { verdict: evidence.verdict, source: 'helyi bizonyíték (record-review)' };
+  if (evidence && evidence.head === head && VERDICTS.includes(evidence.verdict)) {
+    const source = evidence.transferredFrom
+      ? `átvett helyi bizonyíték (${String(evidence.transferredFrom).slice(0, 12)} → azonos kód-patch-id, K2)`
+      : 'helyi bizonyíték (record-review)';
+    return { verdict: evidence.verdict, source };
+  }
   let found = null;
   for (const [i, t] of texts.entries()) {
     for (const m of String(t ?? '').matchAll(VERDICT_LINE)) {
@@ -272,11 +327,114 @@ export function resolveVerdict({ head, evidence, texts = [] }) {
   return found;
 }
 
-/** Az ítélet lépés-eredménye. */
-export function verdictResult(v, head) {
+// ---- K2: bizonyíték-átvitel azonos kódra (docs/specs/2026-11-23-foterv-vegrehajtas.md H3) -----------------------------------
+
+/** A kód-patch-id-ból kimaradó (dokumentum- és tudás-) útvonalak: ezek változása nem érvényteleníti a kódra adott ítéletet. */
+export const K2_NON_CODE = [':(exclude)docs/**', ':(exclude)*.md', ':(exclude)**/*.md', ':(exclude).hermes/**', ':(exclude)memory/**', ':(exclude)kanban/**', ':(exclude).agent/**'];
+
+/**
+ * A fej SAJÁT kódváltozásának azonosítója: `git diff -U0 <merge-base(base, fej)> <fej>` a nem-kód útvonalak nélkül →
+ * `git patch-id --verbatim`. A `--verbatim` a szóközt is megtartja (egy sztringliterál szóköz-változása más program — PR #568 review);
+ * a `-U0` miatt a main által (ütközés nélkül) módosított szomszédos sorok, mint kontextus, nem változtatják meg. A fájlnév és a
+ * hozzáadott / törölt sorok számítanak; ugyanazon fájlon belüli áthelyezést nem különböztet meg (ismert, szándékos korlát).
+ * Üres kód-diff vagy git-hiba → null (nincs mihez kötni).
+ */
+export function codePatchId(exec, cwd, base, head) {
+  const mb = exec('git', ['merge-base', base, head], { cwd, timeoutMs: 60_000 });
+  if (mb.code !== 0 || !mb.stdout.trim()) return null;
+  const diff = exec('git', ['diff', '--no-color', '--no-ext-diff', '-U0', mb.stdout.trim(), head, '--', '.', ...K2_NON_CODE], { cwd, timeoutMs: 120_000 });
+  if (diff.code !== 0 || !diff.stdout.trim()) return null;
+  const pid = exec('git', ['patch-id', '--verbatim'], { cwd, input: diff.stdout, timeoutMs: 60_000 });
+  const id = pid.code === 0 ? pid.stdout.trim().split(/\s+/)[0] : '';
+  return /^[0-9a-f]{40}$/.test(id) ? id : null;
+}
+
+/**
+ * Ha a fejre nincs saját `review-<fej>.json`, egy korábbi fej ítélete átvihető, ha a kód-patch-id-juk azonos. Az azonos kódú, a hívó
+ * feltételének (`accept`, pl. a merge-kapu vak-módja) megfelelő rekordok közül a LEGÚJABB dönt: ha az NEM (vagy ismeretlen), nincs
+ * átvitel — egy régebbi IGEN-re sem esik vissza (PR #568 review). A visszaadott rekord az eredeti mezőit megtartja, `head` = az új
+ * fej, `transferredFrom` = a megítélt fej. Találat nélkül null.
+ */
+export function transferReviewEvidence({ evDir, head, base = 'origin/main', exec = realExec, cwd, accept = () => true }) {
+  let current;
+  const same = [];
+  for (const name of listEvidence(evDir)) {
+    if (!/^review-[0-9a-f]{40}\.json$/.test(name)) continue;
+    const ev = readEvidence(evDir, name.slice(0, -'.json'.length));
+    if (!ev || typeof ev.head !== 'string' || ev.head === head || !VERDICTS.includes(ev.verdict) || !accept(ev)) continue;
+    if (current === undefined) current = codePatchId(exec, cwd, base, head);
+    if (!current) return null;
+    if (codePatchId(exec, cwd, base, ev.head) === current) same.push(ev);
+  }
+  if (!same.length) return null;
+  same.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
+  const newest = same[0];
+  return ['IGEN', 'IGEN, FELTÉTELLEL'].includes(newest.verdict) ? { ...newest, head, transferredFrom: newest.head } : null;
+}
+
+/** `git diff --numstat` kimenete → `[{ path, add, del, binary }]` (a bináris fájl sorai „-”). */
+
+/**
+ * `git diff --numstat -z --no-renames` kimenete → `[{ path, add, del, binary }]` (1. vak kör L2: NUL-határolt rekordok — a Git a különleges
+ * fájlnevet így nem idézi). Érvénytelen rekord: nagy sorszámú, ismeretlen útként (fail-closed — soha nem számít nullának).
+ */
+export function parseNumstatZ(text) {
+  return String(text ?? '').split('\0').filter(Boolean).map((rec) => {
+    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(rec.replace(/^\r?\n/, ''));
+    if (!m) return { path: '(érvénytelen numstat-rekord)', add: 1e9, del: 0, binary: true };
+    const binary = m[1] === '-' || m[2] === '-';
+    return { path: m[3], add: binary ? 0 : Number(m[1]), del: binary ? 0 : Number(m[2]), binary };
+  });
+}
+export function parseNumstat(text) {
+  return String(text ?? '').split(/\r?\n/).filter(Boolean).map((line) => {
+    const [a, d, ...rest] = line.split('\t');
+    const binary = a === '-' || d === '-';
+    return { path: rest.join('\t'), add: binary ? 0 : Number(a) || 0, del: binary ? 0 : Number(d) || 0, binary };
+  });
+}
+
+/**
+ * Terv docs/specs/2026-11-23-aranyos-kapuk.md: a változás éles kódsorai és a „kis javítás” döntés. `entries`: `[{ path, add, del,
+ * binary? }]` (a helyi numstatból vagy a GitHub fájllistájából). Kis javítás: legfeljebb `maxProdLines` éles sor, nincs `never`-mintás
+ * útvonal és nincs bináris éles fájl (fail-closed). Hiányzó konfigurációnál soha nem kis javítás.
+ */
+export function prodLineStats(entries, smallFix) {
+  const re = (list) => (list ?? []).map((p) => new RegExp(p));
+  const prod = re(smallFix?.prodPatterns);
+  const exclude = re(smallFix?.prodExclude);
+  const never = re(smallFix?.never);
+  const allowed = re(smallFix?.allowedNonProd);
+  let lines = 0;
+  let files = 0;
+  let binary = false;
+  const neverHits = [];
+  for (const e of entries ?? []) {
+    // 1. vak kör L1, L3: a tiltott minták az átnevezés RÉGI útjára is; ami nem éles kód, nem teszt és nem dokumentáció (pl. gyökérszintű
+    // kapukonfig), az sem lehet kis javítás.
+    for (const p of [e.path, e.previous].filter(Boolean)) {
+      const isProd = prod.some((r) => r.test(p));
+      if (never.some((r) => r.test(p)) || (!isProd && !allowed.some((r) => r.test(p)))) neverHits.push(p);
+    }
+    if (!prod.some((r) => r.test(e.path)) || exclude.some((r) => r.test(e.path))) continue;
+    files += 1;
+    if (e.binary) binary = true;
+    lines += (Number(e.add) || 0) + (Number(e.del) || 0);
+  }
+  const max = Number(smallFix?.maxProdLines);
+  const small = Number.isFinite(max) && max > 0 && !binary && neverHits.length === 0 && lines <= max;
+  return { lines, files, binary, never: neverHits, max: Number.isFinite(max) ? max : null, small };
+}
+
+/** Az ítélet lépés-eredménye. `small`: a `prodLineStats` eredménye — kis javításnál az ítélet hiánya nem bukás (arányos kapuk). */
+export function verdictResult(v, head, small = null) {
   const how = `node scripts/qa/gates/record-review.mjs --head ${head.slice(0, 12)} --verdict IGEN --report <jelentés.md>`;
-  if (!v) return { status: STATUS.FAIL, note: `nincs független ellenőr-ítélet a ${head.slice(0, 12)} fejre — futtasd a websuli-fejlesztesi-ellenor skill szerint, majd: ${how}` };
-  if (v.verdict === 'NEM') return { status: STATUS.FAIL, note: `a független ellenőr ítélete NEM (${v.source}) — javítsd a blokkoló leleteket, és kérj visszaellenőrzést ugyanattól az ellenőrtől` };
+  if (!v && small?.small) return { status: STATUS.PASS, note: `KIS JAVÍTÁS (${small.lines} éles sor ≤ ${small.max}, ${small.files} fájl) — vak ellenőri kör nem kötelező (docs/specs/2026-11-23-aranyos-kapuk.md)` };
+  const why = !v && small ? ` (nem kis javítás: ${small.never.length ? `kizárt útvonal: ${small.never.slice(0, 3).join(', ')}` : small.binary ? 'bináris éles fájl' : `${small.lines} éles sor > ${small.max}`})` : '';
+  if (!v) return { status: STATUS.FAIL, note: `nincs független ellenőr-ítélet a ${head.slice(0, 12)} fejre${why} — futtasd: node scripts/qa/gates/local-review.mjs (helyi GPU-ellenőr; tartalék: ${how})` };
+  // KAPU-LR-JELZES (tulajdonosi döntés 2026-11-27): a helyi ellenőr NEM ítélete jelzés — a leleteket a PR-szálakban / -leírásban kell
+  // kezelni (a négy külső ellenőr és a CI után a merge-kapu szál-ellenőrzése a döntő). A hiányzó ítélet (nem futott) bukás marad.
+  if (v.verdict === 'NEM') return { status: STATUS.WARN, note: `a független ellenőr ítélete NEM (${v.source}) — jelzés: a high leleteket a PR-leírásban / -szálban igazold (javítás) vagy cáfold (kód / teszt hivatkozással); új ellenőrkör nem kötelező` };
   if (v.verdict === 'IGEN, FELTÉTELLEL') return { status: STATUS.WARN, note: `IGEN, FELTÉTELLEL (${v.source}) — a feltételek jegyre / a PR-leírásba kerüljenek` };
   return { status: STATUS.PASS, note: `IGEN (${v.source})` };
 }

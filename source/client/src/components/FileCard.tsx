@@ -1,5 +1,5 @@
 import { Eye, Trash2, Calendar, Edit, Send, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,8 @@ interface FileCardProps {
   onEdit?: () => void;
   onDelete: () => void;
   onSendEmail?: () => void;
+  /** Selection / drag controls rendered in a row above the title (admin list). */
+  toolbar?: ReactNode;
 }
 
 export default function FileCard({
@@ -41,6 +43,7 @@ export default function FileCard({
   onEdit,
   onDelete,
   onSendEmail,
+  toolbar,
 }: FileCardProps) {
   const { toast } = useToast();
   const [generating, setGenerating] = useState(false);
@@ -57,14 +60,26 @@ export default function FileCard({
     setGenerating(true);
     try {
       // apiRequest: a CSRF-tokent ez teszi rá (SEC-107).
-      const data = await apiRequest<{ inserted: number; skipped: number }>(
+      const data = await apiRequest<{ inserted: number; skipped: number; errors?: string[]; canonical?: { lessonId: string; items: number } }>(
         "POST",
         `/api/admin/materials/${id}/generate-quiz`,
         { count: 10 },
+        // Review #634: az első válasz + egy célzott pótlás két modellhívás — a 60 s alapkeret lejárhat, mielőtt a szerver végez.
+        { timeout: 180_000 },
       );
       // A material-quizzes cache invalidálása — a játékok a friss tételeket
       // kapják, nem kell manuális oldal-frissítés.
       void queryClient.invalidateQueries({ queryKey: ["/api/games/material-quizzes"] });
+      // TG-P5a: hiányos / tanítható tartalom nélküli anyagnál a régi készlet marad — ezt hibaként mutatjuk, nem „0 tétel mentve”-ként.
+      // TG-P5b: Stúdió-leckénél a játékok a lecke saját bankját használják — nincs külön generálás.
+      if (data.canonical) {
+        toast({ title: "Stúdió-lecke: saját kvízbank", description: `A játékok a lecke ellenőrzött bankját használják (${data.canonical.items} tétel) — külön generálás nem kell.` });
+        return;
+      }
+      if (data.inserted === 0 && data.errors?.length) {
+        toast({ variant: "destructive", title: "Kvíz-generálás: nincs csere", description: data.errors[0] });
+        return;
+      }
       toast({
         title: "Kvíz-tételek generálva",
         description: `${data.inserted} tétel mentve. ${data.skipped > 0 ? `Kihagyva: ${data.skipped}.` : ""}`,
@@ -95,101 +110,101 @@ export default function FileCard({
   const canDelete = isAdmin || (userId !== null && userId === currentUserId);
 
   return (
-    <Card className="holographic-card border-0" data-testid={`card-file-${title}`}>
-      <CardHeader className="fold:p-2 p-2.5 sm:p-3 pb-1.5 sm:pb-2">
-        <div className="flex items-start justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 bg-orange-100 dark:bg-orange-900/30 rounded-lg flex items-center justify-center flex-shrink-0">
-              <FileIcon className="w-4 h-4 sm:w-5 sm:h-5 text-orange-600 dark:text-orange-400" />
-            </div>
-            {/* ml-3: a cím eleje (az osztály száma) ne kerüljön a lista kijelölő / fogantyú rétege alá — spec 2026-11-17-tananyag-cim-osztaly. */}
-            <div className="flex flex-col items-start gap-1 min-w-0 ml-3">
-              <h3 className="font-semibold text-xs sm:text-sm text-foreground break-words leading-tight">{materialDisplayTitle(title, classroom)}</h3>
-              <ClassroomBadge classroom={classroom} warnMissing={isAdmin} />
-            </div>
+    <Card className="ws-file-card flex flex-col" data-testid={`card-file-${title}`}>
+      <CardHeader className="p-3 sm:p-4 pb-2 sm:pb-2 space-y-0 gap-3">
+        {/* docs/specs/2026-11-29-admin-dizajn.md V5: selection / drag controls sit in their own row above the title (they used to
+            float over the icon), so the title start is never covered (spec 2026-11-17-tananyag-cim-osztaly). */}
+        {toolbar && <div className="flex items-center gap-1.5">{toolbar}</div>}
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 bg-accent rounded-lg flex items-center justify-center flex-shrink-0" aria-hidden="true">
+            <FileIcon className="w-5 h-5 text-primary" />
           </div>
-          <Badge 
-            variant="secondary" 
-            className={`flex-shrink-0 text-xs font-bold ${
-              contentType === 'pdf' 
-                ? 'bg-red-100 text-red-800 border-red-300 dark:bg-red-900/30 dark:text-red-300 dark:border-red-700' 
-                : 'bg-[#8B1538] text-white border-[#6B1028] dark:bg-[#6B1028] dark:border-[#8B1538]'
-            }`}
-          >
+          <h3 className="min-w-0 flex-1 font-semibold text-sm text-foreground break-words leading-snug">{materialDisplayTitle(title, classroom)}</h3>
+        </div>
+        {/* Tags use the full card width (in the title column a long label such as „Programozás” overflowed a narrow card). */}
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <ClassroomBadge classroom={classroom} warnMissing={isAdmin} className="max-w-full" />
+          {/* V5.3: a soft type tag (was saturated red / maroon). */}
+          <Badge variant={contentType === 'pdf' ? 'secondary' : 'default'} className="text-xs font-semibold">
             {contentType === 'pdf' ? 'PDF' : 'HTML'}
           </Badge>
         </div>
       </CardHeader>
 
       {description && (
-        <CardContent className="fold:px-2 px-2.5 sm:px-3 pb-1.5 sm:pb-2">
-          <p className="text-[10px] sm:text-xs text-muted-foreground line-clamp-2">
+        <CardContent className="px-3 sm:px-4 pb-2">
+          <p className="text-xs text-muted-foreground line-clamp-2">
             {description}
           </p>
         </CardContent>
       )}
 
-      <CardFooter className="fold:p-2 p-2.5 sm:p-3 flex flex-col xs:flex-row xs:items-center gap-2 pt-2 border-t border-orange-200/50 dark:border-orange-800/30">
-        <div className="flex items-center gap-1 text-[10px] text-orange-700/60 dark:text-orange-400/60 min-w-0">
-          <Calendar className="w-3 h-3 flex-shrink-0" />
+      <CardFooter className="mt-auto p-3 sm:p-4 flex flex-col xs:flex-row xs:items-center gap-2 pt-3 sm:pt-3 border-t border-border">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+          <Calendar className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
           <span className="truncate">{formatDate(createdAt)}</span>
         </div>
-        <div className="flex flex-wrap gap-1 xs:justify-end xs:ml-auto">
+        <div className="flex flex-wrap items-center gap-1 xs:justify-end xs:ml-auto">
           <LikeButton materialId={id} className="flex-shrink-0" />
 
           <Button
             size="sm"
             onClick={onView}
-            className="h-6 px-2 text-[10px] flex-1 xs:flex-none bg-orange-600 hover:bg-orange-700 text-white"
+            aria-label="Megnyitás"
+            className="flex-1 xs:flex-none"
             data-testid="button-view-file"
           >
-            <Eye className="w-3 h-3 xs:mr-1" />
+            <Eye aria-hidden="true" />
             <span className="hidden xs:inline">Megnyitás</span>
           </Button>
           {isAdmin && onEdit && (
             <Button
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
+              aria-label="Szerkesztés"
               onClick={onEdit}
-              className="h-6 w-6 p-0 flex-shrink-0 border-orange-300 text-orange-600 hover:bg-orange-100 dark:border-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/30"
+              className="flex-shrink-0"
               data-testid="button-edit-file"
             >
-              <Edit className="w-3 h-3" />
+              <Edit aria-hidden="true" />
             </Button>
           )}
           {isAdmin && contentType !== "pdf" && (
             <Button
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
+              aria-label="Kvíz generálása"
               onClick={handleGenerateQuiz}
               disabled={generating}
               title="AI-vel 10 kvíz-tétel generálása ehhez a tananyaghoz (Claude)"
-              className="h-6 w-6 p-0 flex-shrink-0 border-violet-400 text-violet-600 hover:bg-violet-100 dark:border-violet-600 dark:text-violet-300 dark:hover:bg-violet-900/30 disabled:opacity-50"
+              className="flex-shrink-0"
               data-testid="button-generate-quiz"
             >
-              <Sparkles className={`w-3 h-3 ${generating ? "animate-spin" : ""}`} />
+              <Sparkles aria-hidden="true" className={generating ? "animate-spin" : ""} />
             </Button>
           )}
           {isAdmin && onSendEmail && (
             <Button
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
+              aria-label="Küldés e-mailben"
               onClick={onSendEmail}
-              className="h-6 w-6 p-0 flex-shrink-0 border-orange-300 text-orange-600 hover:bg-orange-100 dark:border-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/30"
+              className="flex-shrink-0"
               data-testid="button-send-email"
             >
-              <Send className="w-3 h-3" />
+              <Send aria-hidden="true" />
             </Button>
           )}
           {canDelete && (
             <Button
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
+              aria-label="Törlés"
               onClick={onDelete}
-              className="h-6 w-6 p-0 flex-shrink-0 border-red-300 text-red-500 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-900/30"
+              className="flex-shrink-0 ws-danger"
               data-testid="button-delete-file"
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 aria-hidden="true" />
             </Button>
           )}
         </div>

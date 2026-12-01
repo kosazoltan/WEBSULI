@@ -36,7 +36,6 @@ async function main(): Promise<void> {
       );
     }
     const { rows } = await client.query<{ count: string }>("SELECT count(*)::text AS count FROM html_files");
-    // eslint-disable-next-line no-console
     console.log(`[E2E-SEED] html_files sorok: ${rows[0]?.count ?? "?"}`);
   } finally {
     await client.end();
@@ -44,7 +43,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  // eslint-disable-next-line no-console
   console.error("[E2E-SEED] hiba:", err);
   process.exit(1);
 });

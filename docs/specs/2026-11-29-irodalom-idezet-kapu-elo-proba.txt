@@ -1,0 +1,2 @@
+# Élő próba ehhez a PR-hez (konvenció: docs/specs/<slug>-elo-proba.txt). Sorok: URL|várt részszöveg  vagy  LOG|regex|N
+/api/health|"status":"ok"

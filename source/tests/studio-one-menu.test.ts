@@ -129,11 +129,12 @@ test("a tananyagkészítésen van internetes keresés mód", () => {
 });
 
 test("a mobil Anyagok menü tartalmazza a tananyagkészítést", async () => {
+  // SPEC-VÁLTOZÁS 2026-11-29 (docs/specs/2026-11-29-admin-dizajn.md V4): a mobil alsó menü helyett az oldalmenü fiókja — ugyanaz a
+  // komponens (AdminShell) asztalon és mobilon, a közös lib/admin-tabs.ts-ből.
   const nav = readFileSync(
-    new URL("../client/src/components/MobileBottomNav.tsx", import.meta.url),
+    new URL("../client/src/components/admin/AdminShell.tsx", import.meta.url),
     "utf8",
   );
-  // Spec 2026-10-18-admin-korszerusites (dokumentált spec-változás): a mobil menü a közös lib/admin-tabs.ts-ből épül.
   assert.match(nav, /ADMIN_TAB_GROUPS\.map/);
   const { ADMIN_TAB_GROUPS } = await import("../client/src/lib/admin-tabs");
   assert.ok(ADMIN_TAB_GROUPS.find(g => g.id === "authoring")?.tabs.some(t => t.value === "lesson-studio"));

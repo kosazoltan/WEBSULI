@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
-import { gateQuestionProblems, hasFigureReference, questionKey, quizDuplicateKey, scoringVersionFor } from "../../shared/lesson-experience";
+import { gateQuestionProblems, hasFigureReference, questionKey, quizDuplicateKey, quizFormatProblems, scoringVersionFor } from "../../shared/lesson-experience";
 import { normalizeBankPacket } from "./bank-normalize";
 import { logger } from "../lib/logger";
 import { z } from "zod";
 import { LESSON_BANK_RESERVE, LESSON_BANK_SIZES, LESSON_METHOD_CONTRACT, LESSON_METHOD_VERSION, bankPacketContract, experienceSchema, experiencePacketSchema, experienceTheme, experienceQuizSchema, glossaryEntrySchema, lessonLanguage, methodSchema, openTaskSchema, bankPlanSchema, type LessonExperience } from "../../shared/lesson-experience";
-import { LESSON_OPENER_VERSION, PLAYFUL_QUESTIONING_CONTRACT } from "../../shared/lesson-opener";
+import { lessonOpenerVersion, playfulQuestioningContract } from "../../shared/lesson-opener";
 import { lessonOpenerEnabled } from "./lesson-opener-flag";
-import { OPEN_ANSWER_RULES_HU, evaluateOpenAnswer, missingAnswerConcepts, missingOrder, missingPhrases, normalizeAnswer } from "../../shared/lesson-experience-score";
+import { effectiveLessonVariety } from "./lesson-variety-flag";
+import { seedFrom } from "../../shared/seeded";
+import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION, evaluateOpenAnswer, missingAnswerConcepts, missingOrder, missingPhrases, normalizeAnswer } from "../../shared/lesson-experience-score";
 import { experienceProblems } from "../../shared/lesson-experience-validation";
-import { planLessonBank, bankUnitQuota } from "../../shared/lesson-bank-plan";
+import { planLessonBank, bankUnitQuota, orderMethodsByQuota, gateCountProblem } from "../../shared/lesson-bank-plan";
 import type { Lesson } from "../../shared/lesson-schema";
 import type { MapConcept } from "./coverage";
 import { canonicalJson } from "./step-io";
@@ -26,7 +28,8 @@ import { memoryBlockVersion } from "../memory/subject-memory";
 import { answerKeyProblems, type AnswerKeyCases } from "../../shared/answer-key-tests";
 import { calibrateRubric, retainTightened, retainTightenedPhrases } from "../../shared/answer-key-calibrate";
 import type { QuizBlindItem } from "./quiz-blind-check";
-import type { OpenTask } from "../../shared/lesson-experience";
+import type { LessonBankPlan, OpenTask } from "../../shared/lesson-experience";
+import { isPracticeQuotaOverOnly, isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaFindings, practiceQuotaProblems, practiceRatioRepairIssues, targetedQuotaIssues } from "../../shared/practice-policy";
 
 /**
  * Spec 2026-10-19-eroforras-s3a: a bankkérés ÁLLANDÓ előtagja (szerepkészség + módszertan + válaszszabályok, ≈ 4 000 token). A bank
@@ -36,7 +39,9 @@ import type { OpenTask } from "../../shared/lesson-experience";
 export function bankStaticPrefix(): string {
   const base = `${roleSkillBlock("bank")}\n${LESSON_METHOD_CONTRACT}\n${OPEN_ANSWER_RULES_HU}`;
   // Spec 2026-11-08-nyitomese-jatekos-kerdezes (S2): kapcsolóval; a bankRequestBlocks ugyanezt hívja, az előtag-egyezés megmarad.
-  return lessonOpenerEnabled() ? `${base}\n${PLAYFUL_QUESTIONING_CONTRACT}` : base;
+  // Spec 2026-11-20-tgm-valtozatossag-abrak (S5a): a változatossági kapcsolóval a visszajelzés-szabály v2 (KI: bájtra a régi).
+  // S5a vak kör 1 (L4): a futás rögzített állapota (`effectiveLessonVariety`), nem a környezet menet közbeni értéke.
+  return lessonOpenerEnabled() ? `${base}\n${playfulQuestioningContract(effectiveLessonVariety())}` : base;
 }
 
 /** Spec 2026-10-21-nyelvlecke-kiejtes: a nyelvlecke csomagjának szószedet-minimuma (a kiejtésgyakorló alapja). */
@@ -130,6 +135,11 @@ export type ExperienceBuildDeps = {
   previousSections?: ReadonlyArray<Lesson["sections"][number] | undefined>;
   /** Review #379: e fogalmak egységei nem vehetők át (forrás-helyesbítés) — egységenként, nem a teljes fejezetre. */
   reuseExcludedConceptIds?: ReadonlySet<string>;
+  /**
+   * P7B-TANITAS-MEGORZES: csak-bank javítás — a régi csomag a nyitómese-verziótól függetlenül átvehető, tétel-szintű hibái célzott cserét
+   * kapnak, csomag-szintű (régebbi szabály szerinti) eltérései tűrt örökség.
+   */
+  keepLegacy?: boolean;
   reviewFeedback?: BankReviewFeedback[];
   /** Spec 2026-10-21-ciklus6 (review #357): a tulajdonos pontozási szabálya (a csomag rendszerpromptjába és hash-ébe kerül). */
   scoringRules?: string;
@@ -205,6 +215,12 @@ export function issueSignature(issues: readonly string[]): string {
 }
 /** One extra attempt after PACKET_ATTEMPTS failures, which the caller may route to the rescue model. */
 export const PACKET_RESCUE_ATTEMPTS = 1;
+/**
+ * GYAK-KVOTA-KOLTSEG (docs/specs/2026-11-30-gyak-kvota-koltseg.md): a CSAK felső határ feletti (túl gyakorlatias) csomag ennyi célzott
+ * javító kört kap, utána nyitott leletként átmegy (a végleges bank mérése jelzi). Mért: az élő 11-27…11-29 bukások 77%-ában a felső
+ * határ szerepelt, és a teljes újragyártás ugyanazzal a hibával ismétlődött.
+ */
+export const QUOTA_OVER_REPAIR_ROUNDS = 1;
 /**
  * Spec 2026-09-19: packets built at once in production. Measured: sequential 1 795 s; 3-way
  * 681–1 134 s (run 128fda1b: the bank was 76 % of the lesson); 5-way halves the chunk count.
@@ -474,8 +490,19 @@ export function sampleScoreProblem(t: OpenTask, reason: string, wordCount: numbe
     + (missingOrder(t.sample, t) ? ` A minta nem a requiredOrder sorrendjében említi a csoportokat: ${JSON.stringify(t.requiredOrder)}.` : "");
 }
 
+/**
+ * Spec 2026-11-28-p7c-regi-lazitas-orokles: a csak-bank javítás (`keepLegacy`) bankterve örökli az eredeti lazítását
+ * (`trimmedSections`, `limitRelaxed`) — az átvett régi csomagokra a javítás nem lehet szigorúbb a közzétett leckénél
+ * (mért: a 165 alacsony arányú régi leckéből 120 lazított; a friss bankterv „nincs nyílt feladat” hibával buktatta a futást).
+ */
+export function inheritLegacyRelaxation(plan: LessonBankPlan, previous: Pick<LessonExperience, "bankPlan"> | undefined, keepLegacy: boolean | undefined): LessonBankPlan {
+  const old = previous?.bankPlan;
+  if (!keepLegacy || !old || (!old.limitRelaxed && !old.trimmedSections?.length)) return plan;
+  return { ...plan, ...(old.trimmedSections?.length ? { trimmedSections: [...old.trimmedSections] } : {}), ...(old.limitRelaxed ? { limitRelaxed: true } : {}) };
+}
+
 export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept[], deps: ExperienceBuildDeps): Promise<LessonExperience> {
-  const plan = bankPlanSchema.parse(planLessonBank(lesson));
+  const plan = inheritLegacyRelaxation(bankPlanSchema.parse(planLessonBank(lesson)), deps.previous, deps.keepLegacy);
   const language = lessonLanguage(lesson.subject);
   const checkpoint = hydrateCheckpoint(deps.checkpoint);
   const taughtIds = new Set(plan.units.flatMap(u => u.conceptIds));
@@ -514,16 +541,18 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     return problems;
   };
   const unitTeaching = (unitIndex: number, unit: (typeof plan.units)[number]) => {
-    const { taskCount, quizCount, taskTarget, quizTarget, methodKinds } = bankUnitQuota(plan, unitIndex);
+    // Spec 2026-11-20-tgm-valtozatossag-abrak (11. szakasz 4. pont): BE kapcsolónál a módszersorrend a térkép magjából keveredik.
+    const { taskCount, quizCount, taskTarget, quizTarget, methodKinds } = bankUnitQuota(plan, unitIndex, effectiveLessonVariety() ? seedFrom(lesson.mapId) : undefined);
     const source = concepts.filter(c => unit.conceptIds.includes(c.localId)).sort((a, b) => a.localId.localeCompare(b.localId));
     // Review #359: a kalibráció viselkedésének verziója a csomag hash-ében — a változás előtt mentett (pontos-alak szigorítás nélküli)
     // csomag folytatáskor sem kerül át kalibrálatlanul.
-    const teaching = { version: LESSON_METHOD_VERSION, calibration: CALIBRATION_VERSION, roleSkill: roleSkillVersion("bank"), ...(workflowSkillVersion() ? { skillVersion: workflowSkillVersion() } : {}), taskCount, quizCount, taskTarget, quizTarget, methodKinds, subject: lesson.subject, classroom: lesson.classroom, sectionIndex: unit.sectionIndex, section: withoutFigures(lesson.sections[unit.sectionIndex]), concepts: source, allowedConceptIds: unit.conceptIds,
+    // S7a: a nyílt válasz szabályszövegének verziója is a csomag azonosságának része (régi szabály alatt mentett csomag nem kerül át).
+    const teaching = { version: LESSON_METHOD_VERSION, calibration: CALIBRATION_VERSION, rules: OPEN_ANSWER_RULES_VERSION, roleSkill: roleSkillVersion("bank"), ...(workflowSkillVersion() ? { skillVersion: workflowSkillVersion() } : {}), taskCount, quizCount, taskTarget, quizTarget, methodKinds, subject: lesson.subject, classroom: lesson.classroom, sectionIndex: unit.sectionIndex, section: withoutFigures(lesson.sections[unit.sectionIndex]), concepts: source, allowedConceptIds: unit.conceptIds,
       ...(catalogOf(unitIndex) ? { catalog: { version: unitCatalogVersion(catalogOf(unitIndex)!) } } : {}),
       ...(deps.memory ? { memory: { version: memoryBlockVersion(deps.memory) } } : {}),
       ...(deps.scoringRules ? { scoringRules: deps.scoringRules } : {}),
       // Review #403 (P2): bekapcsolt nyitómesénél a szerződés verziója a csomag azonosságának része (KI ágon a hash változatlan).
-      ...(lessonOpenerEnabled() ? { opener: LESSON_OPENER_VERSION } : {}) };
+      ...(lessonOpenerEnabled() ? { opener: lessonOpenerVersion(effectiveLessonVariety()) } : {}) };
     return { taskCount, quizCount, taskTarget, quizTarget, methodKinds, teaching, baseHash: createHash("sha256").update(canonicalJson(teaching)).digest("hex") };
   };
   // Élő futás 67a05970 (2026-09-24): a kifogás fogalom szerint minden olyan csomaghoz eljutott, amely ugyanazt a
@@ -550,15 +579,17 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     let hash = reviewFeedback.length ? createHash("sha256").update(canonicalJson(evidence)).digest("hex") : checkpoint.reviewedHashes?.[baseHash] ?? baseHash;
     unit.sourceHash = hash;
     // Review #403: bekapcsolt nyitómesénél a csomag a szerződés verzióját is hordozza (kikapcsolva a mező nem jön létre — a kimenet változatlan).
-    if (lessonOpenerEnabled()) unit.opener = LESSON_OPENER_VERSION;
+    if (lessonOpenerEnabled()) unit.opener = lessonOpenerVersion(effectiveLessonVariety());
     // Spec 2026-11-03-javitas-bank-megorzes: a tanításában változatlan fejezet korábbi csomagja tartalom szerint (nem a konfigfüggő hash szerint).
     const contentKept = reviewFeedback.length ? undefined : unchangedPreviousUnit(deps.previous, deps, lesson, unit);
     // Review #403 (P2): bekapcsolt nyitómesénél a korábbi csomag csak akkor vehető át, ha ugyanazzal a szerződés-verzióval készült (a
     // bankterv egységének `opener` jelölője — a lektorált csomag hash-e nem a tanítás hash-e, ezért nem a hash-egyezés dönt). A kapcsoló
     // előtt gyártott bank így nem kerül át az IQ-kérdezési szabályok nélkül (C döntés: a javított lecke is megkapja).
-    const keptUnit = contentKept && (!lessonOpenerEnabled() || contentKept.opener === LESSON_OPENER_VERSION) ? contentKept : undefined;
+    // P7B-TANITAS-MEGORZES: a csak-bank javítás (keepLegacy) a nyitómese előtti csomagot is átveszi — a tanítás és a jó tételek maradnak.
+    const keptUnit = contentKept && (deps.keepLegacy || !lessonOpenerEnabled() || contentKept.opener === lessonOpenerVersion(effectiveLessonVariety())) ? contentKept : undefined;
     // Spec 2026-09-30 (U2, B4): a csomag mérhető szerződése és a pontozó tényleges szabályai a KÓDBÓL generálva — egy szabály egy helyen.
-    const contract = bankPacketContract({ sectionIndex: unit.sectionIndex, conceptIds: unit.conceptIds, methodKinds, taskCount, taskTarget, quizCount, quizTarget, language });
+    // V4: a kvíztípusok és a keverés csak változatosság BE mellett szerződés.
+    const contract = bankPacketContract({ sectionIndex: unit.sectionIndex, conceptIds: unit.conceptIds, methodKinds, taskCount, taskTarget, quizCount, quizTarget, quizFormats: effectiveLessonVariety(), language });
     const signRules = needsSignedNumberRules(lesson.subject, teaching.section) ? `${SIGNED_NUMBER_RULES_HU}\n` : "";
     const unitCatalogText = catalogOf(unitIndex) ? `${unitCatalogBlock(catalogOf(unitIndex)!)}\n` : "";
     const memoryText = deps.memory ? `${deps.memory}\n` : "";
@@ -583,7 +614,10 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       quiz: z.array(experienceQuizSchema).min(quizCount).max(quizMax),
     });
     type Packet = z.infer<typeof packetSchema>;
-    const validate = (packet: Packet): string[] => {
+    // Review #633: a gyakorlati arány (TG-P4b) CSAK a generálási ciklus kérése/javítókör-jelzése (`quota: true`) — az átvétel
+    // többi pontja (vakellenőr kivétele, folytatás, lektori javítási alap, tartalékos kivétel) nem méri, így az utolsó kísérlet
+    // engedménye nem vész el később (és egy már átvett csomag folytatáskor sem gyártódik újra).
+    const validate = (packet: Packet, opts: { quota?: boolean } = {}): string[] => {
       // Spec 2026-10-05-bank-determinisztikus-normalizalas: a gépies hibák (rubrika↔minta, ismétlődés) javítása modellhívás NÉLKÜL.
       const normalized = normalizeBankPacket(packet, { tasks: before.tasks.map((t) => t.q), quiz: before.quiz }, { tasks: taskTarget, quiz: quizTarget }, questionKey, quizDuplicateKey); // a tartalékos célig (spec 2026-10-04): a kapu kivétele így sem sérti a 45/75-öt
       if (normalized.length) logger.info(`[STUDIO] Bankcsomag gépi normalizálás (${unit.sectionIndex + 1}. fejezet): ${normalized.slice(0, 12).join("; ")}`);
@@ -594,10 +628,19 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // Spec 2026-10-21-nyelvlecke-kiejtes (review #360): nyelvleckén a csomag szószedete a kiejtésgyakorló alapja — legalább 4 elem.
       if (language && (packet.glossary?.length ?? 0) < GLOSSARY_MIN_PER_PACKET) problems.push(`glossary: nyelvleckén legalább ${GLOSSARY_MIN_PER_PACKET} szószedet-elem kell (most ${packet.glossary?.length ?? 0}) — a fejezet tanított idegen szavai / kifejezései, példamondattal.`);
       problems.push(...quizCorrectIndexProblems(packet.quiz));
+      // V4: ≥ 6 kérdésnél legalább 2 kvíztípus (változatosság BE).
+      if (effectiveLessonVariety()) problems.push(...quizFormatProblems(packet.quiz));
       problems.push(...arithmeticClaimProblems(packet));
+      // TG-P4a: a feladatlapra / pontozásra kérdező tétel javító fordulót kap (tulajdonosi döntés 2026-11-26).
+      problems.push(...practiceMetaProblems(packet));
+      // TG-P4b: 60–75% igazolt alkalmazás (korlátozott csomagnál a fogalompár-maximum), csomagszintű javító kör.
+      if (opts.quota && practiceQuotaEnabled()) problems.push(...practiceQuotaProblems(packet, unit.conceptIds.length));
       // Spec 2026-09-29 (egy-helyes-valasz): pontosan egy helyes opció — a kvízben és a választós módszerben is.
       problems.push(...lessonSingleChoiceProblems({ experience: packet }).flatMap(f => f.problems.map(p => `${f.id ?? f.path}: ${p}`)));
       for (const kind of new Set(methodKinds)) if (packet.methods.filter(m => m.kind === kind).length < methodKinds.filter(k => k === kind).length) problems.push('Hiányzó módszer: ' + kind);
+      // Review #534 (Copilot): BE állapotban a kapukérdések száma felülről is korlátos — az új, a mentett és az átvett csomagra is (KI: régi szabály).
+      const gateProblem = gateCountProblem(packet.methods, effectiveLessonVariety() ? methodKinds : undefined);
+      if (gateProblem) problems.push(gateProblem);
       for (const t of packet.tasks) {
         // Spec 2026-09-19 (measured: owner's 49-concept map, job 6cb1bc89 — three packet attempts
         // died on one sample that carried every rubric group and enough words but no word from
@@ -618,7 +661,9 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       return problems;
     };
     const previousHash = keptUnit?.sourceHash ?? hash;
-    const fromPrevious = deps.previous?.version === LESSON_METHOD_VERSION ? {
+    // Review #661 (P7C-LEKTOR-REGI): a nem átvehető (újragyártandó) fogalom csomagja a hash-egyezés útján sem kerülhet vissza.
+    const reuseExcluded = unit.conceptIds.some(id => deps.reuseExcludedConceptIds?.has(id));
+    const fromPrevious = !reuseExcluded && deps.previous?.version === LESSON_METHOD_VERSION ? {
       methods: deps.previous.methods.filter(i => i.sourceHash === previousHash),
       tasks: deps.previous.tasks.filter(i => i.sourceHash === previousHash),
       quiz: deps.previous.quiz.filter(i => i.sourceHash === previousHash),
@@ -626,6 +671,15 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     } : undefined;
     let packet: Packet | undefined;
     let openIssues: string[] = [];
+    // TG-P7a: a tanításában változatlan, CSAK meta-hibás régi csomag célzott javítási alap (a J1 `seed` útja) — egy meta-kérdés miatt
+    // nem gyártódik újra a teljes csomag; a jó tételek tartalma és azonosítója (a tanulói előzmény) marad.
+    let previousSeed: { packet: unknown; issues: string[] } | undefined;
+    // P7C: a régi csomag arányjavításra kijelölt (a gépi rendezés kvóta nélkül nem zárhatja le változatlanul).
+    let previousRatio = false;
+    // P7B-TANITAS-MEGORZES: a régi csomag csomag-szintű (régebbi szabály szerinti) eltérései — a csak-bank javításban tűrt örökség.
+    let legacyIssues = new Set<string>();
+    // Review #645: az átvett régi csomag a SAJÁT nyitómese-jelölőjét tartja (a következő szerzői javítás újragyártja).
+    let previousTaken = false;
     const autofixContext = { sectionIndex: unit.sectionIndex, allowedConceptIds: unit.conceptIds, teachingText: teachingTextOf(withoutFigures(lesson.sections[unit.sectionIndex])) };
     // Review #228 (P2): a mentett (gyorsítótárból jövő) csomag is megkapja a determinisztikus rubrika-bővítést — modellhívás nélkül.
     // Review #298: a javításlista sem vész el — az elfogadott mentett csomagé a naplóba kerül (mint a modellválaszoknál).
@@ -637,11 +691,35 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       // Review #245 (P2): a mentett csomag a tartalék terhére szűkülhetett (előszűrő, T2-kivétel, salvage) — az elfogadási minimummal olvassuk
       // vissza, különben folytatáskor fizetős teljes újragyártás jönne az ellenőrzött tételek helyett.
       const parsed = salvageSchema.safeParse(saved);
-      if (parsed.success && validate(parsed.data).length === 0) {
+      const savedProblems = parsed.success ? validate(parsed.data) : [];
+      // P7C-ARANYJAVITAS: a csak-bank javításnál a kvóta ALATTI régi csomag a hiányzó számú fogalmi tételre célzott cserét kap. Az átvétel
+      // ellenőrzése kvóta nélkül fut (Review #633), ezért itt külön mérjük (csak `keepLegacy` + `STUDIO_PRACTICE_QUOTA=on`).
+      const ratio = deps.keepLegacy && parsed.success && practiceQuotaEnabled() && practiceQuotaProblems(parsed.data, unit.conceptIds.length).length
+        ? practiceRatioRepairIssues(parsed.data, unit.conceptIds) : [];
+      if (source === "previous" && parsed.success && keptUnit?.sourceHash && (savedProblems.length || ratio.length)) {
+        const meta = new Set(practiceMetaProblems(parsed.data));
+        // Review #635: kvóta (STUDIO_PRACTICE_QUOTA=on) mellett a régi csomag arányeltérése nem kényszerít teljes újragyártást.
+        if (meta.size && savedProblems.every(p => meta.has(p) || isPracticeQuotaProblem(p))) { previousSeed = { packet: parsed.data, issues: [...new Set([...meta, ...ratio])] }; previousRatio = ratio.length > 0; }
+        else if (deps.keepLegacy) {
+          // P7B-TANITAS-MEGORZES: tétel-szintű hiba → célzott csere; csomag-szintű → tűrt örökség; ha csak örökség van, átvétel modell nélkül.
+          const plan = repairPermissions([...savedProblems.filter(p => !isPracticeQuotaProblem(p)), ...ratio], parsed.data);
+          legacyIssues = new Set(plan.packetLevel);
+          if (plan.allows.length) { previousSeed = { packet: parsed.data, issues: [...savedProblems.filter(p => !isPracticeQuotaProblem(p) && !legacyIssues.has(p)), ...ratio] }; previousRatio = ratio.length > 0; }
+          else {
+            packet = parsed.data;
+            if (savedFixes.length) deps.onToolFix?.("bank-packet-autofix", savedFixes);
+            hash = keptUnit.sourceHash; unit.sourceHash = hash; previousTaken = true;
+            deps.onToolFix?.("practice-legacy", [`${unit.sectionIndex + 1}. fejezet: régi csomag átvéve (örökölt eltérés: ${[...legacyIssues].join("; ").slice(0, 300)})`]);
+            break;
+          }
+        }
+      }
+      // P7C: arányjavításra kijelölt régi csomag nem vehető át változatlanul — a célzott kör (previousSeed) indul.
+      if (parsed.success && savedProblems.length === 0 && !(source === "previous" && ratio.length)) {
         packet = parsed.data;
         if (savedFixes.length) deps.onToolFix?.("bank-packet-autofix", savedFixes);
         // Az átvett korábbi csomag a saját hash-ével bélyegződik: a tételazonosítók és a tanulói előzmények változatlanok maradnak.
-        if (source === "previous" && keptUnit?.sourceHash) { hash = keptUnit.sourceHash; unit.sourceHash = hash; }
+        if (source === "previous" && keptUnit?.sourceHash) { hash = keptUnit.sourceHash; unit.sourceHash = hash; previousTaken = true; }
         break;
       }
     }
@@ -672,24 +750,44 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // Spec 2026-10-20-elakadas-r3-ismetlodo-hiba: az előző kísérlet hibalistájának lenyomata (elakadás-felismerés).
     let previousIssueKey: string | null = null;
     let sameIssueRuns = 0;
+    // GYAK-KVOTA-KOLTSEG: a csak-felső-határ hibára indított célzott körök száma; a válaszkulcs-teszt tartalom szerinti gyorsítótára
+    // (a változatlan feladat nem fut újra — a célzott kör csak a cserélt tételeket teszteli).
+    let quotaOverRounds = 0;
+    const keyCache = new Map<string, { sig: string; cases: AnswerKeyCases | null }>();
     // J1: a megakadt kész csomag javítási alap. A csomagot a vak kvízszűrő már a tartalék terhére szűkíthette, ezért amíg a javítás
     // ebből az alapból halad (`seeded`), az elfogadási minimum a mentő séma; teljes újraírásnál újra a tartalékos séma él.
     let seeded = false;
-    if (seed && !packet && !reviewBase) {
-      const base = salvageSchema.safeParse(seed.packet);
+    const repairSeed = seed ?? (packet || reviewBase ? undefined : previousSeed);
+    let previousRepair = false;
+    // Review #635: a célzott meta-cserében módosítható tételek (a lektori javítás `reviewedIds`-ének megfelelője: rubrika cserélhető,
+    // a szószedet és a többi tétel érintetlen; a válaszkulcs-teszt és a vak kvízszűrő csak ezeket kapja).
+    let previousRepairIds = new Set<string>();
+    const freshHash = hash;
+    if (repairSeed && !packet && !reviewBase) {
+      const base = salvageSchema.safeParse(repairSeed.packet);
       // Review #414: a jogosultság azonosító szerint kulcsolt — a javítási alapban az azonosító a HÁROM bankon át együtt legyen egyedi,
       // különben egy feladat és egy kvíztétel közös azonosítója a másik tétel átírását is engedné (ilyenkor marad a teljes újraírás).
       const seedIds = base.success ? BANKS.flatMap(bank => base.data[bank].map(item => item.id)) : [];
       const uniqueSeedIds = base.success && new Set(seedIds).size === seedIds.length;
-      const seedPlan = base.success && uniqueSeedIds ? repairPermissions(seed.issues, base.data) : undefined;
+      const seedPlan = base.success && uniqueSeedIds ? repairPermissions(repairSeed.issues, base.data) : undefined;
       // Előbb modellhívás nélkül: ha a gépi normalizálás (ismétlődő tétel kivétele a tartalék terhére) a kész csomagot a valódi
       // előzményekhez mérve érvényessé teszi, a csomag javítókör nélkül átvehető.
       const settledSeed = base.success ? structuredClone(base.data) : undefined;
-      if (settledSeed && validate(settledSeed).length === 0) packet = settledSeed;
+      // P7C: az arányjavításra kijelölt régi csomagot a kvóta nélküli gépi rendezés nem zárhatja le változatlanul.
+      if (settledSeed && !(repairSeed === previousSeed && previousRatio) && validate(settledSeed).length === 0) {
+        packet = settledSeed;
+        // P7C (élő próba): a modell nélkül lezárt régi csomag a régi hash-sel bélyegződik — különben minden azonosító megváltozna.
+        if (repairSeed === previousSeed && keptUnit?.sourceHash) { hash = keptUnit.sourceHash; unit.sourceHash = hash; previousTaken = true; }
+      }
       else if (base.success && seedPlan?.allows.length && !seedPlan.packetLevel.length) {
         repairBase = base.data; previous = base.data; seeded = true;
         repairAllowed = new Map<string, string[] | "*">(seedPlan.allows.map(a => [a.itemId, a.fields] as const));
-        errors = `${packetCounts(base.data)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${seed.issues.join("; ")}`;
+        errors = `${packetCounts(base.data)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${repairSeed.issues.join("; ")}`;
+        // TG-P7a: a régi csomag javítása a régi csomag hash-ével bélyegződik (a következő javítás is megtalálja, az azonosítók maradnak).
+        if (repairSeed === previousSeed && keptUnit?.sourceHash) {
+          previousRepair = true; hash = keptUnit.sourceHash; unit.sourceHash = hash;
+          previousRepairIds = new Set(seedPlan.allows.map(a => a.itemId));
+        }
       }
     }
     // Spec 2026-09-19: three attempts per packet — on 36–48 concept maps a second miss
@@ -699,7 +797,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
 A fejezet több külön csomagból állhat. MOST KIZÁRÓLAG sectionIndex=${unit.sectionIndex}, allowedConceptIds=${JSON.stringify(unit.conceptIds)} a megengedett csomag. A fejezet többi fogalma itt nem hivatkozható és nem kérdezhető. Bankterven kívüli tételnél az azonosított kérdés tartalmát, mintáját és rubrikáját is ehhez a csomaghoz igazítsd, eredeti ID-val; puszta fogalomcímke-törlés nem tartalmi javítás.
 Darabszám (a BANKCSOMAG-SZERZŐDÉS 1. pontja): ${methodKinds.length}–20 módszer; PONTOSAN ${taskTarget} nyílt feladat; PONTOSAN ${quizTarget} kvíz (a program ennél kevesebbet elutasít — a tartalék kötelező). Ebben a csomagban legalább egy mode="oral" és egy mode="written" feladat.
 ${reviewFeedback.length ? "LEKTORI JAVÍTÁS: a reviewFeedback konkrét hibáit és previousItem adatait vesd össze a tanítással és forrással, és a teljes új csomagban javítsd őket. A kérdés és a pontozás ugyanazt követelje. Több helyes válasz megengedésekor ne csak egy önkényes mintafelsorolást fogadj el: fogalmazz egyértelmű, ezzel a rubrikával igazságosan értékelhető kérdést. A korábbi hibát más szavakkal se ismételd meg. A teljes csomag továbbra is független ellenőrzésre kerül." : ""}
-A csomag kötelező módszerei (ismétlődő típusnál külön kérdésekkel): ${methodKinds.join(", ")}. A módszereket a tényleges tanításhoz igazítsd; idővonal lehet a megoldás vagy történet lépéssora. Mind: id,sectionIndex,coversConceptIds,kind,title,prompt,answer. gate/myth/popup: options és correctIndex. sorting/causeEffect/timeline: steps helyes sorrendben. Ne erőltess idővonalat, ha nincs időbeli folyamat.
+A csomag kötelező módszerei (ismétlődő típusnál külön kérdésekkel): ${methodKinds.join(", ")}.${effectiveLessonVariety() ? ` Kapukérdésből (kind="gate") PONTOSAN ${methodKinds.filter((k) => k === "gate").length} legyen ebben a csomagban — a további módszerek más fajtájúak.` : ""} A módszereket a tényleges tanításhoz igazítsd; idővonal lehet a megoldás vagy történet lépéssora. Mind: id,sectionIndex,coversConceptIds,kind,title,prompt,answer. gate/myth/popup: options és correctIndex. sorting/causeEffect/timeline: steps helyes sorrendben. Ne erőltess idővonalat, ha nincs időbeli folyamat.
 Nyílt feladat mezői: id,sectionIndex,coversConceptIds,q,required:string[][] (szinonimacsoportok),bonus:string[][],minWords,needsSentence,sample,mode; számolós feladatnál typedAnswers:[{part,kind,value,unit?,form?}]; betűs (algebrai) végeredménynél kind:"polynomial", value pl. "x² + 10x + 25", form:"expanded" (kifejtés) vagy "factored" (szorzattá alakítás) — a tagokat NE bontsd required-csoportokba; „N példát” kérő feladatnál requiredDistinct:[{category,from:string[][],count}]; nyelvtani / idegen nyelvi alak- vagy szórend-feladatnál requiredPhrases:string[][] (sorrendérzékeny, pontos kifejezések a sample szövegéből, pl. [["there is a sofa"],["there are many chairs"]]); sorrendi / műveleti sorrend feladatnál requiredOrder:string[][] (2–4 fogalomcsoport a kötelező sorrendben, pl. [["négyzetre","négyzet"],["szorzunk","szoroz"]]). A rubrika és a pontozás szabályai: A NYÍLT FELADAT PONTOZÓJA (rendszerutasítás). A sample természetes, teljes válasz a kérdésre, amely a saját rubrikán teljes pontot ér; minden required csoportban a sample-ben ténylegesen használt alak is szerepeljen (["mag","magra"]). A required csoportok között ÉS, egy csoporton belül VAGY kapcsolat van; a bonus nem helyettesít kötelező csoportot; ne kérj tetszőleges számú példát egy nagyobb halmazból önkényes mintafelsorolással (arra a requiredDistinct való). Az összes fogalmat fedje le; needsSentence csak valódi mondatfeladatnál.
 ${reviewBase ? `TARTALMI LEKTORI JAVÍTÁS: csak ezek az ID-k módosíthatók: ${JSON.stringify([...allowedReviewIds!])}. Ezek kérdését és hibás rubrikáját a forrás szerint összhangba hozhatod; a nem érintett tételeket a program változatlanul megőrzi, azokat ne küldd vissza.` : `A javított required minden korábbi csoportot külön őrizzen meg, annak összes korábbi alakjával. Új szinonimát hozzáadhatsz; csoportot vagy alakot törölni, két kötelező csoportot összevonni tilos. Ezt a program is ellenőrzi. Hibajavításnál a megnevezett csoport jelentését és a kérdés követelményeit őrizd meg; ne töröld a hiányzó fogalmat.${bindingRepairIds.size ? ` Kivétel: a bizonyítottan csomaghatársértő feladatok (${JSON.stringify([...bindingRepairIds])}) kérdését, mintáját és hibás rubrikáját az engedélyezett tanítás szerint együtt javítsd; ezeknél a hibás követelmény cserélhető.` : ""}`}
 Kvíz mezői: id,sectionIndex,coversConceptIds:[egyetlen ID],intent,question,options (3 vagy 4 különböző),correctIndex,feedbackPerOption (minden opcióhoz magyarázat); minden fogalomhoz egy intent=recall és egy intent=apply. Felidézés és valódi alkalmazás külön kérdés, ne csak számot cserélj!
@@ -716,7 +814,7 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       // a többi szolgáltatói hiba (429, keret, kulcs, státusz nélküli) változatlanul kilép a folytatási útra.
       let response: unknown;
       // Spec 2026-09-30 (U2/C8): szigorú séma a szolgáltatónak (a hívó dönt, hogy az adott út támogatja-e); a null-ok visszaalakítva.
-      const responseFormat = bankResponseFormat({ methodMin: methodKinds.length, taskCount, taskTarget, taskMax, quizCount, quizTarget, quizMax, language: Boolean(language) }, Boolean(repairBase));
+      const responseFormat = bankResponseFormat({ methodMin: methodKinds.length, taskCount, taskTarget, taskMax, quizCount, quizTarget, quizMax, language: Boolean(language), ...(effectiveLessonVariety() ? { quizFormats: true } : {}) }, Boolean(repairBase));
       // A meglévő 3. és 4. kísérlet előtt (nem új kísérlet: a modell-sorrend és a mentő-/salvage-szemantika változatlan).
       if (deps.orchestrate && errors && attempt >= PACKET_ATTEMPTS - 1) {
         const corrected = await deps.orchestrate({ sectionIndex: unit.sectionIndex, attempt, system, prompt, errors, previous, diagnoses });
@@ -738,7 +836,7 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         let patch: unknown;
         // Az eszköz kivételénél a nyers válasz megy tovább; a hibát az összefésülés utáni autofix-lépés bukott kísérletként jelzi.
         try { patch = (deps.autofix ?? autofixBankPacket)(response, autofixContext).packet; } catch { patch = response; }
-        try { candidate = applyBankPacketRepair(repairBase, patch as typeof response, allowedReviewIds, bindingRepairIds, repairAllowed, (m) => deps.onToolFix?.("bank-repair-scope", [m])); }
+        try { candidate = applyBankPacketRepair(repairBase, patch as typeof response, allowedReviewIds ?? (previousRepair ? previousRepairIds : undefined), bindingRepairIds, repairAllowed, (m) => deps.onToolFix?.("bank-repair-scope", [m])); }
         catch (error) { errors = error instanceof Error ? error.message : "Érvénytelen csomagjavítás."; deps.onAttemptFailure?.(unit.sectionIndex, attempt, errors); await workflowValidationFailure(errors); continue; }
       }
       // Eszköz (2026-09-19): formai hibák kódból, a séma előtt — nem ér modell-kört.
@@ -754,12 +852,22 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       let issues: string[];
       if (toolFailure || !parsed) issues = [toolFailure ?? "a csomag alakja hibás"];
       else if (!parsed?.success) issues = parsed.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
-      else { try { issues = validate(parsed!.data); } catch (error) { issues = [`a csomag ellenőrzése kivételt dobott (hibás alakú adat): ${error instanceof Error ? error.message : String(error)}`]; } }
+      else { try { issues = validate(parsed!.data, { quota: true }); } catch (error) { issues = [`a csomag ellenőrzése kivételt dobott (hibás alakú adat): ${error instanceof Error ? error.message : String(error)}`]; } }
       // Tételgyár T2.1: a determinisztikusan tiszta csomag feladatain a válaszkulcs-tesztek (a valódi pontozó, előre megírt esetekkel).
       let answerKeyOnly = false;
       answerKeyReport = [];
-      if (parsed?.success && !issues.length && deps.answerKeys) {
-        const keys = await deps.answerKeys(parsed.data.tasks, unit.sectionIndex);
+      // Review #633: a válaszkulcs-tesztek a CSAK arányhiányos csomagon is lefutnak (az engedmény nem kerülheti meg a rubrika-ellenőrzést).
+      const quotaIssues = issues.filter(isPracticeQuotaProblem);
+      // Review #645: a csak-bank javítás örökölt csomag-szintű eltérése mellett is lefut a válaszkulcs-kapu (az engedmény nem kerülheti meg).
+      const legacyOk = (i: string) => !!deps.keepLegacy && previousRepair && legacyIssues.has(i);
+      const legacyIssuesNow = issues.filter(legacyOk);
+      if (parsed?.success && issues.length === quotaIssues.length + legacyIssuesNow.length && issues.every(i => isPracticeQuotaProblem(i) || legacyOk(i)) && deps.answerKeys) {
+        const pool = previousRepair ? parsed.data.tasks.filter(t => previousRepairIds.has(t.id)) : parsed.data.tasks;
+        const freshTasks = pool.filter(t => keyCache.get(t.id)?.sig !== JSON.stringify(t));
+        const freshKeys = freshTasks.length ? await deps.answerKeys(freshTasks, unit.sectionIndex) : new Map<string, AnswerKeyCases>();
+        for (const t of freshTasks) keyCache.set(t.id, { sig: JSON.stringify(t), cases: freshKeys.get(t.id) ?? null });
+        const keys = new Map<string, AnswerKeyCases>();
+        for (const t of pool) { const cases = keyCache.get(t.id)?.cases; if (cases) keys.set(t.id, cases); }
         // T2.1b: gépi kalibráció (modellhívás nélkül); a kalibrált csomag újra átmegy a teljes ellenőrzésen, különben visszavonódik.
         const before = parsed.data.tasks;
         // S5b: kifejezéses (sorrendes) szigorítás csak idegen nyelvi leckén (a magyar szórend szabad).
@@ -769,15 +877,17 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         if (applied) {
           parsed.data.tasks = calibrated.map((c) => c.task);
           let recheck: string[];
-          try { recheck = validate(parsed.data); } catch (error) { recheck = [String(error)]; }
+          try { recheck = validate(parsed.data).filter(i => !legacyOk(i)); } catch (error) { recheck = [String(error)]; }
           if (recheck.length) { parsed.data.tasks = before; applied = false; logger.warn(`[STUDIO] Rubrika-kalibráció visszavonva (${unit.sectionIndex + 1}. fejezet): ${recheck.slice(0, 3).join("; ")}`); }
         }
         // T2.1c: blokkoló csak a túl megengedő rubrika; a maradék helyes-eset bukás jelentés (nem javítókör).
+        // GYAK-KVOTA-KOLTSEG: a kalibrált rubrika ugyanazokra az esetekre épül — a végleges tartalom is a gyorsítótárba kerül.
+        for (const t of parsed.data.tasks) { const hit = keyCache.get(t.id); if (hit && pool.some(p => p.id === t.id)) keyCache.set(t.id, { sig: JSON.stringify(t), cases: hit.cases }); }
         const all = parsed.data.tasks.map((t) => ({ id: t.id, problems: answerKeyProblems(t, keys.get(t.id) ?? null) }));
-        issues = all.flatMap((r) => r.problems.filter((p) => p.includes("válaszkulcs-teszt: a hibás")));
+        issues = [...all.flatMap((r) => r.problems.filter((p) => p.includes("válaszkulcs-teszt: a hibás"))), ...quotaIssues, ...legacyIssuesNow];
         answerKeyReport = all.map((r, i) => ({ modelId: r.id, calibration: applied ? calibrated[i].changes : [], correctFails: r.problems.filter((p) => p.includes("válaszkulcs-teszt: a helyes")) }))
           .filter((r) => r.calibration.length || r.correctFails.length);
-        answerKeyOnly = issues.length > 0;
+        answerKeyOnly = issues.length > quotaIssues.length + legacyIssuesNow.length;
       }
       // Biztonsági szelep (regressziós futás 94a5ccf9): az aritmetikai gyanú determinisztikus, de nem
       // tévedhetetlen; az utolsó (mentő) kísérletnél egyedül nem ölheti meg a csomagot — figyelmeztetéssel
@@ -794,6 +904,18 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       const removalAttempt = lastAttempt || stuck;
       const arithmeticOnly = issues.length > 0 && issues.every(i => /hibás számítás/.test(i));
       // Spec 2026-09-30 (U2, H52): nem néma figyelmeztetés — nyitott lelet, amelyet a kapu kivehető tételként kezel (limit-tábla).
+      // Élő hiba d241d7fa (TG-P4b): ha az utolsó kísérlet után CSAK a gyakorlati arány hiányzik (esetleg aritmetikai lelettel), a csomag
+      // átmegy nyitott leletként — egyetlen hiányzó alkalmazó tétel nem állíthatja meg a teljes leckét (a végkapu méri és jelzi: P4c).
+      const quotaSoft = issues.length > 0 && issues.some(isPracticeQuotaProblem) && issues.every(i => isPracticeQuotaProblem(i) || /hibás számítás/.test(i));
+      if (parsed?.success && lastAttempt && quotaSoft && !arithmeticOnly && issues.some(i => /hibás számítás/.test(i))) openIssues = issues.filter(i => /hibás számítás/.test(i));
+      // Review #635: a célzott meta-cserénél az arány a régi csomagé — nyitott lelet, nem teljes újragyártás oka.
+      // Review #635/2: a nem utolsó célzott körben CSAK a tiszta arányhiány megy át — új számítási hiba javítókört kap.
+      // GYAK-KVOTA-KOLTSEG: a csak felső határ feletti csomag QUOTA_OVER_REPAIR_ROUNDS célzott kör után nyitott lelet (nem teljes újragyártás).
+      const quotaCapped = isPracticeQuotaOverOnly(issues) && quotaOverRounds >= QUOTA_OVER_REPAIR_ROUNDS;
+      const quotaPass = lastAttempt ? quotaSoft : (previousRepair && issues.length > 0 && issues.every(isPracticeQuotaProblem)) || quotaCapped;
+      // P7B-TANITAS-MEGORZES: a csak-bank javításban a régi csomag örökölt eltérése nem javítókör oka — csak az ÚJ hiba az.
+      const legacyPass = !!deps.keepLegacy && previousRepair && issues.length > 0 && issues.every(i => isPracticeQuotaProblem(i) || legacyIssues.has(i));
+      if (parsed?.success && quotaPass) deps.onToolFix?.("practice-quota", issues.filter(isPracticeQuotaProblem).map(i => `${unit.sectionIndex + 1}. fejezet — nyitott lelet (átengedve): ${i}`));
       if (parsed?.success && lastAttempt && arithmeticOnly) { openIssues = issues; deps.onToolFix?.("arithmetic-claims", issues.map(i => `nyitott lelet (átengedve, a kapunál kivehető tétel): ${i}`)); }
       // Review #153 (P1): a kivétel után a csomag-szintű kvóták (packetSchema) is újra mérve — nem csak a tételszabályok.
       const quotaAndValidate = (p: Packet) => {
@@ -810,20 +932,34 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       if (keyTrimmed && !lastAttempt && (keyTrimmed.kept.length || quotaAndValidate(keyTrimmed.packet).length)) keyTrimmed = null;
       if (keyTrimmed && !lastAttempt) deps.onToolFix?.("bank-stuck", [`${unit.sectionIndex + 1}. fejezet: ismétlődő hiba — korai kivétel ${keyTrimmed.removed.length} tesztbukott feladat (${keyTrimmed.removed.join(", ")}); ${issues.length} válaszkulcs-hiba`]);
       else if (keyTrimmed) deps.onToolFix?.("answer-key-tests", [`${unit.sectionIndex + 1}. fejezet: ${keyTrimmed.removed.length} tesztbukott feladat kivéve a tartalék terhére (${keyTrimmed.removed.join(", ")})${keyTrimmed.kept.length ? `; ${keyTrimmed.kept.length} a padló miatt bent maradt (${keyTrimmed.kept.join(", ")})` : ""}`]);
-      if (parsed?.success && (!issues.length || (lastAttempt && arithmeticOnly))) packet = parsed!.data;
+      if (parsed?.success && legacyPass) deps.onToolFix?.("practice-legacy", issues.filter(i => legacyIssues.has(i)).map(i => `${unit.sectionIndex + 1}. fejezet — örökölt eltérés (átengedve): ${i}`));
+      if (parsed?.success && (!issues.length || (lastAttempt && arithmeticOnly) || quotaPass || legacyPass)) {
+        packet = parsed!.data;
+        // GYAK-KVOTA-FELSO-JELZES: a 75–85% közötti alkalmazás nem javító kör, csak jelzés (Render-napló; a kiadott leckén practice_high).
+        const high = practiceQuotaEnabled() ? practiceQuotaFindings(packet, unit.conceptIds.length) : [];
+        if (high.length) deps.onToolFix?.("practice-quota-high", high.map(h => `${unit.sectionIndex + 1}. fejezet — ${h}`));
+      }
       else if (keyTrimmed) packet = keyTrimmed.packet;
       else if (salvaged) packet = salvaged.packet;
       else {
         deps.onAttemptFailure?.(unit.sectionIndex, attempt, issues.join("; "));
         await workflowValidationFailure(issues.join("; "));
-        errors = `${packetCounts(candidate)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${issues.join("; ")}`;
+        if (isPracticeQuotaOverOnly(issues)) quotaOverRounds++;
+        // GYAK-KVOTA-KOLTSEG: a csomagszintű kvóta-hiba helyett a kijelölt tételek cseréje (célzott JAVÍTÁSI MÓD, nem teljes újragyártás).
+        const planIssues = parsed?.success && practiceQuotaEnabled() && !previousRepair ? targetedQuotaIssues(issues, parsed.data, unit.conceptIds) : issues;
+        errors = `${packetCounts(candidate)}; elvárt: methods=${methodKinds.length}, tasks=${taskTarget}, quiz=${quizTarget}. ${[...new Set([...issues.filter(isPracticeQuotaProblem), ...planIssues])].join("; ")}`;
         const uniqueIds = parsed?.success && BANKS.every(bank => new Set(parsed!.data[bank].map(item => item.id)).size === parsed!.data[bank].length);
         // Spec 2026-09-30 (U2, C9): a javítási jogosultság a hibakódból; csomagszintű hiba (darabszám, hiányzó módszer, oral/written)
         // tételcserével nem javítható → teljes újraírás, nem elvesztegetett javító kör.
-        const plan = parsed?.success && uniqueIds ? repairPermissions(issues, parsed!.data) : { allows: [] as RepairPermission[], packetLevel: issues };
+        const plan = parsed?.success && uniqueIds ? repairPermissions(previousRepair ? issues.filter(i => !isPracticeQuotaProblem(i) && !legacyOk(i)) : planIssues, parsed!.data) : { allows: [] as RepairPermission[], packetLevel: issues };
         repairBase = parsed?.success && uniqueIds && plan.allows.length && !plan.packetLevel.length ? parsed!.data : undefined;
         if (!repairBase) seeded = false; // J1: teljes újraírás következik — arra a tartalékos séma vonatkozik
-        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id))).map(t => t.id));
+        // Review #635: teljes újraíráskor az új csomag a friss hash-sel és saját bélyegzéssel épül (a célzott javítás állapota megszűnik).
+        if (!repairBase && previousRepair) { previousRepair = false; previousRepairIds = new Set(); hash = freshHash; unit.sourceHash = hash; }
+        // Review #715: a kvóta miatt felidézéssé / alkalmazóvá alakítandó feladat új kérdést és így új rubrikát kap — a rubrika-megőrzés
+        // (kötelező csoport nem törölhető) rá nem vonatkozik (a csomaghatár-sértő feladathoz hasonlóan).
+        const quotaRewriteIds = new Set(planIssues.filter(i => !issues.includes(i)).map(i => i.slice(0, i.indexOf(": "))));
+        bindingRepairIds = new Set(repairBase?.tasks.filter(t => t.sectionIndex !== unit.sectionIndex || t.coversConceptIds.some(id => !unit.conceptIds.includes(id)) || quotaRewriteIds.has(t.id)).map(t => t.id));
         repairAllowed = repairBase ? new Map<string, string[] | "*">([
           ...[...(allowedReviewIds ?? [])].map(id => [id, "*"] as const),
           ...plan.allows.map(a => [a.itemId, a.fields] as const),
@@ -834,8 +970,9 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
     if (!packet) throw new Error(`A ${unit.sectionIndex + 1}. fejezet bankcsomagja a javító kör után sem megfelelő: ${errors}`, lastError instanceof Error ? { cause: lastError } : undefined);
     // Tételgyár T6.1: a kész csomag kvízének vak előszűrője — a bukott tétel egyenként kiesik, amíg a padló és a teljes ellenőrzés engedi
     // (fogalmanként felidéző + alkalmazó kérdés stb.); ami így nem vehető ki, figyelmeztetéssel bent marad (a lektor-lépés Opusa úgyis ítél).
-    if (deps.quizBlind && !reusedPacket && packet.quiz.length) {
-      const failed = await deps.quizBlind(packet.quiz, unit.sectionIndex);
+    const blindQuiz = previousRepair ? packet.quiz.filter(q => previousRepairIds.has(q.id)) : packet.quiz;
+    if (deps.quizBlind && !reusedPacket && blindQuiz.length) {
+      const failed = await deps.quizBlind(blindQuiz, unit.sectionIndex);
       if (failed.size) {
         const stillValid = (candidate: Packet) => {
           const quota = salvageSchema.safeParse(structuredClone(candidate));
@@ -859,9 +996,11 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
     // IDs are scoped to the exact source/teaching version; reused packets retain them. Review #379: az átvett, már ezzel a hash-sel
     // bélyegzett csomag a SAJÁT azonosítóit tartja — egy korábbi lektori kivétel hézaga nem számozódik át (a tanulói előzmény a tételé marad).
     const stamp = <T extends { id: string; sourceHash?: string }>(items: T[], prefix: string) => {
-      const keep = reusedPacket && items.every(i => i.sourceHash === hash) && new Set(items.map(i => i.id)).size === items.length;
+      // TG-P7a: a célzottan javított régi csomag is a saját (egyedi) azonosítóit tartja — a lecserélt tétel ugyanazon a helyen.
+      const keep = (reusedPacket && items.every(i => i.sourceHash === hash) || previousRepair) && new Set(items.map(i => i.id)).size === items.length;
       return items.map((i, n) => ({ ...i, id: keep ? i.id : `${prefix}-${hash.slice(0, 24)}-${n}`, sourceHash: hash }));
     };
+    if (deps.keepLegacy && keptUnit && (previousTaken || previousRepair)) { if (keptUnit.opener === undefined) delete unit.opener; else unit.opener = keptUnit.opener; }
     packet.methods = stamp(packet.methods, "m");
     packet.tasks = stamp(packet.tasks, "t");
     packet.quiz = stamp(packet.quiz, "q");
@@ -918,7 +1057,8 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         delete checkpoint.parts[result.hash];
         ({ packet } = await buildUnit(start + i, chunk[i], { methods: [...methods], tasks: [...tasks], quiz: [...quiz] }, { packet: result.raw, issues: conflicts }));
       }
-      methods.push(...packet.methods); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossary.push(...packet.glossary);
+      // Review #534 (Copilot): BE állapotban a kész bank módszersorrendje a kiosztásé (a magé), nem a modell válaszáé; KI: változatlan.
+      methods.push(...orderMethodsByQuota(packet.methods, effectiveLessonVariety() ? unitTeaching(start + i, chunk[i]).methodKinds : undefined)); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossary.push(...packet.glossary);
     }
     progress({ done: Math.min(start + chunk.length, plan.units.length), total: plan.units.length });
   }

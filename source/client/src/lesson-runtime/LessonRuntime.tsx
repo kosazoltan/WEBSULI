@@ -1,6 +1,7 @@
 import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { lessonHeaderGradeLabel } from "@shared/classrooms";
-import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Leaf, Lightbulb, ListChecks, Sparkles, Target, Volume2, XCircle, PlayCircle, Hand } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Leaf, Lightbulb, ListChecks, Sparkles, Swords, Target, Volume2, XCircle, PlayCircle, Hand, Image as ImageIcon } from "lucide-react";
+import { SourceImageAnim } from "./blocks/source-image";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -30,7 +31,7 @@ import { balancedLayouts, choiceSeed, displayOrder } from "@shared/option-order"
 import "./triangle-lab.css";
 import "./decision-story.css";
 import { LessonExperienceView } from "./LessonExperienceView";
-import { ClipChapterButton, ClipProvider } from "./clips/ClipContext";
+import { ClipChapterBanner, ClipChapterButton, ClipHeroButton, ClipProvider } from "./clips/ClipContext";
 import type { LessonClipsResponse } from "@shared/lesson-clip";
 import type { ArbiterSource } from "./arbiter";
 import "./lesson-grade.css";
@@ -43,6 +44,7 @@ import "./lesson-design.css";
 import { DESIGN_THEMES, DESIGN_TOPBAR_TAGLINE, designThemeForClassroom } from "@shared/lesson-design";
 import { BAND_ICON } from "@/lib/band-icons";
 import { VerdictFeedback } from "./VerdictFeedback";
+import { FeedbackVarietyContext } from "./feedback-variety";
 import { explainIsLong, explainParts } from "./explain-paragraphs";
 import { displayHeading } from "@shared/lesson-ui-text";
 
@@ -205,8 +207,9 @@ function CheckBlock({
   };
 
   return (
-    <div className="lesson-block space-y-3" data-block="check">
-      <BlockHead icon={HelpCircle} label={label ?? theme.labels.check} kind="check" />
+    <div className={cn("lesson-block space-y-3", block.boss && "ring-2 ring-amber-400 rounded-xl p-3")} data-block="check" data-boss={block.boss ? "true" : undefined}>
+      {/* V5b: a fejezetvégi boss-kérdés kiemelt fejléccel. */}
+      <BlockHead icon={block.boss ? Swords : HelpCircle} label={block.boss ? "Főellenség-kérdés" : label ?? theme.labels.check} kind="check" />
       <p className={cn("font-medium", theme.body)}>{block.question}</p>
 
       <div className="grid gap-2">
@@ -243,7 +246,7 @@ function CheckBlock({
 
       {/* Feedback is written per option, so a wrong pick teaches instead of just failing. */}
       {picked !== null && (
-        <VerdictFeedback right={picked === block.correctIndex} text={block.feedbackPerOption[picked]} testId="check-feedback" />
+        <VerdictFeedback right={picked === block.correctIndex} text={block.feedbackPerOption[picked]} testId="check-feedback" question={{ text: block.question, options: block.options }} />
       )}
 
       {block.hint && !correct && (
@@ -319,6 +322,8 @@ export function LessonBlock({
       // S2a (review B1): hibás paraméterű forrás-ábrából a rajzoló semmit nem rajzol — fejléc üres törzzsel nem jelenhet meg, a blokk kimarad.
       if (sourceVisualProblems(block)) return null;
       // S2a (review J3): a szabálydoboz tónusfelirata a doboz SAJÁT fejléce — külön blokkfejléc nélkül (nem hangzik el és nem látszik kétszer).
+      // Review #594 (D1H): a kivágott forráskép a fejlécét maga rajzolja — betölthetetlen képnél a teljes blokk eltűnik.
+      if (block.animKind === "sourceImage") return <SourceImageAnim params={block.params} caption={block.caption} head={<BlockHead icon={ImageIcon} label={label ?? "Kép a forrásból"} kind="animate" />} />;
       if (block.animKind === "ruleBox") return <div className="space-y-2" data-block="animate"><Anim params={block.params} caption={block.caption} label={label} /></div>;
       // Review #279: a mozgókép és a próba blokk is blokkfejlécet kap (a sáv jelzőjével), mint a többi négy típus.
       return <div className="space-y-2" data-block="animate"><BlockHead icon={PlayCircle} label={label ?? "Mozgókép"} kind="animate" /><Anim params={block.params} caption={block.caption} /></div>;
@@ -369,6 +374,8 @@ function LessonSection({
   onTryPersist: (blockIdx: number, snap: TrySnapshot) => void;
 }) {
   const theme = BAND_THEME[band];
+  // S5b (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 11. szakasz): a jelölt lecke nyitóblokkjának fejléce a kiosztott formából.
+  const openingForm = useContext(FeedbackVarietyContext)?.marker.openingForm;
   const [answers, setAnswers] = useState<Record<number, number>>(initialAnswers);
 
   const pick = useCallback(
@@ -404,6 +411,7 @@ function LessonSection({
         <ClipChapterButton sectionIndex={sectionIdx} />
         <SectionMascot firstKind={section.blocks[0]?.kind} />
       </h2>
+      <ClipChapterBanner sectionIndex={sectionIdx} />
       {section.blocks.map((block, bi) => (
         <LessonBlock
           key={bi}
@@ -413,7 +421,7 @@ function LessonSection({
           onPick={(pickedIndex) => pick(bi, pickedIndex)}
           tryPersisted={tryBlocks[String(bi)]}
           onTryPersist={(snap) => onTryPersist(bi, snap)}
-          label={blockLabel(section.blocks, bi, sectionIdx, band, classroom, isLastSection)}
+          label={blockLabel(section.blocks, bi, sectionIdx, band, classroom, isLastSection, openingForm)}
         />
       ))}
 
@@ -508,6 +516,15 @@ export function LessonRuntime({
   const designTheme = designThemeForClassroom(lesson.classroom);
   const clipHeadings = useMemo(() => lesson.sections.map((s) => s.heading), [lesson.sections]);
   // Változatos képválasztás: a lecke azonosítója szerint rotál (ugyanaz a lecke mindig ugyanazt kapja).
+  // Spec 2026-11-20-tgm-valtozatossag-abrak (S5a): csak a változatossági jelölővel mentett leckén ad kódszótári visszajelzés-nyitást.
+  // S5a vak kör 1 (L3): a jelölt lecke előre felcsatolt, udvarias élő régiója — ide kerül a friss visszajelzés szövege.
+  const [feedbackAnnouncement, setFeedbackAnnouncement] = useState("");
+  // S5a vak kör 2 (L4): csak FRISS válasz jelentődik be — a bejelentést a tanuló gombnyomása élesíti (rövid ablakra); a mentett válasz
+  // felcsatoláskori helyreállítása (újratöltés, rejtett fül) néma marad.
+  const announceArmedAt = useRef(0);
+  const announceFeedback = useCallback((text: string) => { if (Date.now() - announceArmedAt.current < 2000) { announceArmedAt.current = 0; setFeedbackAnnouncement(text); } }, []);
+  const armAnnouncement = useCallback((event: { target: EventTarget | null }) => { if (event.target instanceof Element && event.target.closest("button")) announceArmedAt.current = Date.now(); }, []);
+  const feedbackVariety = useMemo(() => lesson.variety ? { marker: lesson.variety, band, mapId: lesson.mapId, announce: announceFeedback } : null, [lesson.variety, band, lesson.mapId, announceFeedback]);
   const art = useMemo(() => lessonArtFor({ ...lesson, seed: lessonId ?? persistId ?? lesson.title }, designTheme), [lesson, designTheme, lessonId, persistId]);
   // Ikonkészlet: a mentéskor az adatbázisból rendelt ikon elsőbbséget kap; régi leckénél a katalógus-választás marad.
   // Ha a lecke évfolyama a mentés óta megváltozott (javítás), a más sávú ikon nem jelenik meg.
@@ -562,7 +579,9 @@ export function LessonRuntime({
     // nem jelenik meg (tulajdonosi döntés 2026-10-16) — a `data-experience` állandó, így a régi téma- és világszabályok nem illeszkednek.
     <DesignBandContext.Provider value={designTheme}>
     <ChoiceLayoutContext.Provider value={choiceLayout}>
-    <div className="min-h-full" data-band={band} data-learning-age={learningAgeGroup(lesson.classroom)} data-experience="websuli" data-ws-theme={designTheme} style={typography}>
+    <FeedbackVarietyContext.Provider value={feedbackVariety}>
+    <div className="min-h-full" data-band={band} data-learning-age={learningAgeGroup(lesson.classroom)} data-experience="websuli" data-ws-theme={designTheme} style={typography} onClickCapture={feedbackVariety ? armAnnouncement : undefined}>
+      {feedbackVariety &&<div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="verdict-announcer">{feedbackAnnouncement}</div>}
       <ClipProvider lessonId={lessonId} headings={clipHeadings} sections={lesson.sections} preset={clipsPreset}>
       <article className="mx-auto py-6 space-y-6" data-testid="lesson-runtime">
         {/* Websuli lecke-hős (docs/specs/2026-10-17-websuli-lecke-hos.md): a koncepciókép sávfejléce — jelvény, évfolyam, téma, mottó. */}
@@ -587,6 +606,7 @@ export function LessonRuntime({
               <span className="lesson-chip">{subjectIconSrc && <img className="ws-subject-ico" src={subjectIconSrc} alt="" aria-hidden="true" decoding="async" onError={() => { if (dbIcon) setFailedDbIcon(dbIcon); }} />}{lesson.subject}</span>
               <span className="lesson-chip">{lessonHeaderGradeLabel(lesson.classroom, categoryClassroom)}</span>
             </div>
+            <ClipHeroButton />
           </div>
           {/* Review #273: mindig renderel — kép híján a LessonArt a rajzos tartalékot (LessonCoverArt) adja. */}
           <LessonArt art={art} theme={designTheme} subject={lesson.subject} />
@@ -631,6 +651,7 @@ export function LessonRuntime({
       </article>
       </ClipProvider>
     </div>
+    </FeedbackVarietyContext.Provider>
     </ChoiceLayoutContext.Provider>
     </DesignBandContext.Provider>
   );

@@ -53,6 +53,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
+        // Role markers for scoped design systems (e.g. the admin `.ws-admin` button roles); no visual effect on their own.
+        data-variant={variant ?? "default"}
+        data-size={size ?? "default"}
         ref={ref}
         {...props}
       />

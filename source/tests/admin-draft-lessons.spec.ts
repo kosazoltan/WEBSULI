@@ -100,7 +100,9 @@ test("váratlan alakú piszkozat-válasz mellett az admin oldal stabil (nincs ki
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin");
-  await page.getByRole("button", { name: "Tananyagok menü megnyitása" }).click({ timeout: 10_000 });
+  // SPEC-VÁLTOZÁS 2026-11-29 (docs/specs/2026-11-29-admin-dizajn.md V4): a mobil menü a hamburger mögötti oldalsó fiók.
+  await page.getByTestId("admin-drawer-toggle").click({ timeout: 10_000 });
+  await page.getByTestId("tab-files").click();
   await expect(page.getByTestId("draft-lessons")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

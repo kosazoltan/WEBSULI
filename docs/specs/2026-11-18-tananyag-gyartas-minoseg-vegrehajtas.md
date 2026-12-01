@@ -8,7 +8,10 @@ Sorrend (tulajdonosi döntések 2026-11-18 után): **S1a → S1b → SK1 → S2a
 mérés) → S5a → S5b → S6a → S6b → S6c → SK2 → S7a → S7b → S8a → S8b → S8c → SK4 → SK5 → S9 → S10/2 (záró mérés).** Egy alszelet =
 egy ág = egy PR. Döntések: D1 újrarajzolás · D2 30 USD próbakeret · D3 ElevenLabs előre gyártva · D4 hangfájlok az adatbázisban,
 csak a leckék · D5 fél pontos plafon igen · D6 egyeztetés alatt (az S7a nem indul, amíg nincs döntés) · D7 éles gyártásban a
-költségkeret túllépése csak jelez (e-mail), nem állít meg; gyártás-stop kapcsoló nem épül; a 30 USD próbakeret kemény plafon marad.
+költségkeret túllépése csak jelez (e-mail), nem állít meg; gyártás-stop kapcsoló nem épül; a 30 USD próbakeret kemény plafon marad ·
+D8 (P-064, 2026-11-23) a néma próbakimondás megszűnése és az abszolút 80 MB-os hangtárplafon jóváhagyva · D9 (P-065, 2026-11-23)
+költség- és hibakorlátnál mindenhol jelzés, vészleállítás csak a próbafutás 30 USD-os kemény keretén; új éles futásidő- és összesített
+javítókör-megállító nem épül.
 
 ## 0. Közös szabályok (minden szeletre)
 
@@ -86,6 +89,7 @@ legalább három mutációs ellenpróbát is ír (elrontott bemenet → a várt 
 | SK2 | `tests/variety-metrics.test.ts`, `scripts/measure/variety-measure.mjs` | változatosság-mutatók és küszöbök |
 | S7a / S7b | `tests/open-answer-rules-version.test.ts`, `tests/scoring-v2.test.ts`, az arbiter tesztjei | lenyomat-őr, hosszkorlát, plafon |
 | S8a–c | `tests/voice-rank.test.ts`, `tests/tts-audio-key.test.ts`, `tests/tts-audio-store.test.ts`, `tests/tts-audio-gate.test.ts` | rangsor, kulcs, méretőr, hangkapu |
+| S8d | `tests/speech-preload.test.ts`, `tests/speech-player.test.ts`, `tests/tts-rate-limits.test.ts`, `playwright.lesson-fusion.config.ts` (felolvasás-szűrő) | előtöltési rend és plafonok, hangmotor-állapot, a lejátszó bekötése ál-órával, a korlát bekötése valódi HTTP-n, koppintás → hang idő |
 | SK4 / SK5 | `tests/release-gate.test.ts`, `tests/gate-mutations.test.ts`, `scripts/measure/gate-baseline.mts` | kiadás előtti kapu, mutációk, alapvonal |
 | S9 | `node scripts/qa/gates/skills-sync-check.mjs` (csak futtatva) | skill forrás ↔ tükör |
 | S10 | `scripts/measure/source-gap-table.mts`, a futáskeret főkönyve | hiánytábla gépi része, keret |
@@ -603,6 +607,10 @@ minden más és a hiány = KI). Minden szeletre érvényes szabályok:
 > **Tulajdonosi döntés (D7, kérdőív, 2026-11-18) — ez a fejezet ehhez igazodik:** éles gyártásban a token- / költségkeret
 > túllépése „Csak jelezzen” (a futás megy tovább, e-mail megy; NEM állít meg); vészleállító / egységes gyártás-stop kapcsoló „Nem
 > kell” (ne épüljön); a meglévő körszám-plafon marad, ahogy van; a 30 USD-os próbakeret kemény plafon marad.
+>
+> **Tulajdonosi megerősítés (P-065, 2026-11-23; terv D9):** a költség- és hibakorlátok MINDENHOL jelzést adnak (figyelmeztetés /
+> riasztás); vészleállítás KIZÁRÓLAG a fizetős próbafutás 30 USD-os kemény költségkereténél. Ebbe a szeletbe NEM kerül új megállító
+> korlát sem az éles futásidőre, sem az összesített javítókörre (a 6. lépés éles tesztje ezt rögzíti: a hívásszám nem csökken).
 
 Ág: `feat/futaskeret-sk3`. Fájlok: `shared/run-budget.ts` (új), `server/studio/single-run/telemetry.ts`,
 `server/studio/single-run/engine.ts`, `server/studio/single-run/budget-alert.ts` (új), `server/studio/experience-builder.ts` (csak
@@ -1026,6 +1034,10 @@ végpont) és S8b-2 (kliens, böngészős próba) külön PR.
    környezeti változóval csak lefelé állítható; felfelé kódváltozás, tehát review kell); ha `totalBytes() + size >
    maxTotalBytes` vagy a fájl túl nagy → `TtsStorageLimitError`, írás nincs. A `put` ellenőrzi, hogy `mime === "audio/mpeg"`, a
    `size` egyezik a bájtok hosszával, és az `id` 32 hexa jegy.
+   **Spec-pontosítás 2026-11-18 (orkesztrátori döntés a független review alapján; tulajdonos jóváhagyta 2026-11-23 — P-064, D8):** a megvalósított méretőr `TTS_AUDIO_LIMITS = { maxTotalBytes: 40 MB (hangverziónként),
+   maxAbsoluteBytes: 80 MB (a teljes tábla), maxFileBytes: 300 KB }` — mindkét összplafon kemény (`total-exceeded` /
+   `absolute-exceeded`), az abszolút plafon környezeti változóval nem állítható; a `put` csak az aktuális `TTS_VOICE_VERSION`-re ír;
+   a felületen `usage()` és őrzött `purgeOtherVersions()` is van (megtagad, ha a megtartandó verzió nem az aktuális vagy nincs sora).
 6. Végpont — `server/tts/audio-routes.ts`, bekötve a `server/routes.ts`-ben: `GET /api/tts/lesson-audio/:id` — érvénytelen `id`
    → 400; nincs sor → 404 `Cache-Control: no-store`; találat → 200 `Content-Type: audio/mpeg`, `Cache-Control: public,
    max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, `Accept-Ranges: bytes`, tartománykérésre 206 (a
@@ -1035,8 +1047,14 @@ végpont) és S8b-2 (kliens, böngészős próba) külön PR.
    fejléc-szabálya kell, azt add hozzá; a lecke CSP-je nem változik.
 7. `ExperienceSpeech.tsx:119` (`speakText`): ha a nyelv a `TTS_AUDIO_LANGUAGES`-ben van — `new Audio(ttsAudioPath(id))`,
    `preservesPitch = true`, `playbackRate = rate`, lejátszás a kattintás gesztusában; `error` esemény, elutasított `play()` vagy
-   3 mp-en belül el nem induló lejátszás → a mai lánc (rangsorolt böngészőhang → tartalék). Egy szóra a sikertelen útvonal a
-   munkamenetben megjegyződik. A gesztus-szabály és a hibajelző (`onError`) változatlan.
+   1,5 mp-en belül (`PREPARED_AUDIO_START_TIMEOUT_MS`) el nem induló lejátszás → a mai lánc (rangsorolt böngészőhang → tartalék). A
+   munkamenetben csak a HIBAESEMÉNY jegyződik meg (az időtúllépés és a lejátszási tiltás nem; S8d óta lejárattal). A gesztus-szabály és a hibajelző (`onError`) változatlan. (Spec-pontosítás 2026-11-18, vak review K1: a korábbi „3 mp” és „megjegyzett sikertelen útvonal” a kódhoz igazítva; a böngészős esetek a `tests/lesson-fusion.spec.ts`-ben vannak.)
+   **Spec-pontosítás 2026-11-18 (független review J1–J2):** a kliens a hiányt nem a hangfájl 404-éből tudja meg, hanem elérhetőségi jegyzékből: `GET
+   /api/tts/lesson-audio/available?keys=<vesszővel elválasztott kulcsok>` (`server/tts/audio-routes.ts`; bemenet: csak a kulcsformátum,
+   legfeljebb 200 kulcs, hibás bemenet 400 `no-store`; válasz `{ available: string[] }`, `Cache-Control: public, max-age=60`; a
+   tároló felületén `existing(keys)`, egyetlen lekérdezés). A lecke a betöltésekor egy kéréssel kéri le; elérhető kulcsra az előre
+   gyártott hang szól, különben azonnal a böngészőhang (hangfájl-kérés nélkül). A hangtár útvonala saját korlátot kap
+   (`LESSON_AUDIO_RATE_LIMIT`: 30 tanuló × 40 szöveg + 30 jegyzék-kérés = 1 230, tartalékkal 2 000 kérés / 15 perc / IP).
 8. Tesztek: `tts-audio-key` — rögzített bemenetre rögzített hash; szóköz-normalizálás; más verzió → más hash. `tts-audio-store`
    (eldobható helyi adatbázison vagy a repó meglévő adatbázis-teszt mintáján; ha a teszt adatbázist kér, a `test:learning-db`
    futtatóba kerül) — `put` → `get` → azonos bájtok; ismételt `put` → `"exists"`; mutációk: plafon feletti írás →
@@ -1063,6 +1081,8 @@ végpont) és S8b-2 (kliens, böngészős próba) külön PR.
    voiceId }`. Megállási szabályok (determinisztikus): `maxChars` elérése; `TtsStorageLimitError`; egymás után 5 elutasított
    fájl; szolgáltatói hiba háromszor egymás után — mindegyiknél megállás és jelzés, nem újrapróbálkozás. Összesítő: gyártott /
    kihagyott / elutasított darab, karakter, számolt költség (80 USD / 1 M karakter), a tár összmérete.
+   **Párhuzamosság (S8b review A4):** a gyártó legfeljebb 2–3 párhuzamos `store.put` írást indít — az írásokat tranzakciós
+   tanácsadó zár állítja sorba, a zárra váró írás adatbázis-kapcsolatot foglal (a kapcsolattár 10-es), a kiszolgálás nem várhat rá.
 3. `scripts/tts/generate-lesson-audio.mts` — helyi hívó, **csak eldobható / helyi adatbázisra**: a szkript megtagadja a futást,
    ha a kapcsolat nem helyi gép (a repó meglévő „éles adatbázis védelme” mintáját kövesd, ha van; különben a gépnév ellenőrzése
    `localhost` / `127.0.0.1`). Alapértelmezetten `--dry-run`: modell- és tárírás nélkül kiírja a darabszámot, a karakterszámot,
@@ -1087,8 +1107,128 @@ végpont) és S8b-2 (kliens, böngészős próba) külön PR.
    az admin-végpontot (száraz → minták → hangválasztás → teljes). A hang kiválasztása után a `TTS_VOICE_VERSION` és a hang
    azonosítója külön, egysoros PR-ban rögzül. Ellenőrzés a teljes futás után (csak olvasva): 20 véletlen kulcs HTTP 200,
    `audio/mpeg`, `immutable`; a tár összmérete a plafon alatt.
+   **Runbook — hangcsere (S8b):** a `TTS_VOICE_VERSION` átírása után a kliens azonnal az új verzió kulcsait kéri, ezért a régi
+   hangok AZONNAL elérhetetlenek (a lecke a böngészőhangra esik), amíg az új verzió le nem gyártódik. Sorrend: a verzió átírása és
+   telepítése → teljes gyártás az új verzióra (a tár átmenetileg legfeljebb 80 MB) → ellenőrzés → `purgeOtherVersions` a régi sorokra
+   (tulajdonosi indítás; csak akkor fut, ha az új verziónak már van sora). A gyártás idejére a böngészőhang a tartalék.
 8. 0.3 szerinti kapuk. Elvárt: E34, E48.
 
+**Az éles hanggyártás ELŐTTI teendők (a hanglánc vak ellenőrzéseiből, 2026-11-19 — üres tárnál nem hatnak, ezért nem az S8d-ben készültek):**
+- Kliens E1: a helyben megőrzött jegyzék felejtsen — a friss jegyzékben nem szereplő KÉRT kulcs törlődjön a tárból és a memóriából
+  (ma a törölt / újragyártott hang kulcsa megmarad, és megnyitásonként fölösleges kéréseket okoz).
+- Kliens E2 (valódi eszközön igazolandó): az iOS-feloldás hatóköre — ma koppintásonként csak az éppen töltődő (legfeljebb 3) elemet érinti.
+- Kliens E3 (valódi eszközön igazolandó): 60 egyszerre élő `preload="auto"` hangelem ↔ a mobil böngészők médialejátszó-korlátja.
+- Kliens E4: adatkímélő mód ott, ahol nincs `navigator.connection` (Safari, Firefox) — ma ott teljes előtöltés fut.
+- Kliens E5–E7: a `playPrepared` hibakezelő-csomagolása időtúllépés / megszakítás után; a szerveres tartalék elhagyott hangeleme
+  szakítsa meg a letöltését; kimondás előre gyártott hang lejátszása közben.
+- Szerver K4: egy hibás hang javíthatósága a tartós (`immutable`) gyorsítótár mellett — kulcsonkénti csere / változatszám.
+- Szerver K5: a hideg kulcs közös betöltése (az egyszerre érkező első kérések ma mind a tárolóhoz fordulnak).
+- Szerver K6: `lock_timeout` a tanácsadó zárra váró írásnál (a gyártó párhuzamossága mellett a kapcsolattár védelme).
+- Szerver K9: takarítás után a törölt sor a szerver memóriájából újraindításig kiszolgálható — a takarítás ürítse a memóriatárat.
+- Szerver K12: a HTML-leckék előírásának `speak()` mintája megváltozott (hangrangsor, a `pitch` kikerült) — a `LESSON_SPEC_VERSION`
+  emelése vagy dokumentálása.
+- Új: az éles környezetben a proxy-titok (`WEBSULI_PROXY_SECRET`) beállításának ellenőrzése a hanggyártás előtt, csak olvasva (a
+  meglévő `verify-render-settings` jellegű ellenőrzéssel) — hiányzó titoknál a sebességkeret az egész oldalra közös lenne.
+- Valódi iPad- és Android-próba hangfájllal (előtöltés gesztus nélkül, feloldás, tiltott hangszolgáltatású hálózat).
+- **Kliens J5 (vak visszaellenőrzés, KIEMELT): hibázó hangtárnál (429 / 5xx) nincs megszakító** — minden kulcs háromszor próbálkozik
+  (azonnal, +4 mp, +15 mp): egy osztály megnyitásakor ez 5 400 kérés a 4 500-as kerettel szemben. Megszakító kell (pl. néhány egymást
+  követő hiba után az előtöltés leáll, és csak a jegyzék következő frissítése indítja újra).
+- Kliens J1: a megszakított, el sem indult kimondás újrapróbája idegen kimondás mellett; J3: egyetlen lassú indulás után a hang 2
+  koppintásra kimarad (mérlegelendő a türelem); J6: a 60 hangelemes plafon csak az előtöltésre érvényes (a plafon fölötti koppintott
+  szavak is hangelemet kapnak); J7: az adatforgalmi plafon a jegyzék méreteiben bízik (hiányzó méretnél 40 kB-os becslés); J8: a
+  `Retry-After` csak 120 mp-ig érvényesül, és a láthatósági frissítés nem nézi; J12: egyetlen modulszintű lejátszó (admin-előnézetben
+  két lecke egyszerre); J13 (valódi eszközön igazolandó): a `click`-feloldás hatása.
+- Szerver J2 (vak visszaellenőrzés): a korlát bekötésének őre a belépési ponton ma forrásszöveg-egyezés (a szerver egésze tesztben nem
+  építhető fel) — viselkedési őr kell (pl. a belépési pont rétegsorának kiemelése tesztelhető függvénybe).
+- Szerver J3: a hangtár kerete (4 500 kérés / 15 perc / IP) osztályonként 1,24 teljes leckenyitást bír 15 percenként — ha az osztály
+  újratölt vagy két leckét nyit egymás után, 429 jön (a kliens ilyenkor a böngészőhangra esik). A gyártás előtt a keretet a valós
+  használathoz kell méretezni (a CDN a sikeres hangfájlt tartósan tárolja, a mérés ezt is vegye figyelembe).
+- Szerver J5–J8: a munkamenet-réteg terhelése a hangkéréseken (a hangtár útjai ne nyissanak munkamenetet); hibás hang cseréje a tartós
+  gyorsítótár mellett (lásd K4); a tanácsadó zár időkorlátja (lásd K6); a visszaellenőrzés teszthézagai.
+
+## S8d — Hang-előtöltés a lecke megnyitásakor (tulajdonosi kérés 2026-11-18)
+
+Ág: `feat/tgm-s8d-hang-eloetoltes` (halmozva az S8b-2 ágára). Fájlok: `shared/speech-preload.ts` (új, tiszta),
+`shared/speech-chain.ts`, `shared/tts-audio-key.ts`, `client/src/lesson-runtime/speech-player.ts` (új — a lejátszó logikája
+befecskendezett környezettel, React nélkül), `client/src/lesson-runtime/ExperienceSpeech.tsx` (csak bekötés),
+`client/src/lesson-runtime/LessonExperienceView.tsx` (életciklus), `server/tts/audio-routes.ts`, `server/tts/audio-store.ts`,
+`server/tts/rate-limits.ts` (új), `server/index.ts` (csak a bekötés), tesztek. NEM változik: `client/src/lib/tts.ts`, a játékok, a
+kiejtésgyakorló és a diktálás útja, a CSP (`vercel.json` fejlécei).
+
+A tulajdonos kérése szó szerint: „Én azt gondolom, hogy a hat meg három másodperces laggolás is eléggé gáz, úgyhogy automatikusan
+szerintem amikor megnyitja az adott tananyagot, pufferelje a hangokat a diáknak a tananyagban.”
+
+1. **Technika — mérés előbb:** fejetlen Chrome, helyi szerver, 800 ms-mal késleltetett hangfájl, 5 futás mediánja a koppintástól a
+   hang tényleges indulásáig: hideg `new Audio(url)` 884 ms; `fetch`-csel előmelegített HTTP-gyorsítótár + új hangelem 61 ms;
+   előre létrehozott `preload="auto"` hangelem 13 ms; Web Audio (`decodeAudioData` → `AudioBufferSourceNode`) 14 ms. **Döntés:
+   előtöltött hangelemek** — a Web Audióval azonosan azonnali, de megtartja a hangmagasságot a csúszka sebességénél
+   (`preservesPitch`; a Web Audio `playbackRate`-je a hangmagasságot is eltolja), tömörített bájtokat tart a memóriában, és a CSP-t
+   nem érinti (azonos eredetű cím, `blob:` / `data:` nélkül).
+2. `shared/speech-preload.ts` (tiszta): `SPEECH_PRELOAD = { concurrency: 3, maxBytes: 3,5 MB, maxElements: 60, firstSectionTexts: 12,
+   retryDelaysMs: [4 000, 15 000], failureTtlMs: 60 000, manifestRefreshMs: 60 000 }`; `preloadPlan({ ids (szószedet-sorrend),
+   sizes, saveData, effectiveType })` → az előtöltendő kulcsok sorrendben (plafonok, adatkímélő / 2g: csak az első szakasz);
+   `nextPreloads(állapot)` → a következő indítható letöltések (párhuzamosság, előre vett kulcs); `retryDelayMs(próbálkozás)`;
+   a hangmotor munkamenet-ismerete KIZÁRÓLAG valódi koppintásokból (spec-módosítás 2026-11-19, vak review B1–B3 — a nulla hangerejű
+   próba-kimondás megszűnt; tulajdonos jóváhagyta 2026-11-23 — P-064, D8): `engineAfter(ismeret, hang, kimenet)` — a `start` esemény igazolja a hangot és törli a negatív
+   ítéleteit; a kemény hiba / esemény nélküli lejárat `NEGATIVE_VERDICT_TAPS` (2) koppintásra szóló, lejáró ítélet;
+   `engineAfterRound` — néma motor (minden próbált hang esemény nélkül járt le), szintén 2 koppintásra; `engineAged` — a koppintás
+   „elhasználja” az ítélet egy egységét. A megszakítás (`interrupted` / `canceled`) és a `not-allowed` nem kerül az ismeretbe.
+3. `shared/speech-chain.ts`: a `speechPlan` bemenete bővül — `prepared: "ready" | "loadable" | "none"` és `engine`: kész hang → az
+   előre gyártott lépés elöl; tölthető, de nem kész → ha van böngészőhang-lépés, az előre gyártott lépés KIMARAD (azonnal a
+   böngészőhang, a letöltés előre ugrik), ha nincs, kérésre töltődik; lejáró néma ítélet → nincs böngészőhang-lépés; igazolt hang →
+   az az első, a lejáró ítéletű hangok kimaradnak; megszakított / nem engedett kimondás után a lánc a böngészőhang-szakaszt átugorja
+   (`nextSpeechStep(…, { skipVoices })` — gyengébb hang nem szól a legjobb helyett). Az indulási őrök védőhálóként
+   maradnak (1,5 mp; 3 / 6 mp összesített csendkeret; a szerveres tartalékra új, 8 mp-es betöltési őr — lógó válasznál hibaüzenet).
+4. Jegyzék: a válasz a méreteket is adja — `{ available: string[], sizes: Record<kulcs, bájt> }`; a tároló `existing(keys)` művelete
+   `{ id, size }` párokat ad. A kliens az utoljára ismert jegyzéket helyben megőrzi (`localStorage`, csak lenyomatok és méretek),
+   hálózat nélkül ebből dolgozik. A lap újra láthatóvá válásakor, legfeljebb percenként frissít.
+5. `client/src/lesson-runtime/speech-player.ts`: `createSpeechPlayer(env)` — a környezet (óra, időzítő, hangelem-gyár, beszédmotor,
+   jegyzék-lekérés, kapcsolat, tár) befecskendezett, így a lánc bekötése ál-órával tesztelhető. Műveletek: `prepareLesson`,
+   `release` (megszakítás, felszabadítás), `noteUserActivation` (valódi `click`: a futó hangletöltések feloldása iOS-en — a beszédmotorhoz nem nyúl),
+   `speak`, `stop`, `setVisible` (a lap láthatósága: háttérben nem indul letöltés; visszatéréskor a jegyzék ritkított frissítése),
+   `voicesChanged`. Azonos tartalmú leckére az ismételt `prepareLesson` nem teendő (a szülő újrarenderelése nem szakíthat meg hangot,
+   nem dobhat el puffert — vak visszaellenőrzés B1); a nézet effektje a lecke tartalmi kulcsától függ. A szinkron `done("failed")` utáni megszakító-felülírás (vak review A5) megszűnik.
+6. `server/tts/rate-limits.ts`: a három felolvasás-korlát (általános `/api/tts`, szerveres tartalék, hangtár) egy helyen, a bekötéssel
+   együtt (`mountTtsRateLimits(app)`), hogy valódi HTTP-teszt mérje (vak review K4). A hangtár kerete: 30 tanuló × 40 hang × 2 kérés
+   (tartománykérés) + 30 jegyzék = 2 430 → tartalékkal 3 000 kérés / 15 perc / IP. **Módosítás 2026-11-19 (szerveroldali vak review
+   K1–K3):** a keret az előtöltés plafonjából, közös állandóból számol (`LESSON_AUDIO_PRELOAD_MAX` = 60, `lessonAudioRateLimitMax`):
+   30 × 60 × 2 + 30 = 3 630 → 20% tartalékkal 4 500 kérés / 15 perc / IP; a belépési pont hívását bekötés-őr rögzíti; a hangtár útjain
+   a 429, az 500 és az ismeretlen alút válasza kifejezetten `no-store`; az elutasított jegyzék-kérést a kliens a `Retry-After`
+   szerint, legfeljebb 2 perc múlva és legfeljebb kétszer próbálja újra.
+7. Tesztek (0.6): `speech-preload` (rend, plafonok, adatkímélő, újrapróba, motorállapot — mutációs ellenpróbával); `speech-player`
+   ál-órával és ál-környezettel: előtöltött hang azonnal; koppintás előtöltés közben (böngészőhang most, a letöltés előre ugrik, nincs
+   kettős megszólalás); félbeszakadt / hibás letöltés és újrapróba; leckeváltás futó előtöltés közben; 100 tételes lecke; a lap
+   háttérbe kerülése és a jegyzék frissítése; két gyors koppintás két szóra; más nyelvű lecke; üres tár; néma motor előre ismert;
+   `tts-rate-limits` valódi HTTP-n. Böngészős (0.4, `lesson-fusion`, `--workers=1`): koppintás → `playing` ≤ 300 ms előtöltött
+   hangnál késleltetett hangtár mellett; böngészőhang ≤ 1 s; kikapcsolt előtöltéssel a mérés bukik (mutációs ellenpróba).
+8. 0.3 szerinti kapuk. Elvárt: E50–E55.
+
+**Mért eredmény (2026-11-19, a végleges kódon, nyugodt gépen; fejetlen Chrome, `tests/lesson-fusion.spec.ts` „prepared audio” esetei; a koppintás `click` eseményétől a hang
+tényleges indulási eseményéig).** A tulajdonosnak szánt táblázat — mennyit vár a gyerek:
+
+| Eset | Koppintástól a hangig | A mérés módja |
+|---|---|---|
+| Előtöltött hang (tipikus, ha a tárban van hang) | 12 ms (határ: ≤ 300 ms) | böngészőteszt, `playing` esemény; a hangtár 800 ms-mal lassítva — a késleltetést a megnyitás fizeti ki |
+| Böngészőhang, a munkamenet első koppintása (működő motor) | 153 ms, ebből 150 ms a motor utánzott indulási ideje (határ: ≤ 1 s) | böngészőteszt, a beszéd `start` eseménye; a valódi motor indulási ideje eszközfüggő |
+| Böngészőhang igazolt hanggal (minden további koppintás, amíg a tár üres) | 155 ms, ebből 150 ms a motor utánzott indulási ideje (határ: ≤ 1 s) | böngészőteszt |
+| Koppintás az előtöltés közben / a plafon fölötti szóra | 157 ms (böngészőhang azonnal); a következő koppintás már pufferelt | böngészőteszt, 3 mp-es hangtár |
+| Néma motor, az első koppintás | 3 mp (helyi első hang; mérve 3 005 ms), 6 mp (hálózati első hang). TARTÓSAN néma motornál nem „munkamenetenként egyszer”: az ítélet lejárta után (minden 3. koppintásnál) a lánc újra megpróbálja a böngészőhangot, és újra 3 / 6 mp a várakozás | böngészőteszt és ál-órás egységteszt |
+| Igazolt hang, amely később elnémul | egyszer 3 mp (ha mögötte van helyi hang) – 6 mp (hálózati hang, mögötte nincs helyi) csend, utána a hang 2 koppintásra kimarad | ál-órás egységteszt |
+| A szülő újrarenderelése lejátszás közben (toast, belépés / beállítás megérkezése) | a hang nem szakad meg; nincs új jegyzék- és hangfájl-kérés | böngészőteszt (mérőoldal, új lecke-objektummal) és ál-órás egységteszt |
+| Néma motor, a következő 2 koppintás | 46 ms + a szerveres tartalék valós válaszideje (nem mért); a 3. koppintás újra megpróbálja a böngészőhangot | böngészőteszt helyi ál-végponttal |
+| Megszakított kimondás (gyors két koppintás, Android) | ugyanaz a brit hang újrapróbával; ha az is megszakad, a szerveres tartalék | böngészőteszt és ál-órás egységteszt |
+| Adatkímélő mód / 2g | az első 12 szöveg: mint az előtöltött; a többi: első koppintásra böngészőhang, utána pufferelt | ál-órás egységteszt |
+| Hálózat nélkül, ismételt megnyitás | a helyben megőrzött jegyzék + a böngésző tartós gyorsítótára: mint az előtöltött | ál-órás egységteszt; böngészőben NEM mért (a teszt hálózati elfogása kikapcsolja a HTTP-gyorsítótárat) |
+| Hálózat nélkül, első megnyitás | böngészőhang, a telepített helyi hang előre | ál-órás egységteszt |
+
+Mutációs ellenpróba: kikapcsolt előtöltéssel a böngészős időmérő eset bukik; az objektum-azonosságra visszaállított előtöltés-effekt
+mellett a böngészős újrarenderelés-eset bukik. A fejlesztői mutációs kör (lejátszó, előtöltés-logika, lánc, hangrangsor) 53 mutációjából
+53 megölve; a független vak visszaellenőrzés saját 56 mutációjából 5 nem egyenértékű túlélt — mind az ötre teszt készült (késői
+hibaesemény a leállított lépésen, nyugvó motoron nincs `cancel()`, hálózat nélküli terv, a lánc végi néma ítélet, a hanglépés őrének törlése). **Kockázat:** a fejetlen asztali Chrome időmérése nem azonos a valós eszközével; iOS Safari a
+`preload`-ot felhasználói aktiváció nélkül figyelmen kívül hagyhatja (a kód a valódi koppintásnál „megérinti” a futó letöltéseket —
+valódi eszközön NEM igazolt); valódi iPad- és Android-próba kell az éles hanggyártás előtt. **A hangmotor-próba megszűnt** (vak
+review B1–B3, orkesztrátori döntés 2026-11-19): a lejátszó a gyerek kifejezett koppintása nélkül semmit nem mond ki és semmit nem
+szakít meg; a motorról a valódi koppintások kimenetele ad — nyelvenkénti, lejáró — ismeretet.
 ## SK4 — Kiadás előtti kapu
 
 Ág: `feat/kiadas-elotti-kapu-sk4`. Fájlok: `server/studio/gates/release-gate.ts` (új), `server/studio/gates/config.ts`,
@@ -1171,3 +1311,58 @@ végpont) és S8b-2 (kliens, böngészős próba) külön PR.
 3. Szeletes funkció zárása: az utolsó szelet összevonása ELŐTT az egész funkció átfogó reviewja (az `AGENTS.md` „Review
    guidelines” szerint), az eredmény PR-kommentként.
 4. Retro mért tényekből és futás utáni higiénia (memória, skill, kanban, munkafák, ágak) a repó szabályai szerint.
+
+## 2026-11-22 — TGM-leltár a főághoz
+
+Mérve `git log` / `git diff --shortstat` paranccsal, a főág `442a9653` állapotán. A változatossági ágak mind a `d9d1e6c6` főág-állapotról
+indultak (a főág azóta 4 committal előrébb jár), egymásra rakva, a szülő-ág beolvasztásával (merge, nem rebase). „Saját diff” = az ág
+és a közvetlen szülő-ága közti különbség (`git diff <szülő> <ág>`), zárójelben a dokumentáció és a tesztek része.
+
+| Szelet | Hol van | Saját commitok | Saját diff (+/−) | Szülő | Állapot |
+|---|---|---|---|---|---|
+| S1a, S1b, SK1, S2a | főág, #515 (squash; az üzenete szerint #501 + #505 + #507 + S2a), `STUDIO_SOURCE_VISUALS` mögött, alapból KI | — | — | — | kész, beolvasztva |
+| S8a–S8d | főág, #516 (squash) | — | — | — | kész, beolvasztva |
+| S5a | `feat/tgm-s5a-visszajelzes-nyitasok` → **`feat/tgm-s5a-v2`** (friss főágról, cherry-pick) | f2df634a, 9998d4fe, e1eb06ad, f7c93164 | +885 / −34 (docs 281, teszt 337) | `d9d1e6c6` | kész; v2 PR-ra kész, push nélkül |
+| S5b | `feat/tgm-s5b-nyitasformak` | 2ef57e77, 4194703a, bffcf646, a0d26414 | +414 / −30 (docs 79, teszt 192) | S5a | kész helyben, PR nincs |
+| S6a | `feat/tgm-s6a-fejezetiv` | e45e7548, d82519f7, 2db93921 (+ merge) | +335 / −8 (docs 57, teszt 119) | S5b | kész helyben, PR nincs |
+| S6b | `feat/tgm-s6b-try-hang` | e08862b0, 2b477759, c0924a29 (+ merge) | +262 / −27 (docs 50, teszt 105) | S6a | kész helyben, PR nincs |
+| S6c | `feat/tgm-s6c-abrafajta` | 85850874, 8ec3df80, a2e20570, 4c8b34bc (+ merge) | +572 / −101 (docs 58, teszt 142) | S6b | kész helyben, PR nincs |
+| SK2 | `feat/tgm-sk2-valtozatossag-kapu` | 8b7313e4, c208c040, ce6db8a3 (+ merge) | +448 / −3 (docs 66, teszt 105) | S6c | kész helyben, kapu `report` módban |
+| S2b-1 | `feat/tgm-s2b-dontesi-fa-kepes-kartya` | 88f5eb2e, b9e8eb71, 75f95a7d, c0e9f733 (+ merge) | +384 / −12 (docs 50, teszt 121) | SK2 | kész helyben; kódja a láncra nem épül, de az átvételkor az `animate-blocks.tsx` importsora és a `lesson-design.css` vége kézi feloldást kér (ott az S6c sorai is állnak), a spec önálló fájlba kerül — `feat/tgm-s2b1-v2` így készült |
+| S2b-2 | `feat/tgm-s2b2-megjelenito-leletek` | 31613031, 56bdbe67, 271009c6, 3e101941 (+ merge) | +247 / −29 (docs 47, teszt 145) | S2b-1 | kész helyben |
+| S3a-1 | `feat/tgm-s3a1-abrakeszito-forrasra` | 3e9d2e4e | +31 (csak docs: S3a / S3b szeletterv) | S2b-2 (a 6feff77a merge) | csak terv, kód nincs |
+| S3a-2, S3b, S4a, S4b, SK3, S10, S7a, S7b, SK4, SK5, S9 | — | — | — | — | nincs elkezdve |
+
+A helyi `feat/tgm-s1b-sk1-forras-fedettseg`, `fix/tgm-sk1b-fedettsegi-kapu-kemenyites`, `feat/tgm-s2a-megjelenitok` és `feat/tgm-s8*` ágak
+a squash-merge miatt „előrébb járónak” látszanak, de tartalmuk a #515 / #516-tal a főágon van — higiéniai jelöltek (törlés csak
+tulajdonosi jóváhagyással). A `higienia-backup/*` távoli ágak a változatossági ágak mentései.
+
+*Helyesbítés (2026-11-22, a leltár után):* az első változat azt írta, hogy az S2b-1 kódja ütközés nélkül átvehető. A próba-cherry-pick
+az első (docs) ütközésnél megállt, a kódcommitok le sem futottak — a próba csak akkor bizonyít ütközésmentességet, ha minden commit lefutott.
+
+**A változatossági cél mérhetősége (seed-determinisztikus ujjlenyomat-eltérés).** A közös mag a `shared/seeded.ts` (S5a): ugyanarra a
+bemenetre ugyanaz, különböző magra eltérő kiosztás, `Math.random` nélkül. Szeletenként:
+
+- S5a — `tests/lesson-feedback-openers.test.ts`: 200 kulcson a leggyakoribb nyitás < 10%; ugyanaz a kérdés 50 különböző maggal (térkép)
+  ≥ 8 különböző nyitás, mind a saját korosztály kódszótárából; ugyanaz a mag → ugyanaz a nyitás.
+- S5b — `tests/lesson-opening-forms.test.ts`, `tests/lesson-bank-plan-seed.test.ts`: 100 magon ≥ 3 nyitásforma és ≥ 25 hősnév; 50 magon
+  ≥ 6-féle első módszer; mag nélkül a bankterv bájtra a régi.
+- S6a / S6b — `tests/lesson-section-shapes.test.ts`, `scripts/measure/shape-simulation.mts`: a fejezetív-kiosztás szomszéd- és 40%-os
+  szabálya 200 magon; a szimuláció a leggyakoribb minta arányát (< 35%) és az azonos-minta valószínűséget (< 20%) méri modellhívás nélkül.
+- SK2 — `shared/variety-metrics.ts`, `scripts/measure/variety-measure.mts`: az állományszintű mérőszám (alapvonal | most | küszöb); ez a
+  bekapcsolási döntés gépi bizonyítéka. A valódi gyártáson mért eltérés fizetős próbát igényel (a 2026-11-20-as spec 8. szakasza,
+  ≈ 20 USD) — csak tulajdonosi jóváhagyással.
+
+**Javasolt sorrend (önálló, semleges kis PR-ok a friss főágról, cherry-pickkel, rebase nélkül):** S5a-v2 → S2b-1 (kódja a láncra nem
+épül; az átvétel kézi ütközésfeloldással, lásd a táblázatot) → S5b → S6a → S6b → S2b-2 → S6c (a sávtokenes ábrák az S2b-re épülnek) → SK2 → S3a-1 kódja → S3a-2 → S3b. Az S6c (+572) és az S5a
+(+885, ebből 281 docs és 337 teszt) a ~400 soros irányelv fölött van: az S6c két részre bontható (sávtokenes ábrák / ábrafajta-terv).
+
+## Kiegészítés — S7a végrehajtása (2026-11-28; P-031)
+
+Terv: `docs/specs/2026-11-18-tananyag-gyartas-minoseg.md` 5. szakasz 9. pont (tömör, teljes válasz = fél pont); ez az S7a szelet.
+
+Előfeltétel ellenőrizve: a `main` pontozója (`shortVerdict`, `lesson-experience-score.ts`) a minWords alatti, minden kötelező
+feltételt teljesítő válaszra 0,5-öt ad — a modellnek adott `OPEN_ANSWER_RULES_HU` 1. szabálya viszont még „ennél kevesebb szó = 0
+pont”-ot mond (a szerződés és a kód eltér). Lépések: a fenti S7a 1–9. pontja; a fél pont a kód állandójából (`SHORT_COMPLETE_SCORE`)
+kerül a szövegbe; `OPEN_ANSWER_RULES_VERSION = "open-answer-2"` a csomag-hash (`teaching.rules`) és a futási telemetria
+(`rulesVersion`) része; lenyomat-őr teszt (`tests/open-answer-rules-version.test.ts`). Az S7b (döntőbíró-plafon) külön PR.

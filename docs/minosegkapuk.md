@@ -13,7 +13,7 @@ olcsó, helyi, determinisztikus ellenőrzés fut előbb és gyakran; a drága k�
 ## A sorrend
 
 ```text
-szerkesztés → gate:stage (minden szakasz után) → … → gate:push → független ellenőr + record-review
+szerkesztés → gate:stage (minden szakasz után) → … → gate:push → local-review.mjs (helyi GPU-ellenőr; a felhős vak kör 2026-11-23 óta kivezetve)
             → gate:pr -- --body-file <leírás.md> → .audit-ok → push + gh pr create → zöld CI
             → (közvetlenül a merge előtt) gate:merge -- <PR> → gh pr merge
 ```
@@ -29,14 +29,27 @@ Minden parancs a munkafa gyökeréből fut (`npm run gate:<x>`, vagy `node scrip
 Mért idők: 2026-11-17, ezen a fejlesztői gépen (Windows x64, Node 26), a saját ágon, párhuzamosan futó más ügynökök mellett — a gép
 terhelésétől függően ±50%.
 
+### Arányosság és kis javítás (tulajdonosi döntés 2026-11-23; terv `docs/specs/2026-11-23-aranyos-kapuk.md`)
+
+- **Kis javítás** = a PR éles kódja (a `source/**` nem teszt / nem dokumentáció fájljai) legfeljebb **30 sor** (hozzáadott + törölt)
+  a merge-base óta. Kis javításnál a független (vak) ellenőri kör NEM kötelező: a PR- és a merge-kapu ítélet nélkül PASS-t ad
+  („KIS JAVÍTÁS (N éles sor)”). A merge-kapu a sorokat a GitHub fájllistájából számolja újra. Soha nem kis javítás a kapukat, a CI-t,
+  az ügynök-beállítást, a skilleket, a sémát / migrációt, a `package.json`-t vagy a `render.yaml`-t érintő változás, és a bináris éles fájl
+  (`gates.config.json` `smallFix`). Ha mégis van ítélet, az számít — a `NEM` kis javításnál is bukás.
+- Kis javításban csak éles kód, teszt és dokumentáció lehet — bármely más útvonal (pl. gyökérszintű kapukonfig) kizárja. Egy már
+  ellenőrzött PR utólagos javításánál a teljes PR számít (ítélet-átvitel még nincs; külön szelet).
+- **A teljes készlet a CI-é:** a helyi push-kapu a kapcsolódó teszteket futtatja; a teljes lint, a teljes egységteszt (x64 és ARM64), a
+  build, a teljes böngészős készlet és a DB-integrációs teszt minden PR-on a GitHub CI-ban fut.
+
 | Kapu | Parancs | Mit futtat | Mért idő |
 |---|---|---|---|
 | Lint, gyors | `npm run gate:lint -- --fast` | `git diff --check`; nem követett fájlok; ESLint a változott `source/client/src` + `source/server` fájlokra; `tsc` csak változott `.ts`-nél, a teszt-`tsc` csak változott tesztnél; repó-szabályok a diffre (`repo-rules.json` + az `enforce-repo-rules` hook a hozzáadott sorokra); tiltott minták; `no-real-emails-guard`; skill-tükör | 11 s (tsc nélkül); változott `.ts`-sel ~60–90 s |
 | Lint, teljes | `npm run gate:lint` | a fenti + teljes `npm run lint` + mindkét `tsc` | 146 s (lint 12 s, check 45 s, check:test 40–70 s) |
 | Szakasz | `npm run gate:stage` | lint gyors + a változott fájlokhoz leképezett egységtesztek + minden `*-guard.test.ts` (23 db) + a `scripts/qa` tesztjei, ha érintett | 47 s (tsc nélkül); tsc-vel ~115 s |
-| Push előtt | `npm run gate:push` | tiszta fa; `git fetch`; lint teljes; teljes egységteszt; háromfázisú rend; PR-méret; friss main (ha nincs beolvasztva: őr-tesztek az összefésült állapoton); közös fájlok; `.audit-ok`; „zöld CI utáni push” | 251 s (ebből a teljes egységteszt 132 s) |
-| PR előtt | `npm run gate:pr -- --body-file <út>` | PR-leírás sablon; ítélet; a push-kapu minden lépése; `npm run build`; játék / UI: CI-azonos böngészős út; DB: `test:learning-db` | 214 s böngészős út nélkül (build 20 s); böngészős futásonként + ~160 s (füstpróba: 1 spec, 11 eset, 164 s) |
-| Merge előtt | `npm run gate:merge -- <PR>` | CLEAN; kötelező ellenőrzések a jelenlegi fejen; nyitott szálak; main-elmozdulás (C-61); ítélet; futásőr; telepítés-jelzés; `/api/rt/status` | 36 s (gh-lekérdezések + futásőr + rt-végpont) |
+| Push előtt | `npm run gate:push` | tiszta fa; `git fetch`; lint GYORS mód (a változott fájlok ESLintje; `tsc` változott `.ts` / teszt esetén); egységteszt: a leképezett tesztek + minden őr — TELJES készlet csak leképezetlen éles kódfájlnál vagy közös fájl (`sharedFiles`, `sliceSharedPatterns`, `tsconfig*`, `package.json`) változásánál; háromfázisú rend; PR-méret; friss main; közös fájlok; `.audit-ok`; „zöld CI utáni push” | ~40–60 s célzottan (2026-11-23-ig a teljes egységteszttel ~125 s) |
+| PR előtt | `npm run gate:pr -- --body-file <út>` | PR-leírás sablon; ítélet (kis javításnál nem kötelező); a push-kapu lépései — ha ugyanerre a fejre zöld push-bizonyíték van, csak `git fetch` + C-61; játék / UI: a változott komponenst említő böngészős út (az buildel); `npm run build` csak böngészős út nélkül; DB: `test:learning-db` csak tároló / séma / migráció változásnál | push-bizonyítékkal ~1–3 perc + a böngészős út |
+| PR-leírás vázlat | `npm run pr:body -- --ki <út>` | a kötelező szakaszok; a gate:push / gate:pr / helyi ellenőr eredménye a fejre szóló bizonyítékból; amit gép nem tudhat, KITÖLTENDŐ jelölést kap (a gate:pr addig bukik, amíg bármely KITÖLTENDŐ jelölés marad) | < 1 s |
+| Merge előtt | `npm run gate:merge -- <PR>` | (REST-ről gyűjt: fájllista és check-runok lapozva, csonka / számláló nélküli válasz FAIL; a szálak GraphQL-ről lapozva, ha az tiltott, a `pulls/<n>/ccr/review_threads` útról lapozva — üres lista csak TELJESEN üres review-kommentlista mellett — egy törölt gyökér megmaradt válasza mellett sem —, egyébként és ismeretlen alaknál FAIL; minden futás az elején érvényteleníti a PR korábbi merge-bizonyítékait, és a fájllista, a lapozási jelző és a `draft` alakját szigorúan ellenőrzi; a kötelező lista a védelmi végpont 403-ánál a `branches/main` `protection` mezőjéből; `mergeable_state` `unknown`-ra legfeljebb két újrakérés, ~6 s) CLEAN; kötelező ellenőrzések a jelenlegi fejen; nyitott szálak; main-elmozdulás (C-61); ítélet KIZÁRÓLAG helyi bizonyítékból (`review-<fej>.json`, vagy K2: egy korábbi fej IGEN / IGEN, FELTÉTELLEL rekordja, ha a kód-patch-id azonos — csak main-beolvasztás / dokumentum változott; az azonos kódú, a kapu feltételének megfelelő legújabb ítélet dönt, NEM után nincs visszaesés; a PR-leírás és a kommentek nem ítéletforrások — felhős munkamenetből ezért nem vonható össze); futásőr; telepítés-jelzés; `/api/rt/status` | 36 s (gh-lekérdezések + futásőr + rt-végpont) |
 
 ### Külső (Gemini) ellenőr — második vélemény
 
@@ -65,7 +78,7 @@ viszi bukásra.
 
 - **`native-arch` (C-38):** friss munkafában (`npm ci --ignore-scripts`) a `better-sqlite3` natív kötése nem épül fel, ezért a
   `native-arch.test.ts` és a `doctor:arch` helyben bukik. A push-kapu ezt `KIVÉTEL`-ként jelzi, de CSAK akkor, ha (a) ez az egyetlen
-  bukó tesztfájl és (b) a `doctor:arch` is bukik. A CI `native-arch` jobja x64-en és ARM64-en futtatja. Más bukás mellett, vagy zöld
+  bukó tesztfájl és (b) a `doctor:arch` is bukik. A CI `native-arch` jobja Windows x64-en futtatja. Más bukás mellett, vagy zöld
   `doctor:arch` mellett: `FAIL`.
 
 ### A bizonyíték és a hook
@@ -161,9 +174,14 @@ viszi bukásra.
 | 10 | Alügynök közös fájlhoz nyúl / a D:\ gyökerébe ír / `git checkout`-tal állít vissza | Részben | `pre-push-gate` közös-fájl figyelmeztetés (`--slice`: a közös modulok is); a nem követett fájl figyelmeztetés; a gyökérbe írást és a `git checkout`-ot csak a fejlesztési ellenőr 4.B/16 és a skillek szabálya fedi |
 
 Őszintén: a játéklogikai hibák (1, 4, 5, 6) jellemzően szándék- és állapottér-hibák; ezeket determinisztikus kapu általánosan nem
-ismeri fel. Ezért kötelező a független ellenőr — a kapuk feladata, hogy az ellenőr ne az olcsó hibákra költsön.
+ismeri fel. Ezért kötelező a független ellenőr lefuttatása (2026-11-27 óta a `NEM` ítélete figyelmeztetés, nem bukás — tulajdonosi döntés, `docs/specs/2026-11-27-kapu-lr-jelzes-vegrehajtas.md`; a high leletet a PR-ben igazolni / cáfolni kell) (2026-11-23 óta a helyi GPU-ellenőr: `scripts/qa/gates/local-review.mjs`; a mérés és a döntés: `docs/specs/2026-11-23-vak-kor-kivezetes.md`) — a kapuk feladata, hogy az ellenőr ne az olcsó hibákra költsön.
 
 ## Ismert korlátok (maradó kockázat)
+
+- **Átmeneti helyi modell (tulajdonosi döntés 2026-11-28):** a `local-review.mjs` alapmodellje (`gemma4:26b`) a 8 GB VRAM-on nem
+  fut, a `gate:blind-review` futtató nincs kész. Addig: `node scripts/qa/gates/local-review.mjs --model qwen3.5:4b`, és minden
+  leletet egyenként igazolni / cáfolni kell a PR-ben. A gyenge modell miatt ez átmeneti; nagyobb modellt ne tölts be (TDR-újraindulás).
+  Végleges megoldás: SQL-feladat `VAK-ELLENOR-FUTTATO`.
 
 - **Az ítélet önbevallásos** (review J5): a `Független ellenőr ítélete: IGEN (fej: …)` sort bárki beírhatja a PR-leírásba; a kapu
   a sor meglétét ellenőrzi, nem a jelentés valódiságát. A helyi `review-<fej>.json` a jelentés hash-ét is rögzíti, és a
@@ -172,8 +190,10 @@ ismeri fel. Ezért kötelező a független ellenőr — a kapuk feladata, hogy a
   `git add . && git commit -m "push fix"`) — a commit-üzenetet fájlból add (`git commit -F <fájl>`), a kibocsátást külön parancsban.
 - **A main-elmozdulás mérése** a CI-futás `base.sha`-ján alapul; ha az üres, a PR `baseRefOid`-jára esik vissza (UNVERIFIED, hogy
   minden esetben a CI alapja-e — jegyre javasolt).
-- **A merge-kapu a PR-kommentek szerzőjét nem szűri** (nyilvános repó: bárki írhat ítélet-sort) — a helyi `review-<fej>.json` a
-  megbízható forrás.
+- **A merge-kapu ítéletet csak a helyi `review-<fej>.json`-ból fogad el** (2026-11-19, #513 V1): a PR-leírás és a kommentek ítélet-sora
+  nem számít, mert minden ügynök a tulajdonos fiókjával ír (szerző szerint az önigazolás nem szűrhető). Maradó kockázat: a fejlesztő
+  munkamenet a `record-review`-val maga is írhat helyi bizonyítékot — ezt csak a vak ellenőr futtatójának szigorú módja
+  (`blindReview.exclusive` BE) zárja ki. A felhős CCR-szál-út megbízhatósága (mért válaszminta nincs) szintén maradó kockázat.
 - **Git-alias** (`git config alias.p push`): `git p` nem ismerhető fel olcsón — a hook nem biztonsági határ (lásd fent).
 - A hook csak a Claude Code munkamenetekre hat; Codex / Cursor / ember a skillek és az `AGENTS.md` szerint futtatja a kapukat.
 
