@@ -319,3 +319,57 @@ test("leválasztás után a figyelő, a tétlen feladat és a halasztott létreh
   assert.equal(stats.created, created0, "a leválasztáskor függő halasztott létrehozás is elmarad");
   setActivation(null);
 });
+
+/*
+ * Review #748 (Copilot): közvetlenül megnyitott játéklapon az Indítás gomb kezelője szinkron `sfxClick()`-et hív, ami a
+ * figyelő halasztott időzítője ELŐTT a kezelőben hozta létre a drága kontextust (blokkolta az indítást). Az ugyanabból az
+ * aktiváló eseményből érkező első hangkérés se a bemenet útvonalán hozza létre — a hang a létrehozás után megszól.
+ */
+test("ugyanabból az aktiváló kattintásból érkező első hang (sfxClick) sem a kezelőben hozza létre a kontextust, és utána megszól", async () => {
+  const audio = await freshAudio("elso-hang-kezeloben");
+  const ua = { hasBeenActive: false, isActive: false };
+  setActivation(ua);
+  idleQueue.splice(0);
+  const m = await mount(audio);
+  const button = document.createElement("button");
+  document.body.appendChild(button);
+  let createdInHandler = -1;
+  button.addEventListener("click", () => {
+    const before = stats.created;
+    audio.sfxClick();
+    createdInHandler = stats.created - before;
+  });
+  const created0 = stats.created;
+  const osc0 = stats.oscillators;
+  ua.hasBeenActive = true;
+  ua.isActive = true;
+  button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  assert.equal(createdInHandler, 0, "a kattintáskezelő szinkron hangkérése nem hoz létre kontextust");
+  assert.equal(stats.created, created0, "a kezelő után (szinkronban) még nincs konstruktor-hívás");
+  await tick();
+  assert.equal(stats.created, created0 + 1, "a figyelő és a hangkérés együtt EGY kontextust hoz létre, a kezelő után");
+  assert.equal(lastCtx().state, "running", "és fut");
+  assert.ok(stats.oscillators > osc0, "a halasztott első hang megszólal");
+  ua.isActive = false;
+  button.remove();
+  await m.unmount();
+  setActivation(null);
+});
+
+test("horog nélkül is: userActivation mellett az első hang halasztva hozza létre a kontextust; a második hang már szinkron szól", async () => {
+  const audio = await freshAudio("elso-hang-horog-nelkul");
+  const ua = { hasBeenActive: true, isActive: true };
+  setActivation(ua);
+  const created0 = stats.created;
+  const osc0 = stats.oscillators;
+  audio.sfxClick();
+  audio.sfxHit();
+  assert.equal(stats.created, created0, "szinkronban nincs konstruktor-hívás");
+  await tick();
+  assert.equal(stats.created, created0 + 1, "egy kontextus jön létre a két hangra");
+  assert.equal(stats.oscillators - osc0, 2, "mindkét függő hang megszól");
+  audio.sfxClick();
+  assert.equal(stats.oscillators - osc0, 3, "meglévő kontextusnál a hang szinkron szól");
+  ua.isActive = false;
+  setActivation(null);
+});
