@@ -109,9 +109,11 @@ export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: 
   // K5 (mért: a pótlás bukásainak egy része csak szerep-sorrend): a lépéseket a tanító sorrend szerint stabilan rendezzük — a
   // nyitány első, az összefoglaló utolsó marad, az azonos szerepű lépések sorrendje nem változik; nem kell fizetős javító kör.
   const rank = (r: CodeClipRole) => CODE_CLIP_ROLES.indexOf(r);
-  parsed.data.steps = [...parsed.data.steps].sort((a, b) => rank(a.role) - rank(b.role));
-  const problems = codeClipProblems(parsed.data, family, input.source, input.heading);
-  return problems.length ? { problems } : { draft: parsed.data };
+  const sorted = { ...parsed.data, steps: [...parsed.data.steps].sort((a, b) => rank(a.role) - rank(b.role)) };
+  if (!codeClipProblems(sorted, family, input.source, input.heading).length) return { draft: sorted };
+  // Hibánál az EREDETI sorrend diagnosztikája megy vissza (review #727): a javítóprompt az eredeti JSON-t és hosszlistáját küldi,
+  // a lépésszámoknak arra kell mutatniuk.
+  return { problems: codeClipProblems(parsed.data, family, input.source, input.heading) };
 }
 
 function lengthHint(answer: string, family: ClipFamily): string {

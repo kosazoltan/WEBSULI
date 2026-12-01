@@ -153,3 +153,16 @@ test("K5 review #727: 801–900 karakteres studio-forgatókönyv átmegy a kapun
   const long = pad(905);
   if (long.total > 900) assert.ok("problems" in checkCodeDraftAnswer(JSON.stringify(long.draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: long.draft.title }));
 });
+
+test("K5 review #727: rossz sorrendű ÉS hibás válasznál a hibák az eredeti lépésszámokra mutatnak", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  const why = draft.steps.findIndex((s) => s.role === "why");
+  const [moved] = draft.steps.splice(why, 1);
+  draft.steps.splice(draft.steps.length - 1, 0, moved);
+  const at = draft.steps.length - 2;
+  draft.steps[at].say = "x".repeat(131);
+  const r = checkCodeDraftAnswer(JSON.stringify(draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: draft.title });
+  assert.ok("problems" in r);
+  assert.ok(r.problems.some((p) => p.includes(`${at + 1}. lépés szövege`)), JSON.stringify(r.problems));
+});
