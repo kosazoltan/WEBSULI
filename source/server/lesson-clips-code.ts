@@ -255,11 +255,12 @@ export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band
   return { ...result, clip: { ...result.clip, band: clip.band, family: clip.family, variant: clip.variant, ...(clip.fallback ? { fallback: clip.fallback } : {}) } };
 }
 
-/** #735 review: worst-case cost of one re-voice (every step × every speech attempt + recognition, one word-timing call).
+/** #735 review: worst-case cost of one re-voice — every step × every speech attempt + recognition, TWICE (the first pass
+ * and the unifyVoice re-record pass when providers mix), plus one word-timing call per step.
  * A function, not a constant: lesson-clips ⇄ lesson-clips-code import each other (module-load order). */
 export const revoiceMaxUsd = (): number => codeClipCostUsd({
   chats: 0,
-  speeches: CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
-  hears: CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
-  timings: 1,
+  speeches: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+  hears: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+  timings: CODE_CLIP_LIMITS.steps[1],
 });
