@@ -122,3 +122,47 @@ test("revealSchedule (review #723): a szám csak teljes tokenként egyezik, ism�
   const at3 = (step.say.indexOf(" 3 ") + 1) / step.say.length * 6000 - 250;
   assert.ok(Math.abs(noWords[1] - at3) < 2, `${noWords} vs ${at3}`);
 });
+
+test("K5: a szerepsorrend-hibát a program rendezi (fizetős javító kör nélkül); az összkarakter-plafon 700 / 900 / 900", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const { CODE_CLIP_LIMITS } = await import("../shared/clip-scene");
+  assert.deepEqual(CODE_CLIP_LIMITS.total, { play: 700, studio: 900, cinema: 900 });
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  const why = draft.steps.findIndex((s) => s.role === "why");
+  const [moved] = draft.steps.splice(why, 1);
+  const ex = draft.steps.map((s) => s.role).lastIndexOf("example");
+  draft.steps.splice(ex + 1, 0, moved);
+  const r = checkCodeDraftAnswer(JSON.stringify(draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: draft.title });
+  assert.ok("draft" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  const roles = r.draft.steps.map((s) => s.role);
+  assert.deepEqual(roles, FIXTURE_DRAFT_STUDIO.steps.map((s) => s.role));
+});
+
+test("K5 review #727: 801–900 karakteres studio-forgatókönyv átmegy a kapun, 900 fölött nem", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const pad = (target: number) => {
+    const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+    const total = () => draft.steps.reduce((n, s) => n + s.say.length, 0);
+    for (let k = 0; total() < target && k < 400; k++) { const s = draft.steps[k % draft.steps.length]; if (s.say.length + 6 <= 130) s.say += " Igen."; }
+    return { draft, total: total() };
+  };
+  const ok = pad(850);
+  assert.ok(ok.total > 800 && ok.total <= 900, String(ok.total));
+  const r = checkCodeDraftAnswer(JSON.stringify(ok.draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: ok.draft.title });
+  assert.ok("draft" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  const long = pad(905);
+  if (long.total > 900) assert.ok("problems" in checkCodeDraftAnswer(JSON.stringify(long.draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: long.draft.title }));
+});
+
+test("K5 review #727: rossz sorrendű ÉS hibás válasznál a hibák az eredeti lépésszámokra mutatnak", async () => {
+  const { checkCodeDraftAnswer } = await import("../server/lesson-clips-code");
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  const why = draft.steps.findIndex((s) => s.role === "why");
+  const [moved] = draft.steps.splice(why, 1);
+  draft.steps.splice(draft.steps.length - 1, 0, moved);
+  const at = draft.steps.length - 2;
+  draft.steps[at].say = "x".repeat(131);
+  const r = checkCodeDraftAnswer(JSON.stringify(draft), "studio", { source: FIXTURE_SOURCE_STUDIO, heading: draft.title });
+  assert.ok("problems" in r);
+  assert.ok(r.problems.some((p) => p.includes(`${at + 1}. lépés szövege`)), JSON.stringify(r.problems));
+});

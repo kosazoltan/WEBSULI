@@ -1,4 +1,4 @@
-import { codeClipDraftSchema, codeClipProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipStep } from "../shared/clip-scene";
+import { codeClipDraftSchema, codeClipProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { CLIP_BAND_STYLE } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
@@ -106,8 +106,14 @@ function parseJsonObject(text: string): unknown {
 export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft: CodeClipDraft } | { problems: string[] } {
   const parsed = codeClipDraftSchema.safeParse(parseJsonObject(answer));
   if (!parsed.success) return { problems: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "válasz"}: ${i.message}`) };
-  const problems = codeClipProblems(parsed.data, family, input.source, input.heading);
-  return problems.length ? { problems } : { draft: parsed.data };
+  // K5 (mért: a pótlás bukásainak egy része csak szerep-sorrend): a lépéseket a tanító sorrend szerint stabilan rendezzük — a
+  // nyitány első, az összefoglaló utolsó marad, az azonos szerepű lépések sorrendje nem változik; nem kell fizetős javító kör.
+  const rank = (r: CodeClipRole) => CODE_CLIP_ROLES.indexOf(r);
+  const sorted = { ...parsed.data, steps: [...parsed.data.steps].sort((a, b) => rank(a.role) - rank(b.role)) };
+  if (!codeClipProblems(sorted, family, input.source, input.heading).length) return { draft: sorted };
+  // Hibánál az EREDETI sorrend diagnosztikája megy vissza (review #727): a javítóprompt az eredeti JSON-t és hosszlistáját küldi,
+  // a lépésszámoknak arra kell mutatniuk.
+  return { problems: codeClipProblems(parsed.data, family, input.source, input.heading) };
 }
 
 function lengthHint(answer: string, family: ClipFamily): string {
