@@ -7,7 +7,7 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { clipBandFor } from "../shared/clip-style";
 import type { ClipDeps } from "../server/lesson-clips";
-import { codeClipCostUsd, makeChapterCodeClip, REVOICE_MAX_USD, revoiceCodeClip } from "../server/lesson-clips-code";
+import { codeClipCostUsd, makeChapterCodeClip, revoiceCodeClip, revoiceMaxUsd } from "../server/lesson-clips-code";
 import { CODE_CLIP_LIMITS } from "../shared/clip-scene";
 import { CLIP_SPEECH_ATTEMPTS } from "../server/lesson-clips";
 import { mediaId } from "../server/lesson-clip-media";
@@ -93,9 +93,9 @@ test("#735 review: re-voicing keeps the stored look (band / family / variant) â€
 test("#735 review: the cost cap reserves a full re-voice worst case (every step Ã— every speech attempt)", () => {
   const steps = CODE_CLIP_LIMITS.steps[1];
   const worst = codeClipCostUsd({ chats: 0, speeches: steps * CLIP_SPEECH_ATTEMPTS, hears: steps * CLIP_SPEECH_ATTEMPTS, timings: 1 });
-  assert.ok(REVOICE_MAX_USD >= worst, `${REVOICE_MAX_USD} < ${worst}`);
+  assert.ok(revoiceMaxUsd() >= worst, `${revoiceMaxUsd()} < ${worst}`);
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
-  assert.match(src, /summary\.totalUsd \+ REVOICE_MAX_USD > opt\.cap/);
+  assert.match(src, /summary\.totalUsd \+ revoiceMaxUsd\(\) > opt\.cap/);
 });
 
 test("#735 review: the script refuses a non-Aoede Gemini voice override and honours the lock-loss signal", () => {
@@ -103,5 +103,5 @@ test("#735 review: the script refuses a non-Aoede Gemini voice override and hono
   assert.match(src, /LESSON_CLIP_TTS_GEMINI_VOICE/);
   assert.match(src, /exclusive\(async \(signal\)/);
   const upsert = src.indexOf("dbClipStore.upsert");
-  assert.ok(src.lastIndexOf("signal.aborted", upsert) > 0, "check the lock-loss signal before the upsert");
+  assert.ok(src.lastIndexOf(".aborted", upsert) > 0, "check the lock-loss signal before the upsert");
 });

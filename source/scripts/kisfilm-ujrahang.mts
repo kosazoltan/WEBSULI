@@ -30,13 +30,19 @@ async function main(): Promise<void> {
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
   const { eligibleSections } = await import("../server/lesson-clips");
-  const { codeClipCostUsd, revoiceCodeClip } = await import("../server/lesson-clips-code");
+  const { codeClipCostUsd, revoiceCodeClip, revoiceMaxUsd } = await import("../server/lesson-clips-code");
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
   const sumFile = path.join(opt.out, "kesz.json");
   const summary: Summary = existsSync(sumFile) ? JSON.parse(readFileSync(sumFile, "utf8")) : { totalUsd: 0, done: [], failed: [], updatedAt: "" };
   delete summary.stoppedBy;
   const save = () => { summary.updatedAt = new Date().toISOString(); writeFileSync(sumFile, JSON.stringify(summary, null, 2)); };
+  // #735 review: `only: "gemini"` pins the provider, the voice comes from LESSON_CLIP_TTS_GEMINI_VOICE — this batch is Aoede
+  const voiceOverride = process.env.LESSON_CLIP_TTS_GEMINI_VOICE?.trim();
+  if (voiceOverride && voiceOverride.toLowerCase() !== "aoede") {
+    console.error(`LESSON_CLIP_TTS_GEMINI_VOICE=${voiceOverride}: az újrahangolás Aoede-re szól — töröld vagy állítsd Aoede-re.`);
+    process.exit(1);
+  }
   const keys = clipKeys();
   if (!keys?.gemini && !opt.dry) { console.error("Hiányzik a GEMINI_API_KEY (az Aoede-hanghoz)."); process.exit(1); }
   const deps = keys ? clipProviders(keys) : null;
@@ -49,8 +55,9 @@ async function main(): Promise<void> {
   for (const { id, idx } of todo) {
     if (opt.dry) { console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet`); continue; }
     if (n >= opt.max) { summary.stoppedBy = `--max ${opt.max}`; break; }
-    if (summary.totalUsd + 0.05 > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
-    const outcome = await dbClipStore.exclusive(async () => {
+    // #735 review: reserve a full worst case (every step × every speech attempt), not a guess
+    if (summary.totalUsd + revoiceMaxUsd() > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
+    const outcome = await dbClipStore.exclusive(async (signal) => {
       const lessonRow = await dbClipStore.lesson(id);
       const parsed = lessonRow ? lessonSchema.safeParse(lessonRow.json) : null;
       if (!parsed?.success) return { problem: "a lecke nem olvasható" };
@@ -65,6 +72,8 @@ async function main(): Promise<void> {
       const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), deps!, dbClipStore.putMedia);
       const usd = codeClipCostUsd(result.stats);
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
+      // #735 review: the lock connection broke → another worker may own the clip now; do not write
+      if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
       await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
       return { usd, ms: result.stats.ms };
     });
