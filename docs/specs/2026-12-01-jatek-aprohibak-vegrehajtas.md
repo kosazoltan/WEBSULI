@@ -11,4 +11,13 @@ Terv: `docs/specs/2026-12-01-jatek-aprohibak.md`
 3. #141: `tests/brainrot-sim.test.ts` `returnCapReached` kommentje.
 4. Ellenőrzés: `speed-math-play.spec.ts` teljes, `npx tsc --noEmit -p .`, `npm run check:test`, eslint a változott fájlokra, preflight.
 
-Állapot: folyamatban.
+## Mérések (2026-12-01)
+- RED (e83c8b59, javítás előtt): `test:e2e -- tests/speed-math-play.spec.ts -g "#111" --repeat-each 3 --workers=1` → 3/3 bukás
+  („a drónra koppintás válasz”: várt 1, kapott 0 — a lenyomás lövés lett).
+- GREEN (47c3079e) után az első futás a `kills`-mércén bukott (várt 0, kapott 2): a helyes válasz lézere SZÁNDÉKOSAN lelövi a közeli
+  fosztogatókat (`core.ts` `applyOutcome`, `result === "correct"` → `damage`) — a mérce hibás volt, nem a javítás; a válasz-mérce
+  (`questionsAnswered` +1, helyes) 5/5 zöld. A `kills`-állítás kikerült (a RED a válasz-mércén bukott, az megmaradt).
+- Utána: `test:e2e -- tests/speed-math-play.spec.ts --repeat-each 2 --workers=2` → 10 passed; `tsc --noEmit -p .` 0;
+  `check:test` 0; eslint a változott fájlokra 0; `node --test tests/brainrot-sim.test.ts` 19/19.
+
+Állapot: kész — kapulánc, PR.

@@ -26,6 +26,7 @@ EARS a szülőtervből: WHEN a gyerek a kérdés-drónra koppint THEN válasz sz
 
 ## Elfogadás
 - [ ] `tests/speed-math-play.spec.ts` új esete: nyitott kérdésnél a jó drón közepére tett fosztogató mellett a drónra koppintás
-      válasz (`questionsAnswered` +1, helyes), a fosztogató él marad — a javítás előtt bukik, utána zöld.
+      válasz (`questionsAnswered` +1, helyes) — a javítás előtt bukik, utána zöld. (A helyes válasz lézere ezután
+      szándékosan lelövi a közeli fosztogatót — ez a meglévő játékszabály, nem mérce.)
 - [ ] A meglévő `speed-math-play.spec.ts` esetek (lövés a játéktéren, két ujj, elhúzás) zöldek.
 - [ ] Éles buildben a kampó nincs (a `forceState` csak teszt-buildben települ — meglévő őr).
