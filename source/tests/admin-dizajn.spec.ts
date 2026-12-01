@@ -347,13 +347,17 @@ test("V5.4 kedvelés-gomb: keret nélküli ikon-gomb, a szerkesztés-gombbal azo
       const m = await like.evaluate((el) => {
         const s = getComputedStyle(el);
         const edit = el.closest('[data-testid^="card-file-"]')!.querySelector<HTMLElement>('[data-testid="button-edit-file"]')!;
+        const open = el.closest('[data-testid^="card-file-"]')!.querySelector<HTMLElement>('[data-testid="button-view-file"]')!;
         return { bg: s.backgroundColor, frame: s.borderTopWidth === "0px" || s.borderTopColor === "rgba(0, 0, 0, 0)", color: s.color,
-          h: el.getBoundingClientRect().height, editH: edit.getBoundingClientRect().height };
+          h: el.getBoundingClientRect().height, editH: edit.getBoundingClientRect().height,
+          // same footer row as "Megnyitás" (the icon buttons may wrap to the next row on a narrow card)
+          dy: Math.abs((el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2 - (open.getBoundingClientRect().top + open.getBoundingClientRect().bottom) / 2) };
       });
       const where = `${vp.width} ${id} liked=${liked}`;
       expect(m.bg, `${where}: háttér nélküli`).toBe("rgba(0, 0, 0, 0)");
       expect(m.frame, `${where}: keret nélküli`).toBe(true);
       expect(Math.abs(m.h - m.editH), `${where}: magasság ${m.h} = szerkesztés ${m.editH}`).toBeLessThanOrEqual(0.5);
+      expect(m.dy, `${where}: függőlegesen egy vonalban a Megnyitás gombbal`).toBeLessThanOrEqual(1);
       if (vp.width < 1024) expect(m.h, `${where}: ≥ 44 px`).toBeGreaterThanOrEqual(44);
       expect(m.color, `${where}: felirat`).toBe(liked === "true" ? "rgb(34, 100, 147)" : "rgb(36, 67, 93)");
     }
