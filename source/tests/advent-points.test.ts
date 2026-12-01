@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { adventNow } from "../shared/advent/calendar";
 import { ADVENT_GIFT_POINTS, ADVENT_POINTS_PER_DOOR, adventGiftEarned, adventPoints } from "../shared/advent/points";
@@ -49,4 +51,13 @@ test("ADVENT-PONT: the server state carries the points computed from the stored 
   const now = adventNow(new Date("2026-12-05T10:00:00Z"));
   assert.equal(buildAdventState(now, resolution, row).points, 30);
   assert.equal(buildAdventState(now, resolution, null).points, 0);
+});
+
+test("ADVENT-PONT review (#752): the busy guard runs before the solved-door praise branch (no praise view on top of a pending /open)", () => {
+  const source = readFileSync(fileURLToPath(new URL("../client/src/pages/AdventCalendar.tsx", import.meta.url)), "utf8");
+  const onDoor = source.slice(source.indexOf("const onDoor = "), source.indexOf("const answer = async"));
+  const busy = onDoor.indexOf("if (busy)");
+  const praise = onDoor.indexOf('door.state === "solved"');
+  assert.ok(busy > 0 && praise > 0, "both branches exist in onDoor");
+  assert.ok(busy < praise, "the busy guard comes before the praise branch");
 });

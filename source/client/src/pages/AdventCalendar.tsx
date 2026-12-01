@@ -295,9 +295,10 @@ function AdventCalendarView() {
     }
     if (writeBlocked()) { say(CHOOSE_FIRST_TEXT); return; }
     if (door.state === "locked") { say(`${articleFor(door.day) === "az" ? "Az" : "A"} ${door.day}. ablak december ${door.day}${daySuffix(door.day)} nyílik.`); return; }
+    // The busy guard comes first: a pending /open would otherwise open the question on top of the praise view (two modals).
+    if (busy) { say("Egy pillanat — még nyílik az előző ablak."); return; }
     // ADVENT-PONT P2: a solved door does not ask again — it praises (no server read: the state already says it is solved).
     if (door.state === "solved") { rewardOpener.current = el; setPraiseDay(door.day); if (!muted) sfxClick(); return; }
-    if (busy) { say("Egy pillanat — még nyílik az előző ablak."); return; }
     void openDoor(door.day, el, door.state === "repairable");
   };
 
