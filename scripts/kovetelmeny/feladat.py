@@ -880,6 +880,17 @@ def gh_open_threads(n: int, run=subprocess.run) -> int:
     raise RuntimeError(f"túl sok review-szál oldal (PR #{n})")
 
 
+def _pr_extra(pr: dict, threads: dict) -> dict | None:
+    """PR link metadata (title, merge SHA, open review threads); None for an OPEN PR whose thread count failed (keep old)."""
+    n = str(pr["number"])
+    extra = {"cim": pr["title"][:140], "merge": (pr.get("mergeCommit") or {}).get("oid"), "nyitott_szalak": 0}
+    if pr["state"] == "OPEN":
+        if threads.get(n) is None:
+            return None  # sikertelen szál-lekérés: a korábbi szálszám (és extra) marad
+        extra["nyitott_szalak"] = threads[n]
+    return extra
+
+
 def sync_gh(c, gh_prs, gh_threads, rep: dict) -> list[dict]:
     """PR-állapot → feladat (OPEN: review, MERGED: beolvadt + merge-SHA, CLOSED: esemény); gazdátlan nyitott PR → PR-<n>."""
     # 1) Hálózati gyűjtés NYITOTT írási tranzakció nélkül (a gyűjtő / más CLI közben írhat); 2) alkalmazás röviden.
@@ -920,12 +931,7 @@ def sync_gh(c, gh_prs, gh_threads, rep: dict) -> list[dict]:
         if not codes:
             continue
         merge = (pr.get("mergeCommit") or {}).get("oid")
-        extra = {"cim": pr["title"][:140], "merge": merge, "nyitott_szalak": 0}
-        if st == "OPEN":
-            if threads.get(n) is None:
-                extra = None  # sikertelen szál-lekérés: a korábbi szálszám (és extra) marad
-            else:
-                extra["nyitott_szalak"] = threads[n]
+        extra = _pr_extra(pr, threads)
         for code in sorted(codes):
             prev = c.execute("SELECT l.state FROM task_links l JOIN tasks t ON t.id=l.task_id WHERE t.code=? AND l.kind='pr' "
                              "AND l.ref=?", (code, n)).fetchone()
@@ -941,6 +947,7 @@ def sync_gh(c, gh_prs, gh_threads, rep: dict) -> list[dict]:
             elif st == "CLOSED":
                 ch |= add_event(c, code, "pr", f"PR #{n} lezárva merge nélkül", actor="szinkron", dedupe=f"pr-closed:{n}:{code}")
             rep["valtozas"] += ch
+    rep["_szalak"] = threads  # reused by the SPEC steps (same run, no second network call); dropped by sync()
     return prs
 
 
@@ -973,7 +980,7 @@ def sync_specs(c, repo: str, base: str, napok: int, extra_refs: list[str], rep: 
                 head = p.get("headRefName")
                 if head and mask(head) == head:
                     update_fields(c, code, branch=head)
-                link(c, code, "pr", str(p["number"]), state=p["state"])
+                link(c, code, "pr", str(p["number"]), state=p["state"], extra=_pr_extra(p, rep.get("_szalak", {})))
             v = f[:-3] + "-vegrehajtas.md"
             if v in files:
                 link(c, code, "spec", v)
@@ -1019,7 +1026,7 @@ def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
         for n in sorted(nums, key=lambda x: int(x) if x.isdigit() else 0):
             p = by_num.get(n)
             if p:
-                ch |= link(c, code, "pr", n, state=p["state"])
+                ch |= link(c, code, "pr", n, state=p["state"], extra=_pr_extra(p, rep.get("_szalak", {})))
         known = [by_num[n] for n in nums if n in by_num]
         merged = [p for p in known if p["state"] == "MERGED"]
         if merged:
@@ -1074,6 +1081,7 @@ def sync(c, repo: str, base: str = "origin/main", napok: int = 45, gh_prs=None, 
         sync_specs(c, repo, base, napok, open_refs, rep, ref_prs=ref_prs)
         if prs:
             sync_spec_tasks(c, repo, base, prs, rep)
+    rep.pop("_szalak", None)
     rep["ismeretlen_szelet"] = sorted(rep["ismeretlen_szelet"])
     rep["ketertelmu"] = sorted(rep["ketertelmu"])
     meta = {k: rep[k] for k in ("ido", "valtozas", "uj", "nem_elerheto")}
