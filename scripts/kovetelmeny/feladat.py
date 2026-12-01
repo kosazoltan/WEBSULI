@@ -1028,13 +1028,21 @@ def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
             files = _commit_files(repo, sha) if sha else None
             code_files = [f for f in (files or []) if not f.startswith(SPEC_DOC_PREFIXES)]
             ev = f"PR #{p['number']} beolvadt ({(sha or '?')[:12]})"
-            if files is not None and code_files:
-                ch |= set_status(c, code, "kesz", actor="szinkron", source="szinkron",
-                                 evidence=f"{ev}; a terv megvalósult: {len(code_files)} kódfájl a merge-commitban")
-            else:
-                ch |= _advance(c, code, "beolvadt", evidence=ev)
-                if files is not None:
-                    ch |= update_fields(c, code, next_step="terv beolvadt, megvalósítás nincs — feladat / PR kell")
+            key = f"spec-merge:{p['number']}:{code}"
+            # Act once per merge (like sync_gh): a task reopened by hand after the merge is not closed again (#753 review).
+            if not c.execute("SELECT 1 FROM task_events WHERE dedupe=?", (key,)).fetchone():
+                nyitott = c.execute("SELECT count(*) FROM task_criteria WHERE task_id=? AND met=0", (t["id"],)).fetchone()[0]
+                if files is not None and code_files and not nyitott:
+                    ch |= set_status(c, code, "kesz", actor="szinkron", source="szinkron",
+                                     evidence=f"{ev}; a terv megvalósult: {len(code_files)} kódfájl a merge-commitban")
+                else:
+                    ch |= _advance(c, code, "beolvadt", evidence=ev)
+                    if files is not None:
+                        ch |= update_fields(c, code, next_step=(
+                            f"kódos merge, {nyitott} nyitott elfogadási feltétel — ellenőrzés után kesz" if code_files
+                            else "terv beolvadt, megvalósítás nincs — feladat / PR kell"))
+                if files is not None:  # final decision only with the merge commit at hand (no fetch → retried later)
+                    ch |= add_event(c, code, "pr", f"{ev}: SPEC-szinkron döntés", actor="szinkron", evidence=sha, dedupe=key)
         elif any(p["state"] == "OPEN" for p in known):
             ch |= _advance(c, code, "review", evidence="PR #" + ", #".join(str(p["number"]) for p in known
                                                                           if p["state"] == "OPEN") + " nyitott")
