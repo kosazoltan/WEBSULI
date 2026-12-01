@@ -129,6 +129,36 @@ export const glossaryEntrySchema = z.object({
   word: text(160), translation: text(300), partOfSpeech: text(80), example: text(500), exampleTranslation: text(500),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
+type GlossaryEntry = z.infer<typeof glossaryEntrySchema>;
+/** Lesson-level glossary cap (the schema below); per-packet glossaries are capped at 30 separately. */
+export const LESSON_GLOSSARY_MAX = 100;
+/** Comparison key of a glossary term: NFC, case-folded, single spaces, no trailing punctuation. */
+export function normalizeGlossaryTerm(word: string): string {
+  return word.normalize("NFC").toLocaleLowerCase("en").replace(/\s+/g, " ").trim().replace(/[\s.,;:!?…]+$/u, "");
+}
+/**
+ * Spec 2026-12-01-gyartas-glosszarium-100 (measured: 15 packets, 126 entries, 105 distinct > 100 → ZodError at the bank step):
+ * merges the per-packet glossaries in packet order, drops normalized duplicates (first occurrence wins) and, above the cap,
+ * keeps entries round-robin across packets (1st of every packet, then 2nd, …) so every chapter keeps its words. The kept
+ * entries stay in packet → occurrence order. Deterministic; the caller logs `dropped`.
+ */
+export function mergeLessonGlossary(packets: readonly (readonly GlossaryEntry[])[], max = LESSON_GLOSSARY_MAX): { glossary: GlossaryEntry[]; duplicates: number; dropped: number } {
+  const seen = new Set<string>();
+  let duplicates = 0;
+  const unique = packets.map(packet => packet.filter(item => {
+    const key = normalizeGlossaryTerm(item.word);
+    if (seen.has(key)) { duplicates++; return false; }
+    seen.add(key);
+    return true;
+  }));
+  const total = unique.reduce((n, p) => n + p.length, 0);
+  if (total <= max) return { glossary: unique.flat(), duplicates, dropped: 0 };
+  const keep = unique.map(() => 0);
+  for (let round = 0, kept = 0; kept < max; round++) {
+    for (let p = 0; p < unique.length && kept < max; p++) if (unique[p].length > round) { keep[p]++; kept++; }
+  }
+  return { glossary: unique.flatMap((p, i) => p.slice(0, keep[i])), duplicates, dropped: total - max };
+}
 export const bankUnitSchema = z.object({
   sectionIndex: z.number().int().min(0), conceptIds: z.array(text(64)).min(1).max(6),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -160,7 +190,7 @@ export const experiencePacketSchema = z.object({
   quiz: z.array(experienceQuizSchema).min(2).max(1280),
   bankPlan: bankPlanSchema.optional(),
   language: z.string().regex(/^[a-z]{2}-[A-Z]{2}$/).optional(),
-  glossary: z.array(glossaryEntrySchema).max(100).default([]),
+  glossary: z.array(glossaryEntrySchema).max(LESSON_GLOSSARY_MAX).default([]),
   /** Spec 2026-09-30 (U1, B0): a pontozási szerződés verziója; hiányzik = 1 (régi kulcsszó-pontozó). */
   scoringVersion: z.number().int().min(1).max(LESSON_SCORING_VERSION).optional(),
 }).superRefine((e, ctx) => {
