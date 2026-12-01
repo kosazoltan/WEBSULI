@@ -409,7 +409,12 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 }
 
 /** Tesztben befecskendezhető hangbeállítás: PCM→mp3 átalakító és az újrapróba várakozása. */
-export type ClipTtsOptions = { toMp3?: (pcm: Buffer, rate: number) => Promise<Buffer>; retryWaitMs?: number };
+export type ClipTtsOptions = {
+  toMp3?: (pcm: Buffer, rate: number) => Promise<Buffer>;
+  retryWaitMs?: number;
+  /** KISFILM-HANG-402: HTTP 402 (payment required) stops the run (`ClipAbortError`) instead of the fallback voice. */
+  billingAbort?: boolean;
+};
 
 /** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
 export const CLIP_CHAT_MAX_TOKENS = 8000;
@@ -548,6 +553,9 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   }
   const chain = ttsOrder.flatMap((name) => { const speaker = speakers[name]; return speaker ? [{ name, ...speaker }] : []; });
   deps.ttsOrder = chain.map((step) => step.name);
+  // KISFILM-HANG-402 (measured: 504× Gemini HTTP 402 after a billing move, every chapter silently on the fallback voice):
+  // a payment error is not transient — one loud alert per provider (this chain instance), and the caller may stop on it.
+  const billingAlerted = new Set<string>();
   if (chain.length) deps.speech = async (text, voice, opts) => {
     let last: unknown = new Error(`hang: a(z) ${opts?.only} szolgáltató nem elérhető`);
     // KISFILM-HANG-EGYSEG: `only` — a vegyes hangú fejezet egységesítésekor csak a megadott szolgáltató szólhat.
@@ -564,6 +572,13 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;
+        if (/: HTTP 402\b/.test(clipLogDetail(error))) {
+          if (!billingAlerted.has(step.name)) {
+            billingAlerted.add(step.name);
+            logger.error(`🚨 [lesson-clips] FIZETÉSI HIBA: a(z) ${step.name} hangszolgáltató HTTP 402 — számlázás / keret ellenőrizendő${ttsOpt.billingAbort ? "; a futás leáll" : "; a tartalékhang szól"}`);
+          }
+          if (ttsOpt.billingAbort) throw new ClipAbortError(`hang: ${step.name} HTTP 402 (fizetési hiba)`);
+        }
         logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < steps.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
       }
     }

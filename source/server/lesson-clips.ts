@@ -60,7 +60,10 @@ export const CLIP_VIDEO_MAX_BYTES = 2_500_000;
 export const CLIP_ORPHAN_GRACE_MS = 24 * 3_600_000;
 
 /** A szerver leállása miatt megszakított munka (pl. leállított átkódolás): a fejezet NEM kap hibás sort, a következő induláskor újra próbál. */
-export class ClipAbortError extends Error {}
+export class ClipAbortError extends Error {
+  /** Partial cost from TTS calls that completed before the abort. */
+  partialStats?: { speeches: number; chats: number };
+}
 export type ClipMode = "off" | "idle" | "auto";
 /** `LESSON_CLIPS=0`: vészfék. `LESSON_CLIPS_AUTO=on` + OpenRouter-kulcs: gyártás. Egyébként csak kiszolgál (nem költ). */
 export function clipsMode(env: Record<string, string | undefined> = process.env): ClipMode {
@@ -650,7 +653,12 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
     result = await makeChapterCodeClip({ title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: job.lessonId, sectionIndex: section.sectionIndex, theme }, job.band, deps, store.putMedia);
   } catch (error) {
-    if (error instanceof ClipAbortError) { logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos)`); return { status: "abort", usd: 0 }; }
+    if (error instanceof ClipAbortError) {
+      // K5d review T2: carry partial cost (TTS calls already made) so the spend log is accurate
+      const partialUsd = error.partialStats ? codeClipCostUsd({ ...{ chats: 0, speeches: 0, hears: 0, timings: 0, audioRetries: 0, audioImperfect: 0, ms: 0, bytes: 0 }, ...error.partialStats }) : 0;
+      logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos, ≈${partialUsd} USD részköltség)`);
+      return { status: "abort", usd: partialUsd, problems: [error.message] };
+    }
     throw error;
   }
   const usd = codeClipCostUsd(result.stats);

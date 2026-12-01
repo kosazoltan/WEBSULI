@@ -43,7 +43,8 @@ async function main(): Promise<void> {
   const save = () => { summary.updatedAt = new Date().toISOString(); writeFileSync(sumFile, JSON.stringify(summary, null, 2)); };
   const keys = clipKeys();
   if (!keys && !opt.dry) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
-  const deps = keys ? clipProviders(keys) : null;
+  // KISFILM-HANG-402: a payment error (HTTP 402) stops the backfill instead of silently using the fallback voice.
+  const deps = keys ? clipProviders(keys, {}, { billingAbort: true }) : null;
   let ids = opt.lessons;
   if (opt.all) {
     const { rows } = await db.execute(sql`SELECT id FROM lessons WHERE published_at IS NOT NULL ORDER BY published_at DESC`);
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
       writeFileSync(logFile, JSON.stringify(log, null, 2));
       save();
       console.log(`[potlas] ${id} / ${section.sectionIndex + 1}. fejezet: ${outcome.status} ${outcome.variant ?? ""} ≈${outcome.usd} USD (össz. ${summary.totalUsd.toFixed(3)})`);
-      if (outcome.status === "abort") { summary.stoppedBy = "megszakítás"; break outer; }
+      if (outcome.status === "abort") { summary.stoppedBy = outcome.problems?.[0] ? `megszakítás: ${outcome.problems[0]}` : "megszakítás"; break outer; }
     }
     if (!summary.lessonsDone.includes(id)) summary.lessonsDone.push(id);
   }
