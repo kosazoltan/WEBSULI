@@ -138,5 +138,10 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
       simuló vízszint között van (15–64 px a jelzéskor).
    b. Javítás: `TsunamiScene3D.tsx` `figureAnchorDyPx` + `figureAnchorYPx`; `TsunamiEscapeEnglish.tsx` `figureRect` a modell és a
       kirajzolt talppont uniója; a lapos tartalék is írja.
-   c. Mérés: `test:e2e -- tsunami-play -g "nincs takart" --repeat-each 4` → 0 takart rácspont 4/4, egy futás 636 ms (> 600);
-      `--repeat-each 6` → 6/6 zöld (7–264 ms). Javítás előtt ugyanez 3/3 bukott (5–10 takart rácspont).
+   c. Első változat (az unió MINDEN döntésben): a 6×-es eset 0 takart rácspont, de a `844x390` oldalra-mozgás teszt 4/4 bukott
+      (a nagyobb téglalappal egyik elrendezés sem „bárhová mozoghat” → a tartalék kompakt sáv; az x = 8 % alatt nincs szabad
+      eltolás). Javítva: az ELRENDEZÉS-választás és a képkocka-követő a mag-téglalapot (+ hullám-eltérés) használja; az unió csak
+      a döntés első eltolásában (ha van ilyen szabad eltolás) és a nyugalom-jelzés friss mérésében (`freeWithFreshBoxes`) számít.
+   d. Mérés (végleges): `-g "844x390: a figura a nyitott|nincs takart" --repeat-each 4 --workers=2` → oldalra-mozgás 4/4 zöld,
+      6×: 0 takart rácspont 4/4 (a 600 ms-os időkorlát két párhuzamos 6×-es munkással 428–913 ms); `-g "nincs takart"
+      --repeat-each 4 --workers=1` → 4/4 zöld (343–478 ms, 0 takart). Javítás előtt: 3/3 bukás (5–10 takart rácspont).
