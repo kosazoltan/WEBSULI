@@ -19,6 +19,8 @@ import AdventArt from "@/advent/AdventArt";
 import Snowfall from "@/advent/Snowfall";
 import { ADVENT_BUSY_WAITING_TEXT, adventErrorText, retryWhenBusy } from "@/advent/busy";
 import { escapeMissedByLayer } from "@/advent/dialog-escape";
+import { Celebrate, PointsBar, PraiseDialog, StarGiftDialog, markStarGiftSeen, starGiftSeen } from "@/advent/Rewards";
+import { adventGiftJustEarned } from "@shared/advent/points";
 import { guardSwallows, type GuardPoint } from "@/advent/tap-guard";
 import {
   ADVENT_STATE_KEY, adventApi, adventApiPinned, adventDevice, adventMode, clearPairingLost, forgetLearnerPairing, isPairingLost, markPairingLost, useAdventState,
@@ -118,6 +120,14 @@ function AdventCalendarView() {
     cancelled: () => adventSubjectGeneration() !== started,
   }), []);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // ADVENT-PONT: the praise view of a solved door (P2) and the "Adventi csillag" gift (P5; `surprise`: the one-time opening box).
+  const [praiseDay, setPraiseDay] = useState<number | null>(null);
+  const [starGift, setStarGift] = useState<{ surprise: boolean } | null>(null);
+  const rewardOpener = useRef<HTMLElement | null>(null);
+  // Set when an answer crossed the 100-point line: the surprise opens after the question (or the summary that follows it) closes.
+  const giftPending = useRef(false);
+  // The dialogs that are open right now (read after an await: a late answer must not open the gift over another modal).
+  const openDialogs = useRef({ question: false, other: false });
   const [muted, setMuted] = useState(() => isMuted());
   const [hidden, setHidden] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -149,7 +159,8 @@ function AdventCalendarView() {
   }, [guarded]);
   const wantsAuto = useRef(false);
   // Új párbeszédablak nyílásakor a korábbi bezárás függőben lévő fókusz-visszaadása érvényét veszti.
-  const dialogOpen = open !== null || summaryOpen;
+  const dialogOpen = open !== null || summaryOpen || praiseDay !== null || starGift !== null;
+  useEffect(() => { openDialogs.current = { question: open !== null, other: summaryOpen || praiseDay !== null || starGift !== null }; });
   useEffect(() => { if (dialogOpen) cancelReturnFocus(); }, [dialogOpen]);
   const volatileDevice = useMemo(() => adventDevice().volatile, []);
 
@@ -179,6 +190,9 @@ function AdventCalendarView() {
     shownGeneration.current = generation;
     setOpen(null);
     setSummaryOpen(false);
+    setPraiseDay(null);
+    setStarGift(null);
+    giftPending.current = false;
     // A régi alany függő műveletei már nem írnak a nézetbe (L1): a jelzőik itt állnak vissza.
     setBusy(false);
     setOpeningDay(null);
@@ -284,7 +298,10 @@ function AdventCalendarView() {
     }
     if (writeBlocked()) { say(CHOOSE_FIRST_TEXT); return; }
     if (door.state === "locked") { say(`${articleFor(door.day) === "az" ? "Az" : "A"} ${door.day}. ablak december ${door.day}${daySuffix(door.day)} nyílik.`); return; }
+    // The busy guard comes first: a pending /open would otherwise open the question on top of the praise view (two modals).
     if (busy) { say("Egy pillanat — még nyílik az előző ablak."); return; }
+    // ADVENT-PONT P2: a solved door does not ask again — it praises (no server read: the state already says it is solved).
+    if (door.state === "solved") { rewardOpener.current = el; setPraiseDay(door.day); if (!muted) sfxClick(); return; }
     void openDoor(door.day, el, door.state === "repairable");
   };
 
@@ -292,6 +309,8 @@ function AdventCalendarView() {
     if (!open || open.result || busy || !armed) return;
     if (writeBlocked()) { say(CHOOSE_FIRST_TEXT); return; }
     const { day, question } = open;
+    // The points at SENDING time (review #752): a state refresh landing before the answer must not hide the 90 → 100 crossing.
+    const pointsBefore = state?.points;
     const started = generation;
     setBusy(true);
     setError(null);
@@ -302,6 +321,12 @@ function AdventCalendarView() {
       if (adventSubjectGeneration() !== started) return;
       setOpen((current) => (current && current.day === day && current.question.id === question.id ? { ...current, result, picked: result.pick } : current));
       if (result.correct && result.recorded && !muted) sfxSuccess();
+      // The surprise plays only when THIS answer crossed the gift line, once per device and season (P5). With the question still
+      // open it follows the question's close; if the child already closed everything, it opens now (review #752).
+      if (result.recorded && typeof pointsBefore === "number" && adventGiftJustEarned(pointsBefore, result.points) && state && !starGiftSeen(state.season)) {
+        if (openDialogs.current.question || openDialogs.current.other) giftPending.current = true;
+        else openStarGift(questionOpener.current, true);
+      }
       // Az állapot a válasz eredményéből helyben frissül — nem megy utána külön olvasás (osztálynyi terhelésnél ez számít).
       // A teljes ablaklista az összesítéssel együtt (élesítés előtti L6: a másik eszközön megoldott ablak is világít); a függő régebbi
       // olvasás megszakad, és nem írja vissza a régi állást (PR-C 2. vak L2).
@@ -333,6 +358,19 @@ function AdventCalendarView() {
   };
 
   const openSummary = (opener: HTMLElement | null) => { summaryOpener.current = opener; setSummaryOpen(true); };
+  /** Opens the gift; the surprise version marks itself seen so it never forces itself on the child again. */
+  const openStarGift = (opener: HTMLElement | null, surprise: boolean) => {
+    rewardOpener.current = opener;
+    if (surprise && state) markStarGiftSeen(state.season);
+    setStarGift({ surprise });
+  };
+  /** A pending gift surprise takes over after a closing dialog (instead of returning the focus). */
+  const takePendingGift = (opener: HTMLElement | null): boolean => {
+    if (!giftPending.current) return false;
+    giftPending.current = false;
+    openStarGift(opener, true);
+    return true;
+  };
 
   const confirmGrade = async () => {
     if (pendingGrade === null) return;
@@ -508,7 +546,7 @@ function AdventCalendarView() {
   }
 
   const doorsByDay = new Map(state.doors.map((d) => [d.day, d]));
-  const paused = hidden || open !== null || summaryOpen;
+  const paused = hidden || dialogOpen;
   const closed = state.phase === "closed";
   const repairTarget = closed ? undefined : state.doors.find((d) => d.state === "repairable");
   // Az évfolyam az ELSŐ válaszig módosítható (a szerver addig elfogadja); tanulónál a profilból jön.
@@ -540,6 +578,7 @@ function AdventCalendarView() {
           {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
         </button>
       </header>
+      {typeof state.points === "number" ? <PointsBar points={state.points} onGift={(el) => { if (busy) { say("Egy pillanat — még nyílik az előző ablak."); return; } openStarGift(el, false); }} /> : null}
 
       {mustChoose ? (
         <div className="advent-banner" role="alert" data-testid="advent-pairing-invalid">
@@ -648,7 +687,7 @@ function AdventCalendarView() {
             className="advent-dialog" data-testid="advent-dialog" aria-describedby="advent-question-text"
             // A fókusz a KÉRDÉSRE kerül (nem az első válaszra): a képernyőolvasó felolvassa, és egy második Enter nem válaszol.
             onOpenAutoFocus={(event) => { event.preventDefault(); questionRef.current?.focus(); }}
-            onCloseAutoFocus={(event) => { event.preventDefault(); if (handoffToSummary.current) { handoffToSummary.current = false; setSummaryOpen(true); return; } returnFocus(questionOpener.current); }}
+            onCloseAutoFocus={(event) => { event.preventDefault(); if (handoffToSummary.current) { handoffToSummary.current = false; setSummaryOpen(true); return; } if (takePendingGift(questionOpener.current)) return; returnFocus(questionOpener.current); }}
             onKeyDown={(event) => { if (escapeMissedByLayer(event)) closeQuestion(); }}
           >
             {open ? (
@@ -689,6 +728,7 @@ function AdventCalendarView() {
                         {open.result.correct ? "Ügyes vagy — ez az ablak már világít!" : open.result.recorded ? "Most nem sikerült — nézd meg a helyes választ." : "Akkor nem sikerült — nézd meg a helyes választ."}
                       </p>
                       {/* correctIndex -1: a kérdés időközben kikerült a bankból — az eredmény megvan, a helyes válasz szövege nincs. */}
+                      {open.result.correct && open.result.recorded && !open.readOnly ? <Celebrate points={open.result.points} /> : null}
                       {open.result.correctIndex >= 0 ? <p data-testid="advent-correct-answer">A helyes válasz: <strong>{open.question.options[open.result.correctIndex]}</strong></p> : null}
                       {open.result.explanation ? <p>{open.result.explanation}</p> : null}
                       {!open.result.correct && open.result.door.state === "repairable" ? <p>Ezt az ablakot egy új kérdéssel kijavíthatod.</p> : null}
@@ -713,7 +753,7 @@ function AdventCalendarView() {
           <Dialog.Overlay className="advent-overlay" />
           <Dialog.Content
             className="advent-dialog advent-summary" data-testid="advent-summary" data-kind={state.closing.kind} aria-describedby={undefined}
-            onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus(summaryOpener.current?.isConnected ? summaryOpener.current : summaryButton.current); }}
+            onCloseAutoFocus={(event) => { event.preventDefault(); const back = summaryOpener.current?.isConnected ? summaryOpener.current : summaryButton.current; if (takePendingGift(back)) return; returnFocus(back); }}
             onKeyDown={(event) => { if (escapeMissedByLayer(event)) setSummaryOpen(false); }}
           >
             <AdventArt id="advent-frame" className="advent-dialog__frame" decorative />
@@ -750,6 +790,12 @@ function AdventCalendarView() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <PraiseDialog day={praiseDay} points={state.points} onClose={() => setPraiseDay(null)} onClosed={() => { if (!takePendingGift(rewardOpener.current)) returnFocus(rewardOpener.current); }} />
+      <StarGiftDialog
+        open={starGift !== null} surprise={starGift?.surprise ?? false} firstName={state.firstName} dateLabel={adventDateLabel(state.today)}
+        onClose={() => setStarGift(null)} onClosed={() => returnFocus(rewardOpener.current?.isConnected ? rewardOpener.current : summaryButton.current)}
+      />
     </Shell>
   );
 }
