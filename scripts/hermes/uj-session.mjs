@@ -8,7 +8,13 @@
 // and its turn runs inside the gateway (it continues after this client disconnects). A cron-started session does NOT
 // show in the Desktop (owner, 2026-12-01) — never use cron for the relay.
 //
-// Usage: node scripts/hermes/uj-session.mjs --cwd <repo> --prompt-file <file> [--timeout-s 120] [--dry-run]
+// SESSION-EGY-ELO (measured 2026-12-01): the Desktop did NOT bring a gateway-created session forward, the owner did not
+// notice it and opened a second chat — two sessions developed in parallel. So the new session inherits the old one's
+// model/provider (`--inherit`, default HERMES_SESSION_ID), gets a title, and after the proof it is OPENED in the Desktop
+// with the `hermes://open/<session id>` deep link (Desktop log: `[deeplink] delivered open/<id>`); `--no-open` skips it.
+//
+// Usage: node scripts/hermes/uj-session.mjs --cwd <repo> --prompt-file <file> [--timeout-s 120] [--inherit <session id>]
+//        [--title <text>] [--no-open] [--dry-run]
 // Output: one JSON line. Exit 0 only when the gateway admitted the prompt AND the session row in state.db shows at least
 // one stored message (evidence that the turn started). 2 = usage, 3 = gateway not ready, 4 = no evidence in time,
 // 5/6 = websocket / RPC error.
@@ -23,6 +29,9 @@ const cwd = opt('--cwd');
 const promptFile = opt('--prompt-file');
 const dry = argv.includes('--dry-run');
 const timeoutS = Number(opt('--timeout-s', '120'));
+const inherit = opt('--inherit', process.env.HERMES_SESSION_ID || process.env.HERMES_SESSION_CHAT_ID || '');
+const noOpen = argv.includes('--no-open');
+const title = opt('--title', `WEBSULI fejlesztés — relé ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
 
 function out(code, obj) { console.log(JSON.stringify(obj)); process.exit(code); }
 if (!cwd || !existsSync(cwd)) out(2, { ok: false, error: '--cwd <existing directory> is required' });
@@ -41,6 +50,27 @@ function storedMessages(sessionId) {
       return row ? Number(row.message_count || 0) : -1;
     } finally { db.close(); }
   });
+}
+
+/** The old session's model / provider (state.db), so the relayed session runs on the same model. */
+function inheritedModel(sessionId) {
+  if (!sessionId) return Promise.resolve({});
+  return import('node:sqlite').then(({ DatabaseSync }) => {
+    const db = new DatabaseSync(join(hermesHome, 'state.db'), { readOnly: true });
+    try {
+      const row = db.prepare('SELECT model, billing_provider FROM sessions WHERE id = ?').get(sessionId);
+      return row ? { ...(row.model ? { model: String(row.model) } : {}), ...(row.billing_provider ? { provider: String(row.billing_provider) } : {}) } : {};
+    } finally { db.close(); }
+  }).catch(() => ({}));
+}
+
+/** Bring the new session forward in the Desktop (Windows: the registered hermes:// handler). */
+function openInDesktop(sessionId) {
+  if (noOpen || process.platform !== 'win32') return false;
+  try {
+    execFileSync('cmd.exe', ['/d', '/s', '/c', `start "" "hermes://open/${encodeURIComponent(sessionId)}"`], { windowsVerbatimArguments: true, stdio: 'ignore' });
+    return true;
+  } catch { return false; }
 }
 
 let attach;
@@ -75,8 +105,9 @@ ws.addEventListener('open', async () => {
   try {
     const desc = await rpc('runtime.describe', {});
     if (dry) { clearTimeout(guard); ws.close(); out(0, { ok: true, dry: true, gateway: attach.state, runtime: Object.keys(desc ?? {}).length }); }
+    const inherited = await inheritedModel(inherit); // undefined fields are dropped by JSON.stringify
     const created = await rpc('session.create', {
-      request_id: `relay-${randomUUID()}`, source: 'gui', cwd,
+      request_id: `relay-${randomUUID()}`, source: 'gui', cwd, title, model: inherited.model, provider: inherited.provider,
       client: { name: 'websuli-session-relay', version: '1', kind: 'desktop' },
     });
     sessionId = created.session_id;
@@ -84,7 +115,7 @@ ws.addEventListener('open', async () => {
     const deadline = Date.now() + timeoutS * 1000;
     for (;;) {
       const n = await storedMessages(sessionId);
-      if (n >= 1) { clearTimeout(guard); ws.close(); out(0, { ok: true, session_id: sessionId, stored_messages: n, cwd }); }
+      if (n >= 1) { clearTimeout(guard); ws.close(); out(0, { ok: true, session_id: sessionId, stored_messages: n, cwd, opened: openInDesktop(sessionId) }); }
       if (Date.now() > deadline) break;
       await new Promise((r) => setTimeout(r, 3000));
     }
