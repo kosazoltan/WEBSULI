@@ -80,8 +80,8 @@ test("an unusable shortening reply keeps the original script (no crash, the temp
 
 test("a schema failure no longer hides the say-length problems from the repair round", async () => {
   const bad = structuredClone(FIXTURE_DRAFT_STUDIO) as CodeClipDraft & { steps: Array<{ visual: Record<string, unknown> }> };
-  const terms = bad.steps.findIndex((s) => s.visual.kind === "compare");
-  (bad.steps[terms].visual as { right: string }).right = "y".repeat(70);
+  const mistake = bad.steps.findIndex((s) => s.visual.kind === "mistake");
+  (bad.steps[mistake].visual as { right: string }).right = "y".repeat(70);
   bad.steps[2].say = `${bad.steps[2].say} ${"Ez fontos.".repeat(5)}`;
   const d = deps([JSON.stringify(bad), JSON.stringify(FIXTURE_DRAFT_STUDIO)]);
   const r = await makeChapterCodeClip(input(), clipBandFor(6), d, async (_k, _m, b) => mediaId(b));

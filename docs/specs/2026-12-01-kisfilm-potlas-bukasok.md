@@ -40,5 +40,5 @@ Nem változik: `CODE_CLIP_LIMITS` (a tárolt kisfilmek sémája), a tempóplafon
 
 ## Várható hatás
 A 72 bukásból 22 (75 s) a hang előtt rövidítéssel elkerülhető (nyers ≥ 89,7 s ↔ becslés ≥ ~84 s), a 11 hosszbukás nagy része a
-célzott körrel; ~33/72 bukás (a teljes 452-ből ~7 százalékpont) — várt bukási arány ~16% → ~9%. Költség: a kész fejezetek ~3%-a
+célzott körrel; ~33/72 bukás (a teljes 452-ből ~7 százalékpont) — várt bukási arány ~16% → ~9%. Költség: a kész fejezetek ~5%-a (mérve 14/299)
 (becslés > 84 s) kap egy +0,003 USD-s hívást.

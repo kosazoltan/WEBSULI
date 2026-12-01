@@ -1,6 +1,7 @@
-import { codeClipDraftSchema, codeClipProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
+import { codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { CLIP_BAND_STYLE } from "../shared/clip-style";
+import { spokenHu } from "../shared/hu-numbers";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
 import { mediaId } from "./lesson-clip-media";
@@ -104,22 +105,38 @@ function parseJsonObject(text: string): unknown {
 }
 
 export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft: CodeClipDraft } | { problems: string[] } {
-  const parsed = codeClipDraftSchema.safeParse(parseJsonObject(answer));
-  if (!parsed.success) return { problems: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "válasz"}: ${i.message}`) };
+  const checked = checkDraft(answer, family, input);
+  return checked.problems.length ? { problems: checked.problems } : { draft: checked.draft! };
+}
+
+/** The checked answer; `draft` (role-sorted) is set whenever the schema passed — also when the structure gates still fail. */
+function checkDraft(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft?: CodeClipDraft; problems: string[] } {
+  const raw = parseJsonObject(answer);
+  const parsed = codeClipDraftSchema.safeParse(raw);
+  if (!parsed.success) {
+    // KISFILM-POTLAS-BUKASOK (measured: 11/72 backfill failures): a schema failure (e.g. a visual text over its cap) skipped the
+    // structure gates, so the say-length problems surfaced only in the last round, if at all — now they are named in the same round.
+    return { problems: [...parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "válasz"}: ${i.message}`), ...codeClipSayLengthProblems(rawSays(raw), family)] };
+  }
   // K5 (mért: a pótlás bukásainak egy része csak szerep-sorrend): a lépéseket a tanító sorrend szerint stabilan rendezzük — a
   // nyitány első, az összefoglaló utolsó marad, az azonos szerepű lépések sorrendje nem változik; nem kell fizetős javító kör.
   const rank = (r: CodeClipRole) => CODE_CLIP_ROLES.indexOf(r);
   const sorted = { ...parsed.data, steps: [...parsed.data.steps].sort((a, b) => rank(a.role) - rank(b.role)) };
-  if (!codeClipProblems(sorted, family, input.source, input.heading).length) return { draft: sorted };
+  if (!codeClipProblems(sorted, family, input.source, input.heading).length) return { draft: sorted, problems: [] };
   // Hibánál az EREDETI sorrend diagnosztikája megy vissza (review #727): a javítóprompt az eredeti JSON-t és hosszlistáját küldi,
   // a lépésszámoknak arra kell mutatniuk.
-  return { problems: codeClipProblems(parsed.data, family, input.source, input.heading) };
+  return { draft: sorted, problems: codeClipProblems(parsed.data, family, input.source, input.heading) };
+}
+
+/** The `say` texts of a (possibly schema-invalid) answer, in order; non-string entries count as empty. */
+function rawSays(raw: unknown): Array<{ say: string }> {
+  const steps = (raw as { steps?: unknown } | null)?.steps;
+  return Array.isArray(steps) ? steps.map((s) => ({ say: typeof (s as { say?: unknown } | null)?.say === "string" ? (s as { say: string }).say : "" })) : [];
 }
 
 function lengthHint(answer: string, family: ClipFamily): string {
-  const parsed = codeClipDraftSchema.safeParse(parseJsonObject(answer));
-  if (!parsed.success) return "";
-  const lengths = parsed.data.steps.map((s) => s.say.length);
+  const lengths = rawSays(parseJsonObject(answer)).map((s) => s.say.length);
+  if (!lengths.length) return "";
   const total = lengths.reduce((a, b) => a + b, 0), max = CODE_CLIP_LIMITS.total[family];
   return `\nA "say" hossza most: ${lengths.map((n, i) => `${i + 1}.: ${n}`).join(", ")}; összesen ${total}${total > max ? ` — rövidíts legalább ${total - max + 30} karakterrel` : ""}. A szerepek sorrendje: ${CODE_CLIP_ROLES.join(" → ")}.`;
 }
@@ -128,13 +145,58 @@ export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps:
   const system = codeClipSystemPrompt(family);
   const brief = `Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
   let answer = await deps.chat(system, brief);
-  let result = checkCodeDraftAnswer(answer, family, input);
-  for (let round = 2; round <= CODE_DRAFT_ROUNDS && "problems" in result; round++) {
+  let result = checkDraft(answer, family, input);
+  for (let round = 2; round <= CODE_DRAFT_ROUNDS && result.problems.length; round++) {
     logger.info(`[lesson-clips] kódos forgatókönyv javító kör (${round}.): ${result.problems.join(" | ").slice(0, 300)}`);
     answer = await deps.chat(system, `${brief}\n\nAz előző válaszod:\n${answer.slice(0, 6000)}\n\nEz nem felelt meg, javítsd ki, és add vissza a TELJES JSON-t:\n- ${result.problems.join("\n- ")}${lengthHint(answer, family)}`);
-    result = checkCodeDraftAnswer(answer, family, input);
+    result = checkDraft(answer, family, input);
   }
-  return result;
+  if (!result.problems.length) return { draft: result.draft! };
+  // KISFILM-POTLAS-BUKASOK (measured: a "7. lépés 135 > 130" stayed 135 after being named): when ONLY say lengths are left, one
+  // targeted round asks for exactly those texts within a per-step budget; the validator re-checks the merged script.
+  const draft = result.draft;
+  if (draft && codeClipProblems(draft, family, input.source, input.heading).every((p) => codeClipSayLengthProblems(draft.steps, family).includes(p))) {
+    const sayMax = CODE_CLIP_LIMITS.say[family], total = draft.steps.reduce((n, s) => n + s.say.length, 0);
+    const ratio = Math.min(1, (CODE_CLIP_LIMITS.total[family] - 20) / total);
+    const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.min(sayMax, Math.floor(s.say.length * ratio))), family, input, deps);
+    if (shorter) return { draft: shorter };
+  }
+  return { problems: result.problems };
+}
+
+/**
+ * KISFILM-POTLAS-BUKASOK (measured on the 12-01 backfill, 3526 Nova calls): spoken length ≈ 1080 ms per step + 78 ms per character
+ * of the SPOKEN text (`spokenHu`: the digits are read out — "3845" is 28 characters aloud). Error on 42 clean chapters: mean −1.3 s,
+ * sd 2.6 s, max +5.8 s. The 900-character cap counts digits, so number-heavy chapters ran 90–108 s raw — past the ×1.18 tempo cap
+ * (22/72 failures, every one AFTER the paid voice).
+ */
+export const CODE_STEP_OVERHEAD_MS = 1080;
+export const CODE_SPOKEN_MS_PER_CHAR = 78;
+export function estimateNarrationMs(steps: ReadonlyArray<{ say: string }>): number {
+  return steps.reduce((sum, s) => sum + CODE_STEP_OVERHEAD_MS + CODE_SPOKEN_MS_PER_CHAR * spokenHu(s.say).length, 0);
+}
+/** Raw narration above this is shortened before the voice: ×1.18 → 71.2 s, so even the largest measured estimate error stays near 75 s. */
+export const CODE_NARRATION_BUDGET_MS = 84_000;
+/** The shortening aims a little lower (the model overshoots its character budget). */
+export const CODE_NARRATION_SHORTEN_TO_MS = 78_000;
+
+/**
+ * One cheap text call: the SAME script with shorter `say` texts (per-step character budget). Accepted only if the merged script passes
+ * the validator and every text got no longer; otherwise null (the caller keeps the original).
+ */
+export async function shortenCodeSays(draft: CodeClipDraft, limits: readonly number[], family: ClipFamily, input: Pick<ClipInput, "source" | "heading">, deps: Pick<ClipDeps, "chat">): Promise<CodeClipDraft | null> {
+  const list = draft.steps.map((s, i) => `${i + 1}. (legfeljebb ${Math.max(CODE_CLIP_LIMITS.sayMin, limits[i])} karakter): ${s.say}`).join("\n");
+  const ask = `A kész kisfilm mesélő-szövegei ("say") túl hosszúak. Írd át őket RÖVIDEBBRE, a megadott karakterkereten belül: ugyanaz a
+tartalom, ugyanazok a számok számjeggyel (új tény, új szám nem lehet), az ábrán szereplő kulcsszavak maradjanak. A kimondott szám hosszabb,
+mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.
+${list}`;
+  logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés)`);
+  const reply = (parseJsonObject(await deps.chat(codeClipSystemPrompt(family), ask)) as { say?: unknown } | null)?.say;
+  if (!Array.isArray(reply) || reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
+  const shorter = { ...draft, steps: draft.steps.map((s, i) => ({ ...s, say: (reply[i] as string).trim() })) };
+  if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
+  if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;
+  return shorter;
 }
 
 /** Egy fejezeten belül ennyi lépés hangja készül egyszerre. */
@@ -152,11 +214,22 @@ export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number
  * Egy fejezet kódos kisfilmje. Hang nélkül (nincs hangszolgáltató) a lépések a felirat-időzítéssel mennek; ha van hangszolgáltató,
  * de egy lépés hangja nem készül el, a fejezet sikertelen (a kódos kisfilm narrációja kötelező — tulajdonosi elv: Aoede).
  */
-export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia): Promise<{ clip: CodeClip; stats: CodeChapterStats } | { problems: string[]; stats: CodeChapterStats }> {
+export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, opts: { fitNarration?: boolean } = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats } | { problems: string[]; stats: CodeChapterStats }> {
   const family = codeClipFamily(input.classroom);
   const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
-  const written = await writeCodeDraft(input, family, { chat: (s, u) => { stats.chats++; return deps.chat(s, u); } });
+  const chat = { chat: (s: string, u: string) => { stats.chats++; return deps.chat(s, u); } };
+  const written = await writeCodeDraft(input, family, chat);
   if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
+  let draft = written.draft;
+  // KISFILM-POTLAS-BUKASOK: a narration the ×1.18 tempo cannot bring under 75 s is shortened BEFORE the paid voice (the re-voice of a
+  // stored script keeps its text: `fitNarration: false`).
+  const estimate = estimateNarrationMs(draft.steps);
+  if (deps.speech && opts.fitNarration !== false && estimate > CODE_NARRATION_BUDGET_MS) {
+    const fixed = draft.steps.length * CODE_STEP_OVERHEAD_MS, ratio = (CODE_NARRATION_SHORTEN_TO_MS - fixed) / (estimate - fixed);
+    const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.floor(s.say.length * ratio)), family, input, chat);
+    if (shorter) draft = shorter;
+    logger.info(`[lesson-clips] kódos hang-becslés ${Math.round(estimate / 1000)} s > ${CODE_NARRATION_BUDGET_MS / 1000} s: ${shorter ? `rövidítve ${Math.round(estimateNarrationMs(draft.steps) / 1000)} s-ra` : "a rövidítés nem sikerült, az eredeti szöveg marad"}`);
+  }
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
   const voice = CLIP_BAND_STYLE[band].voice;
   // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)
@@ -164,7 +237,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   const audioBytes = new Map<string, Buffer>();
   const put: PutMedia = async (_kind, _mime, bytes) => { const id = mediaId(bytes); audioBytes.set(id, bytes); return id; };
   const hear = deps.hear ? async (audio: Buffer) => { stats.hears++; return deps.hear!(audio); } : undefined;
-  const steps: Array<CodeClipStep & { tts?: string }> = written.draft.steps.map((s) => ({ ...s }));
+  const steps: Array<CodeClipStep & { tts?: string }> = draft.steps.map((s) => ({ ...s }));
   try {
     if (deps.speech) {
       // Lépésenként párhuzamosan (legfeljebb CODE_TTS_PARALLEL; a szolgáltatói korlát — Gemini 2 — ezen belül is érvényes):
@@ -223,10 +296,10 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
   // Csak érvényes kisfilm hangja kerül a tárba (a bukott fejezet nem fogyaszt médiakeretet).
-  const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: written.draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
+  const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
   if (draftClip.success) for (const step of steps) if (step.audio) { const bytes = audioBytes.get(step.audio)!; stats.bytes += bytes.length; step.audio = await putMedia("audio", "audio/mpeg", bytes); }
   const clip = codeClipSchema.safeParse({
-    v: 3, kind: "code", band, family, variant: variant.id, title: written.draft.title,
+    v: 3, kind: "code", band, family, variant: variant.id, title: draft.title,
     steps: steps.map(({ tts: _tts, ...s }) => s),
   });
   if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`), stats };
@@ -249,7 +322,7 @@ export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band
   const answer = codeClipDraftAnswer(clip);
   // #735 review: the stored look stays — the stored band drives the voice style, and band / family / variant / fallback video
   // of the stored clip are kept (a theme change since then must not swap the graphics or orphan the fallback media)
-  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia);
+  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia, { fitNarration: false });
   result.stats.chats = 0;
   if (!("clip" in result)) return result;
   return { ...result, clip: { ...result.clip, band: clip.band, family: clip.family, variant: clip.variant, ...(clip.fallback ? { fallback: clip.fallback } : {}) } };
