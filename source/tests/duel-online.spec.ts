@@ -271,6 +271,10 @@ test("A nyit, B kóddal csatlakozik: váróterem → teljes meccs érintéssel �
     // kérdéssel; A „Benne vagyok” → AZONNAL visszaszámlálás mindkettőnél (nincs újra „Kész” + „Indítás”).
     await B.page.getByTestId("duel-rematch").tap();
     await expect(B.page.getByTestId("duel-rematch-waiting")).toBeVisible({ timeout: 10_000 });
+    // Kanban #111 (2. fele): a gomb a koppintás után a helyén marad — letiltva, „Kérés elküldve…” felirattal (nem ugrik el).
+    await expect(B.page.getByTestId("duel-rematch"), "a Visszavágó gomb a helyén marad").toBeVisible();
+    await expect(B.page.getByTestId("duel-rematch")).toBeDisabled();
+    await expect(B.page.getByTestId("duel-rematch")).toContainText("elküldve");
     await expect(A.page.getByTestId("duel-rematch-ask")).toBeVisible({ timeout: 10_000 });
     await expect(A.page.getByTestId("duel-result")).toBeVisible();
     await shot(A.page, "online-rematch-ask");
