@@ -22,3 +22,20 @@ test("K5b: a kisfilm-forgatókönyv hívása korlátozott gondolkodási kerettel
   assert.equal(body.max_tokens, CLIP_CHAT_MAX_TOKENS);
   assert.deepEqual(body.reasoning, { max_tokens: CLIP_CHAT_REASONING_MAX_TOKENS });
 });
+
+test("K5b review #728: a képkapu (check) kérése NEM kap gondolkodási keretet (900 < 1500 érvénytelen lenne)", async () => {
+  const original = globalThis.fetch;
+  const bodies: Array<Record<string, unknown>> = [];
+  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    bodies.push(JSON.parse(String(init?.body ?? "{}")));
+    return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "{\"ok\":true,\"problems\":[]}" } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const deps = clipProviders({ openRouter: "teszt" });
+    await deps.check({ bytes: Buffer.from([0xff, 0xd8, 0xff]), mime: "image/jpeg" }, "jelenet").catch(() => undefined);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.ok(bodies.length >= 1);
+  for (const b of bodies) assert.equal(b.reasoning, undefined);
+});
