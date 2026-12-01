@@ -74,6 +74,8 @@ export type AdventState = {
   doors: AdventDoorView[];
   summary: AdventSummary;
   closing: AdventClosing;
+  /** ADVENT-PONT: the season's points (10 per solved door, every round) — computed by the server from the stored attempts. */
+  points: number;
   /**
    * Párosított eszközön a nézet egy még NEM mentett átvétel előnézete (a vendégsor még létezik). A kliens a megtekintési útról
    * (összesítés, végigjátszott kör) a `POST /adopt` kéréssel menti el (PR-C vak L2); a GET mellékhatás nélkül marad.
@@ -113,6 +115,8 @@ export type AdventAnswerResult = {
   doors: AdventDoorView[];
   summary: AdventSummary;
   closing: AdventClosing;
+  /** The season's points after this answer (see `AdventState.points`). */
+  points: number;
   /** Az állás szerververziója a válasz után (lásd `AdventState.version`; PR-C 3. vak L1). */
   version: number;
   /** A válasz szerverpillanata (lásd `AdventState.asOf`). */

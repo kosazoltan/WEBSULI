@@ -20,6 +20,7 @@ import {
   ADVENT_DOORS, ADVENT_RULES, adventClosing, adventSummary, clampAdventGrade, doorState, isChristmasDoor, limitsForGrade,
   type AdventSummary, type DoorAttempt, type DoorRecord,
 } from "../../shared/advent/rules";
+import { adventPoints } from "../../shared/advent/points";
 import { clientIpKeyGenerator } from "../lib/client-ip";
 import { logger } from "../lib/logger";
 import type { AdventResolution, AdventResolvedSubject } from "./identity";
@@ -137,6 +138,7 @@ export function buildAdventState(at: AdventNow, resolution: AdventResolution, ro
     // Terv nélkül is a végleges (kevert) elrendezés: a rács az első megnyitás után sem rendeződik át (vak ellenőr S1).
     layout: plan?.layout ?? (subject && grade != null ? adventLayout(at.season, round, subjectKeyOf(subject), grade) : ALL_DAYS),
     doors, summary,
+    points: adventPoints(row?.doors ?? {}, limits.maxRepairs),
     closing: adventClosing(summary, { round, maxRounds: extra.nextRoundAvailable === false ? round : limits.maxRounds, phase: at.phase, waiting }),
     adoptionPending: extra.adoptionPending ?? false,
     // A szerververzió (PR-C 3. vak L1): a tárolt sor utolsó módosítása; az átvétel előnézeténél a két tárolt sor újabbika.
@@ -154,7 +156,7 @@ export function buildAdventState(at: AdventNow, resolution: AdventResolution, ro
  */
 function answerResult(item: AdventItem | null, attempt: DoorAttempt, orderKey: string, season: number, door: AdventDoorView, state: AdventState, recorded = true): AdventAnswerResult {
   const correctIndex = item ? gradePick(item, optionOrder(item.id, orderKey, season), attempt.pick).correctIndex : -1;
-  return { correct: attempt.correct, correctIndex, explanation: item?.explanation ?? "", pick: attempt.pick, recorded, door, doors: state.doors, summary: state.summary, closing: state.closing, version: state.version, asOf: state.asOf };
+  return { correct: attempt.correct, correctIndex, explanation: item?.explanation ?? "", pick: attempt.pick, recorded, door, doors: state.doors, summary: state.summary, closing: state.closing, points: state.points, version: state.version, asOf: state.asOf };
 }
 
 type Locals = { at: AdventNow; now: Date; resolution: AdventResolution; body: Record<string, unknown>; pairedDevice?: string | null };

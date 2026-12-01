@@ -92,7 +92,8 @@ export async function shot(page: Page, name: string): Promise<void> {
 const ALL = [...CHRISTMAS_ITEMS, ...GRADE_QUIZ_ITEMS];
 
 /** A megnyitott kérdés helyes (vagy egy hibás) válaszának gombja — a teszt a bankból tudja, a kliens nem. */
-export async function pickOption(page: Page, right: boolean, how: "tap" | "click" = "tap"): Promise<void> {
+/** The index of the right option of the open question (looked up in the bank by prompt and options). */
+export async function correctOption(page: Page): Promise<number> {
   // A válaszgombok a kérdés megjelenése után rövid ideig nem fogadnak bemenetet (élesítés) — a teszt megvárja, mint egy gyerek.
   await expect(page.locator('.advent-options[data-armed="true"]')).toBeVisible();
   const prompt = (await page.getByTestId("advent-question").innerText()).trim();
@@ -100,7 +101,11 @@ export async function pickOption(page: Page, right: boolean, how: "tap" | "click
   const options = texts.map((t) => t.trim());
   const item = ALL.find((q) => q.prompt === prompt && options.includes(q.options[q.correctIndex]!));
   if (!item) throw new Error(`a kérdés nincs a bankban: ${prompt}`);
-  const correct = options.indexOf(item.options[item.correctIndex]!);
+  return options.indexOf(item.options[item.correctIndex]!);
+}
+
+export async function pickOption(page: Page, right: boolean, how: "tap" | "click" = "tap"): Promise<void> {
+  const correct = await correctOption(page);
   const option = page.getByTestId(`advent-option-${right ? correct : (correct + 1) % 4}`);
   if (how === "tap") await option.tap(); else await option.click();
   await expect(page.getByTestId("advent-next")).toBeVisible();
