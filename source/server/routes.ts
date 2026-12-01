@@ -996,7 +996,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // K5d: session-level lock on its own direct (non-pooler) connection; release unlocks and closes it (never throws).
     const held = await acquireSessionLock("admin-users", { wait: true });
     if (!held) throw new Error("admin-users lock not acquired");
-    return () => held.release();
+    return { release: () => held.release(), signal: held.signal };
   });
 
   // Auth endpoint - Get current user session

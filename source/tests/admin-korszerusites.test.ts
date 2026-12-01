@@ -77,13 +77,13 @@ test("review #287: két egyidejű admin-jog megvonás / törlés sem hagyja admi
   const lock = createMemoryLock();
   // ugyanaz a sorrend, mint a végpontokban: zár → ellenőrzés → írás → feloldás
   const act = async (actorId: string, targetId: string, action: "revokeAdmin" | "delete") => {
-    const release = await lock();
+    const held = await lock();
     try {
       const fail = await checkAdminUserAction(storage, { actorId, targetId, action });
       if (fail) return fail.status;
       if (action === "delete") await storage.deleteUser(targetId); else await storage.toggleUserAdmin(targetId, false);
       return 200;
-    } finally { await release(); }
+    } finally { await held.release(); }
   };
   assert.deepEqual((await Promise.all([act("a", "b", "revokeAdmin"), act("b", "a", "revokeAdmin")])).sort(), [200, 400]);
   assert.equal([...rows.values()].filter(r => r.isAdmin).length, 1, "pontosan egy admin marad");
@@ -100,8 +100,8 @@ test("review #287: két egyidejű admin-jog megvonás / törlés sem hagyja admi
     const start = src.indexOf(route);
     const next = src.indexOf("router.", start + route.length);
     const body = src.slice(start, next === -1 ? undefined : next);
-    assert.match(body, /release = await lock\(\);[\s\S]*checkAdminUserAction[\s\S]*await storage\./, route);
-    assert.match(body, /finally \{\s*await release\?\.\(\);/, route);
+    assert.match(body, /held = await lock\(\);[\s\S]*checkAdminUserAction[\s\S]*await storage\./, route);
+    assert.match(body, /finally \{\s*await held\?\.release\(\);/, route);
   }
   assert.match(read("server/routes.ts"), /acquireSessionLock\("admin-users", \{ wait: true \}\)/, "élesben adatbázis-zár sorosít (K5d: közvetlen kapcsolaton)");
 });
