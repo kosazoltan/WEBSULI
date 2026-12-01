@@ -1834,9 +1834,14 @@ export default function TsunamiEscapeEnglish() {
     const sr = stageRect();
     if (!sr || !st) return null;
     const fx = sr.left + (st.x / 100) * sr.width;
-    const fy = sr.top + (1 - (st.water * WATER_VIEW_SCALE) / 100) * sr.height;
+    // The core-state water line plus the drawn anchor's offset (wave crest, board lift, rider depth) — and, while the drawn
+    // water level still eases toward the core state, the drawn anchor too: the rect covers both (measured 844x390 6x CPU).
+    const fy = sr.top + (1 - (st.water * WATER_VIEW_SCALE) / 100) * sr.height + (liveRef.current.figureAnchorDyPx ?? 0);
+    const drawnY = liveRef.current.figureAnchorYPx;
+    const fyTop = drawnY === undefined ? fy : Math.min(fy, sr.top + drawnY);
+    const fyBottom = drawnY === undefined ? fy : Math.max(fy, sr.top + drawnY);
     const ext = liveRef.current.figureExtentPx ?? { up: FIGURE_HEIGHT_PX, down: 10, left: FIGURE_HALF_WIDTH_PX, right: FIGURE_HALF_WIDTH_PX };
-    return { l: fx - ext.left, r: fx + ext.right, t: fy - ext.up, b: fy + ext.down };
+    return { l: fx - ext.left, r: fx + ext.right, t: fyTop - ext.up, b: fyBottom + ext.down };
   };
   /*
    * A takarás-döntés a figura TESTÉRE szól (C-77): a figura téglalapja és az akadály metszi-e egymást. A kérdés-felület álló
@@ -2402,6 +2407,8 @@ function drawFlat(canvas: HTMLCanvasElement, driver: TsunamiDriver, live: Tsunam
   // A kirajzolt figura doboza (a játéktér-koordinátákban, mint a 3D-jelenet `figureBoxPx`-e) és a talpponthoz mért kiterjedése.
   live.figureBoxPx = { left: fx - FLAT_FIGURE.half, top: wy - FLAT_FIGURE.up + shift, right: fx + FLAT_FIGURE.half, bottom: wy + FLAT_FIGURE.down + shift };
   live.figureExtentPx = { up: FLAT_FIGURE.up, down: FLAT_FIGURE.down, left: FLAT_FIGURE.half, right: FLAT_FIGURE.half };
+  live.figureAnchorDyPx = 0;
+  live.figureAnchorYPx = wy;
 }
 
 /**

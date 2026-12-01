@@ -73,6 +73,16 @@ export type TsunamiLive = {
    * jobbra. A lap ezzel számolja a takarást a mag állapotából (nem késik a vízszint-váltásnál).
    */
   figureExtentPx?: { up: number; down: number; left: number; right: number };
+  /**
+   * The drawn anchor's vertical offset from the model water line, in px, without the view shift (wave crest, board lift,
+   * perspective of the rider's depth). The page adds it to the core-state water line so its cover model matches the drawn figure.
+   */
+  figureAnchorDyPx?: number;
+  /**
+   * The drawn anchor's y on the canvas without the view shift, in px. The drawn water level eases toward the core state
+   * (measured 6x CPU: ~15 px behind), so the page covers both the drawn and the core-state position.
+   */
+  figureAnchorYPx?: number;
 };
 
 /** The shelter (goal) on the top plank: % from the left. Always on screen (D4). */
@@ -1566,6 +1576,13 @@ function setupTsunami(
     const ax = ((figCorner.x + 1) / 2) * lastW;
     const ay = ((1 - figCorner.y) / 2) * lastH;
     live.figureExtentPx = { up: ay - t, down: b - ay, left: ax - l, right: r - ax };
+    // The camera shift moves a point at the rider's depth by shift * CAM_DIST / (CAM_DIST - PLAYER_Z) px (pure translation).
+    const unshiftedAy = ay - (live.shownShiftPx ?? 0) * (CAM_DIST / (CAM_DIST - PLAYER_Z));
+    const waterLineY = lastH * (1 - (level - EYE + HALF_FULL) / (2 * HALF_H));
+    if (Number.isFinite(unshiftedAy - waterLineY)) {
+      live.figureAnchorDyPx = unshiftedAy - waterLineY;
+      live.figureAnchorYPx = unshiftedAy;
+    }
   };
   const controller: ThreeSceneController = {
     camera,
