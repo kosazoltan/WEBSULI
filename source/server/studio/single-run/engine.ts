@@ -587,6 +587,32 @@ export function resumePointOf(output: Record<string, unknown> | null | undefined
   return outline ? { stage: "author", outline } : { stage: "plan" };
 }
 
+/**
+ * TGM S3a-2b (tt J8, docs/specs/2026-12-01-tgm-s3a2b-tesztek-visszakapcsolas.md): visszakapcsolás BE → KI. A BE alatt jóváhagyott /
+ * mentett terv `sections[].sourceVisualIds` / `skippedVisuals` mezője és a mentett lecke blokkjainak `sourceVisualId`-ja KI futásban
+ * lekerül — különben a leltár nélküli futás kérésébe és a közzétett leckébe is bekerülne. Mező nélkül ugyanazt az objektumot adja.
+ */
+export function outlineWithoutSourceVisualRefs(outline: unknown): unknown {
+  const cleaned = autofixOutlineVisuals(outline, new Set());
+  return cleaned.fixes.length || hasSourceVisualRefs(outline) ? cleaned.outline : outline;
+}
+function hasSourceVisualRefs(outline: unknown): boolean {
+  const o = outline as { sections?: unknown; skippedVisuals?: unknown } | null;
+  return !!o && typeof o === "object" && (o.skippedVisuals !== undefined || (Array.isArray(o.sections) && o.sections.some((sec) => !!sec && typeof sec === "object" && "sourceVisualIds" in sec)));
+}
+export function lessonWithoutSourceVisualIds(lesson: Lesson): Lesson {
+  let changed = false;
+  const sections = lesson.sections.map((section) => {
+    if (!section.blocks.some((b) => "sourceVisualId" in b)) return section;
+    changed = true;
+    return { ...section, blocks: section.blocks.map((b) => { if (!("sourceVisualId" in b)) return b; const { sourceVisualId: _dropped, ...rest } = b; return rest as typeof b; }) };
+  });
+  return changed ? { ...lesson, sections } : lesson;
+}
+function resumeWithoutSourceVisualRefs<R extends { outline?: unknown; lesson?: Lesson }>(point: R): R {
+  return { ...point, ...(point.outline !== undefined ? { outline: outlineWithoutSourceVisualRefs(point.outline) } : {}), ...(point.lesson ? { lesson: lessonWithoutSourceVisualIds(point.lesson) } : {}) };
+}
+
 /** J5: folytatható-e a job a mentett részeiből (egyfutásos, van mentett tananyagterv vagy tanítás, nincs közzétéve). */
 export function singleRunResumable(output: unknown): boolean {
   const o = (output ?? {}) as Record<string, unknown>;
@@ -675,10 +701,12 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // J3: futásonkénti telemetria (állomásonként forduló, token, idő; friss hívások; kapuk) — minden mentéskor a jobra kerül; folytatásnál
   // a megszakadt futás mentett telemetriája folytatódik.
   const telemetry = new TelemetryRecorder(input.resume ? telemetryOf(input.resume.output) : null);
-  const resumed = input.resume ? resumePointOf(input.resume.output) : null;
-  if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   // A leltár funkciókapcsolója EGYSZER, a futás elején dől el (befecskendezett érték, különben a környezet; alapból KI).
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
+  // TGM S3a-2b (tt J8): KI kapcsolónál a BE alatt mentett terv / lecke forrástétel-mezői lekerülnek (a kérések a főágéi).
+  const resumedRaw = input.resume ? resumePointOf(input.resume.output) : null;
+  const resumed = resumedRaw && !visualsOn ? resumeWithoutSourceVisualRefs(resumedRaw) : resumedRaw;
+  if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   const station: StationDeps = { conversation, log: deps.log, telemetry, onFix, sourceVisuals: visualsOn, ...(deps.visualsValidator ? { visualsValidator: deps.visualsValidator } : {}) };
 
   // 1. Forrás + tudásbank (review #262: meglévő térképnél a gondozott térkép, stabil fogalomazonosítókkal).
@@ -811,7 +839,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // 2. Tananyagterv.
   await workflowPhase("pedagogue");
   phase("pedagogue", resumed?.outline ? "A mentett tananyagterv ellenőrzése…" : input.approvedOutline ? "A jóváhagyott tanulási terv ellenőrzése…" : "A tananyagterv készül…");
-  const planned = resumed?.outline ?? input.approvedOutline;
+  const planned = resumed?.outline ?? (input.approvedOutline !== undefined && !visualsOn ? outlineWithoutSourceVisualRefs(input.approvedOutline) : input.approvedOutline);
   const plannedOutline = planned !== undefined ? approvedOutlineOf(planned, concepts) : await runStation(station, "tananyagterv", withRoleRunbook([text(`2. ÁLLOMÁS — TANANYAGTERV.\n${withKnowledge(buildPedagoguePrompt(promptMap, undefined, owner), await knowledgeBlock("pedagogue"))}\nVálaszolj kizárólag a vázlat JSON-jával.`)], "pedagogue"), (json) => {
     // S1b: a forrás-vizuális hivatkozások tisztítása a fejezet-összevonás UTÁN (az összevont fejezet tételei megmaradnak).
     // P-029 S4b: a listán kívüli `visual.world` (a motor nem javasol világot) elhagyva — javító forduló helyett.
