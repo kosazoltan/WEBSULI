@@ -1056,6 +1056,9 @@ def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
         elif newest and newest["state"] == "OPEN":
             ch |= _advance(c, code, "review", evidence="PR #" + ", #".join(str(p["number"]) for p in known
                                                                           if p["state"] == "OPEN") + " nyitott")
+        elif newest and newest["state"] == "CLOSED":  # same event / dedupe key as sync_gh → one run is enough (R7)
+            n = str(newest["number"])
+            ch |= add_event(c, code, "pr", f"PR #{n} lezárva merge nélkül", actor="szinkron", dedupe=f"pr-closed:{n}:{code}")
         rep["valtozas"] += ch
 
 
