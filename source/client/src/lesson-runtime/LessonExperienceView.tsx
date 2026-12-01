@@ -4,13 +4,16 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { experienceRoundSizes, type LessonExperience } from "@shared/lesson-experience";
 import { evaluateOpenAnswer, scoreSummary, sampleTaskIds } from "@shared/lesson-experience-score";
 import { CognitiveMethods } from "./CognitiveMethods";
-import { DictationButton, PronounceButton, SpeakButton, stopSpeech } from "./ExperienceSpeech";
+import { DictationButton, PronounceButton, SpeakButton, prepareLessonSpeech, releaseLessonSpeech, stopSpeech } from "./ExperienceSpeech";
 import { ClipPlayAllButton } from "./clips/ClipContext";
 import { useExperienceRound } from "./useExperienceRound";
 import { useResultReport } from "./resultReport";
+import { ResultAwaitingNotice, useResultAwaiting } from "./resultAwaiting";
+import { LocalStreak } from "./streakBadge";
 import { LearningMode, LearningPager, useLearningPreference } from "./LearningControls";
 import "./lesson-experience.css";
 import { PracticeAccess } from "./SavedLessonQuiz";
+import { GapQuestion, QUIZ_FORMAT_LABEL, type QuizFormatLookup } from "./quizFormat";
 import { FinishPracticeButton } from "./FinishPracticeButton";
 import { bestVerdict, useArbiterVerdicts, type ArbiterSource } from "./arbiter";
 import { lessonFlashcards } from "@shared/lesson-flashcards";
@@ -39,9 +42,15 @@ function Result({ title, points, total, seconds, answers }: { title: string; poi
   </section>;
 }
 
+
+/** V4: a kvíztípusok címkéje (a sima egyválasztósnak nincs). */
+/** V4: kiegészítő kérdés — a hiányba a választott opció kerül. */
+
 export function LessonExperienceView({ experience: e, storageKey, reviewKey, headings, lessonId, arbiterSource, children }: { experience: LessonExperience; storageKey: string; reviewKey?: string; headings: string[]; lessonId?: string; arbiterSource?: ArbiterSource; children: (section: number | null) => ReactNode }) {
   const prefix = useId();
   const cards = useMemo(() => lessonFlashcards({ experience: e }), [e]);
+  // V4, review #603: a mentett (bejelentkezett) kvíz típusa a lecke azonos kérdéséből.
+  const quizFormats = useMemo<QuizFormatLookup>(() => Object.fromEntries(e.quiz.filter(q => q.format && q.format !== "choice").map(q => [q.id, { format: q.format!, question: q.question }])), [e]);
   const tabs = TABS.filter(t => (t.id !== "review" || cards.length > 0) && (t.id !== "pronounce" || !!e.language));
   // Spec 2026-10-21-nyelvlecke-kiejtes: nyelvleckén a feladatok diktálása alapból a lecke nyelvén (az angol válasz magyar felismerővel értelmetlen).
   const [dictationLanguage, setDictationLanguage] = useState(e.language ?? "hu-HU");
@@ -87,9 +96,22 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
   const arbiterSettled = !arbiterSource || taskChecks.every(c => c.det.state === "ok" || !c.answer.trim() || !!arbiter.verdicts[c.id]);
   useResultReport(lessonId, "tasks", taskState.round, storageKey, arbiterSettled);
   useResultReport(lessonId, "quiz", quizState.round, storageKey);
+  // U4d: az összevont eredménylevél a másik részre vár — figyelmeztetés a lecke tetején és a kész rész alatt.
+  const awaiting = useResultAwaiting(lessonId);
   const quizPoints = quiz.filter(q => quizState.round.picks[q.id] === q.correctIndex).length;
+  // V5c (docs/specs/2026-11-25-v5c-sorozatjelveny.md): sorozatjelvény a kvíz végén — csak kapcsolóval, csak megjelenítés.
+  const quizDone = !!quizState.round.finishedAt || (quiz.length > 0 && quiz.every(q => quizState.round.picks[q.id] !== undefined));
+  // V5c / review #606: a sorozat a helyi kvíz ágában rögzül (`LocalStreak` a PracticeAccess children-ében) — itt csak a bemenet készül.
+  const streakInput = { done: quizDone, lessonKey: lessonId ?? storageKey, roundKey: `${storageKey}|${quizState.round.startedAt}|${quizState.round.ids.join(",")}`, percent: quiz.length ? Math.round((quizPoints / quiz.length) * 100) : 0 };
   // Fülváltáskor és a lecke elhagyásakor minden hang leáll — a tartalék MP3 és az indulási őr is (spec 2026-11-10-hibavadaszat A1).
   useEffect(() => () => { stopSpeech(); }, [tab]);
+  // S8d: nyelvleckénél a szószedet hangjai a lecke megnyitásakor a háttérben előtöltődnek (egy jegyzék-kérés, korlátozott párhuzamosság);
+  // a lecke elhagyásakor a letöltések megszakadnak és a hangelemek felszabadulnak.
+  // Az effekt a lecke TARTALMÁTÓL függ (nyelv + szövegek), nem az objektum azonosságától: a szülő minden újrarenderelése új
+  // objektumfát ad — attól a szóló hang nem szakadhat meg, és a pufferek nem dobódhatnak el.
+  const speechKey = e.language ? [e.language, ...e.glossary.flatMap(entry => [entry.word, entry.example])].join("\u0001") : "";
+  useEffect(() => { if (!speechKey) return; const [language, ...texts] = speechKey.split("\u0001"); prepareLessonSpeech(texts, language); }, [speechKey]);
+  useEffect(() => () => releaseLessonSpeech(), []);
   const seconds = (round: typeof taskState.round) => Math.max(0, Math.floor(((round.finishedAt ?? Date.now()) - round.startedAt) / 1000));
   return <div className="fusion-view" data-quiet={quiet} data-quiz-guided={false}>
     <nav className="fusion-tabs" role="tablist" aria-label="A tananyag oldalai" data-tabs={tabs.length}>{tabs.map(({ id, label, icon: Icon }, i) => <button key={id} id={`${prefix}-fusion-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`${prefix}-fusion-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => changeTab(id)} onKeyDown={event => {
@@ -100,6 +122,7 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
       }
     }}><Icon size={19} /><span>{label}</span></button>)}</nav>
     <div className="learning-toolbar"><span className="fusion-eyebrow">Egy lépés, egy új felismerés</span><button type="button" className="lesson-ghost-btn learning-quiet" data-on={quiet} onClick={() => setQuiet(!quiet)} title={quiet ? "Most a tompított, egyszínű nézet látszik — vissza az évfolyam színeihez" : "Tompított, egyszínű nézet kevesebb ingerrel"} data-testid="learning-quiet">{quiet ? <><Palette size={16} /> Színes nézet</> : <><Leaf size={16} /> Csendes nézet</>}</button></div>
+    {awaiting && <ResultAwaitingNotice awaiting={awaiting} onGo={changeTab} />}
     <div role="tabpanel" id={`${prefix}-fusion-panel-teaching`} aria-labelledby={`${prefix}-fusion-tab-teaching`} hidden={tab !== "teaching"} className="fusion-panel">
       {/* Spec 2026-10-22-lecke-szeles-elrendezes: ≥ 1200 px-en bal oldalon sticky fejezetlista, jobbra a fejezet; alatta a legördülő marad. */}
       <div className="fusion-teaching-layout">
@@ -147,14 +170,17 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
         const element = task && taskElements.current.get(task.id);
         element?.scrollIntoView({ block: "center" }); element?.querySelector("textarea")?.focus({ preventScroll: true });
       }} onFinish={() => taskState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Feladatok kiértékelése</FinishPracticeButton> : <Result title="Feladatok" points={taskPoints} total={tasks.length} seconds={seconds(taskState.round)} answers={tasks.map(t => ({ question: t.q, answer: taskState.round.answers[t.id] ?? "", ...finalVerdict(t.id), sampleViewed: taskState.round.sampleViewed.includes(t.id) }))} />}
+      {awaiting === "quiz" && <ResultAwaitingNotice awaiting={awaiting} onGo={changeTab} />}
     </div>
     <div role="tabpanel" id={`${prefix}-fusion-panel-quiz`} aria-labelledby={`${prefix}-fusion-tab-quiz`} hidden={tab !== "quiz"} className="fusion-panel fusion-panel-quiz" data-overview={true} data-finished={savedFinished ?? !!quizState.round.finishedAt}>
-      <PracticeAccess lessonId={lessonId} enabled={tab === "quiz"} onFinished={setSavedFinished} onReview={id => jumpToTeaching(e.quiz.find(q => q.id === id)?.sectionIndex ?? 0)}>
+      <PracticeAccess lessonId={lessonId} enabled={tab === "quiz"} formats={quizFormats} onFinished={setSavedFinished} onReview={id => jumpToTeaching(e.quiz.find(q => q.id === id)?.sectionIndex ?? 0)}>
       <div className="fusion-round-head"><div><span className="fusion-eyebrow">Helyi önellenőrzés</span><h2>Kvíz</h2><p>{quizRound} kérdés a {e.quiz.length}-ből · {Object.keys(quizState.round.picks).length} megválaszolva · {quizPoints} pont</p></div><div className="learning-round-actions"><button className="lesson-outline-btn" onClick={() => setResetTarget("quiz")}><RotateCcw size={17} /> Új kvíz</button></div></div>
       {quiz.map((q, index) => {
         const pick = quizState.round.picks[q.id];
-        return <section className="lesson-block fusion-quiz" key={q.id} data-quiz-id={q.id} tabIndex={-1} ref={element => { if (element) quizElements.current.set(q.id, element); else quizElements.current.delete(q.id); }}><span className="fusion-eyebrow">{index + 1}. kérdés</span><h3>{q.question}</h3><div className="fusion-choices">{/* Spec 2026-11-02-valasz-keveres: shuffled display order, `i` stays the stored index. */}{(quizLayout.get(choiceSeed(q.question, q.options)) ?? displayOrder(choiceSeed(q.question, q.options), q.options, q.feedbackPerOption)).map((i, position) => <button className="lesson-option" key={i} disabled={pick !== undefined || !!quizState.round.finishedAt} aria-pressed={pick === i} data-state={pick === i ? i === q.correctIndex ? "right" : "wrong" : undefined} onClick={() => quizState.setRound(old => old.picks[q.id] !== undefined ? old : ({ ...old, picks: { ...old.picks, [q.id]: i } }))}><span className="lesson-option-key">{"ABCD"[position]}</span>{q.options[i]}</button>)}</div>
-          {pick !== undefined && <VerdictFeedback right={pick === q.correctIndex} text={q.feedbackPerOption[pick]} />}
+        // V4: a kvíztípus címkéje és a kiegészítés hiánya (index-alapú; docs/specs/2026-11-24-valtozatossag-12-tengely-vegrehajtas.md).
+        const format = q.format ?? "choice";
+        return <section className="lesson-block fusion-quiz" key={q.id} data-quiz-id={q.id} data-quiz-format={format} tabIndex={-1} ref={element => { if (element) quizElements.current.set(q.id, element); else quizElements.current.delete(q.id); }}><span className="fusion-eyebrow">{index + 1}. kérdés{QUIZ_FORMAT_LABEL[format] ? ` · ${QUIZ_FORMAT_LABEL[format]}` : ""}</span><h3>{format === "fillGap" ? <GapQuestion text={q.question} fill={pick !== undefined ? q.options[pick] : undefined} /> : q.question}</h3><div className="fusion-choices">{/* Spec 2026-11-02-valasz-keveres: shuffled display order, `i` stays the stored index. */}{(quizLayout.get(choiceSeed(q.question, q.options)) ?? displayOrder(choiceSeed(q.question, q.options), q.options, q.feedbackPerOption)).map((i, position) => <button className="lesson-option" key={i} disabled={pick !== undefined || !!quizState.round.finishedAt} aria-pressed={pick === i} data-state={pick === i ? i === q.correctIndex ? "right" : "wrong" : undefined} onClick={() => quizState.setRound(old => old.picks[q.id] !== undefined ? old : ({ ...old, picks: { ...old.picks, [q.id]: i }, lastAnsweredAt: Date.now() }))}><span className="lesson-option-key">{"ABCD"[position]}</span>{q.options[i]}</button>)}</div>
+          {pick !== undefined && <VerdictFeedback right={pick === q.correctIndex} text={q.feedbackPerOption[pick]} question={{ text: q.question, options: q.options }} />}
           {quizState.round.finishedAt && pick === undefined && <p>Nem válaszoltál · 0 pont. Helyes válasz: {q.options[q.correctIndex]}. {stripVerdictPrefix(q.feedbackPerOption[q.correctIndex], true)}</p>}
         </section>;
       })}
@@ -163,7 +189,9 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
         const element = question && quizElements.current.get(question.id);
         element?.scrollIntoView({ block: "center" }); element?.focus({ preventScroll: true });
       }} onFinish={() => quizState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Kvíz kiértékelése</FinishPracticeButton> : <Result title="Kvíz" points={quizPoints} total={quiz.length} seconds={seconds(quizState.round)} answers={quiz.map(q => ({ question: q.question, pickedIndex: quizState.round.picks[q.id] ?? null, correctIndex: q.correctIndex }))} />}
+      <LocalStreak {...streakInput} />
       </PracticeAccess>
+      {awaiting === "tasks" && <ResultAwaitingNotice awaiting={awaiting} onGo={changeTab} />}
     </div>
     {cards.length > 0 && <div role="tabpanel" id={`${prefix}-fusion-panel-review`} aria-labelledby={`${prefix}-fusion-tab-review`} hidden={tab !== "review"} className="fusion-panel">
       {/* Review #269: a vendégállapot a stabil leckekulcs alatt él (nem a teljes experience-lenyomat alatt), így a lecke javítása után

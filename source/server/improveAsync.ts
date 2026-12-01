@@ -40,20 +40,24 @@ export class ImproveOutputError extends Error {
   }
 }
 
+/** TG-P7b: a javítás módja — `practice-bank`: csak-bank gyakorlati javítás (a tanítás érintetlen). */
+type ImproveMode = 'practice-bank';
+
 async function processImprovementJob(
   dbRecordId: string,
   originalFile: HtmlFile,
   customPrompt: string | undefined,
   userId: string,
-  anthropicKey: string
+  anthropicKey: string,
+  mode?: ImproveMode,
 ) {
-  return executeWorkflow(workflowStore, { id: dbRecordId, owner: userId, mode: originalFile.contentType === 'lesson' ? 'repair' : 'html', request: { original: originalFile, customPrompt } }, async () => {
+  return executeWorkflow(workflowStore, { id: dbRecordId, owner: userId, mode: originalFile.contentType === 'lesson' ? 'repair' : 'html', request: { original: originalFile, customPrompt, ...(mode ? { mode } : {}) } }, async () => {
     try {
-      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { retryOnOutputFailure: true });
+      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { retryOnOutputFailure: true, mode });
     } catch (error) {
       if (!(error instanceof ImproveOutputError) || !error.canFallback) throw error;
       logger.warn(`[IMPROVE] Record ${dbRecordId}: a kimenet érvénytelen (${error.message.slice(0, 200)}) — újragenerálás a tartalék modellen.`);
-      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { startModelIndex: error.modelIndex + 1, isOutputRetry: true, previousProblems: error.problems });
+      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { startModelIndex: error.modelIndex + 1, isOutputRetry: true, previousProblems: error.problems, mode });
     }
     await workflowPhase("readback");
     const saved = await storage.getImprovedHtmlFile(dbRecordId);
@@ -63,7 +67,7 @@ async function processImprovementJob(
 }
 
 async function processImprovementCore(dbRecordId: string, originalFile: HtmlFile, customPrompt: string | undefined, userId: string, anthropicKey: string,
-  opts: { startModelIndex?: number; isOutputRetry?: boolean; retryOnOutputFailure?: boolean; previousProblems?: string[] } = {}) {
+  opts: { startModelIndex?: number; isOutputRetry?: boolean; retryOnOutputFailure?: boolean; previousProblems?: string[]; mode?: ImproveMode } = {}) {
   const contentSizeKB = Buffer.byteLength(originalFile.content, 'utf8') / 1024;
   // AUDIT 2026-09-01: a 15 perces abort-timer azonosítója a catch-ágban is elérhető legyen
   let abortTimeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -71,7 +75,7 @@ async function processImprovementCore(dbRecordId: string, originalFile: HtmlFile
   try {
     if (originalFile.contentType === 'lesson') {
       const { generateStructuredImprovement } = await import('./studio/structured-improvement');
-      const candidate = await generateStructuredImprovement(originalFile.id, customPrompt);
+      const candidate = await generateStructuredImprovement(originalFile.id, customPrompt, { bankOnly: opts.mode === 'practice-bank' });
       await workflowPhase("save");
       await storage.updateImprovedHtmlFileContentAndStatus(dbRecordId, JSON.stringify(candidate), 'pending');
       return;
@@ -102,7 +106,7 @@ A cél: a tananyag 4-oldalas struktúrába alakítása, kognitív elemekkel, fel
 Minden javított tananyag 4 oldalt (tab-ot) KELL tartalmazzon:
 | Tab | Cím | Tartalom |
 |-----|------|----------|
-| 1 | 📖 Tananyag | Részletes lexikális tudás, fejezetek, info-boxok |
+| 1 | 📖 Tananyag | A szükséges fogalmi tudás és alkalmazása konkrét példákon, fejezetek, info-boxok |
 | 2 | 🧠 Módszerek | Min. 10 kognitív aktivációs elem |
 | 3 | ✏️ Feladatok | 45 feladat bankban, 15 véletlenszerűen megjelenítve |
 | 4 | 🎯 Kvíz | 75 kérdés bankban, 25 véletlenszerűen, 3 válasz (A/B/C) |
@@ -130,7 +134,7 @@ ${specBlock}
 ## TARTALOM MEGŐRZÉSE (NAGYON FONTOS!)
 1. Az eredeti tananyag TELJES szöveges tartalmát MARADÉKTALANUL őrizd meg
 2. NE hagyj ki semmilyen információt, bekezdést, listát vagy adatot
-3. A struktúrát javítsd, de a tartalom maradjon változatlan
+3. A struktúrát javítsd, de a tartalom maradjon változatlan — KIVÉVE a feladatlapra / felvételire vonatkozó meta-kérdést (pontozás, feladattípus, felépítés): ezt ne őrizd meg, hanem cseréld a tanított tartalomra vonatkozó gyakorlati tételre (TANANYAG-GYAKORLATI)
 4. BŐVÍTSD ki feladatokkal, kvízekkel, kognitív elemekkel
 5. A téma és stílus NE változzon
 
@@ -621,8 +625,11 @@ export function registerImprovementRoutes(adminRouter: Router) {
     }
 
     const { id } = req.params;
-    const { customPrompt } = req.body || {};
+    const { customPrompt, mode: rawMode } = req.body || {};
     const userId = req.user.id;
+    // TG-P7b: `mode: "practice-bank"` — csak-bank gyakorlati javítás (a tanítás érintetlen); csak Stúdió-leckénél.
+    if (rawMode !== undefined && rawMode !== 'practice-bank') return res.status(400).json({ message: 'Ismeretlen javítási mód.' });
+    const mode: ImproveMode | undefined = rawMode === 'practice-bank' ? 'practice-bank' : undefined;
 
     try {
       const originalFile = await storage.getHtmlFile(id);
@@ -630,6 +637,7 @@ export function registerImprovementRoutes(adminRouter: Router) {
         return res.status(404).json({ message: 'Fájl nem található' });
       }
 
+      if (mode && originalFile.contentType !== 'lesson') return res.status(400).json({ message: 'A gyakorlati bankjavítás csak Stúdió-leckén érhető el.' });
       const contentSizeKB = Buffer.byteLength(originalFile.content, 'utf8') / 1024;
       if (contentSizeKB > 500) {
         return res.status(400).json({
@@ -645,28 +653,9 @@ export function registerImprovementRoutes(adminRouter: Router) {
         });
       }
 
-      // BUG FIX: Guard against duplicate concurrent improvement jobs for the same file
-      const existingJobs = await storage.getImprovedFilesByOriginalId(originalFile.id);
-      const activeJob = existingJobs?.find((j) => j.status === 'processing');
-      if (activeJob) {
-        const elapsed = Math.round((Date.now() - new Date(activeJob.createdAt).getTime()) / 1000);
-        // AUDIT 2026-09-01: szerver-újraindítás után a memóriában futó job elveszett, a DB-sor
-        // örökre 'processing' maradt, és minden új kérés 409-et kapott. A 15 perces AI-limit
-        // után a rekord biztosan halott → hibára állítjuk és engedjük az új javítást.
-        const STALE_JOB_MS = (originalFile.contentType === 'lesson' ? 60 : 15) * 60 * 1000;
-        if (elapsed * 1000 > STALE_JOB_MS) {
-          logger.warn(`[IMPROVE] Stale processing job ${activeJob.id} (${elapsed}s) for ${originalFile.title} → marking as error`);
-          await storage.updateImprovedHtmlFileStatus(activeJob.id, 'error', undefined, 'Megszakadt feldolgozás (szerver újraindult vagy időtúllépés).');
-        } else {
-          logger.warn(`[IMPROVE] Blocking duplicate job for ${originalFile.title} - active job ${activeJob.id} (${elapsed}s)`);
-          return res.status(409).json({
-            message: `Már fut egy javítás erre a fájlra (${elapsed}s óta). Várd meg, amíg befejeződik!`,
-            existingJobId: activeJob.id
-          });
-        }
-      }
-
-      // ✅ GYÖKÉROK JAVÍTÁS: Create DB record FIRST with 'processing' status
+      // IMPROVE-JOB-DUP (review #640): a foglalás atomikus (zár + újraellenőrzés a beszúrás alatt). A 15/60 perces
+      // lejárat a szerver-újraindítás után beragadt jobot zárja hibára (AUDIT 2026-09-01).
+      const STALE_JOB_MS = (originalFile.contentType === 'lesson' ? 60 : 15) * 60 * 1000;
       const dbRecord = await storage.createImprovedHtmlFile({
         originalFileId: originalFile.id,
         title: originalFile.title,
@@ -674,11 +663,15 @@ export function registerImprovementRoutes(adminRouter: Router) {
         description: originalFile.description,
         classroom: originalFile.classroom,
         contentType: originalFile.contentType || 'html',
-        improvementPrompt: customPrompt || 'Default improvement',
+        improvementPrompt: mode === 'practice-bank' ? 'Gyakorlati bankjavítás (csak a kvíz- és feladatbank; a tanítás változatlan)' : customPrompt || 'Default improvement',
         baselineHash: originalFile.contentType === 'lesson' ? null : htmlBaselineHash(originalFile),
         status: 'processing',
         createdBy: userId,
-      });
+      }, { staleAfterMs: STALE_JOB_MS });
+      if (!dbRecord) {
+        logger.warn(`[IMPROVE] Blocking duplicate job for ${originalFile.title} — már fut javítás`);
+        return res.status(409).json({ message: 'Már fut egy javítás erre a fájlra. Várd meg, amíg befejeződik!' });
+      }
 
       logger.info(`[IMPROVE] DB record ${dbRecord.id} created with status 'processing' for: ${originalFile.title}`);
 
@@ -691,7 +684,7 @@ export function registerImprovementRoutes(adminRouter: Router) {
       });
 
       // Process in background (fire-and-forget with catch to prevent unhandled rejection)
-      processImprovementJob(dbRecord.id, originalFile, customPrompt, userId, anthropicKey ?? '')
+      processImprovementJob(dbRecord.id, originalFile, customPrompt, userId, anthropicKey ?? '', mode)
         .catch(err => logger.error(`[IMPROVE] FATAL unhandled error in background job ${dbRecord.id}:`, err));
 
     } catch (error: unknown) {

@@ -4,10 +4,11 @@
  * (előzmény nélküli) hívások összesen; a kapuk eseményei; a tartalékváltás. A job `output.telemetry` mezőjébe kerül, utólag visszamérhető.
  */
 import { LESSON_MODELS } from "../../ai/models";
+import { OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import type { ModelReply } from "./conversation";
-import { RUN_GATE_RESULT_LIMITS, type RunGateResult, type RunGates, type RunTelemetry, type StationTelemetry } from "../../../shared/run-telemetry";
+import { RUN_GATE_RESULT_LIMITS, RUN_VISUALS_LIMITS, type RunGateResult, type RunGates, type RunTelemetry, type RunVisuals, type StationTelemetry } from "../../../shared/run-telemetry";
 
-export type { RunGateResult, RunGates, RunTelemetry, StationTelemetry } from "../../../shared/run-telemetry";
+export type { RunGateResult, RunGates, RunTelemetry, RunVisuals, StationTelemetry } from "../../../shared/run-telemetry";
 export { telemetryOf } from "../../../shared/run-telemetry";
 
 const emptyGates = (): RunGates => ({ answerKeyNotes: 0, answerKeyFails: 0, quizBlindRemoved: 0, lektorRemoved: 0, rubricTightened: 0, outputTruncated: 0, lengthOverBudget: false, lengthShortened: false });
@@ -21,6 +22,7 @@ export class TelemetryRecorder {
   private readonly baseMs: number;
   readonly gates: RunGates;
   private readonly gateResults: RunGateResult[];
+  private visuals: RunVisuals | undefined;
 
   constructor(previous?: RunTelemetry | null, private readonly now: () => number = Date.now) {
     this.started = now();
@@ -30,6 +32,15 @@ export class TelemetryRecorder {
     this.baseMs = previous?.totalMs ?? 0;
     this.gates = { ...emptyGates(), ...(previous?.gates ?? {}) };
     this.gateResults = structuredClone(previous?.gateResults ?? []);
+    this.visuals = previous?.visuals ? structuredClone(previous.visuals) : undefined;
+  }
+
+  /** S3a-1b: az ábrafolt eredménye — legfeljebb 40 eldobott sor, az okok 200 karakterre vágva. */
+  recordVisuals(v: RunVisuals): void {
+    const L = RUN_VISUALS_LIMITS;
+    this.visuals = { proposed: v.proposed, kept: v.kept,
+      dropped: v.dropped.slice(0, L.dropped).map((d) => ({ ...d, reason: d.reason.slice(0, L.reasonChars) })), fixRound: v.fixRound,
+      ...(v.failure ? { failure: v.failure.slice(0, L.reasonChars) } : {}) };
   }
 
   /** Egy determinisztikus kapu eredménye (SK szelet) — vágott szövegekkel és listákkal; legfeljebb az utolsó 20 eredmény marad. */
@@ -57,7 +68,8 @@ export class TelemetryRecorder {
     const models = [...this.models];
     return { version: 1, model, fallback: models.includes(LESSON_MODELS.fallback), models, totalMs: this.baseMs + Math.max(0, this.now() - this.started),
       stations: structuredClone(this.stations), fresh: { ...this.freshTotals }, gates: { ...this.gates },
-      ...(this.gateResults.length ? { gateResults: structuredClone(this.gateResults) } : {}) };
+      ...(this.gateResults.length ? { gateResults: structuredClone(this.gateResults) } : {}), rulesVersion: OPEN_ANSWER_RULES_VERSION,
+      ...(this.visuals ? { visuals: structuredClone(this.visuals) } : {}) };
   }
 }
 

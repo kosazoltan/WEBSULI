@@ -1,0 +1,30 @@
+/* KISFILM-KODBOL K2: a kódos kisfilm lejátszója (csak a lusta csomagrésszel töltődik). */
+.clip-code { --cc-ink: #eaf2ff; --cc-accent: #ffb347; --cc-accent2: #2ec4b6; --cc-bg: #06101f; --cc-panel: #0f2340; }
+.cc-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 150px); background: var(--cc-bg); border-radius: 14px; overflow: hidden; }
+.cc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cc-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 6% 8% 18%; color: var(--cc-ink); font: 700 clamp(16px, 2.6vw, 28px) var(--cc-display); }
+.cc-fallback ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .5em; text-align: center; }
+.cc-fallback li { background: var(--cc-panel); border: 2px solid var(--cc-accent); border-radius: 12px; padding: .3em .8em; }
+.cc-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--cc-display); color: var(--cc-ink); }
+.cc-role { position: absolute; top: 4%; left: 3.5%; font-size: clamp(11px, 1.6vw, 18px); letter-spacing: .14em; text-transform: uppercase; color: var(--cc-accent); font-weight: 700; animation: cc-in .5s ease-out both; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
+.cc-dots { position: absolute; top: 5%; right: 3.5%; display: flex; gap: 6px; }
+.cc-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.28); }
+.cc-dots i[data-state="done"] { background: var(--cc-accent2); }
+.cc-dots i[data-state="now"] { background: var(--cc-accent); transform: scale(1.35); }
+.cc-hud-play .cc-role { top: 4%; left: 50%; transform: translateX(-50%); padding: .2em .9em; border-radius: 999px; background: rgba(255,255,255,.9); color: #1d3557; letter-spacing: .04em; font-weight: 900; animation: cc-pop .5s cubic-bezier(.34,1.56,.64,1) both; }
+.cc-hud-play .cc-dots i[data-state="done"] { background: #ffd23f; box-shadow: 0 0 8px #ffd23f; }
+.cc-coins { position: absolute; top: 4%; left: 3%; padding: .25em .7em; border-radius: 999px; background: rgba(0,0,0,.35); color: #ffe066; font: 900 clamp(13px, 2vw, 22px) var(--cc-display); animation: cc-pop .45s cubic-bezier(.34,1.56,.64,1) both; }
+.cc-levelup { position: absolute; top: 15%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 400 clamp(20px, 4.4vw, 52px) var(--cc-display); color: #ffd23f; -webkit-text-stroke: 2px #7a3e00; text-shadow: 0 4px 0 #7a3e00; animation: cc-pop .7s .3s cubic-bezier(.34,1.56,.64,1) both; }
+.cc-levelup b { display: block; text-align: center; font-size: .7em; color: #fff3b0; -webkit-text-stroke: 0; }
+.cc-hud-cinema .cc-role { letter-spacing: .3em; font-weight: 300; }
+.cc-caption { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); width: min(88%, 980px); margin: 0; padding: .45em .9em; border-radius: 10px; text-align: center;
+  font: 600 clamp(14px, 2.1vw, 24px)/1.35 "Inter", "Nunito", system-ui, sans-serif; color: #fff; background: rgba(5, 10, 20, .62); text-shadow: 0 1px 2px rgba(0,0,0,.6); animation: cc-in .35s ease-out both; }
+.clip-code[data-family="play"] .cc-caption { font-family: "Nunito", "Inter", system-ui, sans-serif; font-weight: 800; background: rgba(20, 30, 60, .55); }
+@keyframes cc-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.cc-role, .cc-coins { --tx: 0; }
+.cc-hud:not(.cc-hud-play) .cc-role { animation-name: cc-fade; }
+@keyframes cc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cc-pop { 0% { opacity: 0; transform: translateX(-50%) scale(.4); } 100% { opacity: 1; transform: translateX(-50%) scale(1); } }
+.cc-coins { animation-name: cc-coin; }
+@keyframes cc-coin { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .cc-role, .cc-coins, .cc-levelup, .cc-caption { animation: none; } }

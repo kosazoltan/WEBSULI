@@ -32,7 +32,7 @@ export type ClipBandStyle = {
 };
 
 /** Minden sávban érvényes képi tiltások (a leckeborító szabályaival egyezően). */
-export const CLIP_IMAGE_COMMON = "Wide 16:9 scene with calm empty space in the lower third for an overlay. Absolutely no text, letters, digits, numerals, symbols, equations, labels, signs, logos, watermarks or UI elements anywhere in the image. No brands or copyrighted characters. Gender-neutral and inclusive, no stereotypes. Safe for school children: nothing scary, violent or sad. Original artwork.";
+export const CLIP_IMAGE_COMMON = "Wide 16:9 scene with calm empty space in the lower third for an overlay. Absolutely no text, letters, digits, numerals, symbols, equations, labels, signs, logos, watermarks or UI elements anywhere in the image. No brands or copyrighted characters. Gender-neutral and inclusive, no stereotypes. Safe for school children: nothing scary, violent or sad, and no weapons anywhere (no spears, swords, bows, guns, not even on racks or walls). No flags, emblems or crests. Original artwork.";
 
 /**
  * A hangmodell hangonként más (mérve 2026-11-10, független beszédfelismerővel, 12–12 felolvasáson): Csaba a flash modellel 12/12
@@ -59,7 +59,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
     look: { radius: "28px", stroke: "5px", panel: "#FFFDF2", ink: "#174A39", accent: "#17865F", accent2: "#F2B705", font: "rounded", captionPx: 22 },
   },
   adventure: {
-    imageStyle: "Painterly adventure illustration for children aged nine to eleven, warm sand, apricot and orange tones with turquoise accents, sense of expedition and discovery, lively but uncluttered, soft hand-painted brushwork.",
+    imageStyle: "Painterly adventure illustration for children aged nine to eleven, warm sand, apricot and orange tones with turquoise accents, sense of expedition and discovery, lively but uncluttered, soft hand-painted brushwork. The place is exactly the one the scene names (a classroom stays a classroom, a shop stays a shop); the expedition mood comes from colour and light, never from an added desert or canyon backdrop.",
     cast: "Recurring characters in every image: two child explorers about ten years old, Zsofi with short dark curly hair, a turquoise jacket and a small orange backpack, and Marci with light brown hair, a mustard yellow sweater and binoculars around his neck; friendly simple faces, shown from a little distance.",
     imageRule: "The children observe or point at the phenomenon; the landscape or object of the lesson is the main subject.",
     narration: {
@@ -120,8 +120,54 @@ export function clipBandFor(classroom: number): DesignThemeId {
   return designThemeForClassroom(classroom);
 }
 
-/** A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a figura + a sáv stílusa és szabálya + a közös tiltások. */
-export function clipImagePrompt(brief: string, band: DesignThemeId): string {
+/**
+ * Írásos tárgy a jelenetben (füzet, munkalap, tábla, könyv, képernyő…). Élő mérés (Render-napló 2026-11-26–28): a seedance-2.0-mini
+ * kisfilmek 11 bukott fejezete a kezdőkép minőségkapuján bukott, „text: true” okkal — írás / nyelvtan témájú jeleneteknél a képmodell a
+ * tiltás ellenére írást rajzol a lapra. Ilyenkor a lapok, táblák kifejezetten ÜRESEK.
+ */
+export const CLIP_WRITING_OBJECT = /\b(notebooks?|workbooks?|worksheets?|books?|pages?|papers?|sheets?|blackboards?|whiteboards?|chalkboards?|boards?(?! games?)|letters?|writ(?:e|es|ing|ten)|handwriting|notes?|messages?|posters?|signs?|maps?|screens?|tablets?|laptops?|computers?|phones?|newspapers?|magazines?|cards?(?! games?)|labels?|envelopes?|diary|diaries|textbooks?|exercise (?:books?|sheets?)|menus?|calendars?|charts?)\b/i;
+export const CLIP_BLANK_SURFACES = "Every paper, page, notebook, book, board, card, sign, map and screen in the scene is completely blank (plain colour, no marks, no lines, no symbols) or seen from behind; if someone is writing, show it only as a pencil touching an empty page.";
+/**
+ * A kezdőkép-utasítás változata. A „failed” sor ezt rögzíti: régebbi változattal elhasznált próbálkozás után a fejezet az új utasítással
+ * újra kap esélyt (#668 review: a két próbálkozást elhasznált fejezetek különben soha nem kapnák meg a javított utasítást).
+ */
+// 3 (2026-11-29, KISFILM-MATEK-KEP): írásfelület-tilalom — a 2-es verzióval elbukott (kimerült) fejezetek új esélyt kapnak;
+// a kész (ready) kisfilmek NEM gyártódnak újra.
+// 4 (2026-11-29, KISFILM-KEPKAPU-GYOKEROK): kezdőkép-létra (célzott javítás → átírás → tartalék), fegyvertilalom, kalibrált képkapu.
+export const CLIP_PROMPT_VERSION = 4;
+
+/**
+ * A képmodell teljes utasítása egy beállításhoz: a helyzet + (ha van) a képkapu bukására célzott javítás + a figura + a sáv stílusa
+ * és szabálya + a közös tiltások. Az üres-felület kiegészítés csak a helyzet szövegétől függ (a javítás szövegétől nem).
+ */
+export function clipImagePrompt(brief: string, band: DesignThemeId, fix = ""): string {
   const style = CLIP_BAND_STYLE[band];
-  return [brief.trim(), style.cast, style.imageStyle, style.imageRule, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
+  const blank = CLIP_WRITING_OBJECT.test(brief) ? CLIP_BLANK_SURFACES : "";
+  return [brief.trim(), fix.trim(), style.cast, style.imageStyle, style.imageRule, blank, CLIP_IMAGE_COMMON].filter(Boolean).join(" ");
 }
+
+/** A képkapu ítélete: `ok` és a megjegyzés; a jelzők (ha a kapu megadta) a célzott javításhoz. */
+export type ClipFrameVerdict = { ok: boolean; note: string; text?: boolean; unsafe?: boolean; matches?: boolean };
+
+/**
+ * KISFILM-KEPKAPU-GYOKEROK (mérve 2026-11-29, 100 bukás): az újrapróba korábban UGYANAZT az utasítást küldte, ezért ugyanúgy bukott.
+ * A következő kép a bukás okára célzott kiegészítést kap: szövegnél minden írható / jelet hordozó tárgy elmarad, fegyvernél
+ * semmilyen fegyver, eltérésnél a fő tárgy nagy és egyértelmű. Ismeretlen ok (képhiba, üres kapuválasz): mindhárom, röviden.
+ */
+export function clipImageFix(verdict: ClipFrameVerdict): string {
+  const known = verdict.text !== undefined || verdict.unsafe !== undefined || verdict.matches !== undefined;
+  const parts: string[] = [];
+  if (verdict.text || !known) parts.push("The previous picture failed because writing or symbols appeared: leave out every object that could carry writing (paper, books, boards, cards, signs, screens, packaging, flags, labels) — every surface is plain and unmarked.");
+  if (verdict.unsafe || !known) parts.push("No weapons at all (no spears, swords, bows, shields), nothing threatening: people hold everyday objects in a calm, friendly moment.");
+  if (verdict.matches === false) parts.push("Make the main subject of the situation large, centred and unmistakable, with a simple uncluttered background.");
+  return parts.join(" ");
+}
+
+/**
+ * A létra utolsó foka: írható felület, jel és fegyver nélküli, nyugodt szabadtéri kompozíció (a sáv figurája / szereplői a
+ * `clipImagePrompt`-tal kerülnek bele). Itt csak a szöveg és a biztonság számít — a kisfilm ábrája és hangja viszi a tartalmat.
+ */
+export const CLIP_FALLBACK_SCENE = "A calm, sunny outdoor moment on a grassy meadow with a few trees, smooth round pebbles and wild flowers under a clear blue sky.";
+/** A tartalék kép mozgása és magyar képleírása (az eredeti jelenet mezői a lecserélt tárgyakról szólnának). */
+export const CLIP_FALLBACK_MOTION = "The camera drifts slowly across the meadow while grass and wild flowers sway gently in a light breeze.";
+export const CLIP_FALLBACK_ALT = "Napos rét néhány fával, sima kavicsokkal és vadvirágokkal.";

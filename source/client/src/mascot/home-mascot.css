@@ -1,0 +1,163 @@
+/*
+ * A Websuli makija a főoldalon (terv: docs/specs/2026-11-18-kabala-fooldal.md, 4.6). A lusta darabbal együtt töltődik be; a sáv
+ * magasságát a fő darab foglalja le (MASCOT_BOX_CLASS, client/src/lib/home-mascot.ts) — az itteni méretek összege azzal egyezik:
+ *   telefon (< 640 px, kompakt — orkesztrátori döntés 2026-11-18: kis telefonon legfeljebb ~200 px, hogy a lista eleje látsszon):
+ *              2 (a panel szegélye) + 6 + 44 + 4 + max(110, n·44 + (n−1)·3) + 6  →  172 (n ≤ 2) / 200 (n = 3)
+ *   ≥ 640 px:  2 (a panel szegélye) + 16 + 72 + 10 + max(170, n·68 + (n−1)·8) + 16  →  286 (n ≤ 2) / 336 (n = 3)
+ */
+.hm-root {
+  --hm-h: 110px;
+  --hm-col: 72px;
+  --hm-row: 44px;
+  --hm-gap: 3px;
+  --hm-top: 44px;
+  --hm-w: calc(var(--hm-h) * 130 / 216);
+  box-sizing: border-box;
+  height: 100%;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+@media (min-width: 640px) {
+  .hm-root { --hm-h: 170px; --hm-col: 112px; --hm-row: 68px; --hm-gap: 8px; --hm-top: 72px; padding: 16px; gap: 10px; }
+}
+
+.hm-top { flex: none; height: var(--hm-top); display: flex; align-items: flex-start; gap: 6px; }
+.hm-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--hm-top);
+  margin: 0;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+  box-shadow: 0 6px 16px -8px rgba(2, 6, 23, 0.8);
+}
+/* a buborék csücske a maki felé mutat */
+.hm-bubble::after {
+  content: "";
+  position: absolute;
+  left: 30px;
+  bottom: -8px;
+  border: 9px solid transparent;
+  border-top-color: #ffffff;
+  border-bottom: 0;
+}
+.hm-bubble-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hm-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  transition: background-color 160ms ease;
+}
+/* széles képernyőn a buborék nem nyúlik végig: a szöveg a maki fölött marad, a gombok a jobb szélen */
+@media (min-width: 640px) {
+  .hm-bubble { flex: 0 1 460px; }
+  .hm-bubble + .hm-btn { margin-left: auto; }
+}
+.hm-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.hm-btn[aria-pressed="true"] { background: rgba(253, 230, 138, 0.22); border-color: rgba(253, 230, 138, 0.6); }
+.hm-btn:focus-visible, .hm-maki:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
+
+.hm-stage { position: relative; flex: 1; min-height: 0; display: flex; gap: 8px; }
+.hm-track { position: relative; flex: none; width: var(--hm-col); }
+.hm-maki {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--hm-w);
+  height: var(--hm-h);
+  margin-left: calc(var(--hm-w) / -2);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 1;
+  /* saját kompozitor-réteg már nyugalomban: a szökkenés indulásakor nem kell réteget létrehozni */
+  will-change: transform;
+}
+/* a helyváltoztatás (szökkenés a következő sorhoz) — csak ha a figura mozoghat */
+.hm-root[data-motion="on"] .hm-maki { transition: transform 480ms cubic-bezier(0.45, 0, 0.55, 1); }
+.hm-shadow {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: -4px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(2, 6, 23, 0.6), rgba(2, 6, 23, 0));
+}
+.hm-lift, .hm-cell { position: absolute; inset: 0; display: block; }
+.hm-lift { will-change: transform; }
+.hm-cell { overflow: hidden; }
+/* balra mutatás: ugyanaz a képsor tükrözve (a mostani elrendezés a jobbra mutatást használja) */
+.hm-maki[data-facing="left"] .hm-cell { transform: scaleX(-1); }
+/* lágy fényudvar: a figura sötét részei (farokgyűrűk, lábfej) a sötét panelen is kirajzolódnak */
+.hm-lift::before {
+  content: "";
+  position: absolute;
+  inset: 4% -14% 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(191, 219, 254, 0.3), rgba(191, 219, 254, 0));
+}
+.hm-poster { position: relative; display: block; width: 100%; height: 100%; }
+.hm-sheet { position: absolute; top: 0; left: 0; max-width: none; will-change: transform; user-select: none; }
+
+.hm-picks { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--hm-gap); }
+.hm-picks > li { height: var(--hm-row); min-width: 0; }
+.hm-pick { position: relative; padding: 6px 8px; color: inherit; text-decoration: none; }
+.hm-pick .welcome-pick-thumb { width: 48px; height: 48px; }
+.hm-pick[data-active="true"] {
+  border-color: #fde68a;
+  background: rgba(253, 230, 138, 0.16);
+  box-shadow: 0 0 0 2px rgba(253, 230, 138, 0.5);
+}
+/* a mutatott sor bal szélén borostyán nyíl a maki felől — egyértelmű, melyik tananyagot ajánlja */
+.hm-pick::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -9px;
+  margin-top: -8px;
+  border: 8px solid transparent;
+  border-right: 0;
+  border-left-color: transparent;
+}
+.hm-pick[data-active="true"]::before { border-left-color: #fde68a; }
+@media (prefers-reduced-motion: no-preference) {
+  .hm-root[data-motion="on"] .hm-pick[data-active="true"]::before { animation: hm-nudge 900ms ease-in-out infinite; }
+}
+@keyframes hm-nudge { 50% { transform: translateX(3px); } }
+
+/* kompakt telefonos sor: kis bélyegkép, a meta és a cím egy-egy sorban, nincs nyíl ikon */
+@media (max-width: 639px) {
+  .hm-pick { gap: 8px; padding: 3px 8px; border-radius: 12px; }
+  .hm-pick .welcome-pick-thumb { width: 34px; height: 34px; border-radius: 8px; }
+  .hm-pick > svg { display: none; }
+  .hm-pick .welcome-pick-meta { font-size: 11px; line-height: 14px; }
+  .hm-pick .welcome-pick-title { -webkit-line-clamp: 1; margin-top: 0; font-size: 13px; line-height: 17px; }
+  .hm-btn { width: 44px; height: 44px; border-radius: 12px; }
+}

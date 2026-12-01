@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  STATUS, createGate, parseUnifiedZero, readEvidence, redact, resolveVerdict, verdictLine, verdictResult, writeEvidence, writeLog,
+  STATUS, createGate, parseNumstat, parseNumstatZ, parseUnifiedZero, prodLineStats, readEvidence, redact, resolveVerdict, verdictLine, verdictResult, writeEvidence, writeLog,
+  loadConfig,
 } from './lib.mjs';
 
 // A szintetikus titkokat / címeket futásidőben rakjuk össze, hogy a repó saját őrei (no-real-emails-guard, lint-gate) ne lássák.
@@ -81,12 +82,224 @@ test('resolveVerdict: helyi bizonyíték, PR-sor előtag-egyezéssel, idegen fej
   assert.equal(resolveVerdict({ head, texts: [`Független ellenőr ítélete: IGEN (fej: ${head.slice(0, 6)})`] }), null, '7 jegynél rövidebb hash nem elég');
 });
 
-test('verdictResult: IGEN → PASS, FELTÉTELLEL → WARN, NEM / hiány → FAIL érthető teendővel', () => {
+test('verdictResult: IGEN → PASS, FELTÉTELLEL / NEM → WARN (KAPU-LR-JELZES), hiány → FAIL érthető teendővel', () => {
   const h = 'c'.repeat(40);
   assert.equal(verdictResult({ verdict: 'IGEN', source: 's' }, h).status, STATUS.PASS);
   assert.equal(verdictResult({ verdict: 'IGEN, FELTÉTELLEL', source: 's' }, h).status, STATUS.WARN);
-  assert.equal(verdictResult({ verdict: 'NEM', source: 's' }, h).status, STATUS.FAIL);
+  const nem = verdictResult({ verdict: 'NEM', source: 's' }, h);
+  assert.equal(nem.status, STATUS.WARN);
+  assert.match(nem.note, /igazold .* vagy cáfold/u, 'review #639: a NEM teendője a PR-beli kezelés, nem új ellenőrkör');
+  assert.doesNotMatch(nem.note, /futtasd újra/u);
   const none = verdictResult(null, h);
   assert.equal(none.status, STATUS.FAIL);
   assert.match(none.note, /record-review\.mjs --head c{12}/);
+});
+
+// ---- docs/specs/2026-11-22-kitakaro-elovagas.md: elővágás a főági kitakaró előtt ------------------------------------
+
+const leak6 = (out, body) => { for (let i = 0; i + 6 <= body.length; i++) if (out.includes(body.slice(i, i + 6))) return body.slice(i, i + 6); return null; };
+
+test('elővágás: 300 000 és 20 M karakteres ellenséges bemenet — nem dob, bemenetenként < 1 s', () => {
+  for (const s of ['a'.repeat(300_000), `x${at}${'a.'.repeat(150_000)}`, 'a'.repeat(20_000_000), `ghp_${'a'.repeat(20_000_000)}_`,
+    `Bearer x${'a'.repeat(20_000_000)}`, `sk-${'-'.repeat(20_000_000)}`, `x${at}${'a.'.repeat(10_000_000)}`]) {
+    const t0 = performance.now();
+    assert.doesNotThrow(() => redact(s), s.slice(0, 10));
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1000, `${s.slice(0, 10)}…: ${ms.toFixed(0)} ms`);
+  }
+});
+
+test('elővágás: a kapu vágási pontján átnyúló titok egyetlen 6 karakteres darabja sem marad (sorral és sor nélkül)', async () => {
+  const { REDACT_CAP } = await import('./lib.mjs');
+  const secrets = [
+    ['Bearer ', 'Ab12Cd34Ef56Gh78Ij90Kl12'], ['', `ghp_${'A1b2C3d4E5f6'.repeat(3)}`], ['', `fiok.tulaj${at}pelda.hu`],
+    ['', ['postgres', '://admin:', 'titok123', at, 'ep-pelda.neon.tech/db'].join('')],
+  ];
+  for (const sep of [' ', '\n']) {
+    for (const [pre, body] of secrets) {
+      const raw = pre + body;
+      for (const back of [3, Math.floor(raw.length / 2), raw.length - 2]) {
+        // a vágás (hossz − REDACT_CAP) pontosan a titok vége előtt `back` karakterre esik
+        const tailLen = REDACT_CAP - back;
+        const s = `q${sep}`.repeat(2500) + raw + `${sep}z`.repeat(tailLen).slice(0, tailLen);
+        assert.equal(s.length - REDACT_CAP, 5000 + raw.length - back);
+        const out = redact(s);
+        assert.equal(leak6(out, body), null, `${JSON.stringify(sep)} ${body.slice(0, 8)} vissza ${back}`);
+        assert.ok(out.length > 1000 && out.length <= REDACT_CAP + 100);
+      }
+    }
+  }
+});
+
+test('elővágás: a korláton belül a kimenet bájtra a főági redact-é; a korlát felett a megtartott rész is', async () => {
+  const { mainRedact } = await import('./kitakaro-main-baseline.mjs');
+  const { REDACT_CAP } = await import('./lib.mjs');
+  const samples = [
+    `cím ${fakeMail}, db ${fakeDb}, gh ${fakeGh}, ant ${fakeAnt}, aws ${fakeAws}, Authorization: Bearer abcdefgh12345678`,
+    'HTTP 503: Service Unavailable — lib.mjs:192, árvíztűrő tükörfúrógép', `${'a'.repeat(64)}${at}pelda.hu`, `x${at}${'a.'.repeat(3000)}hu`,
+  ];
+  // A minták a korláton belül vannak (a 8 KB-os korlát óta a régi 10 004 karakteres minta már vágódna).
+  for (const s of samples) assert.ok(s.length <= REDACT_CAP, `${s.length} > ${REDACT_CAP}`);
+  for (const s of samples) assert.equal(redact(s), mainRedact(s));
+  const big = `${'n '.repeat(REDACT_CAP)}\nvége ${fakeMail} ${fakeGh}`;
+  const out = redact(big);
+  assert.ok(out.endsWith(mainRedact(`vége ${fakeMail} ${fakeGh}`)), out.slice(-60));
+});
+
+// ---- 1. vak kör (9effab11) -------------------------------------------------------------------------------------------
+
+test('vak L1 (9effab11): ANSI-színezett DB-URL a kapu vágási pontján — a writeLog naplója a főághoz hasonlóan titokmentes', async () => {
+  const { REDACT_CAP } = await import('./lib.mjs');
+  const E = String.fromCharCode(27);
+  const url = ['postgres', '://', `${E}[1m`, 'admin', `${E}[0m:`, `${E}[33m`, 'titok123', `${E}[0m`, at, `${E}[36m`, 'db.sample.invalid', `${E}[0m`, '/prod'].join('');
+  const dir = mkdtempSync(join(tmpdir(), 'elovagas-l1-'));
+  for (const back of [url.length - 2, url.length - 8, url.length - 15, url.length - 30]) {
+    const tailLen = REDACT_CAP - back;
+    const s = 'q '.repeat(2500) + url + ' z'.repeat(tailLen).slice(0, tailLen);
+    const got = readFileSync(writeLog(dir, 'stage', 'ansi', s), 'utf8');
+    for (const frag of ['titok1', 'sample.inv', 'admin']) assert.ok(!got.includes(frag), `vissza ${back}: ${frag}`);
+  }
+});
+
+test('vak L4 (9effab11): korlátközeli, nehezen maszkolható farok a két kihagyott szó után — < 1 s, a farok megmarad', async () => {
+  const { REDACT_CAP } = await import('./lib.mjs');
+  const s = 'q'.repeat(200) + ' w1 w2 ' + 'a'.repeat(REDACT_CAP - 30);
+  const t0 = performance.now();
+  const out = redact(s);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 1000, `${ms.toFixed(0)} ms`);
+  assert.ok(out.includes('a'.repeat(REDACT_CAP - 30)), 'a korlátközeli farok megmarad (a regex ténylegesen ezen fut)');
+});
+
+test('elővágás: a korlát a 32 KB-os főági futáshoz képest legalább 8× olcsóbb legrosszabb esetet ad (gépfüggetlen arány)', async () => {
+  // A 32 KB-os korlát legrosszabb esete a gate:pr párhuzamos futásában 1109 ms lett; a 16 KB-os a CI-futón (ubuntu) 451–485 ms —
+  // az abszolút ms-korlát gépfüggő, ezért ugyanazon a gépen, ugyanakkor mért ARÁNY a mérce: a korlátos `redact` és a változatlan
+  // főági kitakaró 32 KB-os, szóköz nélküli farkon (3 mérés legjobbja mindkettőn).
+  const { REDACT_CAP } = await import('./lib.mjs');
+  const { mainRedact } = await import('./kitakaro-main-baseline.mjs');
+  // A korlátos út legrosszabb esete a korlátközeli farok (a korlát feletti egyszavas futást a vágás teljesen elhagyja).
+  const tail = (n) => 'q'.repeat(200) + ' w1 w2 ' + 'a'.repeat(n - 30);
+  const best = (fn) => {
+    let b = Infinity;
+    for (let i = 0; i < 3; i++) { const t0 = performance.now(); fn(); b = Math.min(b, performance.now() - t0); }
+    return b;
+  };
+  const capped = best(() => redact(tail(REDACT_CAP)));
+  const main32 = best(() => mainRedact(tail(32 * 1024)));
+  assert.ok(REDACT_CAP < 32 * 1024, `REDACT_CAP = ${REDACT_CAP}`);
+  assert.ok(capped * 8 < main32, `korlátos: ${capped.toFixed(0)} ms, főági 32 KB: ${main32.toFixed(0)} ms (legalább 8× kell)`);
+});
+
+test('vak L3 (9effab11): az első hibasor a hosszú stderr-ből — a csonkolásjelző nem helyettesíti', async () => {
+  const { redactFirstLine, REDACT_CAP } = await import('./lib.mjs');
+  const stderr = `HTTP 404: Not Found (repos/x/y) ${fakeMail}\n` + 'd '.repeat(REDACT_CAP);
+  assert.equal(redactFirstLine(stderr), 'HTTP 404: Not Found (repos/x/y) <email>');
+  const long = 'e '.repeat(REDACT_CAP) + 'gh: rate limit exceeded';
+  assert.ok(redactFirstLine(long).endsWith('gh: rate limit exceeded'), 'túl hosszú első sornál a sor vége (a lényeg) látszik');
+});
+
+// Q-3 (#168): időtúllépés olvasható jelzéssel, nem „kilépési kód 127”.
+test('Q-3: realExec időtúllépésnél 124-es kódot és „IDŐTÚLLÉPÉS <mp> s” sort ad', async () => {
+  const { realExec } = await import('./lib.mjs');
+  const r = realExec(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { timeoutMs: 400 });
+  assert.equal(r.code, 124);
+  assert.match(r.stderr, /IDŐTÚLLÉPÉS 0\.4 s/);
+});
+
+// --- Terv docs/specs/2026-11-23-aranyos-kapuk.md (A1, A2): kis javítás ---
+
+test('parseNumstat: sorszámok, bináris fájl, tabulátoros út', () => {
+  assert.deepEqual(parseNumstat('3\t1\tsource/server/a.ts\n-\t-\tsource/client/x.png\n'), [
+    { path: 'source/server/a.ts', add: 3, del: 1, binary: false },
+    { path: 'source/client/x.png', add: 0, del: 0, binary: true },
+  ]);
+  assert.deepEqual(parseNumstat(''), []);
+});
+
+test('prodLineStats: csak az éles kód számít; ≤ 30 sor kis javítás, 31 nem; kizárt útvonal és bináris soha', () => {
+  const smallFix = loadConfig().smallFix;
+  const e = (path, add, del = 0, binary = false) => ({ path, add, del, binary });
+  const ok = prodLineStats([e('source/server/a.ts', 20, 10), e('source/tests/a.test.ts', 300), e('docs/specs/x.md', 80), e('source/client/src/b.spec.ts', 50)], smallFix);
+  assert.equal(ok.lines, 30);
+  assert.equal(ok.files, 1);
+  assert.equal(ok.small, true, '30 éles sor: kis javítás');
+  assert.equal(prodLineStats([e('source/server/a.ts', 31)], smallFix).small, false, '31 éles sor: nem kis javítás');
+  const never = prodLineStats([e('source/server/a.ts', 2), e('scripts/qa/gates/lib.mjs', 1)], smallFix);
+  assert.equal(never.small, false, 'kapu-fájl: soha nem kis javítás');
+  assert.deepEqual(never.never, ['scripts/qa/gates/lib.mjs']);
+  for (const p of ['.github/workflows/ci.yml', 'source/package.json', 'source/migrations/0050_x.sql', 'source/shared/schema.ts', 'render.yaml', '.claude/settings.json', '.agents/skills/a/SKILL.md']) {
+    assert.equal(prodLineStats([e(p, 1)], smallFix).small, false, p);
+  }
+  assert.equal(prodLineStats([e('source/client/src/logo.png', 0, 0, true)], smallFix).small, false, 'bináris éles fájl: fail-closed');
+  assert.equal(prodLineStats([e('docs/a.md', 500), e('source/tests/x.test.ts', 400)], smallFix).small, true, 'csak teszt és dokumentáció: 0 éles sor');
+  assert.equal(prodLineStats([e('source/server/a.ts', 1)], undefined).small, false, 'konfiguráció nélkül soha nem kis javítás');
+});
+
+test('verdictResult kis javítással: ítélet nélkül PASS; NEM mindig WARN (2026-11-27); nem kis javításnál a hiány FAIL, megnevezett okkal', () => {
+  const h = 'a'.repeat(40);
+  const smallFix = loadConfig().smallFix;
+  const small = prodLineStats([{ path: 'source/server/a.ts', add: 5, del: 2 }], smallFix);
+  const pass = verdictResult(null, h, small);
+  assert.equal(pass.status, STATUS.PASS);
+  assert.match(pass.note, /KIS JAVÍTÁS \(7 éles sor ≤ 30/);
+  // KAPU-LR-JELZES (tulajdonosi döntés 2026-11-27): a NEM ítélet jelzés (WARN) — kis javításnál is.
+  assert.equal(verdictResult({ verdict: 'NEM', source: 's' }, h, small).status, STATUS.WARN, 'kis javításnál is: a NEM ítélet jelzés');
+  const big = prodLineStats([{ path: 'source/server/a.ts', add: 40 }], smallFix);
+  const fail = verdictResult(null, h, big);
+  assert.equal(fail.status, STATUS.FAIL);
+  assert.match(fail.note, /40 éles sor > 30/);
+  assert.match(verdictResult(null, h, prodLineStats([{ path: 'scripts/qa/x.mjs', add: 1 }], smallFix)).note, /kizárt útvonal: scripts\/qa\/x\.mjs/);
+  assert.equal(verdictResult(null, h).status, STATUS.FAIL, 'a régi hívás (méret nélkül) változatlan');
+});
+
+// --- 1. vak kör (L2, L3): NUL-határolt numstat; csak éles kód, teszt és dokumentáció lehet kis javításban ---
+
+test('parseNumstatZ: a különleges / tabulátoros fájlnév sem esik ki; érvénytelen rekord nem számít nullának', async () => {
+  const z = (...recs) => recs.join('\0') + '\0';
+  assert.deepEqual(parseNumstatZ(z('31\t0\tsource/server/a\tb.ts', '-\t-\tsource/client/x.png')), [
+    { path: 'source/server/a\tb.ts', add: 31, del: 0, binary: false },
+    { path: 'source/client/x.png', add: 0, del: 0, binary: true },
+  ]);
+  const smallFix = loadConfig().smallFix;
+  assert.equal(prodLineStats(parseNumstatZ(z('31\t0\tsource/server/a\tb.ts')), smallFix).small, false, 'a 31 sor nem tűnik el');
+  assert.equal(prodLineStats(parseNumstatZ('szemét\0'), smallFix).small, false, 'érvénytelen rekord: fail-closed');
+  // Valódi git-kimenet: a nem -z alak idézi a különleges nevet — a -z alak nem.
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'numstat-'));
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'core.quotepath=true', ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'a');
+  mkdirSync(join(dir, 'source', 'server'), { recursive: true });
+  writeFileSync(join(dir, 'source', 'server', 'ékezet.ts'), Array.from({ length: 31 }, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'b');
+  const parsed = parseNumstatZ(git('diff', '--numstat', '-z', '--no-renames', 'HEAD~1', 'HEAD'));
+  assert.deepEqual(parsed, [{ path: 'source/server/ékezet.ts', add: 31, del: 0, binary: false }]);
+  assert.equal(prodLineStats(parsed, smallFix).small, false);
+});
+
+test('prodLineStats: éles kódon, teszten és dokumentáción kívüli útvonal (gyökérszintű kapukonfig) és az átnevezés régi útja kizárja a kis javítást', () => {
+  const smallFix = loadConfig().smallFix;
+  assert.equal(prodLineStats([{ path: '.agentic-qa-kit.json', add: 2, del: 2 }], smallFix).small, false, 'a ténylegesen olvasott kapukonfig nem kis javítás');
+  assert.equal(prodLineStats([{ path: 'source/server/a.ts', add: 1, del: 1 }, { path: '.gitattributes', add: 1, del: 0 }], smallFix).small, false);
+  assert.equal(prodLineStats([{ path: 'docs/a.md', add: 1 }, { path: 'README.md', add: 1 }, { path: 'source/server/a.ts', add: 3 }], smallFix).small, true, 'dokumentáció és éles kód: rendben');
+  const renamed = prodLineStats([{ path: 'source/server/regi-kapu.mjs', previous: 'scripts/qa/gates/regi.mjs', add: 0, del: 0 }], smallFix);
+  assert.equal(renamed.small, false, 'a kapu-fájl kiarchiválása átnevezéssel sem kis javítás');
+  assert.ok(renamed.never.includes('scripts/qa/gates/regi.mjs'));
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 4. pont: a közös .git-beli napló párhuzamos láncnál felülíródott (a learning-db bukás
+// bizonyítéka elveszett) — a WEBSULI_GATE_LOG_DIR könyvtárba is kerül másolat.
+test('writeLog: WEBSULI_GATE_LOG_DIR megadásakor oda is ír (ugyanaz a maszkolt tartalom)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wl-'));
+  const extra = mkdtempSync(join(tmpdir(), 'wl-extra-'));
+  const old = process.env.WEBSULI_GATE_LOG_DIR;
+  process.env.WEBSULI_GATE_LOG_DIR = extra;
+  try {
+    const p = writeLog(dir, 'pre-pr-gate', 'learning-db', `kimenet ${fakeDb}`);
+    const copy = readFileSync(join(extra, 'pre-pr-gate-learning-db.log'), 'utf8');
+    assert.equal(copy, readFileSync(p, 'utf8'));
+    assert.ok(!copy.includes('titok123'));
+  } finally { if (old === undefined) delete process.env.WEBSULI_GATE_LOG_DIR; else process.env.WEBSULI_GATE_LOG_DIR = old; }
 });

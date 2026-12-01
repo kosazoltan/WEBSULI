@@ -1,8 +1,6 @@
 // Spec 2026-10-05-s1-katalogus-kinyeres: mind a 201 lecke (177 régi HTML + publikált fúziós) determinisztikus kinyerése.
 // CSAK OLVAS az éles DB-ből. Futtatás: npx tsx scripts/catalog/extract-all.mts
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { extractLegacyLesson } from "../../server/catalog/legacy-extract";
 import { extractFusionLesson } from "../../server/catalog/fusion-extract";
 import type { CatalogItemDraft } from "../../server/catalog/catalog-item";
@@ -10,8 +8,6 @@ import { withReadOnlyDb } from "../lib/read-only-db";
 
 const day = new Date().toISOString().slice(0, 10);
 // Review #188 (Copilot): ellenőrzött TLS + csak olvasó tranzakció (közös segéd); a kimenet a repóhoz képest.
-const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(here, "../../..");
 {
   const { legacy, fusion } = await withReadOnlyDb(async (query) => ({
     legacy: await query<{ id: string; title: string; classroom: number | null; content: string | null }>(`select id, title, classroom, content from html_files where coalesce(content_type,'html') in ('html','text/html') order by created_at`),

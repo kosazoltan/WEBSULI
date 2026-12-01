@@ -1,5 +1,7 @@
 import type { OpenTask } from "./lesson-experience";
 import { answerWindow, gradeTypedAnswers } from "./answer-value";
+import { classifyOpenTask } from "./practice-policy";
+import { balancedCounts } from "./practice-sampling";
 
 /**
  * Spec 2026-09-30-utasitasrendszer-rendbetetel (U1): a pontozó két úton fut.
@@ -64,8 +66,20 @@ function unexpectedNegation(answer: string, sample: string): boolean {
     || (negationKind(sample) === "en" && negationKind(answer, { weak: true }) === "none");
 }
 
+/**
+ * Spec 2026-11-23-pontozo-rubrika-visszamasolas (T-2): kisbetűs alak; `keepAccents` = az ékezet megmarad (NFC) — a rövid rubrikaszó
+ * ékezet-összevetéséhez. A két alak tokenjei egy az egyben megfelelnek egymásnak (az NFC ékezetes betű egy betű, a `\p{L}` része).
+ */
+function lowerText(value: string, keepAccents: boolean): string {
+  const lower = value.toLocaleLowerCase("hu");
+  return keepAccents ? lower.normalize("NFC") : lower.normalize("NFD").replace(/\p{M}/gu, "");
+}
+// A `normalizeAnswer` egyparaméteres marad: `.map(normalizeAnswer)` hívással is fut (experience-builder), a második argumentum az index lenne.
 export function normalizeAnswer(value: string): string {
-  const normalized = value.toLocaleLowerCase("hu").normalize("NFD").replace(/\p{M}/gu, "").replace(/(\d)[,.](?=\d)/g, "$1.").replace(/−/g, "-")
+  return normalizeV1(value, false);
+}
+function normalizeV1(value: string, keepAccents: boolean): string {
+  const normalized = lowerText(value, keepAccents).replace(/(\d)[,.](?=\d)/g, "$1.").replace(/−/g, "-")
     // Spec 2026-10-20-v1-kotojeles-szam: a betű / számjegy utáni számjel nem előjel — a „552-270” két szám, nem „552 -270”. Review #348:
     // lookbehind nélkül (a régebbi Safari a lookbehindos regexet be sem tölti) — a jel szóközre cserélődik.
     .replace(/([\p{L}\d])[+-](?=\d)/gu, "$1 ");
@@ -73,11 +87,16 @@ export function normalizeAnswer(value: string): string {
 }
 /** v2: a műveleti jel és a törtvonal is token — a „8 : 2” és a „8 · 2”, a „1/2” és a „2/1” különbözik. */
 export function normalizeAnswerV2(value: string): string {
-  const normalized = value.toLocaleLowerCase("hu").normalize("NFD").replace(/\p{M}/gu, "").replace(/(\d)[,.](?=\d)/g, "$1.").replace(/[−–]/g, "-").replace(/[×*]/g, "·").replace(/÷/g, ":");
+  return normalizeV2(value, false);
+}
+function normalizeV2(value: string, keepAccents: boolean): string {
+  const normalized = lowerText(value, keepAccents).replace(/(\d)[,.](?=\d)/g, "$1.").replace(/[−–]/g, "-").replace(/[×*]/g, "·").replace(/÷/g, ":");
   return (normalized.match(/\d+(?:\.\d+)?(?:\/\d+)?|[\p{L}]+|[+\-·:]/gu) ?? []).join(" ");
 }
 const tokensOf = (s: string) => normalizeAnswer(s).split(/\s+/).filter(Boolean);
 const tokensOfV2 = (s: string) => normalizeAnswerV2(s).split(/\s+/).filter(Boolean);
+const rawTokensOf = (s: string) => normalizeV1(s, true).split(/\s+/).filter(Boolean);
+const rawTokensOfV2 = (s: string) => normalizeV2(s, true).split(/\s+/).filter(Boolean);
 function stem(w: string): string {
   for (const suffix of STEM_SUFFIXES) {
     if (w.length > suffix.length + 3 && w.endsWith(suffix)) return w.slice(0, -suffix.length);
@@ -134,23 +153,100 @@ export function answerTokensCover(candidate: string, covered: string): boolean {
   return need.length > 0 && need.every((word) => have.has(word));
 }
 
-function conceptHit(tokens: string[], alternatives: readonly string[], tokenize: (s: string) => string[] = tokensOf): boolean {
-  return alternatives.some(phrase => tokenize(phrase).every(word => tokens.some(token => wordHit(token, word))));
+/**
+ * Spec 2026-11-23-pontozo-rubrika-visszamasolas (T-2, #132): a válasz ékezetes tokenjei — csak ha a válaszban VAN ékezetes betű (a tanuló
+ * ékezettel ír, tehát a rövid szó ékezete jelentést hordoz: „hát” ≠ „hat”). Ékezet nélküli válasznál null: a mai tűrés marad (nem tudni,
+ * van-e ékezet a tanuló billentyűzetén). Null akkor is, ha a két tokenlista nem felel meg egymásnak (kóbor kombináló jel).
+ */
+function accentedTokens(answer: string, tokens: readonly string[], v2: boolean): string[] | null {
+  if (!/\p{M}/u.test(answer.normalize("NFD"))) return null;
+  const raw = (v2 ? rawTokensOfV2 : rawTokensOf)(answer).slice(0, tokens.length);
+  return raw.length === tokens.length ? raw : null;
 }
+/**
+ * T-2: a rövid (< FORM_MIN_LENGTH betűs) rubrikaszó és a válasz-token KÖZÖS TÖVÉNEK ékezete azonos („kór” ≠ „kor”); a toldalék ékezete
+ * nem számít („szívről” = „szív”, a toldaléklista ékezet nélküli).
+ */
+function accentAgrees(rawToken: string, rawWord: string, token: string, word: string): boolean {
+  const n = Math.min(stem(token).length, stem(word).length);
+  return rawToken.slice(0, n) === rawWord.slice(0, n);
+}
+/** T-2: a rubrika-alternatíva szavai és (ékezetes válasznál) ékezetes párjuk; `rawWords` null, ha nem kell / nem felel meg. */
+function phraseWords(phrase: string, tokenize: (s: string) => string[], raw: readonly string[] | null): { words: string[]; rawWords: string[] | null } {
+  const words = tokenize(phrase);
+  const rawWords = raw ? (tokenize === tokensOfV2 ? rawTokensOfV2 : rawTokensOf)(phrase) : null;
+  return { words, rawWords: rawWords && rawWords.length === words.length ? rawWords : null };
+}
+/** A válasz `i`. tokenje a rubrika `k`. szava-e — a szóillesztés tűrésével, rövid szónál (ékezetes válaszban) az ékezet-őrrel. */
+function tokenHit(tokens: readonly string[], raw: readonly string[] | null, i: number, words: readonly string[], rawWords: readonly string[] | null, k: number): boolean {
+  const token = tokens[i], word = words[k];
+  return wordHit(token, word) && (!raw || !rawWords || word.length >= FORM_MIN_LENGTH || accentAgrees(raw[i], rawWords[k], token, word));
+}
+function conceptHit(tokens: string[], alternatives: readonly string[], tokenize: (s: string) => string[] = tokensOf, raw: readonly string[] | null = null): boolean {
+  return alternatives.some(phrase => {
+    const { words, rawWords } = phraseWords(phrase, tokenize, raw);
+    return words.every((_, k) => tokens.some((_t, i) => tokenHit(tokens, raw, i, words, rawWords, k)));
+  });
+}
+
+/**
+ * T-2 (#130): a „nem tudom” nem válasz — a szavai (a „nem” is) nem adnak rubrika-találatot és nem tagadnak. Vesszővel elválasztva („Nem,
+ * tudom, hogy …”) igen/nem válasz + mondat, nem nem-válasz. Lookbehind nélkül (régebbi Safari): a megelőző nem-betű a találat része.
+ */
+// Review #553 (Copilot): csak a tagmondatot LEZÁRÓ kifejezés nem-válasz (utána szövegvég vagy írásjel) — a „Nem tudok úszni.” érdemi tagadó
+// mondat, nem törlődik.
+const NON_ANSWER = /(^|[^\p{L}'’])(?:nem\s+(?:tudom|tudok|tudjuk|tudnám|tudnam|tom)|nemtom|fogalmam\s+sincs(?:en)?|i\s+(?:don['’]?t|do\s+not)\s+know|idk)(?=\s*(?:$|[.,;:!?…]))/giu;
+/**
+ * Review #553 (Copilot): ha a mintaválaszban is van ilyen kifejezés (fordítás: „Fordítsd angolra: Nem tudom.” → „I don't know.”), az a
+ * feladat elvárt tartalma — ekkor nem törlődik.
+ */
+export function stripNonAnswer(answer: string, sample = ""): string {
+  const text = answer.normalize("NFC");
+  return new RegExp(NON_ANSWER.source, "iu").test(sample.normalize("NFC")) ? text : text.replace(NON_ANSWER, "$1 ");
+}
+const CHOICE_WORDS = new Set(["vagy", "avagy", "or"]);
+export const QUESTION_COPY_REASON = "A válasz csak a kérdést ismétli. Írd le a saját válaszodat.";
+/**
+ * T-2 (#132): a válasz CSAK a kérdés visszamásolása — minden szava a kérdés legalább 3 szavas, folytonos szakaszaiból áll, és ezek a kérdés
+ * szavainak legalább felét kiadják (a kérdés ≥ 4, a válasz ≥ 3 szó). Az új információt is adó vagy a választó kérdésből csak egy részt
+ * kiemelő válasz nem ilyen.
+ */
+export function copiesQuestionOnly(answer: string, question: string | undefined): boolean {
+  if (!question) return false;
+  const q = tokensOf(question), a = tokensOf(answer).slice(0, 500);
+  if (q.length < 4 || a.length < 3 || a.length * 2 < q.length) return false;
+  // Review #553 (Codex, Copilot, Vercel): a választó kérdés („Fagy vagy forr a víz 100 fokon?”) egyik lehetőségét kiemelő folytonos részlet
+  // („Forr a víz 100 fokon.”) választás, nem másolat — csak a választó szót („vagy”, „or”) is megismétlő válasz az.
+  if (q.some((w) => CHOICE_WORDS.has(w)) && !a.some((w) => CHOICE_WORDS.has(w))) return false;
+  const covered = new Array<boolean>(a.length).fill(false);
+  for (let i = 0; i < a.length; i++) {
+    let best = 0;
+    for (let j = 0; j < q.length; j++) {
+      let l = 0;
+      while (i + l < a.length && j + l < q.length && a[i + l] === q[j + l]) l++;
+      best = Math.max(best, l);
+    }
+    if (best >= 3) covered.fill(true, i, i + best);
+  }
+  return covered.every(Boolean);
+}
+const questionCopy = (): AnswerScore => ({ state: "fail", score: 0, reason: QUESTION_COPY_REASON });
 const OPERATOR_TOKEN = /^[+\-·:]$/;
 /**
  * Kategóriakvóta (v2): hány KÜLÖNBÖZŐ csoportot talál a válasz úgy, hogy egy válasz-token csak egy csoportot igazolhat
  * (review #159, P2: az „alma” egyetlen előfordulása nem két példa, ha két csoportban is szerepel).
  */
-function distinctHits(tokens: string[], groups: ReadonlyArray<readonly string[]>): number {
+function distinctHits(tokens: string[], groups: ReadonlyArray<readonly string[]>, raw: readonly string[] | null = null): number {
   const used = new Set<number>();
   let found = 0;
   for (const group of groups) {
     let hit: number[] | null = null;
     for (const phrase of group) {
       const indices: number[] = [];
-      const complete = tokensOfV2(phrase).every(word => {
-        const i = tokens.findIndex((token, k) => !used.has(k) && !indices.includes(k) && wordHit(token, word));
+      // Review #553 (Copilot): a kvóta-illesztés is ékezet-őrzött („bőr” ≠ „bor” ékezetes válaszban), a rubrikával azonos szabállyal.
+      const { words, rawWords } = phraseWords(phrase, tokensOfV2, raw);
+      const complete = words.every((_, w) => {
+        const i = tokens.findIndex((_t, k) => !used.has(k) && !indices.includes(k) && tokenHit(tokens, raw, k, words, rawWords, w));
         if (i >= 0) indices.push(i);
         return i >= 0;
       });
@@ -161,9 +257,11 @@ function distinctHits(tokens: string[], groups: ReadonlyArray<readonly string[]>
   return found;
 }
 /** Generation diagnostics use the exact learner-side matcher, not another approximation. */
-export function missingAnswerConcepts(answer: string, task: Pick<OpenTask, "required">): string[][] {
-  const tokens = tokensOf(answer).slice(0, 500);
-  return task.required.filter(group => !conceptHit(tokens, group));
+export function missingAnswerConcepts(answer: string, task: Pick<OpenTask, "required"> & { sample?: string }): string[][] {
+  const text = stripNonAnswer(answer, task.sample);
+  const tokens = tokensOf(text).slice(0, 500);
+  const raw = accentedTokens(text, tokens, false);
+  return task.required.filter(group => !conceptHit(tokens, group, tokensOf, raw));
 }
 export type AnswerScore = { state: "ok" | "partial" | "fail"; score: number; reason: string };
 
@@ -172,11 +270,19 @@ export type AnswerScore = { state: "ok" | "partial" | "fail"; score: number; rea
  * tartalmi feltételt teljesítő) rövid válasz FÉL pont — a 2026-09-11-i szerződés szerint a puszta kulcsszólista részpont, nem nulla —,
  * teljes pontot rövid válasz soha nem kap. Az üzenet megmondja a teendőt, és nem utal írásjelre / mondatformára.
  */
-export const shortButCompleteReason = (minWords: number): string => `A lényeg megvan. Teljes pontért fejtsd ki egész mondatban, legalább ${minWords} szóval.`;
+/** S7b: a „tömör, de teljes” ág egyedi indoklás-előtagja — a döntőbíró ezzel ismeri fel az ágat (új mező nélkül). */
+export const SHORT_COMPLETE_PREFIX = "A lényeg megvan.";
+export const isShortComplete = (s: { state: string; reason: string }): boolean => s.state === "partial" && s.reason.startsWith(SHORT_COMPLETE_PREFIX);
+export const shortButCompleteReason = (minWords: number): string => `${SHORT_COMPLETE_PREFIX} Teljes pontért fejtsd ki egész mondatban, legalább ${minWords} szóval.`;
 export const shortAndIncompleteReason = (minWords: number): string => `Még nincs benne minden fontos fogalom, és rövid is: írj legalább ${minWords} szót.`;
 export const NEEDS_SENTENCE_REASON = "A fogalmak megvannak. Teljes pontért kösd össze őket kötőszóval (mert, hogy, és, ezért…) — az írásjel nem számít.";
+/** S7a: a minWords alatti, minden kötelező feltételt teljesítő (tömör) válasz pontja — a modellnek adott szabályszöveg is ezt mondja. */
+export const SHORT_COMPLETE_SCORE = 0.5;
+/** S7a: a nyílt válasz szabályszövegének verziója (a csomag-hash és a telemetria része; a lenyomat-őr teszt vele együtt változik). */
+export const OPEN_ANSWER_RULES_VERSION = "open-answer-2" as const;
+
 function shortVerdict(complete: boolean, minWords: number): AnswerScore {
-  return complete ? { state: "partial", score: 0.5, reason: shortButCompleteReason(minWords) } : { state: "fail", score: 0, reason: shortAndIncompleteReason(minWords) };
+  return complete ? { state: "partial", score: SHORT_COMPLETE_SCORE, reason: shortButCompleteReason(minWords) } : { state: "fail", score: 0, reason: shortAndIncompleteReason(minWords) };
 }
 
 /** A típusos (v2) feladat ismérve: van részeredmény-lista vagy kategóriakvóta. */
@@ -246,9 +352,13 @@ export function missingPhrases(answer: string, task: Pick<OpenTask, "requiredPhr
 }
 
 /** v1 — a régi kulcsszó-pontozó, változatlan viselkedéssel (régi leckék, HTML-pontozó paritás). */
-export function evaluateOpenAnswerV1(answer: string, task: OpenTask): AnswerScore {
+export function evaluateOpenAnswerV1(rawAnswer: string, task: OpenTask): AnswerScore {
+  // T-2: a „nem tudom” szavai nem számítanak; a csak a kérdést ismétlő válasz 0; ékezetes válaszban a rövid szó ékezete is számít.
+  const answer = stripNonAnswer(rawAnswer, task.sample);
+  if (copiesQuestionOnly(answer, task.q)) return questionCopy();
   const tokens = tokensOf(answer).slice(0, 500);
-  const hits = task.required.filter(c => conceptHit(tokens, c)).length;
+  const raw = accentedTokens(answer, tokens, false);
+  const hits = task.required.filter(c => conceptHit(tokens, c, tokensOf, raw)).length;
   if (tokens.length < task.minWords) return shortVerdict(task.required.length > 0 && hits === task.required.length, task.minWords);
   if (hits < Math.ceil(task.required.length / 2)) return { state: "fail", score: 0, reason: "A lényegi fogalmak még hiányoznak." };
   // A correct sentence may use only rubric words. Off-rubric filler cannot prove
@@ -280,14 +390,14 @@ function typedShortFailure(answer: string, task: OpenTask): AnswerScore | null {
  * helyes (és a kvóták megvannak) — a szöveges `required` hiánya itt sem nulláz, ahogy az elég hosszú válasznál sem (lent: a típusos
  * feladat a hiányzó fogalmak miatt nem bukik, csak fél pontra esik). Szöveges feladatnál minden fogalom, kifejezés és a sorrend kell.
  */
-function contentCompleteV2(answer: string, tokens: string[], task: OpenTask): boolean {
+function contentCompleteV2(answer: string, tokens: string[], task: OpenTask, raw: readonly string[] | null): boolean {
   const typed = task.typedAnswers ?? [], distinct = task.requiredDistinct ?? [], phrases = task.requiredPhrases ?? [];
   const hasOrder = Boolean(task.requiredOrder?.length);
   if (!(typed.length + distinct.length + task.required.length + phrases.length + (hasOrder ? 1 : 0))) return false;
   if (typed.length) { const grade = gradeTypedAnswers(answer, typed); if (grade.undecidable || grade.correct < grade.total) return false; }
-  if (distinct.some(rule => distinctHits(tokens, rule.from) < rule.count)) return false;
+  if (distinct.some(rule => distinctHits(tokens, rule.from, raw) < rule.count)) return false;
   if (typed.length) return true;
-  if (task.required.some(c => !conceptHit(tokens, c, tokensOfV2)) || phrases.some(g => !phraseHit(tokens, g))) return false;
+  if (task.required.some(c => !conceptHit(tokens, c, tokensOfV2, raw)) || phrases.some(g => !phraseHit(tokens, g))) return false;
   return !hasOrder || orderSatisfied(tokens, task.requiredOrder!);
 }
 
@@ -299,10 +409,13 @@ function contentCompleteV2(answer: string, tokens: string[], task: OpenTask): bo
 export function evaluateOpenAnswerV2(rawAnswer: string, task: OpenTask): AnswerScore {
   // Review #159: a v2 tokenlista műveleti jelet is tartalmaz — a szószám (1. szabály: az írásjel 0 szó) és a típusos érték
   // ugyanabból az 500 szavas ablakból számol.
-  const answer = answerWindow(rawAnswer);
+  // T-2: a „nem tudom” szavai nem számítanak; a csak a kérdést ismétlő válasz 0 (a v1-gyel azonos szabály).
+  const answer = answerWindow(stripNonAnswer(rawAnswer, task.sample));
+  if (copiesQuestionOnly(answer, task.q)) return questionCopy();
   const tokens = tokensOfV2(answer);
+  const raw = accentedTokens(answer, tokens, true);
   const wordCount = tokens.filter(t => !OPERATOR_TOKEN.test(t)).length;
-  if (wordCount < task.minWords) return typedShortFailure(answer, task) ?? shortVerdict(contentCompleteV2(answer, tokens, task), task.minWords);
+  if (wordCount < task.minWords) return typedShortFailure(answer, task) ?? shortVerdict(contentCompleteV2(answer, tokens, task, raw), task.minWords);
   let partialReason: string | null = null;
   if (task.typedAnswers?.length) {
     const grade = gradeTypedAnswers(answer, task.typedAnswers);
@@ -311,14 +424,14 @@ export function evaluateOpenAnswerV2(rawAnswer: string, task: OpenTask): AnswerS
     if (grade.correct < grade.total) partialReason = `Részben jó: ${grade.total - grade.correct} részeredmény hibás vagy hiányzik. ${grade.verdicts.find(v => !v.ok)?.reason ?? ""}`.trim();
   }
   for (const rule of task.requiredDistinct ?? []) {
-    const distinct = distinctHits(tokens, rule.from);
+    const distinct = distinctHits(tokens, rule.from, raw);
     if (distinct === 0) return { state: "fail", score: 0, reason: `A(z) „${rule.category}” kategóriából egy példa sincs a válaszban.` };
     if (distinct < rule.count) partialReason ??= `Részben jó: a(z) „${rule.category}” kategóriából ${rule.count} különböző példa kell, ${distinct} van.`;
   }
   // S5a: a kifejezéscsoportok a kötelező csoportokkal együtt számítanak (fele- és összes-szabály).
   const phraseGroups = task.requiredPhrases ?? [];
   const phraseHits = phraseGroups.filter(g => phraseHit(tokens, g)).length;
-  const conceptHits = task.required.filter(c => conceptHit(tokens, c, tokensOfV2)).length;
+  const conceptHits = task.required.filter(c => conceptHit(tokens, c, tokensOfV2, raw)).length;
   // S6a: a sorrendi szabály EGY kötelező feltétel (fele- és összes-szabály).
   const hasOrder = Boolean(task.requiredOrder?.length);
   const orderHit = hasOrder && orderSatisfied(tokens, task.requiredOrder!);
@@ -345,9 +458,9 @@ export function evaluateOpenAnswer(answer: string, task: OpenTask): AnswerScore 
  */
 export const OPEN_ANSWER_RULES_HU = [
   "A NYÍLT FELADAT PONTOZÓJA (program, nem ember — ezek a tényleges szabályok):",
-  `1. Szó = szám vagy betűsor; a kötőjeles szó 2 szó, az írásjel 0 szó; csak az első 500 szó számít. minWords: ennél kevesebb szó = 0 pont — a minWords a LEGRÖVIDEBB teljes helyes válasz szószáma legyen, nem a minta hosszáé.`,
+  `1. Szó = szám vagy betűsor; a kötőjeles szó 2 szó, az írásjel 0 szó; csak az első 500 szó számít. minWords alatt: ha MINDEN kötelező feltétel teljesül (számolósnál minden részeredmény helyes) → ${String(SHORT_COMPLETE_SCORE).replace(".", ",")} (tömör válasz), különben 0; 1 pont csak minWords-től. A minWords a legrövidebb, egész mondatban KIFEJTETT helyes válasz szószáma, nem a mintáé.`,
   `2. required = ÉS-csoportok; egy csoporton belül VAGY-alternatívák. Többszavas alternatíva: minden szava külön, bármilyen sorrendben. Szóillesztés: azonos alak; ≥ 4 betűs szónál EGY toldalék (${STEM_SUFFIXES.join(", ")}) lehagyva is; ≥ 5 betűnél 1 elütés (8 betű fölött 2); ≥ ${FORM_MIN_LENGTH} betűnél a képzett (makacsságában) és összetett (sziklabarlangba) alak is, -talan/-telen nem. Szám és a tagadószavak (${NEGATIONS.join(", ")}) csak pontosan.`,
-  "3. Pontérték: a csoportok kevesebb mint felének találata → 0; nem mind → 0,5 („Még N kötelező fogalom hiányzik”); mind → 1, ha a needsSentence és a tagadás is rendben.",
+  "3. Pontérték minWords-től: a kötelező feltételek (required, requiredPhrases, requiredOrder) kevesebb mint fele → 0 (számolósnál ez nem nulláz); nem mind → 0,5 („Még N kötelező fogalom hiányzik”); mind → 1, ha a needsSentence és a tagadás is rendben.",
   `4. needsSentence: legalább egy kötőszó/névelő kell ezek közül: ${SENTENCE_CONNECTIVES.slice(0, 19).join(", ")}; különben 0,5. Tagadás: a nem/not, a cannot és az aposztrófos angol n't (don't, mustn't, can't…) tagadásnak számít; ha a válaszban van ilyen tagadás, a mintában semmilyen (no/never/tilos/soha sem) → 0,5; ha a minta angolul tagadó (not / n't), a válaszban pedig nincs tagadás (a no, never, nothing… is annak számít) → 0,5. (A „must” és a „mustn't” így nem cserélhető fel.)`,
   "5. TÍPUSOS (zárt matematikai) feladat: typedAnswers = [{part, kind: number|fraction|expression, value, unit?, form?}] részfeladatonként, SORRENDBEN (felcserélt részeredmény hibás). Az érték dönt: 2/1 ≠ 1/2; 0,5 = 1/2 csak form: any esetén; form: simplified-fraction → csak egyszerűsített tört (2/4, 0,5 nem); form: decimal → tizedes/egész alak; form: intermediate-step → a KÉRT köztes kifejezés szerepeljen (35 + 64 − 12), az értékazonos más alak (35 + 8 · 8 − 12) nem; unit → a szám után a mértékegység kötelező. Betűs (algebrai) végeredmény: kind: polynomial, value a teljes kifejezés („x² + 10x + 25”); a program a kifejtett, összevont normálalakot hasonlítja (tagsorrend, szóköz, x^2/x² nem számít); form: expanded (alapértelmezés) → kifejtett, összevont alak kell, a zárójeles (a kérdés másolata) nem; form: factored → szorzattá alakított, zárójeles alak kell. A required ekkor csak a szöveges részt méri; a végeredményt NE tedd required-csoportba.",
   "6. requiredDistinct = [{category, from: [[szinonimák]…], count}]: kategóriánként legalább count KÜLÖNBÖZŐ elem; egy szinonimacsoport egy elem (két szinonima nem két példa). Ezt használd, ha a kérdés „N példát” kér egy halmazból — ne tegyél önkényes mintát kötelezővé.",
@@ -384,9 +497,16 @@ export function quizOptionIndices(question: { id: string; question: string; opti
   return indices;
 }
 
-/** Keep oral practice present in every round, not only somewhere in the full bank. */
+/**
+ * Keep oral practice present in every round, not only somewhere in the full bank.
+ * TG-P6: the rest of the round is balanced to 60–75% applied tasks (`balancedCounts`), counting the oral picks too.
+ */
 export function sampleTaskIds(bank: readonly OpenTask[], count = 15, random = Math.random): string[] {
+  const isApply = (t: OpenTask) => classifyOpenTask({ q: t.q, sample: t.sample }).kind === "alkalmazas";
   const oral = new Set(sampleIds(bank.filter(t => t.mode === "oral"), Math.min(2, count), random));
-  const selected = [...oral, ...sampleIds(bank.filter(t => !oral.has(t.id)), count - oral.size, random)];
+  const rest = bank.filter(t => !oral.has(t.id));
+  const oralApply = bank.filter(t => oral.has(t.id) && isApply(t)).length;
+  const want = balancedCounts(Math.min(count, bank.length), rest.filter(isApply).length, rest.filter(t => !isApply(t)).length, oralApply, oral.size - oralApply);
+  const selected = [...oral, ...sampleIds(rest.filter(isApply), want.apply, random), ...sampleIds(rest.filter(t => !isApply(t)), want.other, random)];
   return sampleIds(selected.map(id => ({ id })), count, random);
 }

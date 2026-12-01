@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { executeWorkflow, workflowNotePromptHash, workflowPhase } from "../server/workflows/engine";
 import { logger } from "../server/lib/logger";
 import { memoryWorkflows } from "./helpers/workflow-store";

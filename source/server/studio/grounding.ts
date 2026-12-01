@@ -1,3 +1,5 @@
+import { readCrossword, readWordSearch } from "../../shared/word-grid";
+import { readCategorize, readDecision, readDidYouKnow, readFlashcards, readFlipCard, readHighlight, readStepReveal, readTrueFalse } from "../../shared/try-scoring";
 import type { MapConcept } from "./coverage";
 import { renderedVisualTexts } from "../../shared/lesson-visual-params";
 import { containsFormula, formulaKey } from "../../shared/formula-text";
@@ -289,6 +291,20 @@ export function blockText(block: Record<string, unknown>): string {
     if (block.tryKind === "dragSort" && Array.isArray(spec.items)) {
       parts.push(...spec.items.filter((x): x is string => typeof x === "string"));
     }
+    // V2a: a megjelenített szövegek (állítás, kiemelendő szöveg, kategória és elem, utasítás) bizonyítékok; a helyes válasz nem.
+    if (block.tryKind === "trueFalseSeries") parts.push(...readTrueFalse(spec).statements.map((s) => s.text));
+    if (block.tryKind === "highlight") { const h = readHighlight(spec); parts.push(h.text, ...(h.prompt ? [h.prompt] : [])); }
+    if (block.tryKind === "categorize") { const c = readCategorize(spec); parts.push(...c.categories, ...c.items.map((i) => i.text)); }
+    if ((block.tryKind === "numberLine" || block.tryKind === "estimate") && typeof spec.prompt === "string") parts.push(spec.prompt);
+    // V3a: a kártyák látható szövege.
+    if (block.tryKind === "flipCard") { const f = readFlipCard(spec); parts.push(f.front, f.back); }
+    if (block.tryKind === "stepReveal") { const s = readStepReveal(spec); parts.push(...(s.title ? [s.title] : []), ...s.steps); }
+    if (block.tryKind === "didYouKnow") parts.push(readDidYouKnow(spec).fact);
+    if (block.tryKind === "decision") { const d = readDecision(spec); parts.push(d.situation, ...d.options.flatMap((o) => [o.text, o.consequence])); }
+    if (block.tryKind === "flashcards") parts.push(...readFlashcards(spec).cards.flatMap((c) => [c.front, c.back]));
+    // V5a: a szókereső (látható) szavai és a keresztrejtvény meghatározásai — review #616: a megfejtés rejtett válasz, nem bizonyíték.
+    if (block.tryKind === "wordSearch") parts.push(...readWordSearch(spec).words);
+    if (block.tryKind === "crossword") parts.push(...readCrossword(spec).entries.map((e) => e.clue));
     if (block.tryKind === "match" && Array.isArray(spec.pairs)) {
       for (const pair of spec.pairs) {
         if (pair && typeof pair.left === "string" && typeof pair.right === "string") parts.push(pair.left, pair.right);
@@ -389,16 +405,22 @@ export type StrippedAnimateLabel = { sectionIndex: number; blockIndex: number; c
  * amit a blokk saját szövege nem támaszt alá; a címke nélkül maradó blokk eltűnik.
  * A tanító blokkok (explain/example/…) megalapozottságát ez NEM érinti — azok
  * továbbra is a kapun mérődnek.
+ *
+ * S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): `opts.sourceBoundIds` — az ilyen `sourceVisualId`-jú (a futás
+ * leltárában szereplő tételhez kötött) blokk címkéi megmaradnak: a tétel oldalszámmal igazolt, a fejezet-fogalmat az ábrafolt
+ * illesztője már mérte. Enélkül a forrás táblája eltűnne, és a fejezet pótló ábrát kapna a helyére. Opció nélkül a mai viselkedés.
  */
 export function stripUngroundedAnimateLabels<L extends { sections: Array<{ blocks: Array<Record<string, unknown>> }> }>(
   lesson: L,
   concepts: MapConcept[],
+  opts: { sourceBoundIds?: ReadonlySet<string> } = {},
 ): { lesson: L; stripped: StrippedAnimateLabel[] } {
   const byId = new Map(concepts.map((c) => [c.localId, c]));
   const stripped: StrippedAnimateLabel[] = [];
   const sections = lesson.sections.map((section, sectionIndex) => {
     const blocks = section.blocks.flatMap((block, blockIndex) => {
       if (block.kind !== "animate" || !Array.isArray(block.coversConceptIds)) return [block];
+      if (typeof block.sourceVisualId === "string" && opts.sourceBoundIds?.has(block.sourceVisualId)) return [block];
       const text = blockText(block);
       const kept = (block.coversConceptIds as unknown[]).filter((id): id is string => {
         if (typeof id !== "string") return false;

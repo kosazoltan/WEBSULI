@@ -10,9 +10,10 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  STATUS, argValue, cmdResult, createGate, externalResult, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog,
+  STATUS, argValue, cmdResult, createGate, externalResult, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog, parseNumstatZ, prodLineStats,
 } from './lib.mjs';
-import { evidenceRecord, runPrePushSteps } from './pre-push-gate.mjs';
+import { evidenceRecord, freshMainStep, runPrePushSteps } from './pre-push-gate.mjs';
+import { feladatSzinkron } from './feladat-szinkron.mjs';
 import { stemOf } from './stage-gate.mjs';
 
 export const WRAPPER_CONFIG = 'playwright.gate.local.mts';
@@ -30,12 +31,23 @@ export function classifyChanges(changed, cfg) {
 }
 
 /**
+ * Terv docs/specs/2026-11-23-kapu-spec-valasztas-szohatar.md: a tő akkor „említett”, ha ÖNÁLLÓ azonosítóként áll a teszt szövegében —
+ * előtte és utána nem betű vagy számjegy (Unicode szerint; a kötőjel és az aláhúzás elválasztó, így a `home-views-nagy.png` és az
+ * `/__admin-tabs-probe` is említés — 1. vak kör L1, L2). A részszó-keresés a `sync` tőre minden `async`-ot tartalmazó tesztet kiválasztott
+ * (83-ból 83), a futás kifutott az időkeretből. A tő szó szerint értendő (a különleges karakterek nem mintaként).
+ */
+export function mentionsStem(text, stem) {
+  const literal = String(stem).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "u").test(String(text));
+}
+
+/**
  * A futtatandó böngészős csomagok. Játéknál: a mobil mérő a játék-azonosítókra szűrve (külön futás, mert a `--grep` minden
  * spec-re hat), és egy futás a játék saját spec-jeivel + meta-mérő + lejárt-kupon spec. Más UI-nál: a változott komponens
  * nevét említő spec-ek. A változott spec-fájlok mindig benne vannak.
  * @returns {{ runs: { label: string, specs: string[], grep?: string }[], warning?: string }}
  */
-export function pickE2eSpecs({ classification, specFiles, readSpec, cfg, changed }) {
+export function pickE2eSpecs({ classification, specFiles, readSpec, cfg, changed, full = false }) {
   const runs = [];
   const ids = classification.allGames ? Object.keys(cfg.games ?? {}) : classification.games;
   const changedSpecs = changed.filter((f) => /^source\/tests\/[^/]+\.spec\.ts$/.test(f)).map((f) => basename(f));
@@ -44,13 +56,24 @@ export function pickE2eSpecs({ classification, specFiles, readSpec, cfg, changed
     runs.push({ label: `mobil mérő (${classification.allGames ? 'minden játék' : ids.join(', ')})`, specs: [mobile], grep: classification.allGames ? undefined : ids.join('|') });
     const res = ids.map((id) => new RegExp(cfg.games[id], 'i'));
     const own = specFiles.filter((s) => s !== mobile && res.some((re) => re.test(s)));
-    const rest = [...new Set([...own, ...(cfg.alwaysGameSpecs ?? []), ...changedSpecs.filter((s) => s !== mobile)])].sort();
-    runs.push({ label: 'játék-spec-ek + meta-mérő + lejárt kupon', specs: rest });
+    if (full) {
+      const rest = [...new Set([...own, ...(cfg.alwaysGameSpecs ?? []), ...changedSpecs.filter((s) => s !== mobile)])].sort();
+      runs.push({ label: 'játék-spec-ek + meta-mérő + lejárt kupon', specs: rest });
+      return { runs };
+    }
+    // KAPU-SZUKITES (docs/specs/2026-11-26-kapu-szukites.md): a teljes kör a CI-ben fut minden PR-on. Helyben egy játéknál a játék
+    // saját spec-jei; közös motornál csak a változott tövet ÉMLÍTŐ játék-spec-ek — mindkét esetben a változott spec-ek is.
+    const stems = changed.filter((f) => /^source\/client\/src\/.+\.(?:tsx?|css)$/.test(f)).map(stemOf).filter((s) => s.length >= 4);
+    const picked = classification.allGames
+      ? specFiles.filter((s) => s !== mobile && res.some((re) => re.test(s)) && stems.some((st) => mentionsStem(readSpec(s), st)))
+      : own;
+    const rest = [...new Set([...picked, ...changedSpecs.filter((s) => s !== mobile)])].sort();
+    if (rest.length) runs.push({ label: 'játék-spec-ek (szűkített — teljes kör a CI-ben)', specs: rest });
     return { runs };
   }
   if (classification.ui || changedSpecs.length) {
     const stems = changed.filter((f) => /^source\/client\/src\/.+\.(?:tsx?|css)$/.test(f)).map(stemOf).filter((s) => s.length >= 4);
-    const hit = specFiles.filter((s) => stems.some((st) => readSpec(s).includes(st)));
+    const hit = specFiles.filter((s) => { const text = readSpec(s); return stems.some((st) => mentionsStem(text, st)); });
     const specs = [...new Set([...hit, ...changedSpecs])].sort();
     if (specs.length) runs.push({ label: 'UI-spec-ek (a változott komponenseket említők)', specs });
     else return { runs, warning: 'UI-változás, de egyetlen spec sem említi a változott komponenseket — írj böngészős próbát, vagy indokold a PR-ban' };
@@ -59,14 +82,32 @@ export function pickE2eSpecs({ classification, specFiles, readSpec, cfg, changed
 }
 
 /** A PR-leírás kötelező részei; a hiányzók listája. */
+/**
+ * W4 (SQL #399; docs/specs/2026-11-18-merge-kapu-rest.md): a független ellenőr ítélete CSAK a helyi bizonyítékból
+ * (`review-<fej>.json`, local-review.mjs / record-review.mjs) — ugyanaz a szabály, mint a merge-kapu V1-é. A PR-leírás vagy -komment
+ * `Független ellenőr ítélete: …` sora tájékoztató, nem bizonyíték (bárki beírhatja).
+ */
+export function prVerdict({ head, evidence }) {
+  return resolveVerdict({ head, evidence, texts: [] });
+}
+
 export function checkPrBody(body) {
   const b = String(body ?? '');
   const missing = [];
   if (!(/elfogad/i.test(b) && /^\s*[-*] \[[ xX]\]/m.test(b))) missing.push('elfogadási lista (`- [x]` tételek az „elfogadás” alatt)');
   if (!/futtatott ellenőrzés|ellenőrzések/i.test(b)) missing.push('„Futtatott ellenőrzések” szakasz (parancs + valós eredmény)');
   if (!/nem futtatott|NOT RUN/i.test(b)) missing.push('„Nem futtatott + ok” sor (NOT RUN + ok + kockázat, vagy „nincs”)');
+  // PR #570 review: a vázlat-generátor (pr-body.mjs) kitöltetlen helyei — egyetlen maradt jelölés is bukás (a commitcímből lett
+  // jelölőnégyzet sem pótolja az elfogadási listát, ha mellette KITÖLTENDŐ maradt).
+  const todo = (b.match(/<!-- KITÖLTENDŐ -->/g) ?? []).length;
+  if (todo) missing.push(`${todo} kitöltetlen \`KITÖLTENDŐ\` jelölés a leírásban`);
   return missing;
 }
+
+// A böngészős út időkorlátja (2026-11-23, PR-C: 556 teszt / 27 spec egy workerrel a harness 60 perces korlátjába ütközött 549 zöld és
+// 0 bukás mellett): a harness korlátja WEBSULI_E2E_TIMEOUT_MIN-nel nő, a kapu saját korlátja mindig e fölött marad (a harness takarít).
+export const E2E_HARNESS_TIMEOUT_MIN = 150;
+export const E2E_EXEC_TIMEOUT_MS = (E2E_HARNESS_TIMEOUT_MIN + 10) * 60_000;
 
 export function wrapperConfigSource() {
   return `// A scripts/qa/gates/pre-pr-gate.mjs generálja (docs/minosegkapuk.md) — NEM commitolandó (*.local.mts a .gitignore-ban).
@@ -91,6 +132,26 @@ export default {
 export function e2eArgs(run) {
   return ['--import', 'tsx', 'scripts/run-e2e-tests.ts', '--config', WRAPPER_CONFIG, '--workers=1',
     ...(run.grep ? ['--grep', run.grep] : []), ...run.specs.map((s) => `tests/${s}`)];
+}
+
+/**
+ * Terv docs/specs/2026-11-23-aranyos-kapuk.md (A5): ha ugyanerre a fejre zöld push-bizonyíték van, a push-lépéseket nem ismételjük —
+ * csak a `git fetch` és a friss main (C-61) ellenőrzése fut, mert a main közben mozdulhatott. Különben a push-kapu minden lépése.
+ */
+export async function prePushOrReuse({ gate, ctx, head, slice = false }) {
+  const { git } = ctx;
+  const pushed = readEvidence(ctx.evDir, `pre-push-${head}`);
+  // 1. vak kör L9: csak TISZTA fán (nincs commitolatlan és nem követett fájl) hivatkozhatunk a fejre szóló bizonyítékra — különben a
+  // kapu mást tesztelne, mint amire a bizonyítékot írja; ilyenkor a teljes push-kapu fut (és a tisztasági lépése megbukik).
+  const clean = git.trackedDirty().length === 0 && git.untracked().length === 0;
+  if (!(clean && pushed?.ok === true && pushed.head === head)) return runPrePushSteps({ gate, ctx, slice });
+  gate.add('push-kapu lépései', STATUS.SKIP, `zöld push-bizonyíték ugyanerre a fejre (${String(pushed.at ?? '').slice(0, 16)}) — nem ismételjük`);
+  await gate.step('git fetch', () => {
+    const r = git.run(['fetch', ctx.base.split('/')[0], '--quiet']);
+    return r.code === 0 ? { status: STATUS.PASS } : { status: STATUS.FAIL, note: 'a fetch nem sikerült (hálózat?)', detail: r.stderr };
+  });
+  await freshMainStep({ gate, ctx });
+  return { changed: git.changedFiles(ctx.base, ctx.root) };
 }
 
 async function main() {
@@ -129,24 +190,32 @@ async function main() {
     return missing.length ? { status: STATUS.FAIL, note: `hiányzik (${from}): ${missing.join('; ')}` } : { status: STATUS.PASS, note: from };
   });
 
+  // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A1, A2): kis javításnál (≤ 30 éles sor) az ítélet nem kötelező.
+  const numstat = git.run(['diff', '--numstat', '-z', '--no-renames', `${ctx.base}...HEAD`]);
+  const small = numstat.code === 0 ? prodLineStats(parseNumstatZ(numstat.stdout), cfg.smallFix) : null;
   await gate.step('független ellenőr ítélete a fejre', () => verdictResult(
-    resolveVerdict({ head, evidence: readEvidence(ctx.evDir, `review-${head}`), texts: prTexts }), head));
+    prVerdict({ head, evidence: readEvidence(ctx.evDir, `review-${head}`) }), head, small));
 
   await gate.step('külső (Gemini) ellenőr — második vélemény', () => externalResult(readEvidence(ctx.evDir, `external-${head}`), head));
 
-  // 2) A push előtti kapu minden lépése.
-  const { changed } = await runPrePushSteps({ gate, ctx, slice: args.includes('--slice') });
-
-  await gate.step('npm run build', () => {
-    const r = exec('npm', ['run', 'build'], { cwd: src, timeoutMs: 20 * 60_000 });
-    writeLog(ctx.evDir, 'pre-pr-gate', 'build', `${r.stdout}\n${r.stderr}`);
-    return cmdResult(r);
-  });
+  // 2) A push előtti kapu lépései — A5: ha ugyanerre a fejre zöld push-bizonyíték van, nem ismételjük (csak fetch + C-61).
+  const { changed } = await prePushOrReuse({ gate, ctx, head, slice: args.includes('--slice') });
 
   const cls = classifyChanges(changed, cfg);
   const dockerOk = () => exec('docker', ['version', '--format', '{{.Server.Version}}'], { cwd: root, timeoutMs: 30_000 }).code === 0;
   const specFiles = readdirSync(join(src, 'tests')).filter((f) => f.endsWith('.spec.ts')).sort();
-  const { runs, warning } = pickE2eSpecs({ classification: cls, specFiles, readSpec: (s) => { /* olvashatatlan spec → '' → legfeljebb kevesebb UI-spec + WARN (ártalmatlan) */ try { return readFileSync(join(src, 'tests', s), 'utf8'); } catch { return ''; } }, cfg, changed });
+  const { runs, warning } = pickE2eSpecs({ classification: cls, specFiles, readSpec: (s) => { /* olvashatatlan spec → '' → legfeljebb kevesebb UI-spec + WARN (ártalmatlan) */ try { return readFileSync(join(src, 'tests', s), 'utf8'); } catch { return ''; } }, cfg, changed,
+    // KAPU-SZUKITES: GATE_E2E_FULL=1 vagy gates.config.json `e2eFull: true` → a régi, teljes helyi kiválasztás.
+    full: process.env.GATE_E2E_FULL === '1' || cfg.e2eFull === true });
+
+  // A6: a böngészős út maga buildel (playwright webServer) — külön build csak akkor, ha nincs böngészős futás és kód változott.
+  await gate.step('npm run build', () => {
+    if (runs.length) return { status: STATUS.SKIP, note: 'a böngészős út buildel' };
+    if (!changed.some((f) => /^source\/(client|server|shared)\//.test(f))) return { status: STATUS.SKIP, note: 'nincs kliens- / szerver- / közös kód változás' };
+    const r = exec('npm', ['run', 'build'], { cwd: src, timeoutMs: 20 * 60_000 });
+    writeLog(ctx.evDir, 'pre-pr-gate', 'build', `${r.stdout}\n${r.stderr}`);
+    return cmdResult(r);
+  });
 
   if (warning) gate.add('böngészős út (UI)', STATUS.WARN, warning);
   if (!runs.length && !warning) gate.add('böngészős út (CI-azonos)', STATUS.SKIP, 'nincs játék- / UI-változás');
@@ -157,7 +226,7 @@ async function main() {
       await gate.step(`böngészős út: ${run.label}`, () => {
         if (!docker) return { status: STATUS.FAIL, note: `NOT RUN → bukás: nincs Docker (az eldobható Postgres kell). Parancs: (cd source && node ${e2eArgs(run).join(' ')})` };
         gate.log(`[pre-pr-gate] futtatás: (cd source && node ${e2eArgs(run).join(' ')})`);
-        const r = exec(node, e2eArgs(run), { cwd: src, timeoutMs: 90 * 60_000 });
+        const r = exec(node, e2eArgs(run), { cwd: src, timeoutMs: E2E_EXEC_TIMEOUT_MS, env: { ...process.env, WEBSULI_E2E_TIMEOUT_MIN: String(E2E_HARNESS_TIMEOUT_MIN) } });
         writeLog(ctx.evDir, 'pre-pr-gate', `e2e-${run.label}`, `${r.stdout}\n${r.stderr}`);
         return cmdResult(r, `${run.specs.length} spec, szoftveres WebGL, buildelt szerver, workers=1`);
       });
@@ -165,7 +234,7 @@ async function main() {
   }
 
   await gate.step('DB-integrációs teszt (test:learning-db)', () => {
-    if (!cls.db) return { status: STATUS.SKIP, note: 'nincs szerver / séma / migráció változás' };
+    if (!cls.db) return { status: STATUS.SKIP, note: 'nincs tároló / séma / migráció változás (a CI mindig futtatja)' };
     if (!dockerOk()) return { status: STATUS.NOT_RUN, note: 'nincs Docker — az eldobható Postgres nem indítható; kockázat: a DB-út csak a CI-ban fut' };
     const r = exec('npm', ['run', 'test:learning-db'], { cwd: src, timeoutMs: 30 * 60_000 });
     writeLog(ctx.evDir, 'pre-pr-gate', 'learning-db', `${r.stdout}\n${r.stderr}`);
@@ -178,6 +247,8 @@ async function main() {
   // A pre-push bizonyítékot csak zöld esetben írjuk felül (egy korábbi zöld push-kaput egy bukott PR-kapu ne töröljön).
   if (code === 0) writeEvidence(ctx.evDir, `pre-push-${head}`, { ...rec, kind: 'pre-push', via: 'pre-pr-gate' });
   gate.log(`[pre-pr-gate] bizonyíték: pre-pr-${head.slice(0, 12)}${code === 0 ? ` + pre-push-${head.slice(0, 12)}` : ''} (ok=${code === 0})`);
+  // K-FELADATDB: a feladat-nyilvántartás szinkronja — nem blokkoló, a kapu eredményét nem érinti.
+  gate.log(`[pre-pr-gate] feladat-nyilvántartás: ${feladatSzinkron({ exec, root }).note}`);
   process.exit(code);
 }
 

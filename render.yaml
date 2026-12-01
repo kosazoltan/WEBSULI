@@ -6,7 +6,7 @@ services:
     rootDir: source
     buildCommand: npm ci --include=dev --legacy-peer-deps && npm run db:migrate && npm run build
     startCommand: node dist/index.js
-    plan: starter
+    plan: standard # 1 CPU / 2 GB (2026-11-29, tulajdonos); a kisfilm-memóriaőr (512 MB) erre méretezett
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -60,3 +60,10 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
+      # Kisfilm-narráció fő hangja (spec 2026-11-29-kisfilm-gemini-hang): Gemini TTS Aoede; nélküle az OpenAI nova szól.
+      - key: GEMINI_API_KEY
+        sync: false
+      # Adventi naptár (docs/specs/2026-11-18-adventi-naptar-vegrehajtas.md „Bekapcsolás” 1. lépés) — CSAK a tulajdonos előnézeti
+      # jóváhagyása (D-11 / D1) után. A szülői levél ettől sem megy ki: a levélküldés alapból száraz futás, külön tulajdonosi lépés (P-056).
+      - key: ADVENT_CALENDAR
+        value: "on"

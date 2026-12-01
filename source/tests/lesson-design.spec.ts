@@ -132,8 +132,11 @@ for (const t of [THEMES[0], THEMES[4]]) {
   test(`billentyűs fókusz (${t.id}): kétszínű gyűrű, legalább az egyik szín ≥ 3:1 a háttérhez`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/__lesson-runtime-probe?fusion=1&classroom=${t.classroom}`);
-    await page.evaluate(() => document.fonts.ready);
     const selected = '.fusion-tabs button[aria-selected="true"]';
+    // FLAKE (2026-11-29, terhelt teljes UI-futás): a hiba pillanatában a lap még a „Betöltés…” állapotban volt (lusta chunk),
+    // így a Tab-ciklus az üres oldalon futott. Előbb a fülsor legyen kész — a kontrasztmérés változatlan.
+    await page.locator(selected).waitFor({ state: "visible", timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready);
     for (let i = 0; i < 60 && !(await page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, selected)); i++) await page.keyboard.press("Tab");
     const ring = await page.evaluate((sel) => {
       const el = document.activeElement as HTMLElement;

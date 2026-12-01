@@ -8,7 +8,7 @@
  *
  * Szándékosan import-szegény (csak a közös kifejezés-kiértékelő): a kliens és a szerver ugyanezt futtatja.
  */
-import { ATOM, OPS, SIGN, atomValue, evaluateExpression } from "./arithmetic-expression";
+import { ATOM, NUM, OPS, SIGN, atomValue, evaluateExpression } from "./arithmetic-expression";
 import { formatPolynomial, isExpanded, isFactored, parsePolynomial, polyEquals, polynomialCandidates } from "./polynomial";
 
 /** A lecke pontozási szerződésének verziója (`experience.scoringVersion`); hiányzó mező = 1 (régi kulcsszó-pontozó). */
@@ -211,12 +211,40 @@ function unitPresent(answer: string, atomText: string, unit: string): boolean {
 }
 
 /**
+ * T-1 (#122, spec 2026-11-20-pontozo-polinom-ket-szam): műveleti jel után álló „1–3 jegy, EGY vízszintes szóköz, 3 jegy” — a „30 · 7 210”
+ * lépés + végeredmény is lehet, nem csak ezres tagolás. A 0-val kezdődő csoport („12 000”), a tizedesrész és a további ezres csoport
+ * kizárja. Lookbehind nélkül (régebbi Safari): a bal oldali szám / zárójel és a műveleti jel a találat része.
+ */
+const OPERAND_GROUP = new RegExp(`([\\d)]\\s*[${OPS}]\\s*)(\\d{1,3})[^\\S\\r\\n\\t](?=[1-9]\\d{2}(?!\\d|[.,]\\d|[^\\S\\r\\n\\t]\\d))`, "g");
+/** A második olvasat: a fenti helyeken a szóköz sortörés (hosszmegtartó — a pozíciók nem tolódnak); `starts`: a leválasztott számok kezdete. */
+function splitOperandGroups(answer: string): { text: string; starts: number[] } {
+  const starts: number[] = [];
+  const text = answer.replace(OPERAND_GROUP, (_m: string, pre: string, digits: string, offset: number) => {
+    starts.push(offset + pre.length + digits.length + 1);
+    return `${pre}${digits}\n`;
+  });
+  return { text, starts };
+}
+
+/**
  * A tanulói válasz részeredményeinek ítélete. A válaszban az elvárt értékek SORRENDBEN keresendők (részfeladatonként
  * előre haladva); közbeeső, más szám (indoklás, részszámítás) megengedett, felcserélt részeredmény nem.
+ * T-1 (#122): ha a mai olvasat nem teljes, a műveleti jel utáni „7 210” két számként is megpróbálható; ez csak akkor nyer, ha több
+ * részeredményt ad, és MINDEN leválasztott szám egy számos részeredmény találata (különben hamis elfogadás lenne).
  */
 export function gradeTypedAnswers(rawAnswer: string, answers: readonly TypedAnswer[]): TypedGrade {
-  const verdicts: PartVerdict[] = [];
   const answer = answerWindow(rawAnswer);
+  const joined = gradeReading(answer, answers);
+  if (joined.grade.undecidable || joined.grade.correct === joined.grade.total) return joined.grade;
+  const split = splitOperandGroups(answer);
+  if (!split.starts.length) return joined.grade;
+  const alt = gradeReading(split.text, answers);
+  return alt.grade.correct > joined.grade.correct && split.starts.every((s) => alt.numberHits.includes(s)) ? alt.grade : joined.grade;
+}
+
+function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade: TypedGrade; numberHits: number[] } {
+  const verdicts: PartVerdict[] = [];
+  const numberHits: number[] = [];
   const atoms = [...answer.matchAll(ATOM_RE)].map((m) => ({ text: m[0], index: m.index ?? 0, value: atomValue(m[0].replace(/^[−–]/, "-")) }));
   let cursor = 0;
   let undecidable = false;
@@ -251,10 +279,47 @@ export function gradeTypedAnswers(rawAnswer: string, answers: readonly TypedAnsw
       if (expected.unit && !unitPresent(answer, a.text, expected.unit)) continue;
       found = i; break;
     }
-    if (found >= 0) { cursor = found + 1; textPos = atoms[found].index + atoms[found].text.length; verdicts.push({ part: expected.part, ok: true, reason: "Helyes érték." }); }
+    if (found >= 0) { numberHits.push(atoms[found].index); cursor = found + 1; textPos = atoms[found].index + atoms[found].text.length; verdicts.push({ part: expected.part, ok: true, reason: "Helyes érték." }); }
     else verdicts.push({ part: expected.part, ok: false, reason: expected.form === "simplified-fraction" ? `A(z) ${expected.part} rész eredményét egyszerűsített törtként várjuk.` : expected.unit ? `A(z) ${expected.part} rész eredménye a(z) ${expected.unit} mértékegységgel hiányzik vagy hibás.` : `A(z) ${expected.part} rész eredménye hiányzik vagy hibás.` });
   }
-  return { total: answers.length, correct: verdicts.filter((v) => v.ok).length, verdicts, undecidable };
+  return { grade: { total: answers.length, correct: verdicts.filter((v) => v.ok).length, verdicts, undecidable }, numberHits };
+}
+
+/**
+ * P-029 S4a (spec 2026-11-18-tananyag-gyartas-minoseg 3.4, mérve szintetikus bemenettel): a kérdés számai közti jel nem mindig
+ * művelet. Nem ítélt „lánc”: (a) arány / méretarány a kérdésben („méretaránya 1 : 50 000”), (b) vegyes szám tört része
+ * („4 2/7” → a „2/7” nem önálló kifejezés), (c) szóköz nélküli nagykötőjeles növekvő tartomány („10–11 cm”). A szóközös
+ * „20 – 7” és a csökkenő „20–7” kivonás marad. Lookbehind nélkül (megosztott modul, régebbi Safari).
+ */
+function isNonOperationChain(chain: string, before: string): boolean {
+  const n = `(?:${NUM})`;
+  if (new RegExp(`^${n}(?:\\s*:\\s*${n})+$`).test(chain) && /arány/iu.test(before)) return true;
+  if (/^\d+\s*\/\s*\d+$/.test(chain) && /\d[ \t\u00a0]+$/.test(before)) return true;
+  const range = chain.match(new RegExp(`^(${n})–(${n})$`));
+  return range !== null && atomValue(range[1]) < atomValue(range[2]);
+}
+
+/**
+ * P-029 S4a: a kifejezés előtt álló magyar névelő („a −3(x − 4) kifejezésben”, „az 5(x + 1)”) nem ismeretlen — csak próza-szó
+ * után, és ha közvetlenül szám, nyitó zárójel vagy számhoz/zárójelhez tapadó előjel követi (a „a − 3” kivonás marad).
+ * Hosszmegtartó (szóközre cseréli), így a jelöltek pozíciója nem tolódik.
+ */
+function withoutArticles(text: string): string {
+  return text.replace(/(\p{L}{2,}[.,:]?\s+)(az?|Az?)(\s+)(?=[+\-−–]?[\d(])/gu, (_m: string, pre: string, article: string, gap: string) => `${pre}${" ".repeat(article.length)}${gap}`);
+}
+
+/** Egy polinom-olvasat (a kérdés betűs jelöltjei) ítélete a betűs részek referenciáival szemben. */
+function polynomialReadingProblems(id: string | undefined, polyParts: readonly TypedAnswer[], asked: ReturnType<typeof polynomialCandidates>): string[] {
+  const problems: string[] = [];
+  polyParts.forEach((a, i) => {
+    const ref = parsePolynomial(a.value);
+    // Csak a valódi átalakítás (zárójeles kérdés → kifejtett válasz, kifejtett kérdés → szorzat) ítélhető; a „Melyik kifejezés
+    // négyzete az x² + 10x + 25?” jellegű kérdés referenciája szándékosan nem azonos a kérdés kifejezésével.
+    const form = a.form ?? "expanded";
+    const transform = form === "expanded" ? asked[i].parsed.parens : form === "factored" ? isExpanded(asked[i].parsed) : false;
+    if (ref && transform && !polyEquals(ref.poly, asked[i].parsed.poly)) problems.push(`${id ?? "feladat"}: a(z) ${a.part} rész referenciája (${a.value}) nem egyenlő a kérdés kifejezésével (${asked[i].text} = ${formatPolynomial(asked[i].parsed.poly)}).`);
+  });
+  return problems;
 }
 
 /**
@@ -273,24 +338,21 @@ export function referenceValueProblems(task: { id?: string; q: string; typedAnsw
       const before = task.q.slice(0, m.index ?? 0), after = task.q.slice((m.index ?? 0) + m[0].length);
       // review #186: CSAK a kifejezéshez tapadó zárójel számít — közvetlenül nyitó zárójel előtte, vagy záró zárójel + művelet;
       // utána művelet + nyitó zárójel, vagy közvetlenül záró zárójel. Az „a) 5-8” jelölés és az „5-8 (indokold)” megjegyzés nem.
-      return !/\(\s*$|\)\s*[+\-−–·×*:÷/]\s*$/.test(before) && !/^\s*[+\-−–·×*:÷/]\s*\(|^\s*\)/.test(after);
+      if (/\(\s*$|\)\s*[+\-−–·×*:÷/]\s*$/.test(before) || /^\s*[+\-−–·×*:÷/]\s*\(|^\s*\)/.test(after)) return false;
+      return !isNonOperationChain(m[0], before);
     })
     .map((m) => m[0]).filter((c) => !/=/.test(c));
   // Spec 2026-10-19-algebrai-referencia: a betűs rész referenciája polinom; ha a kérdésben pontosan annyi betűs kifejezés áll, ahány
   // betűs rész, azok sorrendben egyezzenek a referenciával (a hibás kifejtés csomaghiba).
   const polyParts = answers.filter((a) => a.kind === "polynomial");
   for (const a of polyParts) if (!isValidReference(a)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész referenciaértéke („${a.value}”) nem értelmezhető polinom.`);
-  const asked = polynomialCandidates(task.q).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text));
-  if (polyParts.length && asked.length === polyParts.length) {
-    polyParts.forEach((a, i) => {
-      const ref = parsePolynomial(a.value);
-      // Csak a valódi átalakítás (zárójeles kérdés → kifejtett válasz, kifejtett kérdés → szorzat) ítélhető; a „Melyik kifejezés
-      // négyzete az x² + 10x + 25?” jellegű kérdés referenciája szándékosan nem azonos a kérdés kifejezésével.
-      const form = a.form ?? "expanded";
-      const transform = form === "expanded" ? asked[i].parsed.parens : form === "factored" ? isExpanded(asked[i].parsed) : false;
-      if (ref && transform && !polyEquals(ref.poly, asked[i].parsed.poly)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész referenciája (${a.value}) nem egyenlő a kérdés kifejezésével (${asked[i].text} = ${formatPolynomial(asked[i].parsed.poly)}).`);
-    });
-  }
+  // Review #709: a névelő-maszk („a −3(x − 4)”) és a nyers olvasat („a +2(x + 1)”, ahol az „a” változó) is lehet helyes — kétértelmű
+  // esetben csak akkor hiba, ha EGYIK olvasat sem egyezik a referenciával (a maszkolt olvasat üzenete az elsődleges).
+  const readings = [...new Set([withoutArticles(task.q), task.q])]
+    .map((q) => polynomialCandidates(q).filter((c) => c.parsed.hasVariable && /[+\-−–·×*/^()²³]/.test(c.text)))
+    .filter((asked) => polyParts.length && asked.length === polyParts.length)
+    .map((asked) => polynomialReadingProblems(task.id, polyParts, asked));
+  if (readings.length && readings.every((r) => r.length)) problems.push(...readings[0]);
   const numeric = answers.filter((a) => a.kind !== "polynomial");
   for (const a of numeric) {
     if (a.form === "intermediate-step") { if (!isExpressionText(a.value)) problems.push(`${task.id ?? "feladat"}: a(z) ${a.part} rész kért köztes alakja („${a.value}”) nem a kifejezésnyelv mondata.`); continue; }

@@ -1,0 +1,83 @@
+---
+title: "WEBSULI — projekt-memória belépő"
+subtitle: "Quarto-formátumú navigációs index (QMD réteg, agentic-qa-kit zaro-hurok v1)"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+---
+
+# Cél
+
+Gyors válasz arra, hol található a projekt tudása, és melyik eljárást kell követni.
+Minden hivatkozás a repón belülre mutat.
+
+# Igazságforrások rangja
+
+1. `AGENTS.md` / `.hermes.md`             — kötelező szabályok (a `.hermes.md` tükrözi az AGENTS.md-t)
+2. `memory/manifest.yaml`                 — gépi olvasható projekt-összefoglaló (YAML)
+3. `.agent/memory/yaml/index.yaml`        — állandó gépi tények
+4. `memory/.cogni/`                       — Cogni-formátumú strukturált memória (projekt, modulok, döntések, séma)
+5. `memory/notes/`                        — kapcsolt jegyzetek
+6. `.hermes/projekt/TRAP.md`              — mért csapdák (append-only)
+7. `.hermes/projekt/TUDAS.md`             — felhalmozott tudás · `.hermes/skills/` — repó-saját skillek
+
+# Modul-térkép
+
+| Modul | Forrás | Megjegyzés |
+|-------|--------|------------|
+| TODO  |        |            |
+
+# Záró hurok
+
+TRAP → memóriák (YAML, QMD, Cogni, vector) → kanban → skill-ellenőrzés → higiénia → tiszta fa.
+Ellenőrzés: `node D:/repo/Hermes-agent/scripts/zaro-hurok.mjs check --repo <út> --since <ISO> --json`.
+
+# Kód-review (2026-11-23)
+
+- Kötelező PR előtti ellenőr: `node scripts/qa/gates/local-review.mjs` (helyi GPU, angol prompt). A felhős „vak kör” kivezetve —
+  terv és mérés: `docs/specs/2026-11-23-vak-kor-kivezetes.md`; skill: `.agents/skills/websuli-fejlesztesi-ellenor/SKILL.md`.
+- Mem0 memória: helyi Docker pgvector (`hermes-mem0-pg`). Záró push: `zaro-hurok.mjs push` (inkrementális vector-frissítéssel).
+- Feladat-nyilvántartás (mester): `node D:/repo/Hermes-agent/scripts/feladat.mjs list --repo D:/repo/WEBSULI` (Docker Postgres);
+  a kanban csak tükör. A 2026-11-23-i főterv (ág `docs/foterv-2026-11-23`) tételei bent vannak.
+- A helyi ellenőr nagy diffen (PR-C, 4900 sor) sok zajos medium/low leletet ad; a high leletet mindig kódból ellenőrizd.
+- PR-kapu böngészős út: 556 teszt / 27 spec egy workerrel >60 perc → WEBSULI_E2E_TIMEOUT_MIN (PR #542). Merge-kapu futásőr: DATABASE_URL a környezetből elsőbbséget kap.
+- Helyi e2e: CDP-swipe után a koppintás nem ad click-et (fling) — a swipe végén álló touchMove kell (PR #543).
+- Teljes hiányleltár (2026-11-23): `docs/specs/2026-11-23-teljes-hianyleltar.md` — hullámok H0–H8, mester: SQL feladat.tasks.
+- 2026-11-23: #542, #543 beolvadt; #544 (advent PR-C) és #545 (hiányleltár) nyitva.
+- P-010 kuponos ismétlés (PR #558, nyitva): a `LATE_RETURN_MAX` kupon módban határidő (nem csak rangsor-sáv); a megszakított
+  visszatérés nem számít a menetenkénti plafonba. Terv: `docs/specs/2026-11-23-kuponos-ismetles-hatarido.md` (K1–K6).
+  A `brainrot-play.spec.ts:113` „kampó nélkül … elkapás” e2e a PR-kapu hosszú futásában ingadozó (önállóan 21/21 zöld).
+
+# Eredmény-e-mail B2 (2026-11-24)
+
+- PR #556: keepalive kvíz-POST, CSRF-403 kezelés, egyszintű újrapróba (3 / kör / lap), törzsig élő időkorlát, 60 + 60-as IP-keret
+  (`source/server/lesson-result-limits.ts`). Végrehajtás: `docs/specs/2026-11-22-eredmeny-email-bontas-vegrehajtas.md` 2. pont.
+- WEBSULI e2e helyben csak `npm run test:e2e -- <spec>` harnesszel (eldobható DB); lapon belüli állapotot mérő lépések között nincs navigáció.
+<!-- zaro-hurok: 2026-11-24T01:35:38.457Z nincs-uj -->
+
+# Advent A2 levél, B3, kapuk (2026-11-24)
+
+- #562: legfeljebb egy levél / évad / címzett — `try:` az első kísérlet idejével, 23 órás ablak, utána `check:`; Resend `invalid_idempotent_request` (→ `ResendIdempotencyConflict`) = kézbesítve — más 409 / hiba NEM;
+  a pótlás és a küldés futó órája a befecskendezett `nowMs`-től halad. Advent-változásnál push előtt `test:learning-db`.
+- #564: B3 képesség-jelzés (`resultApi: 2`), jelzés nélkül régi alak; V2 + 400 → egy régi alakú ismétlés.
+- #565: a PR előtti kapu ítélete csak helyi bizonyíték. #566: lesson-fusion ritka indexcsere-bukás javítva.
+- Tulajdonosi utasítás: zöld CI + pre-merge után merge/deploy engedély nélkül.
+<!-- zaro-hurok: 2026-11-26T05:05:37.199Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-26T15:15:45.216Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-26T18:23:37.495Z nincs-uj -->
+- 2026-11-28: #649 P7C arányjavítás + 9/10 próbalecke élesítve (alkalmazás ~61–68%); #651 TRAP-egyesítés, #652 .hermes.md rövid mag, #653 asteroid-flake, #658 A-5 elsős felolvasás + koszorús átfedés; S8 értesítő #659; P7C-LEKTOR-REGI: ki nem vehető kifogásolt régi tétel fogalma egyszer újragyártódik (banks/lektor 2 látogatás a repair módban).
+<!-- zaro-hurok: 2026-11-29T07:48:56.600Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T08:29:29.499Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T11:48:43.474Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T14:27:06.879Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T15:08:27.108Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T18:15:17.236Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T19:54:06.608Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T21:59:07.246Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-29T23:05:44.470Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-30T05:09:10.315Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-30T04:45:23.775Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-30T07:23:11.847Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-30T09:43:05.555Z nincs-uj -->
+<!-- zaro-hurok: 2026-11-30T23:30:31.980Z nincs-uj -->

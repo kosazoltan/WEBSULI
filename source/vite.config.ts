@@ -1,11 +1,18 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { homeMascotOn, withHomeMascotFlag } from "./server/lib/home-flags";
+import { pdfjsAssetsPlugin } from "./server/lib/pdfjs-assets";
 
 
 export default defineConfig({
   plugins: [
     react(),
+    // docs/specs/2026-11-29-pdf-worker.md: the pdf.js worker + standard fonts as build assets (/pdfjs/...), served in dev too.
+    pdfjsAssetsPlugin(path.resolve(import.meta.dirname, "node_modules", "pdfjs-dist")),
+    // Review #671: a websuli.vip frontendjét a Vercel a statikus dist/public-ból szolgálja ki (az Express-kezelő nem fut), ezért a
+    // `HOME_MASCOT=on` kapcsolót a build is beégeti az index.html-be (Vercel környezeti változó + újratelepítés).
+    { name: "websuli-home-mascot-flag", transformIndexHtml: (html: string) => (homeMascotOn(process.env) ? withHomeMascotFlag(html) : html) },
   ],
   resolve: {
     alias: {

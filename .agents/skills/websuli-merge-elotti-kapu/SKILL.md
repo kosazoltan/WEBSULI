@@ -3,6 +3,8 @@ name: websuli-merge-elotti-kapu
 description: WEBSULI merge előtti kapu (az orkesztrátor futtatja, kötelező). Töltsd be automatikusan minden gh pr merge ELŐTT, közvetlenül előtte - a check-quality-gates hook a PR jelenlegi fejére szóló, legfeljebb 15 perces zöld merge-bizonyíték nélkül megtagadja a merge-et. Parancs - npm run gate:merge -- <PR-szám>.
 ---
 
+> Felejthető lépés = szkript, automatikusan: ismétlődő kézi lépést szkriptbe + hookba/kapuba kötni; a futás végét a Stop hook (`loop.mjs auto` + `check`) zárja — lásd ~/.claude/CLAUDE.md.
+
 # Merge előtti kapu
 
 Runbook: `docs/minosegkapuk.md`, `docs/telepites-elotti-or.md`. A kapu CSAK ellenőriz; a `gh pr merge`-et nem hívja.
@@ -26,7 +28,8 @@ A `gh pr merge --auto` tilos (a hook megtagadja): az összevonás később, fut�
    (`*-guard.test.ts`, `scripts/qa/**`, `.github/workflows/**`), a kapu a main elmozdulásának fájllistáját (GitHub compare) a
    `gates.config.json` `repoWideScopes` táblázatával veti össze: bukás „előbb olvaszd be a maint” (C-61), ha a main az ellenőrzés által
    olvasott fájlt változtatott, vagy a lista nem olvasható / csonka / üres; egyébként figyelmeztetés. Részletek: `docs/minosegkapuk.md`.
-5. A független ellenőr ítélete a JELENLEGI fejre IGEN / IGEN, FELTÉTELLEL (helyi `review-<fej>.json`, vagy a PR-leírás / komment
+5. A helyi GPU-ellenőr (`local-review.mjs`) LEFUTOTT a JELENLEGI fejre; a NEM ítélet 2026-11-27 óta jelzés (KAPU-LR-JELZES), a high leletek
+   igazolása / cáfolata a PR-ben (helyi `review-<fej>.json`, vagy a PR-leírás / komment
    `Független ellenőr ítélete: … (fej: <hash>)` sora).
 6. Futásőr: `bash scripts/qa/active-runs-guard.sh` kilépési kódja 0 (1 = aktív gyártás → ne vonj össze; 2 = hiba → vakon tilos).
 7. `source/` változás → „TELEPÍTÉST INDÍT” jelzés.

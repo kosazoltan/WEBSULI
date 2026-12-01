@@ -1,6 +1,7 @@
 import type { MapConcept } from "./coverage";
 import { withSupportSkill } from "./support-skills";
 import { evaluateExpression, normalizeSignedParens } from "../../shared/arithmetic-expression";
+import { fractionRowSourceClaim, type FractionRowClaim } from "./tools/fraction-operation-claims";
 
 // Spec 2026-10-04-bank-tartalek-es-elojel: a normalizáló a közös modulba költözött (a bank egy-helyes őre is használja).
 export { normalizeSignedParens };
@@ -299,7 +300,11 @@ export function arithmeticSourceCorrections(concepts: ReadonlyArray<ConceptLike>
   const out: SourceCorrection[] = [];
   for (const c of concepts) {
     const claim = sourceArithmeticClaim(c.quote);
-    if (!claim) continue;
+    if (!claim) {
+      const row = fractionRowSourceClaim(c.quote, c);
+      if (row) out.push(fractionRowCorrection(c, row));
+      continue;
+    }
     const definition = arithmeticCorrectionDefinition(claim, c.quote!);
     const alreadyApplied = (c.definition ?? "") === definition;
     out.push({
@@ -310,6 +315,20 @@ export function arithmeticSourceCorrections(concepts: ReadonlyArray<ConceptLike>
     });
   }
   return out;
+}
+
+/**
+ * P-029-TABLA-ARITMETIKA: a forrás törttáblázat-sorának hibás cellája („3/4 | 6/8 | 9/16 | 12/16”, helyesen 9/12) — ugyanaz a
+ * negatív-példa szabály, mint az `=`-es hamis állításnál (tulajdonosi döntés 2026-10-03).
+ */
+function fractionRowCorrection(c: ConceptLike, row: FractionRowClaim): SourceCorrection {
+  const definition = `A helyes alak: ${row.expression} = ${row.expected} (nem ${row.written}). A forrás sora „${c.quote!.trim()}” HIBÁS táblázatcellát tartalmaz (negatív példa): a hibás alak eredményként nem tanítható; a helyes alakot tanítsd, a hibát címkézett negatív példaként mutasd be (mi a hiba, miért), és adj több hasonló gyakorló példát erre a hibatípusra.`;
+  return {
+    localId: c.localId, basis: "arithmetic", definition,
+    reason: `hibás törttáblázat-cella a forrásban: „${row.expression}: ${row.written}”, helyesen ${row.expected}`,
+    from: (c.definition ?? "") === definition ? {} : { definition: c.definition ?? "" },
+    studentError: { expression: row.expression, written: row.written, expected: row.expected },
+  };
 }
 
 /** Igaz, ha a helyesbítés a sorban már érvényben van (nincs mit írni). */

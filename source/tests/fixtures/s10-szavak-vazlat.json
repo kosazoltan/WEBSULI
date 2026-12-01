@@ -1,0 +1,1163 @@
+{
+ "_forras": "D:/tmp/s10 (S10 záró mérés, A szavak szerkezete; single-run-measure-szavak.json + szavak-lesson.json)",
+ "subject": "Magyar nyelv",
+ "outline": [
+  {
+   "heading": "A szótő felismerése változó alakokban",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check",
+    "recap"
+   ],
+   "animationSuggestions": [
+    "Szópárok összevetése: madár → madarak, ló → lovak, szép → szebb; a változó tőrész kiemelése.",
+    "A ház-a-k és kert-e-k bontása: a kötőhangzó vizuálisan a mellette álló toldalékhoz kapcsolódik."
+   ]
+  },
+  {
+   "heading": "Képző, jel, rag: mire való és hová kerül?",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check"
+   ],
+   "animationSuggestions": [
+    "Szerkezeti szalag: szótő + képző(k) + jel(ek) + rag; a képzők és jelek ismételhető helyeivel.",
+    "Összehasonlító ábra: olvas → olvasás, ház → házak; az új szó és a jelentésárnyalás különbsége."
+   ]
+  },
+  {
+   "heading": "Egymásra épülő képzők az olvasmányosakat szóban",
+   "plannedBlocks": [
+    "explain",
+    "animate",
+    "example",
+    "try",
+    "check"
+   ],
+   "animationSuggestions": [
+    "Építkező szóábra: olvas → olvasmány → olvasmányos; mellette az olvasmányosakat teljes bontása.",
+    "Párosító ábra: szép-ség, barát-ság, szikla-s; a képző és a szótő eltérő színnel."
+   ]
+  },
+  {
+   "heading": "Két képző egymás után: olvasgatásokért",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "try",
+    "check",
+    "recap"
+   ],
+   "animationSuggestions": [
+    "Szóépítés: olvas → olvasgat → olvasgatás; majd az olvas + gat + ás + ok + ért szerkezeti szalagja.",
+    "Párhuzamos szóépítés: olvas-ás és ír-ogat-ás; az egy, illetve két képző megmutatása."
+   ]
+  },
+  {
+   "heading": "A -hat/-het is képző",
+   "plannedBlocks": [
+    "explain",
+    "animate",
+    "example",
+    "example",
+    "check"
+   ],
+   "animationSuggestions": [
+    "Szóépítés és bontás: szép → szépít → szépíthet; szép + ít + het + ed, két képző kiemelésével.",
+    "Képző–példa kapcsolatok: olvas-ó, ír-ó, didereg-ve, fáz-va; a képzők elkülönített színnel."
+   ]
+  },
+  {
+   "heading": "Azonos hangalak, eltérő szerep: méreteket",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check"
+   ],
+   "animationSuggestions": [
+    "A mér + et + ek + et bontásban az első -et képzőként, az utolsó -et ragként kapcsolódik a szerkezethez.",
+    "Szóépítő ábra: mér → méret és kert → kertész; a főnévképzők helyének megmutatása."
+   ]
+  },
+  {
+   "heading": "Kicsinyítés vagy többes szám? Asztalkákban",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check",
+    "recap"
+   ],
+   "animationSuggestions": [
+    "Az asztalkákban bontása: asztal + ka + k + ban; a -ka képző és a -k jel külön színnel.",
+    "Összehasonlító szóábra: asztal-ka és kutyá-k; a kicsinyítő képző és a többesjel eltérő szerepe."
+   ]
+  },
+  {
+   "heading": "Több birtok és birtokos személy: kutyáimról",
+   "plannedBlocks": [
+    "explain",
+    "animate",
+    "example",
+    "try",
+    "check"
+   ],
+   "animationSuggestions": [
+    "A kutyá + i + m + ról bontás: az -i és az -m külön jelként kapcsolódik a szótőhöz.",
+    "Párhuzamos szerkezeti szalag: kutyáimról és szépségeikről; a két egymás utáni jel kiemelése."
+   ]
+  },
+  {
+   "heading": "A birtokjel helye: kutyákét és szépségekéről",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check",
+    "recap"
+   ],
+   "animationSuggestions": [
+    "Párhuzamos bontás: kutyá + k + é + t és szép + ség + ek + é + ről; az -é helyének összekötése."
+   ]
+  },
+  {
+   "heading": "Középfok és újabb jel: nagyobbakról",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "animate",
+    "check"
+   ],
+   "animationSuggestions": [
+    "A nagy + obb + ak + ról bontásban a középfok és a többes szám jele egymás után jelenik meg.",
+    "Párhuzamos szóábra: nagy-obb és észak-abb-ra; a -bb mindkét esetben jelként kapcsolódik."
+   ]
+  },
+  {
+   "heading": "Idő, mód és személy az igéken",
+   "plannedBlocks": [
+    "explain",
+    "animate",
+    "example",
+    "example",
+    "check"
+   ],
+   "animationSuggestions": [
+    "Az olvas + ná + nak bontásban a módjel és a személyrag helye és szerepe különül el.",
+    "Jel–példa kapcsolatok: olvas-ott, ír-t, olvas-ná-nak, ír-j, olvas-s (olvas + j)."
+   ]
+  },
+  {
+   "heading": "A bontástól a szerkezet-táblázatig",
+   "plannedBlocks": [
+    "explain",
+    "example",
+    "try",
+    "check",
+    "recap"
+   ],
+   "animationSuggestions": [
+    "Az írogatással elemzése: ír szótő; hátulról -sal, -ás, -ogat leválasztása; végül a szerkezet felírása.",
+    "Szerkezet-táblázat: kutyáimról, írogatással, olvasmányosakat elhelyezése a megfelelő szerkezeti sorban."
+   ]
+  }
+ ],
+ "lesson": {
+  "mapId": "b9e3baaa-f634-43b3-8fce-a6c5e23579e6",
+  "title": "A szavak szerkezete: szótő, képző, jel, rag",
+  "subject": "Magyar nyelv",
+  "sections": [
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "**Célunk**: Felismerjük a szótövet, és lépésenként megállapítjuk a szavak szerkezetét.\n\n**Ami nehezítheti**: A megváltozó szóalak elbizonytalaníthat, ezért túl gyorsan feladhatod a keresést.\n\n**Miért?**: A szó jelentését hordozó rész toldalékoláskor más hangalakban is megjelenhet.\n\n**Hogyan győzd le?**: Hasonlítsd össze az alapformát a toldalékolt alakkal, majd keresd a jelentésüket összekötő részt.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "szoto"
+      ]
+     },
+     {
+      "kind": "explain",
+      "text": "Flóra egy képzeletbeli űrállomás nyelvi rejtvényén dolgozik. A madár és madarak szavakat látva ellentmondást sejt: ugyanaz a jelentés, mégis eltérő részlet. Először félreteszi a feladatot, aztán összehasonlítja az alapformát a toldalékolt alakkal. Felismeri, hogy az eltérés ellenére a két szó összetartozik. Hogyan találhatja meg a szótövet, ha annak hangalakja is megváltozik?",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "szoto"
+      ]
+     },
+     {
+      "kind": "explain",
+      "text": "**Szótő**: a szó jelentését hordozó rész; például ház, kert, olvas, szép. **A szótő változása toldalékoláskor** megfigyelhető ezekben: madár → madarak, ló → lovak, szép → szebb.\n\n**Kötőhangzó** lehet az -a-, -e-, -o-, -ö-. A ház-a-k és kert-e-k kötőhangzóját nem számoljuk külön elemnek. A mellette álló toldalékhoz kapcsoljuk.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "szoto",
+       "tovaltozas",
+       "kotohangzo"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Megkeressük a jelentést hordozó ház részt.",
+       "Elkülönítjük az -a- kötőhangzót és a -k toldalékot.",
+       "A kötőhangzót a toldalékhoz kapcsoljuk: ház + ak."
+      ],
+      "answer": "Két szerkezeti elemet kapunk: ház + ak.",
+      "problem": "Szótő és Kötőhangzó: hogyan bontjuk a házak alakot?",
+      "coversConceptIds": [
+       "szoto",
+       "kotohangzo"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "ház",
+        "ak"
+       ],
+       "result": "házak"
+      },
+      "caption": "Szótő és Kötőhangzó: az -a- a toldalékkal alkot egy elemet.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "szoto",
+       "kotohangzo"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "ház",
+       "ak",
+       "k"
+      ],
+      "question": "Szótő: melyik rész hordozza a házak alapjelentését?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "szoto"
+      ],
+      "feedbackPerOption": [
+       "A ház rész hordozza az alapjelentést.",
+       "Az -ak a kötőhangzóval együtt kezelt toldalék.",
+       "A -k toldalék, nem a jelentést hordozó szótő."
+      ]
+     },
+     {
+      "kind": "recap",
+      "bullets": [
+       "Szótő → a jelentést keresem, akkor is, ha a hangalak változik.",
+       "Kötőhangzó → a toldalékhoz kapcsolom, nem számolom külön elemnek."
+      ]
+     }
+    ],
+    "heading": "A szótő felismerése változó alakokban",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "Egy szó hosszúsága még nem árulja el, milyen toldalékok építik fel. A szerepüket kell megvizsgálni.\n\n**Képző**: új szót hoz létre; megváltoztathatja a jelentést vagy a szófajt. A képzett szó önállóan értelmes: olvasás, írogat, szépség. Több képző követheti egymást.\n\n**Jel**: árnyalja a jelentést, de nem változtatja meg a szófajt. Ilyen a többes szám, birtokos személyjel, középfok, múlt idő és feltételes mód jelölése. Több jel is követheti egymást.\n\n**Rag**: a szót a mondatba kapcsolja, és mindig a szó legvégén áll. Egy szóban legfeljebb egy rag van. A házak például rag nélküli.\n\nA toldalékok sorrendje: SZÓTŐ + KÉPZŐ(K) + JEL(EK) + RAG. A sorrend az elemek helyét mutatja, nem azt, hogy mindegyik kötelező.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "kepzo",
+       "jel",
+       "rag",
+       "sorrend"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Az olvas → olvasás változásnál új, önálló szó keletkezik: az -ás képző.",
+       "A ház → házak változásnál többes számot jelölünk: az -ak jel.",
+       "A házak végén nem keresünk kötelezően ragot: ebben az alakban nincs."
+      ],
+      "answer": "olvas + ás: szótő + képző; ház + ak: szótő + jel.",
+      "problem": "Képző vagy Jel: mi történik az olvasás és házak alakokban?",
+      "coversConceptIds": [
+       "kepzo",
+       "jel"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "olvas",
+        "ás"
+       ],
+       "result": "olvasás"
+      },
+      "caption": "Képző: az olvas igéből az -ás új szót hoz létre.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "kepzo"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "Mindig a szó legvégén áll.",
+       "Minden toldalékolt szóban kötelező lennie.",
+       "Egy szóban legfeljebb egy van."
+      ],
+      "question": "Rag: melyik állítás hamis?",
+      "correctIndex": 1,
+      "coversConceptIds": [
+       "rag"
+      ],
+      "feedbackPerOption": [
+       "Ez igaz állítás; a kérdés a hamisat keresi.",
+       "A házak toldalékolt szó, még sincs benne rag.",
+       "Ez igaz állítás; több képző és több jel lehet, ragból legfeljebb egy."
+      ]
+     }
+    ],
+    "heading": "Képző, jel, rag: mire való és hová kerül?",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "A hosszú szóban először az egymásra épülő, önálló szavakat keresd. A **-mány/-mény képző** példája olvas-mány. A **-s (-os/-es/-ös/-as) képző** példái szikla-s és olvasmány-os. A **-ság/-ség képző** a szép-ség és barát-ság szavakban látható. Mindegyik új szót alkot; ezért a képzők száma nem feltétlenül egy.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "k_sag",
+       "k_s",
+       "k_many"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "olvas",
+        "mány",
+        "os",
+        "ak",
+        "at"
+       ],
+       "result": "olvasmányosakat"
+      },
+      "caption": "Az olvasmányosakat elemzése: két képző után jel, majd rag következik.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_olvasmany"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "A szótő olvas; a -mány létrehozza az olvasmány szót.",
+       "Az -os újabb képző: olvasmányos.",
+       "Az -ak többesjel, az -at a szóvégi rag."
+      ],
+      "answer": "olvas + mány + os + ak + at: szótő + képző + képző + jel + rag.",
+      "problem": "Az olvasmányosakat elemzése: válaszd szét az elemeket!",
+      "coversConceptIds": [
+       "p_olvasmany"
+      ]
+     },
+     {
+      "kind": "try",
+      "spec": {
+       "back": "Kettőt: -mány és -os.",
+       "front": "Az olvasmányosakat elemzése: hány képzőt találsz?"
+      },
+      "tryKind": "flipCard",
+      "coversConceptIds": [
+       "p_olvasmany"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "barátság",
+       "olvasmány",
+       "sziklás"
+      ],
+      "question": "A -ság/-ség képző melyik szóban jelenik meg?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "k_sag"
+      ],
+      "feedbackPerOption": [
+       "A barát-ság végén a -ság képző áll.",
+       "Az olvas-mány képzője -mány.",
+       "A szikla-s képzője -s; a szóalak sziklás."
+      ]
+     }
+    ],
+    "heading": "Egymásra épülő képzők az olvasmányosakat szóban",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "Az írogatás két lépésben épül: ír → írogat → írogatás. A **-gat/-get, -ogat/-eget képző** példái olvas-gat és ír-ogat. A **-ás/-és képző** az olvas-ás és ír-ogat-ás alakban látható. Az önálló köztes szó segít felismerni, hogy két képző kapcsolódott egymáshoz.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "k_as",
+       "k_gat"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Az olvas szótőhöz kapcsoljuk a -gat képzőt: olvasgat.",
+       "Az -ás újabb képző: olvasgatás.",
+       "Az -ok jel után az -ért rag zárja a szót."
+      ],
+      "answer": "olvas + gat + ás + ok + ért: szótő + képző + képző + jel + rag.",
+      "problem": "Az olvasgatásokért elemzése: hogyan épül fel a szó?",
+      "coversConceptIds": [
+       "p_olvasgat"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "olvas",
+        "gat",
+        "ás",
+        "ok",
+        "ért"
+       ],
+       "result": "olvasgatásokért"
+      },
+      "caption": "Az olvasgatásokért elemzése: az olvas szótőhöz két képző (-gat, -ás), egy jel (-ok), végül rag (-ért) kapcsolódik.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_olvasgat"
+      ]
+     },
+     {
+      "kind": "try",
+      "spec": {
+       "items": [
+        "olvasgatás",
+        "olvas",
+        "olvasgat"
+       ],
+       "correctOrder": [
+        "olvas",
+        "olvasgat",
+        "olvasgatás"
+       ]
+      },
+      "tryKind": "dragSort",
+      "coversConceptIds": [
+       "p_olvasgat"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "-gat és -ás",
+       "-ok és -ért",
+       "-ás és -ok"
+      ],
+      "question": "Az olvasgatásokért elemzése során melyik két elemet jelölöd képzőként?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "p_olvasgat"
+      ],
+      "feedbackPerOption": [
+       "Az olvasgat és olvasgatás két egymásra épülő képzett szó.",
+       "Az -ok jel, az -ért rag.",
+       "Az -ás képző, de az -ok már jel."
+      ]
+     },
+     {
+      "kind": "recap",
+      "bullets": [
+       "Képzők → az olvasgatásokért szóban -gat, majd -ás következik.",
+       "Köztes szó → az olvasgat önálló értelme segíti a bontást."
+      ]
+     }
+    ],
+    "heading": "Két képző egymás után: olvasgatásokért",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "A szépítheted szóban nem minden igei toldalék jel. A **-hat/-het képző** a ható ige képzője, tehát nem jel. Példái: szépít-het-ed és megtalál-hat-ó.\n\nA **-ít képző** a szép-ít és nagy-ít szavakban jelenik meg. A szépítheted szóban tehát két képzőt kell felismerned: -ít, -het.\n\nA **-ó/-ő képző** a folyamatos melléknévi igenév képzője: olvas-ó, ír-ó. A -va/-ve képző a határozói igenév képzője: didereg-ve, fáz-va. Ezek is képzők, nem jelek vagy ragok. A toldalék megnevezésekor ezért ne csupán a szó végét figyeld: vizsgáld meg, milyen elem hozta létre az adott alakot.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "k_it",
+       "k_hat",
+       "k_o",
+       "k_va"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "szép",
+        "ít",
+        "het",
+        "ed"
+       ],
+       "result": "szépítheted"
+      },
+      "caption": "A szépítheted elemzése: a -het a második képző, az -ed rag.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_szepit"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Megkeressük a szép szótövet.",
+       "Az -ít létrehozza a szépít igét.",
+       "A -het újabb képző; az -ed a szóvégi rag."
+      ],
+      "answer": "szép + ít + het + ed: szótő + képző + képző + rag.",
+      "problem": "A szépítheted elemzése: hol vannak a képzők?",
+      "coversConceptIds": [
+       "p_szepit"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Az olvasó szót olvas + ó elemekre bontjuk.",
+       "A fázva szót fáz + va elemekre bontjuk.",
+       "Az -ó folyamatos melléknévi igenevet, a -va határozói igenevet képez."
+      ],
+      "answer": "Mindkét szóban szótő + képző a szerkezet.",
+      "problem": "A -ó/-ő képző és a -va/-ve képző felismerése: olvasó, fázva.",
+      "coversConceptIds": [
+       "k_o",
+       "k_va"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "szótő + képző + képző + rag",
+       "szótő + képző + jel + rag",
+       "szótő + jel + jel + rag"
+      ],
+      "question": "A -hat/-het képző felismerése alapján melyik a szépítheted helyes szerkezete?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "k_hat"
+      ],
+      "feedbackPerOption": [
+       "Az -ít és a -het egyaránt képző.",
+       "A -het tévesen került a jelek közé.",
+       "Az -ít és a -het sem jel: mindkettő képző."
+      ]
+     }
+    ],
+    "heading": "A -hat/-het is képző",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "Ugyanaz a hangalak különböző szerepet tölthet be. A **-et/-at főnévképző** példája mér-et. A méreteket szó eleji -et új szót alkot, a végső -et viszont rag. A tárgyrag -t; példái könyv-et, méretek-et. A **-ész képző** példája kert-ész: ez is képzett szót hoz létre.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "k_et",
+       "k_esz"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "A mér szótőből az -et képző létrehozza a méret szót.",
+       "Az -ek többesjel: méretek.",
+       "A végső -et ragként kapcsolódik: méreteket."
+      ],
+      "answer": "mér + et + ek + et: szótő + képző + jel + rag.",
+      "problem": "A méreteket elemzése: ugyanaz-e a két -et szerepe?",
+      "coversConceptIds": [
+       "p_meret"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "mér",
+        "et",
+        "ek",
+        "et"
+       ],
+       "result": "méreteket"
+      },
+      "caption": "A méreteket elemzése: az első -et képző, a második rag.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_meret"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "kert + ész",
+       "mér + et",
+       "szép + ség"
+      ],
+      "question": "A -ész képző melyik bontásban szerepel?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "k_esz"
+      ],
+      "feedbackPerOption": [
+       "A kertész a kert tőből -ész képzővel keletkezik.",
+       "A méret képzője -et.",
+       "A szépség képzője -ség."
+      ]
+     }
+    ],
+    "heading": "Azonos hangalak, eltérő szerep: méreteket",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "Egyetlen hang különbsége más szerkezeti szerepet jelezhet. A **-ka/-ke kicsinyítő képző** példája asztal-ka. **A többes szám jele** -k: ház-a-k, kutyá-k. A -ka és a -k ezért nem vonható össze egyetlen jellé.\n\nAz asztalkákban szóban a kicsinyítés után a többes szám következik. A teljes szó alakja asztalkákban, bontása asztal + ka + k + ban. A végén álló -ban rag a többesjel után kapcsolódik. A szerkezet felismeréséhez előbb az asztalka képzett szót különítsd el, csak utána keresd a többesjelet.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "k_ka",
+       "tobbes"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Megkeressük az asztal szótövet.",
+       "A -ka kicsinyítő képzővel létrejön az asztalka.",
+       "A -k többesjel után a -ban ragot választjuk le."
+      ],
+      "answer": "asztal + ka + k + ban: szótő + képző + jel + rag.",
+      "problem": "Az asztalkákban elemzése: különítsd el a -ka és a -k elemet!",
+      "coversConceptIds": [
+       "p_asztal"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "asztal",
+        "ka",
+        "k",
+        "ban"
+       ],
+       "result": "asztalkákban"
+      },
+      "caption": "Az asztalkákban elemzése külön mutatja a kicsinyítő képzőt és a többesjelet.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_asztal"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "-k",
+       "kutyá",
+       "A teljes szó"
+      ],
+      "question": "A többes szám jele melyik elem a kutyá-k bontásban?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "tobbes"
+      ],
+      "feedbackPerOption": [
+       "A -k jelöli a többes számot.",
+       "A kutyá a szótő alakja ebben a szóban.",
+       "A teljes szó tartalmazza a tövet és a többesjelet is."
+      ]
+     },
+     {
+      "kind": "recap",
+      "bullets": [
+       "Kicsinyítő képző → -ka/-ke, például asztalka.",
+       "Többesjel → -k; a képzőt követheti, mint az asztalkákban szóban."
+      ]
+     }
+    ],
+    "heading": "Kicsinyítés vagy többes szám? Asztalkákban",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "A kutyáim alakban két jel követi egymást. **Birtoktöbbesítő jel** az -i: kutyá-i-m, vagyis több kutyám. **Birtokos személyjel** lehet -m, -d, -a/-e, -unk/-ünk, -tok, -uk. Példák: kutyá-m, ház-a.\n\nA szépségeikről elemzése: szép + ség + (e)i + k + ről. A -ség képzőt az (e)i és k jel követi, végül a -ről rag. Szerkezete szótő + képző + jel + jel + rag.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "birt_szem",
+       "birt_tobb",
+       "p_szepsegei"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "kutyá",
+        "i",
+        "m",
+        "ról"
+       ],
+       "result": "kutyáimról"
+      },
+      "caption": "A kutyáimról elemzése: két jel kapcsolódik a tő és a rag közé.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_kutyaim"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Leválasztjuk a -ról ragot.",
+       "Az -m birtokos személyjel, az -i birtoktöbbesítő jel.",
+       "A megmaradó tő kutyá."
+      ],
+      "answer": "kutyá + i + m + ról: szótő + jel + jel + rag.",
+      "problem": "A kutyáimról elemzése: milyen szerepet töltenek be az elemek?",
+      "coversConceptIds": [
+       "p_kutyaim"
+      ]
+     },
+     {
+      "kind": "try",
+      "spec": {
+       "items": [
+        "ról",
+        "m",
+        "kutyá",
+        "i"
+       ],
+       "correctOrder": [
+        "kutyá",
+        "i",
+        "m",
+        "ról"
+       ]
+      },
+      "tryKind": "dragSort",
+      "coversConceptIds": [
+       "p_kutyaim"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "-i",
+       "-m",
+       "kutyá"
+      ],
+      "question": "Birtoktöbbesítő jel: melyik elem mutat több kutyát a kutyá-i-m alakban?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "birt_tobb"
+      ],
+      "feedbackPerOption": [
+       "Az -i jelöli a birtokok többségét.",
+       "Az -m birtokos személyjel.",
+       "A kutyá a szó töve, nem a birtoktöbbesítő jel."
+      ]
+     }
+    ],
+    "heading": "Több birtok és birtokos személy: kutyáimról",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "**Birtokjel** az -é: kutyák-é, vagyis a kutyáké. Nem azonos a birtoktöbbesítő -i jellel. Az -é után rag is állhat: a kutyákét végén -t következik.\n\nA szépségekéről elemzése megmutatja, hogy képző is megelőzheti a jeleket. A bontás szép + ség + ek + é + ről. A -ség képző, az -ek és az -é jel, a -ről rag. Szerkezete szótő + képző + jel + jel + rag. Ne vond össze az -ek és -é elemeket: külön szerepük miatt két jelet számolunk.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "birtokjel",
+       "p_szepsegeke"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "A szó végéről leválasztjuk a -t ragot.",
+       "Az -é birtokjel előtt a -k többesjelet azonosítjuk.",
+       "A megmaradó kutyá a szótő."
+      ],
+      "answer": "kutyá + k + é + t: szótő + jel + jel + rag.",
+      "problem": "A kutyákét elemzése: milyen sorrendben állnak az elemek?",
+      "coversConceptIds": [
+       "p_kutyake"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "szép",
+        "ség",
+        "ek",
+        "é",
+        "ről"
+       ],
+       "result": "szépségekéről"
+      },
+      "caption": "A szépségekéről elemzése: a birtokjel a többesjel és a rag között áll.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_szepsegeke"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "-é",
+       "-k",
+       "-t"
+      ],
+      "question": "Birtokjel: melyik elemet jelölöd így a kutyá + k + é + t bontásban?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "birtokjel"
+      ],
+      "feedbackPerOption": [
+       "Az -é a birtokjel.",
+       "A -k itt a többes szám jele.",
+       "A -t a szó végén álló rag."
+      ]
+     },
+     {
+      "kind": "recap",
+      "bullets": [
+       "Birtokjel → -é; előtte másik jel, utána rag is állhat.",
+       "Kutyákét és szépségekéről → mindkettő két egymást követő jelet tartalmaz."
+      ]
+     }
+    ],
+    "heading": "A birtokjel helye: kutyákét és szépségekéről",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "A nagyobbakról szóban két jel van, nem csak a könnyen észrevehető középfok. **A középfok jele** -bb: nagy-obb, észak-abb. A kapcsolódó magánhangzó nem változtatja képzővé a jelet.\n\nHatározószón is középfokjel marad: északabbra = észak + abb + ra. Nem az dönti el a toldalék fajtáját, hogy melléknévhez vagy határozószóhoz kapcsolódik. Mindkét példában középfokot jelöl.\n\nA nagyobbakról elemzése közben a középfok után még a többesjelet is különítsd el. A -ról leválasztása után nagyobbak marad. Ebből az -ak jel leválasztásával nagyobb, majd az -obb leválasztásával nagy marad. Így nem veszik el a két különálló jel.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "kozepfok",
+       "p_nagyobb"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Leválasztjuk a -ról ragot.",
+       "Leválasztjuk az -ak többesjelet.",
+       "Az -obb középfokjelet elkülönítjük a nagy tőtől."
+      ],
+      "answer": "nagy + obb + ak + ról: szótő + jel + jel + rag.",
+      "problem": "A nagyobbakról elemzése: bontsd hátulról előre!",
+      "coversConceptIds": [
+       "p_nagyobb"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "észak",
+        "abb",
+        "ra"
+       ],
+       "result": "északabbra"
+      },
+      "caption": "A középfok jele határozószón is jel: észak + abb + ra.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "kozepfok"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "-abb",
+       "-ra",
+       "észak"
+      ],
+      "question": "A középfok jele melyik elem az észak + abb + ra bontásban?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "kozepfok"
+      ],
+      "feedbackPerOption": [
+       "Az -abb tartalmazza a -bb középfokjelet.",
+       "A -ra rag; a középfokot az előtte álló -abb jelöli.",
+       "Az észak a szótő, nem toldalék."
+      ]
+     }
+    ],
+    "heading": "Középfok és újabb jel: nagyobbakról",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "Az igén a jel és a rag külön információt hordoz. **A múlt idő jele** -t/-tt: olvas-ott, ír-t. **A feltételes mód jele** -na/-ne, -ná/-né: olvas-ná-nak. **A felszólító mód jele** -j: ír-j; az olvas-s alak az olvas + j kapcsolódásából keletkezik.\n\nIgei személyragok: -ok, -sz, -unk, -tok, -nak, -ed, -l. Példák: olvasná-nak, szépíthet-ed. A személyragot ne számold újabb jelnek: a szó végén ragként áll.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "mult",
+       "felteteles",
+       "felszolito",
+       "ige_szem"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "olvas",
+        "ná",
+        "nak"
+       ],
+       "result": "olvasnának"
+      },
+      "caption": "Az olvasnának elemzése: a módjelet személyrag követi.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_olvasna"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Azonosítjuk az olvas szótövet.",
+       "A -ná feltételes módjel.",
+       "A szóvégi -nak igei személyrag."
+      ],
+      "answer": "olvas + ná + nak: szótő + jel + rag.",
+      "problem": "Az olvasnának elemzése: melyik elem jel, és melyik rag?",
+      "coversConceptIds": [
+       "p_olvasna"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Az írj alakban közvetlenül elkülönítjük a -j jelet: ír + j.",
+       "Az olvass alakot az olvas + j kapcsolódásához kötjük.",
+       "A megjelenő -s ebben az alakban a felszólító mód jelének felel meg."
+      ],
+      "answer": "ír-j és olvas-s: mindkettő felszólító módú alak.",
+      "problem": "A felszólító mód jele: hogyan ismerhető fel az írj és olvass alakban?",
+      "coversConceptIds": [
+       "felszolito"
+      ]
+     },
+     {
+      "kind": "check",
+      "options": [
+       "Igei személyrag",
+       "Feltételes módjel",
+       "Képző"
+      ],
+      "question": "Az olvasnának elemzése alapján mi a -nak szerepe?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "p_olvasna"
+      ],
+      "feedbackPerOption": [
+       "A -nak a módjel után álló személyrag.",
+       "A feltételes módot az előtte álló -ná jelöli.",
+       "Ebben a szóban nincs képző: a szerkezet szótő + jel + rag."
+      ]
+     }
+    ],
+    "heading": "Idő, mód és személy az igéken",
+    "probaEnabled": false
+   },
+   {
+    "blocks": [
+     {
+      "kind": "explain",
+      "text": "**Határozóragok**: -ban/-ben, -ba/-be, -ról/-ről, -val/-vel, -ért, -ig, -hoz/-hez/-höz, -nak/-nek, -on/-en/-ön, -an/-en. Példák: asztalkák-ban, kutyáim-ról, nyakörv-höz.\n\n**A -val/-vel rag hasonult alakjai** között -sal, -zal, -nal is lehet: írogatás-sal. A hasonulás miatt más az alak, de továbbra is rag.\n\n**A szószerkezeti elemzés lépései**:\n1. Keresd meg az alapjelentést hordozó legrövidebb részt, a szótövet.\n2. Hátulról válaszd le a ragot, ha van; utána a jeleket, végül a képzőket.\n3. Ellenőrizd a képzett köztes szavak önállóságát: írogat, írogatás. A jel ne változtassa meg a szófajt.\n4. Írd fel a szerkezetet.\n\nA szerkezet-táblázat kitöltése csak ezután következik. Minden szónak egy szerkezete van. Egy oszlop adott sorába legfeljebb egy X kerülhet. Nem minden sorba kerül X.",
+      "depth": "core",
+      "readAloud": true,
+      "coversConceptIds": [
+       "hatarozorag",
+       "val_hasonulas",
+       "elemzes",
+       "tablazat"
+      ]
+     },
+     {
+      "kind": "example",
+      "steps": [
+       "Megkeressük az ír szótövet.",
+       "Leválasztjuk a -sal ragot, amely a -val/-vel hasonult alakja.",
+       "Az írogatás végéről elkülönítjük az -ás, majd az írogat végéről az -ogat képzőt.",
+       "Ellenőrizzük: írogat és írogatás önálló szavak.",
+       "Felírjuk a szerkezetet, majd annak sorában jelölünk."
+      ],
+      "answer": "ír + ogat + ás + sal: szótő + képző + képző + rag. Összevetésül: kutyáimról → szótő + jel + jel + rag; olvasmányosakat → szótő + képző + képző + jel + rag.",
+      "problem": "Az írogatással elemzése és A szerkezet-táblázat kitöltése.",
+      "coversConceptIds": [
+       "p_irogatas",
+       "tablazat"
+      ]
+     },
+     {
+      "kind": "animate",
+      "params": {
+       "parts": [
+        "ír",
+        "ogat",
+        "ás",
+        "sal"
+       ],
+       "result": "írogatással"
+      },
+      "caption": "Az írogatással elemzése: a két képzőt a -sal rag követi. A -val/-vel rag hasonult alakjai közül itt a -sal kapcsolódását látod.",
+      "animKind": "wordBuilder",
+      "coversConceptIds": [
+       "p_irogatas",
+       "val_hasonulas"
+      ]
+     },
+     {
+      "kind": "try",
+      "spec": {
+       "items": [
+        "Szerkezet felírása",
+        "Köztes szavak ellenőrzése",
+        "Szótő keresése",
+        "Toldalékok leválasztása hátulról"
+       ],
+       "correctOrder": [
+        "Szótő keresése",
+        "Toldalékok leválasztása hátulról",
+        "Köztes szavak ellenőrzése",
+        "Szerkezet felírása"
+       ]
+      },
+      "tryKind": "dragSort",
+      "coversConceptIds": [
+       "elemzes"
+      ]
+     },
+     {
+      "boss": true,
+      "kind": "check",
+      "options": [
+       "A -sal rag; az X a szótő + képző + képző + rag sorába kerül.",
+       "A -sal jel; az X a szótő + képző + képző + jel sorába kerül.",
+       "A -sal rag; mégis minden szerkezeti sorba X-et teszünk."
+      ],
+      "question": "Az írogatással elemzése és A szerkezet-táblázat kitöltése alapján melyik döntés helyes?",
+      "correctIndex": 0,
+      "coversConceptIds": [
+       "p_irogatas",
+       "tablazat"
+      ],
+      "feedbackPerOption": [
+       "A -sal a -val/-vel hasonult ragja; előtte az -ogat és -ás két képző.",
+       "A hasonult alak megtévesztő lehet, de a -sal továbbra is rag.",
+       "Egy szónak egy szerkezete van, ezért csak a megfelelő sorban jelölünk."
+      ]
+     },
+     {
+      "kind": "recap",
+      "bullets": [
+       "Flórához hasonlóan összehasonlítom a szóalakokat, megkeresem a szótövet, majd lépésenként bontok.",
+       "Szószerkezet → szótő, képző(k), jel(ek), rag; a szerepüket vizsgálom, nem csak a hangalakjukat.",
+       "Elemzés → hátulról leválasztok, ellenőrzök, szerkezetet írok; csak utána jelölök a táblázatban."
+      ]
+     }
+    ],
+    "heading": "A bontástól a szerkezet-táblázatig",
+    "probaEnabled": false
+   }
+  ],
+  "classroom": 6,
+  "sourceOnly": true,
+  "misconceptions": [
+   {
+    "text": "A szótő hangalakja minden toldalékolt alakban változatlan marad.",
+    "conceptId": "tovaltozas"
+   },
+   {
+    "text": "A kötőhangzót önálló szerkezeti elemként kell megszámolni.",
+    "conceptId": "kotohangzo"
+   },
+   {
+    "text": "Egy szóban csak egy képző állhat.",
+    "conceptId": "kepzo"
+   },
+   {
+    "text": "A jel ugyanúgy megváltoztatja a szófajt, mint ahogyan a képző megváltoztathatja.",
+    "conceptId": "jel"
+   },
+   {
+    "text": "Minden toldalékolt szó végén rag áll.",
+    "conceptId": "rag"
+   },
+   {
+    "text": "A -hat/-het jel, ezért a szépítheted szóban csak egy képző van.",
+    "conceptId": "k_hat"
+   },
+   {
+    "text": "Az asztalka -ka eleme a többes szám jele.",
+    "conceptId": "k_ka"
+   },
+   {
+    "text": "Az írogatással szó -sal végződése nem lehet a -val/-vel rag alakja.",
+    "conceptId": "val_hasonulas"
+   },
+   {
+    "text": "A -bb határozószón nem számít a középfok jelének.",
+    "conceptId": "kozepfok"
+   },
+   {
+    "text": "A méreteket szó két -et eleme azonos szerepű toldalék.",
+    "conceptId": "p_meret"
+   },
+   {
+    "text": "A szerkezet-táblázat minden sorába kötelező X-et tenni.",
+    "conceptId": "tablazat"
+   }
+  ]
+ }
+}

@@ -131,7 +131,7 @@ test("animate and try only accept the planned kinds", () => {
   ] };
   for (const animKind of ANIM_KINDS) {
     assert.ok(
-      blockSchema.parse({ kind: "animate", animKind, params: animKind === "decisionStory" ? story : animKind === "triangleArea" ? { base: 6, height: 4, unit: "cm" } : {}, caption: "c", coversConceptIds: ["c1"] }),
+      blockSchema.parse({ kind: "animate", animKind, params: animKind === "decisionStory" ? story : animKind === "triangleArea" ? { base: 6, height: 4, unit: "cm" } : animKind === "sourceImage" ? { imageId: "a".repeat(64), alt: "Kép", credit: "Forrás" } : {}, caption: "c", coversConceptIds: ["c1"] }),
     );
   }
   assert.throws(() =>
@@ -142,6 +142,22 @@ test("animate and try only accept the planned kinds", () => {
     dragSort: { items: ["a", "b"], correctOrder: ["a", "b"] },
     fillBlank: { text: "A ___ b.", answers: ["x"] },
     match: { pairs: [{ left: "a", right: "b" }] },
+    // V2a: az öt új fajta (üres spec is elutasítandó — B2)
+    trueFalseSeries: { statements: [{ text: "A", answer: true }, { text: "B", answer: false }] },
+    highlight: { text: "A macska fut.", targets: ["macska"] },
+    categorize: { categories: ["x", "y"], items: [{ text: "a", category: "x" }, { text: "b", category: "y" }, { text: "c", category: "x" }] },
+    numberLine: { min: 0, max: 10, target: 5, tolerance: 1 },
+    // SPEC-VÁLTOZÁS (review #612): a becslés leírása (prompt) kötelező.
+    estimate: { prompt: "Becsüld meg!", min: 0, max: 100, answer: 50 },
+    // V3a
+    flipCard: { front: "a", back: "b" },
+    stepReveal: { steps: ["a", "b"] },
+    didYouKnow: { fact: "f" },
+    decision: { situation: "s", options: [{ text: "a", consequence: "x", best: true }, { text: "b", consequence: "y", best: false }] },
+    flashcards: { cards: [{ front: "a", back: "b" }, { front: "c", back: "d" }] },
+    // V5a
+    wordSearch: { words: ["alma", "körte", "szilva"] },
+    crossword: { entries: [{ answer: "alma", clue: "a" }, { answer: "körte", clue: "b" }, { answer: "meggy", clue: "c" }] },
   };
   for (const tryKind of TRY_KINDS) {
     assert.throws(

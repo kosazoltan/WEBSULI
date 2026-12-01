@@ -6,13 +6,19 @@
  */
 export const GATE_MODE_VALUES = ["off", "report", "enforce"] as const;
 export type GateMode = (typeof GATE_MODE_VALUES)[number];
-export type GateName = "sourceCoverage";
+export type GateName = "sourceCoverage" | "release" | "ttsPresence" | "variety";
 
 /**
  * A `sourceCoverage` (SK1) `report` módban érkezik: a megjelenítők (S2) és az ábrakészítő bekötése (S3) nélkül minden forrásábrás
  * gyártás megállna. `enforce`-ra az S3b utolsó lépése kapcsolja, teszttel.
  */
-export const GATE_MODES: Record<GateName, GateMode> = { sourceCoverage: "report" };
+/**
+ * SK4: a kiadás előtti kapu (`release`) `enforce` — bukásnál nincs közzététel (élő mérés 2026-11-28: a 2026-11-20 óta gyártott
+ * 18 leckéből 1 bukna, „a forrás szerint” szövegrész miatt). A hangmeglét (`ttsPresence`) `report`, amíg a szerveren futó
+ * hanggyártás (S8c) nincs engedélyezve — a váltás egysoros, teszttel.
+ * SK2b: a változatossági kapu (`variety`) `report` (élő mérés 2026-11-28: 125 kiosztott fejezetből 1 tér el); `enforce` az S10 után.
+ */
+export const GATE_MODES: Record<GateName, GateMode> = { sourceCoverage: "report", release: "enforce", ttsPresence: "report", variety: "report" };
 
 /** A kapu érvényes üzemmódja; `overrides`: a futás saját felülírása (teszt, mérőharness) — érvénytelen érték esetén az alapérték marad. */
 export function gateMode(name: GateName, overrides?: Partial<Record<GateName, GateMode>>): GateMode {

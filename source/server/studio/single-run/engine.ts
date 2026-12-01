@@ -8,20 +8,29 @@
  * J2 (átvilágítás 2026-10-16): a gyakorlóbank csomagjai, a lektorálás körei és a kulcsmentes ellenőrzések ugyanazzal a modellpárral, de
  * FRISS, célzott beszélgetésben futnak (önálló kérés; a lektor független a gyártás menetétől). J3: futásonkénti telemetria a jobon.
  */
+import { finalPracticeReport, practiceQuotaEnabled } from "../../../shared/practice-policy";
 import { lessonSchema, modelLessonSchema, type Lesson } from "../../../shared/lesson-schema";
+import { newTryProblems } from "../../../shared/try-scoring";
+import { seedFrom } from "../../../shared/seeded";
+import { applySectionShapes, numericSubject, tryShare, tryShareLow, withTryShareNote } from "../../../shared/lesson-section-shapes";
+import { kindPlanLine, visualKindCounts, withKindShareNotes } from "../../../shared/visual-kind-plan";
+import { rebalanceVisualKinds } from "../visual-kind-rebalance";
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
 import { checkLessonArc } from "../../../shared/lesson-arc";
-import { OPEN_ANSWER_RULES_HU } from "../../../shared/lesson-experience-score";
+import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
-import { buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
+import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals } from "../tools/outline-autofix";
-import { applyVisualPatch } from "../visual-patch";
+import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
 import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
 import type { SourceCoverageResult } from "../gates/source-coverage-gate";
 import { ensureSectionVisuals } from "../section-visuals";
+import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, sourceImageBlocks, sourceImagesEnabled } from "../source-image-crops";
+/** Review #596: a tár lusta betöltése (a kép nélküli lecke nem kérdez, így a DB nélküli tesztek sem). */
+const knownSourceImageIds = async (ids: string[]) => (await import("../../source-images")).existingSourceImageIds(ids);
 import { scoringRulesOf } from "../../../shared/scoring-rules";
 import { bankStaticPrefix, buildLessonExperience, PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS, resolveBankReview, RetryableBankCallError, teachingTextOf, type ExperienceBuildDeps, type ExperienceCheckpoint } from "../experience-builder";
 import { answerKeysFor, answerKeyTestsEnabled, type AnswerKeyContext } from "../answer-key-writer";
@@ -41,16 +50,29 @@ import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, wor
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
 import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
-import { TelemetryRecorder, telemetryOf, timed } from "./telemetry";
+import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
 import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEnabled, type MemorySnapshot } from "../../memory/subject-memory";
 import { subjectKeyOf } from "../../../shared/subject-key";
 import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
+import { varietyGate } from "../gates/variety-gate";
+import { lessonOpenerEnabled } from "../lesson-opener-flag";
+import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
+  quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
+import { lessonVarietyForRun, runVarietyAxes, runWithLessonVariety, setRunOpeningForm, setRunVarietyAxes } from "../lesson-variety-flag";
+import { avoidSeriesRepeat, bossProblems, cardFormById, cardFormForLength, cardFormProblems, recapFlashcardProblems, wordGameById, wordGameProblems, exampleThemeById, placeVarietyCards, pickVarietyAxes, recapFormById, shapeSignature, type LengthBand, type SeriesPrevious } from "../../../shared/lesson-variety-axes";
+import { lessonLanguage } from "../../../shared/lesson-experience";
+import { openerVarietyPick, openingFormById } from "../../../shared/lesson-opener";
+import { withVarietyMarker } from "../../../shared/lesson-feedback-openers";
 import { undrawableDropNotes } from "../undrawable-visuals";
-import { cleanModelText, sanitizeSourceVisuals, SOURCE_VISUALS_CONTRACT, splitPageTexts, type SourceVisual, type SourceVisualsResult } from "../../../shared/source-visuals";
+import { cleanModelText, sanitizeSourceVisuals, sourceVisualsContract, splitPageTexts, type SourceVisual, type SourceVisualsResult } from "../../../shared/source-visuals";
+import { adminConceptProblem, dropAdminConcepts } from "../../../shared/source-teaching-scope";
+import { SOURCE_SCOPE_RULE } from "../../../shared/practice-rules";
+import { lessonFractionOperationProblems } from "../tools/fraction-operation-claims";
 
 export const SINGLE_RUN_VERSION = "single-run-1";
 /** Állomásonként ennyi javító forduló jár a determinisztikus visszajelzés után. */
@@ -120,11 +142,24 @@ export type SingleRunDeps = {
   gateModes?: Partial<Record<GateName, GateMode>>;
   /** A forrás-fedettségi kapu függvénye — csak a teszt cseréli (a kapu hibaága így mérhető); alapból a `sourceCoverageGate`. */
   coverageGate?: typeof sourceCoverageGate;
+  /** IRODALOM-IDEZET-KAPU: az idézet-kapu üzemmódja a futásra (teszt, mérőharness); hiányában `STUDIO_QUOTE_GATE` (alap `report`). */
+  quoteGateMode?: QuoteGateMode;
+  /** SK4: a kiadás előtti kapu — csak a teszt cseréli; alapból a `releaseGate`. */
+  releaseGate?: typeof releaseGate;
+  /** SK4: a TTS-tár meglévő kulcsai (az élő futás a `ttsAudioStore().has`-t adja; nélküle a hangmeglét nem mérhető, kimarad). */
+  ttsHas?: (ids: string[]) => Promise<Set<string>>;
+  /** A forrás vizuális leltárának érvényesítője — csak a teszt cseréli (a hibaág így mérhető, P-066); alapból a `sanitizeSourceVisuals`. */
+  visualsValidator?: typeof sanitizeSourceVisuals;
   /**
    * A forrás vizuális leltárának funkciókapcsolója a futásra (teszt, mérőharness). Hiányában a környezet dönt
    * (`sourceVisualsEnabled()`, alapból KI) — KI állapotban a gyártás a kapcsoló előtti állapottal azonos.
    */
   sourceVisuals?: boolean;
+  /**
+   * A tananyag-változatosság állapota az új futásra (teszt, mérőharness); hiányában a környezet (`lessonVarietyEnabled()`, alapból KI).
+   * Folytatásnál nem hat: ott a mentett job-állapot dönt (`lessonVarietyForRun`).
+   */
+  lessonVariety?: boolean;
 };
 
 /**
@@ -147,11 +182,17 @@ export { undrawableDropNotes };
  * független review F8: az alá nem támasztott fogalom-címke lekerül, nem a teljes foltot buktatja) → séma → az ábrakészítő
  * szerződése (csak `animate` blokk változhat). `lesson: null`, ha a válasz nem illeszthető folt.
  */
-export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean): { lesson: Lesson | null; rejected: string[] } {
-  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds });
+export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: MapConcept[], sourceVisualKinds?: boolean, sourceVisuals: ReadonlyArray<SourceVisual> = []): { lesson: Lesson | null; rejected: string[] } {
+  // S3a-1b: a leltárral a forráshoz kötött ábra a tétel szövegével mérődik, és a címke-tisztító sem tünteti el.
+  const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds, ...(sourceVisuals.length ? { sourceVisuals } : {}) });
   if (!patched) return { lesson: null, rejected: [] };
-  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts).lesson);
-  return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null, rejected: patched.rejected };
+  // Review #688: a kivétel a most elfogadott forrásábrák MELLETT a base-ben már meglévőké is (azok a 4. állomás tisztításán már
+  // átmentek, változatlanok) — különben a pótlás a korábbi, fogalomnevet nem tartalmazó forrásábrát tüntetné el.
+  const existing = base.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === "animate" && b.sourceVisualId ? [b.sourceVisualId] : []));
+  const sourceBoundIds = new Set([...patched.boundIds, ...(sourceVisuals.length ? existing : [])]);
+  const checked = modelLessonSchema(sourceVisualKinds ?? sourceVisualsEnabled()).safeParse(stripUngroundedAnimateLabels(patched.lesson, concepts, { sourceBoundIds }).lesson);
+  // S5a vak kör 2 (L2): a modell kimenetének elfogadásakor a `variety` jelölő eldobva (a jelölőt csak a közzétételi mentés írja).
+  return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
 
 /**
@@ -163,7 +204,7 @@ export function checkEffort(env: NodeJS.ProcessEnv = process.env): SingleRunEffo
 }
 
 /** Az állomás-futtató függősége: a beszélgetés, a napló és (ha van) a telemetria gyűjtője. */
-export type StationDeps = Pick<SingleRunDeps, "conversation" | "log" | "sourceVisuals"> & { telemetry?: TelemetryRecorder;
+export type StationDeps = Pick<SingleRunDeps, "conversation" | "log" | "sourceVisuals" | "visualsValidator"> & { telemetry?: TelemetryRecorder;
   /** Spec 2026-10-16-gyartas-haladas: a javító forduló a felületnek is jelzés (az állomás neve, a forduló sorszáma 1-től). */
   onFix?(name: string, round: number): void };
 
@@ -348,12 +389,28 @@ export function sourcePageContext(files: ReadonlyArray<Pick<ExtractorFile, "name
  * Review J3: a fizetett állomás után az érvényesítő váratlan hibája sem állíthatja meg a futást — a leltár üresre esik vissza, a nyers
  * tételek „az érvényesítő hibája” okkal kihagyottnak számítanak. `sanitize`: a tesztben cserélhető (a hibaág így mérhető).
  */
-export function judgeSourceVisuals(rawVisuals: unknown, ctx: Parameters<typeof sanitizeSourceVisuals>[1], log?: (message: string) => void, sanitize: typeof sanitizeSourceVisuals = sanitizeSourceVisuals): SourceVisualsResult {
+export function judgeSourceVisuals(rawVisuals: unknown, ctx: Parameters<typeof sanitizeSourceVisuals>[1], log?: (message: string) => void, sanitize: typeof sanitizeSourceVisuals = sanitizeSourceVisuals): SourceVisualsResult & { validatorError?: true } {
   try { return sanitize(rawVisuals, ctx); }
   catch (error) {
-    log?.(`[EGYFUTÁS] Vizuális leltár: az érvényesítő hibázott, a leltár üres — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
-    return { visuals: [], dropped: (Array.isArray(rawVisuals) ? rawVisuals : []).map(() => ({ reason: "az érvényesítő hibája" })), removedConceptRefs: [], truncatedCells: [] };
+    // P-066 (tulajdonosi döntés 2026-11-23): a futás megy tovább, de a napló kimondja, hogy a vizuális ellenőrzés elmaradt; a
+    // `validatorError` jelzőből a futás eredményébe is figyelmeztetés kerül (`visualCheckSkippedNotes`).
+    log?.(`[EGYFUTÁS] Vizuális leltár: az érvényesítő hibázott, a vizuális ellenőrzés elmaradt, a leltár üres — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+    return { visuals: [], dropped: (Array.isArray(rawVisuals) ? rawVisuals : []).map(() => ({ reason: "az érvényesítő hibája" })), removedConceptRefs: [], truncatedCells: [], validatorError: true };
   }
+}
+
+/** P-066 (tulajdonosi döntés 2026-11-23): a futás eredményének figyelmeztetése, ha a vizuális ellenőrzés technikai hiba miatt elmaradt. */
+export const VISUAL_CHECK_SKIPPED_WARNING = "A vizuális (forrás-fedettségi) ellenőrzés technikai hiba miatt elmaradt — a lecke ennélkül készült.";
+
+/**
+ * P-066: a mentett telemetriából (a fedettségi kapu hibaszámlálója, az érvényesítő hibajelzője) dönt — ezért a folytatott futásban is
+ * él. A `warnings`-ba és a felületen látható `qualityNotes`-ba legfeljebb egyszer kerül a jelzés.
+ */
+export function visualCheckSkippedNotes(gates: { gateErrors?: number; visualsValidatorError?: number }, warnings: string[], qualityNotes: unknown): Array<Record<string, unknown>> | null {
+  const notes = Array.isArray(qualityNotes) ? qualityNotes as Array<Record<string, unknown>> : [];
+  if (!(gates.gateErrors ?? 0) && !gates.visualsValidatorError) return null;
+  if (!warnings.includes(VISUAL_CHECK_SKIPPED_WARNING)) warnings.push(VISUAL_CHECK_SKIPPED_WARNING);
+  return notes.some((n) => n?.reason === "visual_check_skipped") ? null : [...notes, { reason: "visual_check_skipped", note: VISUAL_CHECK_SKIPPED_WARNING, round: 0 }];
 }
 
 /** 1. állomás — a forrás beolvasása, megértése, tudásbank (fogalmak szó szerinti idézettel; az idézetet a program az átiraton méri). */
@@ -371,12 +428,15 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       ' "concepts": [{"id": string (rövid, egyedi), "term": string, "definition": string (a forrás alapján), "quote": string (SZÓ SZERINT az átiratból),',
       '  "type": string, "examWeight": "core" | "supporting" | "extra", "relatedIds": string[]}]}',
       "A forrás minden tanítandó fogalma szerepeljen; a quote betűre egyezzen az átirat egy részével.",
+      // TG-P2a: a pontozási / adminisztratív szöveg nem fogalom (a validátor `adminConceptProblem`-mel méri).
+      SOURCE_SCOPE_RULE,
       files.some((f) => realSourceText(f)) ? "A szöveges (vagy már kinyert szövegű) forrásfájlnál a program a VALÓDI szöveget használja mércének: az idézet abból legyen, betűre." : "",
       files.length > 1 ? [
         `TÖBB FORRÁSFÁJL (${files.map((f) => f.name).join(", ")}): adj meg fájlonkénti átiratot is: "fileTranscripts": [{"name": fájlnév, "text": a fájl betűhű átirata}]`,
         '(minden fájlhoz egyet), és minden fogalomnál "sourceFile": a fájl neve, amelyből az idézet származik — a quote ennek a fájlnak az átiratából, szó szerint.',
       ].join("\n") : "",
-      visualsOn ? SOURCE_VISUALS_CONTRACT : "",
+      // D1H-2 (review #596): a photo + crop szerződés csak a képkapcsolóval; KI állapotban a korábbi kérés változatlan.
+      visualsOn ? sourceVisualsContract(sourceImagesEnabled()) : "",
     ].filter(Boolean).join("\n")),
   ];
   const names = files.map((f) => f.name);
@@ -414,6 +474,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       if (!sourceFile) { problems.push(`${c.id}: a sourceFile a forrásfájlok egyike legyen (${names.join(", ")}).`); continue; }
       const verbatim = perFile[sourceFile] !== undefined ? checkVerbatim(c.quote, perFile[sourceFile]) : { ok: false };
       if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${c.quote.slice(0, 120)}”.`);
+      const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote: c.quote });
+      if (admin) { problems.push(admin); continue; }
       checked.push({ sourceFile, id: c.id, term: c.term, definition: c.definition, quote: c.quote, type: typeof c.type === "string" ? c.type : "concept", examWeight: weight,
         relatedIds: Array.isArray(c.relatedIds) ? c.relatedIds.filter((r): r is string => typeof r === "string") : [], verbatimOk: verbatim.ok });
     }
@@ -431,7 +493,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     // Spec 2026-11-18-tananyag-gyartas-minoseg (S1a): a vizuális leltár megítélése az ELFOGADOTT fogalmak után. A hibás tétel kimarad
     // és megszámolódik — a `problems` listába nem kerül, ezért javító fordulót nem indít (az a teljes JSON-t az átirattal kérné újra).
     // Az oldal-környezet és az érvényesítő hibaága: `sourcePageContext`, `judgeSourceVisuals` (review J1, J3).
-    const { visuals, dropped, removedConceptRefs, truncatedCells } = judgeSourceVisuals(raw.visuals, { fileNames: names, conceptIds: ids, ...sourcePageContext(files, real) }, deps.log);
+    const { visuals, dropped, removedConceptRefs, truncatedCells, validatorError } = judgeSourceVisuals(raw.visuals, { fileNames: names, conceptIds: ids, ...sourcePageContext(files, real) }, deps.log, deps.visualsValidator);
+    if (validatorError && deps.telemetry) deps.telemetry.gates.visualsValidatorError = 1;
     const visualsMissing = Array.isArray(raw.visuals) ? 0 : 1;
     const visualsConceptRefsRemoved = removedConceptRefs.reduce((sum, r) => sum + r.conceptIds.length, 0);
     const visualsCellsTruncated = truncatedCells.reduce((sum, t) => sum + t.cells, 0);
@@ -454,6 +517,11 @@ export type SingleRunInput = { files: ExtractorFile[]; instruction?: string; tit
   targetHtmlFileId?: string;
   /** A régi anyag tartalmának lenyomata az indításkor — a publikálás csak változatlan anyagot cserél (review #349). */
   targetBaseline?: string;
+  /**
+   * IRODALOM-IDEZET-KAPU: az admin által csatolt hiteles műszöveg (szöveg vagy `{ title, author, text, source }`) — az idézet-kapu ehhez
+   * (és a gondozott korpuszhoz) mér, SOHA nem a feltöltött forráshoz. A job kimenetén marad (a folytatás is ismeri).
+   */
+  authenticText?: string | { title?: string; author?: string; text: string; source?: string };
   /** J5: a megszakadt egyfutásos job folytatása a mentett kimenetéből (a hívó a beszélgetést a mentett állapotból állítja vissza). */
   resume?: { jobId: string; output: Record<string, unknown> } };
 
@@ -551,7 +619,28 @@ export function appendLektorArchive(prev: unknown, round: number, notes: Readonl
   return [...base, ...add].slice(-200);
 }
 
+/**
+ * S5a vak kör 1 (L1, L4 — kapcsoló-szivárgás): a változatossági állapot a futás ELEJÉN dől el (folytatásnál a mentett job-állapotból),
+ * a job kimenetébe kerül (`lessonVariety: true`; KI állapotban a mező nem jön létre — a kimenet a régi), és a futás minden olvasója
+ * (szerzői prompt, bank, mentés) ezt a rögzített értéket látja.
+ */
+/**
+ * Review #611 (V1 sorozatszabály): az első só (1..SERIES_SHAPE_SALT_MAX), amelynek végleges blokkváz-aláírása eltér az előző leckéétől;
+ * ha a korláton belül nincs ilyen (vagy nincs előzmény, vagy a 0. só már eltér), 0. Determinisztikus: ugyanarra a tervre ugyanazt adja.
+ */
+export const SERIES_SHAPE_SALT_MAX = 12;
+export function seriesShapeSalt(signatureFor: (salt: number) => string, previous: string | undefined): number {
+  if (!previous || signatureFor(0) !== previous) return 0;
+  for (let salt = 1; salt <= SERIES_SHAPE_SALT_MAX; salt++) if (signatureFor(salt) !== previous) return salt;
+  return 0;
+}
+
 export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps): Promise<SingleRunResult> {
+  const varietyOn = lessonVarietyForRun(input, deps.lessonVariety);
+  return runWithLessonVariety(varietyOn, () => runSingleLessonScoped(input, deps, varietyOn));
+}
+
+async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps, varietyOn: boolean): Promise<SingleRunResult> {
   const { conversation, store } = deps;
   const log = (m: string) => deps.log?.(m);
   // Spec 2026-10-16-gyartas-haladas: az utolsó fázis megjegyezve — a bank és a javító forduló részletes jelzése ehhez tartozik.
@@ -565,7 +654,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   // A leltár funkciókapcsolója EGYSZER, a futás elején dől el (befecskendezett érték, különben a környezet; alapból KI).
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
-  const station: StationDeps = { conversation, log: deps.log, telemetry, onFix, sourceVisuals: visualsOn };
+  const station: StationDeps = { conversation, log: deps.log, telemetry, onFix, sourceVisuals: visualsOn, ...(deps.visualsValidator ? { visualsValidator: deps.visualsValidator } : {}) };
 
   // 1. Forrás + tudásbank (review #262: meglévő térképnél a gondozott térkép, stabil fogalomazonosítókkal).
   await workflowPhase("source"); await workflowPhase("scope");
@@ -581,7 +670,9 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     mapId = await deps.saveMap({ ...read, title: input.title?.trim() || read.title }, input.files);
   }
   await workflowPhase("sourceCheck");
-  const map = await store.loadMap(mapId);
+  // review #630: a validátor előtt mentett / újrahasznált térkép adminisztratív fogalma kiesik (naplózva).
+  const loadedMap = await store.loadMap(mapId);
+  const map = loadedMap ? dropAdminConcepts(loadedMap, deps.log) : loadedMap;
   if (!map || !map.concepts.length) throw new SingleRunError("tudásbank", ["A tudásbankban nincs tanítható fogalom."]);
   const sourceText = map.meta.sourceText?.trim() ?? "";
   // S1a: a leltár a térképről jön (új forrásnál a most mentett, térképről indításnál a korábban mentett) — S1b: a tervező, a szerző,
@@ -611,7 +702,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   deps.onJob?.(jobId, mapId);
   // J5: folytatásnál a mentett kimenet megmarad (a helyreállítási jelzők és a régi pillanatképek nélkül); a job újra fut.
   const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, ...kept } = input.resume?.output ?? {};
-  let output: Record<string, unknown> = { ...kept, ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
+  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
   const resumeStep = { plan: "pedagogue", author: "author", animator: "animator", bank: "animator", lektor: "lektor", bankRepair: "lektor" } as const;
   // A mentett bank (és benne az ábrák) már kész: a lektorálás vagy a félkész lektori bankjavítás folytatódik.
   const pastBank = resumed?.stage === "lektor" || resumed?.stage === "bankRepair";
@@ -696,7 +787,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   await workflowPhase("pedagogue");
   phase("pedagogue", resumed?.outline ? "A mentett tananyagterv ellenőrzése…" : input.approvedOutline ? "A jóváhagyott tanulási terv ellenőrzése…" : "A tananyagterv készül…");
   const planned = resumed?.outline ?? input.approvedOutline;
-  const outline = planned !== undefined ? approvedOutlineOf(planned, concepts) : await runStation(station, "tananyagterv", withRoleRunbook([text(`2. ÁLLOMÁS — TANANYAGTERV.\n${withKnowledge(buildPedagoguePrompt(promptMap, undefined, owner), await knowledgeBlock("pedagogue"))}\nVálaszolj kizárólag a vázlat JSON-jával.`)], "pedagogue"), (json) => {
+  const plannedOutline = planned !== undefined ? approvedOutlineOf(planned, concepts) : await runStation(station, "tananyagterv", withRoleRunbook([text(`2. ÁLLOMÁS — TANANYAGTERV.\n${withKnowledge(buildPedagoguePrompt(promptMap, undefined, owner), await knowledgeBlock("pedagogue"))}\nVálaszolj kizárólag a vázlat JSON-jával.`)], "pedagogue"), (json) => {
     // S1b: a forrás-vizuális hivatkozások tisztítása a fejezet-összevonás UTÁN (az összevont fejezet tételei megmaradnak).
     const fixed = autofixOutlineVisuals(autofixOutline(json, concepts, lessonLengthBudget(promptMap).maxSections).outline, visualIds).outline;
     const parsed = outlineSchema.safeParse(fixed);
@@ -704,7 +795,42 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     const covers = outlineCoversMap(parsed.data.sections, concepts);
     return covers.ok ? { ok: true, value: parsed.data } : { ok: false, problems: [`A vázlat nem fedi le a kötelező fogalmakat: ${JSON.stringify(covers).slice(0, 600)}`] };
   });
-  output = { ...output, outline, approvedOutline: outline };
+  // S6a (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 12. szakasz): BE kapcsolónál a modell tervének fogalom-fejezetei a kiosztott
+  // fejezetmintát kapják (a tulajdonos jóváhagyott terve nem változik); KI-nél a terv a régi (csak a kéretlen `sectionKind` esik ki).
+  const shapedNow = planned === undefined && varietyOn;
+  // S6b 1. vak kör (L1): a terv eredetét a tisztítás ELŐTT állapítjuk meg — a mentett, program által kiosztott terv `tryKind`-ja megmarad.
+  const savedAssigned = varietyOn && resumed?.outline !== undefined && output.sectionShapes === true;
+  // V1 sorozatszabály: friss szerzői körnél a sorozat (tantárgy–évfolyam) legutóbbi, másik térképű kiosztása — hiba / időtúllépés nem állítja
+  // meg a futást (előzmény nélkül a mag dönt). Folytatásnál nincs lekérés: a mentett kiosztás számít.
+  let seriesPrev: SeriesPrevious | undefined;
+  // Review #611: a szerzői állomáson (lecke nélkül) megszakadt futásnak már MENTETT kiosztása van — az számít, új lekérés nincs.
+  const savedAxes = varietyOn && typeof output.openingForm === "string";
+  if (varietyOn && !resumed?.lesson && !savedAxes && store.loadPreviousSeriesVariety) {
+    try { seriesPrev = await withKnowledgeDeadline(store.loadPreviousSeriesVariety(promptMap.subject, promptMap.classroom, mapId), "sorozat-előzmény"); }
+    catch (error) { log(`[EGYFUTÁS] Sorozat-előzmény kihagyva: ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 160)}`); }
+  }
+  // V1: ha a kiosztott blokkváz az előző leckéével azonos, egyszer újramagozunk (a só a job állapotába kerül, folytatásnál az számít).
+  const savedSalt = typeof output.shapeSalt === "number" && Number.isInteger(output.shapeSalt) ? output.shapeSalt : undefined;
+  const shapeSeed = (salt: number) => seedFrom(salt ? `${mapId}#${salt}` : mapId);
+  // V2b: a számegyenes és a becslés csak számtárgyban kerül a kiosztásba.
+  const tryOptions = { numeric: numericSubject(promptMap.subject) };
+  let outline = applySectionShapes(plannedOutline, shapedNow ? shapeSeed(savedSalt ?? 0) : undefined, savedAssigned, tryOptions);
+  if (shapedNow && savedSalt === undefined && seriesPrev?.shapeSignature && seriesPrev.shapeSignature === shapeSignature(outline.sections)) {
+    // Review #611: egyetlen újramagozás nem garantál eltérő vázat — korlátos, determinisztikus keresés, a végleges aláírás ellenőrizve.
+    const salt = seriesShapeSalt((s) => shapeSignature(applySectionShapes(plannedOutline, shapeSeed(s), savedAssigned, tryOptions).sections), seriesPrev.shapeSignature);
+    if (salt > 0) {
+      outline = applySectionShapes(plannedOutline, shapeSeed(salt), savedAssigned, tryOptions);
+      output = { ...output, shapeSalt: salt };
+      log(`[EGYFUTÁS] Sorozatszabály: a blokkváz azonos volt az előző leckéével — újramagozva (só: ${salt}).`);
+    } else {
+      log("[EGYFUTÁS] Sorozatszabály: a tervhez nincs eltérő blokkváz a keresési korláton belül — a váz marad.");
+    }
+  }
+  // 3. vak kör (L7): a terv EREDETE verziózott futásadat — `sectionShapes: true` csak akkor, ha a sorokat a program osztotta ki (friss
+  // modellterv BE futásban). Folytatásnál kizárólag a mentett jelző számít: a tulajdonos jóváhagyott tervéből indult futás folytatása
+  // (ahol a bemenetben már nincs `approvedOutline`) nem kap kiosztásra hivatkozó szerzői kérést.
+  const programAssigned = shapedNow || savedAssigned;
+  output = { ...output, outline, approvedOutline: outline, ...(programAssigned ? { sectionShapes: true } : {}) };
 
   // SK1 — a forrás-fedettségi kapu mérése (spec 2026-11-18-tananyag-gyartas-minoseg): szkript ítél, nem modell. Független review F12: a
   // kapu hibája (kivétel) egyik módban sem állítja meg a kifizetett futást — megszámolva, naplózva, `null` ítélettel (nincs következmény).
@@ -734,6 +860,54 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
       throw new SingleRunError("forrás-fedettség", verdict.problems);
     }
   }
+  // Review #534 (Codex, Copilot): a szerzőnek kiosztott nyitásforma verziózott futásadat. Új szerzői körnél most dől el és a job
+  // állapotába kerül; folytatásnál KIZÁRÓLAG a mentett érték számít — régi (forma nélküli) checkpointból átvett tanításhoz nem keletkezik
+  // utólag forma (a mentett jelölő és a lektor sem állít kiosztást).
+  let assignedForm: string | null = null;
+  if (varietyOn) {
+    if (!resumed?.lesson && !savedAxes) {
+      const seed = seedFrom(mapId);
+      // V1: témakör, összefoglaló forma, hosszsáv a magból; a sorozatszabály a nyitásformát is a következőre léptetheti.
+      const assigned = avoidSeriesRepeat({ openingForm: openerVarietyPick(promptMap.classroom, seed).form.id, ...pickVarietyAxes(seed, outline.sections.length, { language: !!lessonLanguage(promptMap.subject) }) }, seriesPrev, promptMap.classroom);
+      const pick = openingFormById(assigned.openingForm, promptMap.classroom)!;
+      assignedForm = pick.id;
+      // Review #647: 4-nél rövidebb leckénél nincs kártya (a mentett érték sem fogyasztja a sorozat-forgást).
+      const card = cardFormForLength(outline.sections.length, assigned.cardForm);
+      output = { ...output, openingForm: pick.id, exampleTheme: assigned.exampleTheme.id, recapForm: assigned.recapForm.id, lengthBands: assigned.lengthBands, ...(card ? { cardForm: card.id } : {}), ...(assigned.wordGame ? { wordGame: assigned.wordGame } : {}) };
+      setRunOpeningForm(pick);
+      setRunVarietyAxes({ exampleTheme: assigned.exampleTheme, recapForm: assigned.recapForm, lengthBands: assigned.lengthBands, cardForm: card, wordGame: assigned.wordGame });
+    } else if (typeof output.openingForm === "string") {
+      const saved = openingFormById(output.openingForm, promptMap.classroom);
+      if (saved) { assignedForm = saved.id; setRunOpeningForm(saved); }
+      // V1: folytatásnál a mentett tengelyek (régi, tengely nélküli checkpointnál nincs kiosztás).
+      const theme = exampleThemeById(output.exampleTheme), recap = recapFormById(output.recapForm);
+      const bands = Array.isArray(output.lengthBands) && output.lengthBands.every((b) => b === "rövid" || b === "közepes" || b === "hosszabb") ? output.lengthBands as LengthBand[] : undefined;
+      // V3b: a kártyaforma csak a mentett értékből (régi, kártya nélküli checkpoint: nincs kártya-kiosztás).
+      if (theme && recap && bands) setRunVarietyAxes({ exampleTheme: theme, recapForm: recap, lengthBands: bands, cardForm: cardFormById(output.cardForm), wordGame: wordGameById(output.wordGame) });
+    }
+  }
+  // Review #612 (Codex, Vercel, Copilot): program által kiosztott tervnél a kártya és a villámkártyás összefoglaló helye a végleges
+  // blokksorban van (különben a pontos sor és a plusz try blokk ellentmond). Idempotens: a mentett, már elhelyezett terv változatlan.
+  const axesNow = varietyOn && programAssigned ? runVarietyAxes() : undefined;
+  if (axesNow) {
+    // Review #647: a sorozatszabály az elhelyezés ELŐTTI blokkvázzal vet össze — ezt mentjük (a folytatott, már elhelyezett tervnél megmarad).
+    if (typeof output.seriesShape !== "string") output = { ...output, seriesShape: shapeSignature(outline.sections) };
+    const placed = placeVarietyCards(outline.sections, axesNow);
+    if (placed.some((sec, i) => sec !== outline.sections[i])) {
+      outline = { ...outline, sections: placed as typeof outline.sections };
+      output = { ...output, outline, approvedOutline: outline };
+    }
+  }
+  // Review #536 (Copilot): a program által kiosztott blokksorok a szerzőhöz is eljutnak — a beszélgetésben a modell EREDETI terve áll,
+  // a szerzői kérés ezért kimondja a végleges sorokat. Csak a program által kiosztott tervnél (`programAssigned`); a tulajdonos
+  // jóváhagyott tervénél (folytatva is) és KI állapotban a kérés bájtra a régi.
+  const assignedPlanLines = programAssigned
+    ? `\nA FEJEZETEK TANÍTÁSI TÖRZSÉNEK VÉGLEGES BLOKKSORA (a program osztotta ki; ez FELÜLÍRJA a 2. állomás vázlatának plannedBlocks mezőit — a fejezet tanító blokkjai pontosan ebben a sorrendben követik egymást; ha a nyitás szerződése az első fejezet elejére nyitóblokkokat ír elő, azok a sor ELŐTT állnak, a sor utánuk kezdődik):\n${outline.sections.map((section, i) => `- [${i}] ${section.heading}: ${JSON.stringify(section.plannedBlocks)}${section.tryKind ? ` — tryKind: "${section.tryKind}"` : ""}`).join("\n")}`
+    : "";
+  // P-030-FAJTA-EGYHANGU: determinisztikus ábrafajta-terv a végleges vázlatból (BE változatosság, ≥ 5 fejezet) — a szerző és az
+  // ábrakészítő is megkapja; terv nélkül a kérések bájtra a régiek.
+  const kindPlan = varietyOn ? animatorKindPlan(outline.sections, promptMap.subject) : null;
+  const kindPlanText = kindPlan ? `\n${kindPlanLine(kindPlan)}` : "";
   if (!resumed?.lesson) await save("author", output);
 
   // 3. Tananyag (tanítás).
@@ -741,7 +915,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   phase("author", "A tananyag készül…");
   const authorKnowledge = resumed?.lesson ? "" : await knowledgeBlock("author");
   const authorRequest = (notes: Parameters<typeof buildAuthorPrompt>[2]) =>
-    withRoleRunbook([text(`3. ÁLLOMÁS — TANANYAG.\n${withKnowledge(buildAuthorPrompt(outline.sections, promptMap, notes, undefined, owner), authorKnowledge)}\nVálaszolj kizárólag a teljes lecke JSON-jával (gyakorlóbank nélkül).`)], "author");
+    withRoleRunbook([text(`3. ÁLLOMÁS — TANANYAG.\n${withKnowledge(buildAuthorPrompt(outline.sections, promptMap, notes, undefined, owner, { seed: seedFrom(mapId) }), authorKnowledge)}${assignedPlanLines}${kindPlanText}\nVálaszolj kizárólag a teljes lecke JSON-jával (gyakorlóbank nélkül).`)], "author");
   const validateLesson = (json: unknown): { ok: true; value: Lesson } | { ok: false; problems: string[] } => {
     // Funkciókapcsoló (vak ellenőr B1): KI állapotban a modell kimenetét a bővítés ELŐTTI séma méri (`modelLessonSchema(false)`) — az új
     // ábrafajta ugyanazzal a sémahibával, ugyanabban a sorrendben megy javító fordulóra, a kéretlen `sourceVisualId` mező pedig
@@ -752,14 +926,26 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     // megszámolva és naplózva; a kapuk a megmaradt leckét mérik. Ha a kivétel UTÁN kapu bukik, a javító üzenet ELSŐ sora a kivétel
     // oka (vak ellenőr B1) — különben a modell csak a félrevezető következményt látná („egyetlen blokk sem tanít”, „nincs animáció”).
     let droppedNow: DroppedSourceVisual[] = [];
-    const parsed = { data: withoutUndrawableVisuals(strict.data, deps.log, telemetry, (dropped) => { droppedNow = dropped; }) };
+    // S5a vak kör 2 (L2): a modell (forrásvizuál BE mellett átengedett) jelölője már az elfogadáskor eldobva — a checkpointba sem kerül.
+    const parsed = { data: withoutUndrawableVisuals(withVarietyMarker(strict.data, false), deps.log, telemetry, (dropped) => { droppedNow = dropped; }) };
     const dropNotes = undrawableDropNotes(droppedNow);
     const unknown = lessonIdsSubsetOfMap(parsed.data, concepts);
     if (unknown.length) return { ok: false, problems: [...dropNotes, `A tudásbankban nem szereplő fogalomazonosítók: ${unknown.join(", ")}`] };
+    // Review #612/#624: a gyártás-határ try-követelményei (pl. a becslés leírása) — a mentett leckék sémáját nem szigorítják.
+    const tryGen = newTryProblems(null, parsed.data);
+    if (tryGen.length) return { ok: false, problems: [...dropNotes, ...tryGen] };
     // Review #260: a tanításon mérhető végkapuk már itt (javító forduló jár rájuk, nem a bank és a lektor után derülnek ki).
     const coverage = checkCoverageGate(parsed.data, concepts);
     const arc = checkLessonArc(parsed.data);
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons)];
+    // V3b: a kiosztott kártya (≥ 4 fejezetnél) — javító kört kap.
+    // Review #647: a TERVEZETT fejezetszám dönt; a villámkártyás összefoglaló flashcards blokkja is kapu.
+    const card = varietyOn ? [...cardFormProblems(parsed.data, runVarietyAxes()?.cardForm, outline.sections.length), ...recapFlashcardProblems(parsed.data, runVarietyAxes()?.recapForm)] : [];
+    // V5b: boss-kérdés és szójáték (csak kiosztott tengelyekkel futó, BE változatosságú körben).
+    if (varietyOn && runVarietyAxes()) card.push(...bossProblems(parsed.data, outline.sections.length), ...wordGameProblems(parsed.data, runVarietyAxes()?.wordGame, outline.sections.length));
+    // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
+    // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
+    const fractionOps = lessonFractionOperationProblems(parsed.data);
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
@@ -807,6 +993,12 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
       ? [{ reason: "length_over_budget", note: `A Tananyag lap ${visibleWords} látható szó — a terjedelmi keret legfeljebb ${lengthBudget.maxWords} (cél ${lengthBudget.targetWords}, ${lengthBudget.requiredConcepts} tanítandó fogalom).`, round: 0 }]
       : [];
     telemetry.gates.lengthOverBudget = qualityNotes.length > 0;
+    // S6b (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 13. szakasz): jelzés, nem kapu — a kész lecke try-aránya (BE kapcsolónál).
+    if (varietyOn) {
+      const share = tryShare(lesson);
+      telemetry.gates.tryShare = share;
+      if (tryShareLow(lesson)) qualityNotes.push({ reason: "try_share_low", note: `A fejezetek ${Math.round(share * 100)}%-ában van kipróbálható feladat (try) — a cél legalább a harmaduk.`, round: 0 });
+    }
     output = { ...output, lesson, ...(qualityNotes.length ? { qualityNotes } : {}) };
     await save("animator", output);
   }
@@ -815,15 +1007,114 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   // ellenőrzőpont vagy kész bank mellett az ábrák már a mentett leckében vannak.
   await workflowPhase("animator");
   phase("animator", "Ábrák és gyakorlóbank készül…");
-  if (!pastAnimator) try {
-    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
-    const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
-    const patched = applyVisualPatch(lesson, parseModelJson(reply.text).json, concepts, { sourceVisualKinds: visualsOn });
+  // S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): BE kapcsolónál, leltáras futásban az illesztő a leltárt kapja, az
+  // eredmény a `telemetry.visuals`-ba kerül, és az eldobott forráshoz kötött ábrákra EGY célzott javító forduló megy. KI-nél a főág útja.
+  const visualsReport = visualsOn && visuals.length > 0;
+  const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
+  // Review #688: a címke-tisztító csak az illesztő által forráshoz kötöttként elfogadott ábrák címkéit hagyja.
+  const sourceBoundIds = new Set<string>();
+  const fitVisualPatch = (base: Lesson, json: unknown) => {
+    const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
     const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
-    if (patched && checked?.success && checkAnimatorResult(lesson, checked.data).ok) lesson = checked.data;
-    else log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább.");
-  } catch (error) { log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`); }
-  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts).lesson, concepts).lesson;
+    return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
+  };
+  if (!pastAnimator) try {
+    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap, kindPlan)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
+    const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
+    const first = fitVisualPatch(lesson, parseModelJson(reply.text).json);
+    if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
+    if (first.lesson && first.patched) {
+      lesson = first.lesson;
+      runVisuals.kept += first.patched.added + first.patched.replaced;
+      for (const id of first.patched.boundIds) sourceBoundIds.add(id);
+    } else { log("[EGYFUTÁS] Az ábrafolt nem illeszthető — az eredeti tanítás megy tovább."); runVisuals.failure = "Az ábrafolt nem illeszthető — az eredeti tanítás ment tovább."; }
+    const sourceDrops = runVisuals.dropped.filter((d) => d.sourceVisualId);
+    if (visualsReport && first.lesson && sourceDrops.length) {
+      runVisuals.fixRound = true;
+      const requested = sourceDrops.slice(0, 12);
+      const base = lesson;
+      // Review #688: a javító modell az AKTUÁLIS (az első folt utáni) blokksort kapja — a beszúrás eltolja az `after` / `replace` indexet.
+      const fixRequest = withRoleRunbook([text([
+        "A PROGRAM ELLENŐRZÉSE (ábrajavítás): az ábrafolt alábbi, a forrás vizuális tételéhez kötött ábrái nem illeszthetők:",
+        ...requested.map((d) => `- ${d.section + 1}. fejezet (index ${d.section}), ${d.sourceVisualId}${d.animKind ? ` (${d.animKind})` : ""}: ${d.reason.slice(0, 200)}`),
+        "Add vissza CSAK ezeknek a javított ábrafoltját, ugyanazzal a `sourceVisualId`-val, a 4. állomás alakjában (más ábra és más blokk nem változhat; a más azonosítójú ábrát a program elhagyja). Az `after` / `replace` a lenti, AKTUÁLIS blokksorszámra vonatkozik.",
+        "A lecke fejezetei és blokkjai sorszámmal (ADAT):",
+        JSON.stringify(base.sections.map((sec, index) => ({ index, heading: sec.heading, blocks: sec.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
+        "Válaszolj kizárólag az ábrafolt JSON-jával.",
+      ].join("\n"))], "animator");
+      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
+      // A nem JSON javító válasz nem illeszthető folt (nem az egész ábra-forduló elmaradása — az első folt már a leckében van).
+      let fixJson: unknown = null;
+      if (!fixReply.truncated) try { fixJson = parseModelJson(fixReply.text).json; } catch { fixJson = null; }
+      const restricted = fixReply.truncated ? null : onlyRequestedVisuals(fixJson, new Set(requested.map((d) => d.sourceVisualId!)));
+      const second = restricted ? fitVisualPatch(base, restricted.json) : { patched: null, lesson: null };
+      if (restricted) runVisuals.proposed += restricted.ignored.length;
+      if (second.patched) runVisuals.proposed += second.patched.proposed;
+      // A második eldobás végleges (nincs újabb forduló). Csak a ténylegesen pótolt első körös sor kerül ki (a beillesztett, azonos
+      // azonosítójú blokkok száma nőtt); a javító folt nélkül maradt kiesés az eredeti okkal marad — review #688.
+      if (second.lesson && second.patched && restricted) {
+        lesson = second.lesson;
+        runVisuals.kept += second.patched.added + second.patched.replaced;
+        for (const id of second.patched.boundIds) sourceBoundIds.add(id);
+        const gained = new Map<string, number>();
+        const countIds = (l: Lesson, sign: number) => { for (const b of l.sections.flatMap((sec) => sec.blocks)) if (b.kind === "animate" && b.sourceVisualId) gained.set(b.sourceVisualId, (gained.get(b.sourceVisualId) ?? 0) + sign); };
+        countIds(second.lesson, 1); countIds(base, -1);
+        const retried = new Set(second.patched.dropped.map((d) => d.sourceVisualId).filter((id): id is string => !!id));
+        const remaining = runVisuals.dropped.filter((d) => {
+          if (!d.sourceVisualId) return true;
+          const left = gained.get(d.sourceVisualId) ?? 0;
+          if (left > 0) { gained.set(d.sourceVisualId, left - 1); return false; }
+          return !retried.has(d.sourceVisualId);
+        });
+        runVisuals.dropped = [...remaining, ...second.patched.dropped, ...restricted.ignored];
+      } else {
+        const why = fixReply.truncated ? "a válasz levágódott" : "a folt nem illeszthető";
+        log(`[EGYFUTÁS] Az ábrajavító forduló sikertelen (${why}) — a kiesett forrásábra kimarad.`);
+        runVisuals.failure = `Az ábrajavító forduló sikertelen: ${why} — a kiesett forrásábrák kimaradtak.`;
+      }
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
+    log(`[EGYFUTÁS] Az ábra-forduló elmaradt: ${reason}`);
+    runVisuals.failure = `Az ábra-forduló elmaradt: ${reason}`;
+  }
+  if (!pastAnimator) lesson = ensureSectionVisuals(stripUngroundedAnimateLabels(lesson, concepts, { sourceBoundIds }).lesson, concepts).lesson;
+  // P-030-FAJTA-EGYHANGU: egy fajta > 40% (≥ 5 saját ábra) → EGY célzott javító forduló csak a túlreprezentált ábrákra (nem a lecke
+  // újragenerálása); sikertelenségnél az eredeti ábrák maradnak, a `visual_kind_share` jelzés a végleges leckén megmarad.
+  if (!pastAnimator && kindPlan) {
+    try {
+      const rebalanced = await rebalanceVisualKinds({
+        // A végleges mérés (`visualKindCounts`) is a teljes leltárt veszi forráshoz kötöttnek — ugyanaz a halmaz.
+        lesson, plan: kindPlan, sourceIds: new Set(visuals.map((v) => v.id)),
+        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true }),
+        parse: (replyText) => parseModelJson(replyText).json,
+        fit: (base, json) => fitVisualPatch(base, json).lesson,
+      });
+      if (rebalanced.targets) {
+        telemetry.gates.kindRebalance = { targets: rebalanced.targets, replaced: rebalanced.replaced, ...(rebalanced.failure ? { failure: rebalanced.failure } : {}) };
+        if (rebalanced.replaced) lesson = stripUngroundedAnimateLabels(rebalanced.lesson, concepts, { sourceBoundIds }).lesson;
+        log(`[EGYFUTÁS] Ábrafajta-arány: ${rebalanced.targets} ábra cseréje kérve, ${rebalanced.replaced} lecserélve${rebalanced.failure ? ` (${rebalanced.failure})` : ""}.`);
+      }
+    } catch (error) {
+      if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+      const reason = error instanceof Error ? error.message.slice(0, 200) : String(error);
+      telemetry.gates.kindRebalance = { targets: 0, replaced: 0, failure: reason };
+      log(`[EGYFUTÁS] Az ábrafajta-javító forduló elmaradt: ${reason}`);
+    }
+  }
+  if (!pastAnimator && visualsReport) telemetry.recordVisuals(runVisuals);
+  // D1H-2 (docs/specs/2026-11-25-d1h-kivagott-kep.md): a fénykép / rajzzal vissza nem adott ábra kivágott képként, forrásmegjelöléssel —
+  // csak forrásvizuál BE + `STUDIO_SOURCE_IMAGES=on` mellett; hibája nem állítja meg a gyártást.
+  if (!pastAnimator && visualsOn && sourceImagesEnabled() && visuals.some((v) => v.crop)) {
+    try {
+      const { storeSourceImage } = await import("../../source-images");
+      const placedImages = await placeSourceImages(lesson, visuals, input.files, { store: storeSourceImage, log });
+      lesson = placedImages.lesson;
+      if (placedImages.placed.length || placedImages.skipped.length) log(`[EGYFUTÁS] Kivágott forrásképek: ${placedImages.placed.length} beillesztve, ${placedImages.skipped.length} kimaradt.`);
+    } catch (error) { log(`[EGYFUTÁS] A forrásképek kivágása elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`); }
+  }
+  // Review #596: a kapuk ugyanazt a leckét mérjék, amely mentődik — a tárban nem létező képazonosító (pl. a modell kitalálta) már itt kiesik.
+  if (visualsOn) lesson = await dropUnknownSourceImages(lesson, knownSourceImageIds);
 
   // 5. Gyakorlóbank — a meglévő banképítő (kvóta, autofix, séma, javító kísérletek); J2: minden csomag FRISS beszélgetésben.
   let checkpoint: ExperienceCheckpoint | undefined = resumed?.checkpoint;
@@ -866,6 +1157,9 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     const label = extra.reviewFeedback?.length ? "Bankjavítás a lektor jelzései alapján" : "Gyakorlóbank";
     let progress = { done: 0, total: base.sections.length };
     teachingBase = base;
+    // SK4 (review #667): a bank KÉSZÍTÉSEKOR érvényes pontozási szabály a futás állapotába kerül — a kiadási kapu ezt veti össze a
+    // program mostani szabályával (folytatásnál a mentett érték számít, nem a mostani konstans).
+    output = { ...output, bankRules: { version: OPEN_ANSWER_RULES_VERSION, fingerprint: rulesFingerprint() } };
     // Spec 2026-10-19 (S6/S5, kapcsolós): a bank a katalógus-poolt és a bank-szerep memória-blokkját kapja; üresen semmi.
     const catalogPool = await ensureCatalogPool("animator");
     const memoryBlock = snapshotPromptBlock(await ensureSubjectMemory("animator"), "bank");
@@ -987,7 +1281,10 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
       // Review #260: a bankleletek a LEKTORÁLT leckén oldódnak fel, és a tanításjavítás utáni banképítés kapja meg őket
       // (a régi indexek nem alkalmazhatók az újraépített bankra).
       const bankFeedback = bankNotes.length ? resolveBankReview(lesson, bankNotes) : [];
-      const fixed = await runStation(station, "javított tananyag", authorRequest(teachingNotes), validateLesson);
+      const keptImages = sourceImageBlocks(lesson);
+      const rewritten = await runStation(station, "javított tananyag", authorRequest(teachingNotes), validateLesson);
+      // Review #596: a szerző új válasza a program által beillesztett forrásképeket nem hozza vissza — duplikálás nélkül visszakerülnek.
+      const fixed = keptImages.length ? await dropUnknownSourceImages(restoreSourceImages(rewritten, keptImages), knownSourceImageIds) : rewritten;
       lesson = await repairBank(fixed, { round, ...(lesson.experience ? { previous: lesson.experience } : {}), reviewFeedback: bankFeedback, blockers: blocking });
     } else if (bankNotes.length) {
       const split = splitLimitBlockers(lesson, bankNotes);
@@ -1016,7 +1313,9 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     const cov = checkCoverageGate(l, concepts);
     const skill = verifyLessonSkillBank(l.experience, l.subject, l.sections);
     const arc = checkLessonArc(l);
-    return { coverage: cov, problems: [...experienceProblems(l), ...(skill.ok ? [] : skill.problems), ...(cov.ok ? [] : cov.reasons), ...(arc.ok ? [] : arc.reasons)] };
+    // TG-P4c: a végleges bankba (lektori javítás, összeillesztés után) került meta-tétel a kapcsoló mellett nem publikálható.
+    const meta = practiceQuotaEnabled() ? finalPracticeReport(l.experience)?.metaProblems ?? [] : [];
+    return { coverage: cov, problems: [...experienceProblems(l), ...(skill.ok ? [] : skill.problems), ...(cov.ok ? [] : cov.reasons), ...(arc.ok ? [] : arc.reasons), ...meta] };
   };
   let publishable: Lesson = final.data;
   const first = finalProblems(publishable);
@@ -1029,8 +1328,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   // „error” állapota), `gateStop` a kimenetben, közzététel nincs. Harmadik próba nincs. A kapu hibája egyik módban sem állít meg.
   const firstVerdict = coverageMode === "off" ? null : judgeCoverage(publishable);
   if (firstVerdict) {
-    const judge = (l: Lesson) => judgeCoverage(l) ?? { ...firstVerdict, ok: true, problems: [], missingIds: [] };
-    let verdict = firstVerdict;
+    const verdict = firstVerdict;
     // A pótló forduló futásonként EGY: a kapunál már megállt job folytatása (mentett `gateStop`) nem kap újabbat — ha a kapu a
     // folytatáskor is bukik, a futás azonnal megáll.
     if (!verdict.ok && coverageMode === "enforce" && stoppedAtCoverage) {
@@ -1054,7 +1352,7 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
       ].join("\n"))], "animator");
       try {
         const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true });
-        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn);
+        const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn, visuals);
         const recheck = patched.lesson ? finalProblems(patched.lesson) : null;
         if (patched.lesson && recheck && !recheck.problems.length) { publishable = patched.lesson; coverage = recheck.coverage; }
         else log(`[EGYFUTÁS] A forráspótlás foltja nem illeszthető — a lecke változatlan${patched.rejected.length ? `: ${patched.rejected.join(" | ").slice(0, 300)}` : "."}`);
@@ -1062,10 +1360,13 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
         if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
         log(`[EGYFUTÁS] A forráspótló forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
       }
-      verdict = judge(publishable);
-      if (!verdict.ok) {
-        output = { ...output, gateStop: { gate: "sourceCoverage", missingIds: verdict.missingIds } };
-        throw new SingleRunError("forrás-fedettség", verdict.problems);
+      // P-066: a pótló forduló utáni mérés kivétele NEM átmenés — a mérés elmaradt (a hibaszámláló nőtt, az eredmény jelzi); a futás
+      // a tulajdonosi döntés szerint megy tovább. Ismert bukás (ítélet `ok: false`) enforce módban továbbra is megállít.
+      const recheck = judgeCoverage(publishable);
+      if (!recheck) log("[EGYFUTÁS] Forrás-fedettségi kapu: a pótló forduló utáni mérés elmaradt (a kapu hibája) — NEM átment, a vizuális ellenőrzés kimaradt, a futás megy tovább.");
+      else if (!recheck.ok) {
+        output = { ...output, gateStop: { gate: "sourceCoverage", missingIds: recheck.missingIds } };
+        throw new SingleRunError("forrás-fedettség", recheck.problems);
       }
       output = { ...output, lesson: publishable };
     }
@@ -1076,13 +1377,57 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
   const savedRemoved = (output as { lektorRemoved?: unknown }).lektorRemoved;
   if (Array.isArray(savedRemoved) && savedRemoved.length && !warnings.some((w) => w.startsWith("Az utolsó lektorkör hibás tételeit kivettük")))
     warnings.push(`Az utolsó lektorkör hibás tételeit kivettük: ${savedRemoved.join(", ")}`);
+  // P-066 (tulajdonosi döntés 2026-11-23): a technikai hiba miatt elmaradt vizuális ellenőrzés a futás eredményében (egyszer).
+  const skippedNotes = visualCheckSkippedNotes(telemetry.gates, warnings, output.qualityNotes);
+  if (skippedNotes) output = { ...output, qualityNotes: skippedNotes };
   // Spec 2026-10-20-s4 (S4a): a közzétett bank szigorított feladatai (beállítás, nem halmozás — a folytatott futás sem számol kétszer).
   telemetry.gates.rubricTightened = publishable.experience?.tasks.filter((t) => t.tightened?.length || t.tightenedPhrases?.length || t.tightenedOrder).length ?? 0;
   // Review #353: az archívum a végleges feladatokra szűkül (végleges azonosítóval).
   if (Array.isArray(output.answerKeyArchive)) {
     output = { ...output, answerKeyArchive: finalizeAnswerKeyArchive(output.answerKeyArchive as Array<{ sectionIndex: number; q: string } & Record<string, unknown>>, publishable.experience?.tasks ?? []) };
   }
-  const lessonId = await store.upsertLesson(null, mapId, publishable);
+  // IRODALOM-IDEZET-KAPU (docs/specs/2026-11-29-irodalom-idezet-kapu.md): az irodalmi lecke idézetei a mű HITELES szövegéhez (csatolt
+  // szöveg + gondozott korpusz) mérve, sosem a feltöltött forráshoz. `report`: jelzés (qualityNotes, warnings, telemetria), közzétesz.
+  // `enforce`: PONTOSAN EGY célzott javító forduló; ha utána is bukik (vagy nincs hiteles szöveg), a lecke piszkozat marad (lent).
+  const quoteStop = await runQuoteGate();
+  // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
+  const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
+  if (quoteStop) {
+    output = { ...output, lesson: publishable, gateStop: { gate: "quote", problems: quoteStop.slice(0, 20) } };
+    throw new SingleRunError("irodalmi idézet-kapu", quoteStop);
+  }
+  // SK4 — kiadás előtti kapu (modell nélkül): séma, tiltott minták, szabály-lenyomat; en-GB leckénél a szószedet hangjai. Bukásnál
+  // a lecke mentve marad (fent), közzététel NINCS, javító forduló sincs (determinisztikus hiba vagy emberi döntés kell).
+  const releaseMode = gateMode("release", deps.gateModes);
+  if (releaseMode !== "off") {
+    const problems: string[] = [];
+    try {
+      // Review #667: a bank készítésekori szabály (mentett állapot). Ennél régebbi (jelölés nélküli) futásnál az őr nem ítél.
+      const bankRules = (output as { bankRules?: { version?: string; fingerprint?: string } }).bankRules;
+      const verdict = (deps.releaseGate ?? releaseGate)({ lesson: publishable, visuals, ...(bankRules ? { rulesVersion: bankRules.version, rulesFingerprint: bankRules.fingerprint } : {}) });
+      telemetry.recordGate({ gate: verdict.gate, mode: releaseMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      problems.push(...verdict.problems);
+      const ttsMode = gateMode("ttsPresence", deps.gateModes);
+      if (ttsMode !== "off" && deps.ttsHas) {
+        const tts = await releaseTtsCheck(publishable, deps.ttsHas);
+        if (tts) {
+          telemetry.recordGate({ gate: tts.gate, mode: ttsMode, ok: tts.ok, problems: tts.problems, metrics: tts.metrics });
+          if (!tts.ok && ttsMode === "enforce") problems.push(...tts.problems);
+          else if (!tts.ok) warnings.push(`Hiányzó hang a szószedetben: ${tts.metrics.missing} / ${tts.metrics.texts}.`);
+        }
+      }
+    } catch (error) {
+      telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+      log(`[EGYFUTÁS] Kiadási kapu: a kapu hibázott, a futás megy tovább — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+    }
+    if (problems.length) {
+      log(`[EGYFUTÁS] Kiadási kapu (${releaseMode}): ${problems.length} hiba — ${problems.slice(0, 3).join(" | ").slice(0, 300)}`);
+      if (releaseMode === "enforce") {
+        output = { ...output, gateStop: { gate: "release", problems: problems.slice(0, 20) } };
+        throw new SingleRunError("kiadási kapu", problems);
+      }
+    }
+  }
   const published = await store.publishLesson({
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
@@ -1090,11 +1435,97 @@ export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps
     quizItems: exportQuizItemsForPublish(publishable, lessonId, conceptIdResolver(concepts)),
     ...(typeof output.targetHtmlFileId === "string" ? { targetHtmlFileId: output.targetHtmlFileId, ...(typeof output.targetBaseline === "string" ? { targetBaseline: output.targetBaseline } : {}) } : {}),
   });
+  // S6b 1. vak kör (L4): a `try`-arány és a jelzése a VÉGLEGES (publikált) leckére szól — a lektori tanításcsere és a mentett tanításból
+  // folytatott futás után is; a többi minőségi jelzés változatlan.
+  if (varietyOn) {
+    telemetry.gates.tryShare = tryShare(publishable);
+    // S6c-1 (14. szakasz; vak L6): az ábrafajták eloszlása és a 40%-os jelzés is a VÉGLEGES leckén — jelzés, nem kapu.
+    const sourceIds = new Set(visuals.map((v) => v.id));
+    telemetry.gates.visualKinds = visualKindCounts(publishable, sourceIds);
+    const notes = withKindShareNotes(withTryShareNote(Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<{ reason?: unknown }> : [], publishable), publishable, sourceIds);
+    const { qualityNotes: _notes, ...withoutNotes } = output;
+    output = notes.length ? { ...withoutNotes, qualityNotes: notes } : withoutNotes;
+    // SK2b — leckeszintű változatossági kapu, `report` módban (a közzétett leckén mér; `enforce`-hoz a közzététel ELÉ kell kerülnie
+    // a célzott javító fordulóval együtt — az S10 záró mérése után). Csak a program kiosztásánál van mihez mérni.
+    const varietyMode = gateMode("variety", deps.gateModes);
+    if (varietyMode !== "off" && programAssigned) {
+      try {
+        const planned = outline.sections.map((s) => (s.plannedBlocks?.length ? { blocks: s.plannedBlocks, ...(typeof (s as { tryKind?: unknown }).tryKind === "string" ? { tryKind: (s as { tryKind: string }).tryKind } : {}) } : undefined));
+        const verdict = varietyGate({ lesson: publishable, visuals, planned, openerBlocks: lessonOpenerEnabled() ? 2 : 0 });
+        telemetry.recordGate({ gate: verdict.gate, mode: varietyMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      } catch (error) {
+        telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+        log(`[EGYFUTÁS] Változatossági kapu: a kapu hibázott — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+      }
+    }
+  }
+  // TG-P4c: a KIADOTT bank gyakorlati mérése (bankonként) a jobon; a sávon kívüli arány (kapcsolóval) látható jelzés, nem állít meg.
+  const practice = finalPracticeReport(publishable.experience);
+  if (practice) {
+    const prev = Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<Record<string, unknown>> : [];
+    // A látható jelzés a kapcsolóhoz kötött (KI mellett a gyártás kimenete változatlan, csak a mérés kerül a jobra).
+    const notes = practiceQuotaEnabled() ? practice.notes : [];
+    output = { ...output, practiceAudit: practice.report, ...(notes.length ? { qualityNotes: [...prev, ...notes] } : {}) };
+  }
   await store.saveStep(jobId, { step: "done", status: "ok", lessonId, finishedAt: new Date(),
     output: { ...output, lesson: publishable, htmlFileId: published.htmlFileId, exportedQuizItems: published.exportedQuizItems, quality: { removed: [], warnings },
       telemetry: telemetry.snapshot(conversation.model), singleRun: { version: SINGLE_RUN_VERSION, conversation: conversation.state() } } });
   phase("done", "A tananyag elkészült és közzétéve.");
   log(`[EGYFUTÁS] Kész: lecke ${lessonId} → html_files ${published.htmlFileId}, modell: ${conversation.model}`);
   return { mapId, jobId, lessonId, htmlFileId: published.htmlFileId, model: conversation.model, warnings };
+
+  /** Az idézet-kapu futása (a `produce` állapotán: `publishable`, `output`, `warnings`); visszaad: megállási okok (`enforce`) vagy null. */
+  async function runQuoteGate(): Promise<string[] | null> {
+    const mode = deps.quoteGateMode ?? quoteGateMode();
+    if (mode === "off") return null;
+    const noteOut = (reason: string, note: string) => {
+      warnings.push(note);
+      const prev = Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<Record<string, unknown>> : [];
+      output = { ...output, qualityNotes: [...prev.filter((n) => n.reason !== reason), { reason, note }] };
+    };
+    try {
+      const titles = [publishable.title, map!.meta.title];
+      const attached = attachedAuthenticText(output.authenticText, map!.meta.title);
+      // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
+      const authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor(titles)]);
+      if (!attached && !isLiteratureLesson({ subject: map!.meta.subject || publishable.subject, titles })) return null;
+      if (!authentic.length) {
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [AUTHENTIC_TEXT_MISSING_NOTE], metrics: { noAuthentic: 1 } });
+        log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
+        noteOut("authentic_text_missing", AUTHENTIC_TEXT_MISSING_NOTE);
+        return mode === "enforce" ? [AUTHENTIC_TEXT_MISSING_NOTE] : null;
+      }
+      let verdict = quoteGate({ lesson: publishable, authentic });
+      // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
+      const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
+      if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
+        phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
+        try {
+          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true });
+          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
+          const patched = patch ? applyQuoteRepair(publishable, patch) : null;
+          const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;
+          if (parsed?.success && !finalProblems(parsed.data).problems.length) publishable = parsed.data;
+          else log("[EGYFUTÁS] Az idézet-javítás foltja nem illeszthető — a lecke változatlan.");
+        } catch (error) {
+          if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+          log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+        }
+        verdict = quoteGate({ lesson: publishable, authentic });
+      }
+      telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),
+        structural: verdict.structural.slice(0, 20), authentic: authentic.map((t) => ({ title: t.title, ...(t.author ? { author: t.author } : {}), origin: t.origin ?? "admin", ...(t.source ? { source: t.source } : {}) })) } };
+      log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): ${verdict.metrics.verified} hiteles, ${verdict.metrics.badUnique} hibás idézet, ${verdict.metrics.structural} szerkezeti hiba.`);
+      if (verdict.ok) return null;
+      noteOut("quote_gate", quoteGateNote(verdict));
+      return mode === "enforce" ? verdict.problems : null;
+    } catch (error) {
+      if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+      telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+      log(`[EGYFUTÁS] Irodalmi idézet-kapu: a kapu hibázott, a futás megy tovább — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+      return null;
+    }
+  }
   }
 }

@@ -1,0 +1,44 @@
+# Cogni-format projekt-snapshot (Bookkeeper memory/.cogni mintája)
+# format-version: 1
+# scope: WEBSULI-only
+# Ha a záró hurokban nincs új: a fájl VÉGÉRE `# zaro-hurok: <ISO> nincs-uj`
+
+cogni:
+  kind: project_snapshot
+  name: websuli
+  generated: 2026-11-22
+  source: skeleton
+
+  identity:
+    purpose: ""   # TODO
+  stack: {}
+  entrypoints: []
+
+# 2026-11-23: code_review = scripts/qa/gates/local-review.mjs (helyi GPU, angol prompt); felhős vak kör kivezetve (decisions.cogni.yaml)
+# 2026-11-23: Mem0 → Docker pgvector; záró push = zaro-hurok.mjs push (auto vector)
+# 2026-11-23: local-review korlátos generálás + újrapróba; PR-C (advent) kapui folyamatban
+# 2026-11-23: PR #542 (e2e időkorlát, kisfilm-teszt); local-review bot-leletek javítva; Hermes .env DATABASE_URL törölve
+# 2026-11-23: PR #543 (garázs-teszt lendület); local-review determinisztikus (seed)
+# 2026-11-23: teljes hiányleltár újraellenőrizve (68 P + BL + H + KB), 86 sor SQL-ben
+# 2026-11-23: #543 merged; #544, #545 megnyitva
+# 2026-11-24: eredmény-e-mail B2 → PR #556 (lesson-result-limits.ts, egyszintű újrapróba); következő szelet B3 a beolvadás után
+# zaro-hurok: 2026-11-24T01:35:38.457Z nincs-uj
+# 2026-11-24: advent A2 levél-jelölők (try:/check:, 23 h) #562; B3 #564; pre-pr W4 #565; lesson-fusion flaky #566; zöld CI+pre-merge → autonóm merge/deploy
+# zaro-hurok: 2026-11-26T05:05:37.199Z nincs-uj
+# zaro-hurok: 2026-11-26T15:15:45.216Z nincs-uj
+# zaro-hurok: 2026-11-26T18:23:37.495Z nincs-uj
+# 2026-11-28: #649 #651 #652 #653 #658 beolvadt; 9/10 P7C próbalecke élő; S8 #659 lánc; P7C-LEKTOR-REGI (fix/p7c-lektor-regi-tetel); S3c 94 képjelölt kész (5.27 USD)
+# zaro-hurok: 2026-11-29T07:48:56.600Z nincs-uj
+# zaro-hurok: 2026-11-29T08:29:29.499Z nincs-uj
+# zaro-hurok: 2026-11-29T11:48:43.474Z nincs-uj
+# zaro-hurok: 2026-11-29T14:27:06.879Z nincs-uj
+# zaro-hurok: 2026-11-29T15:08:27.108Z nincs-uj
+# zaro-hurok: 2026-11-29T18:15:17.236Z nincs-uj
+# zaro-hurok: 2026-11-29T19:54:06.608Z nincs-uj
+# zaro-hurok: 2026-11-29T21:59:07.246Z nincs-uj
+# zaro-hurok: 2026-11-29T23:05:44.470Z nincs-uj
+# zaro-hurok: 2026-11-30T04:45:23.775Z nincs-uj
+# zaro-hurok: 2026-11-30T05:09:10.315Z nincs-uj
+# zaro-hurok: 2026-11-30T07:23:11.847Z nincs-uj
+# zaro-hurok: 2026-11-30T09:43:05.555Z nincs-uj
+# zaro-hurok: 2026-11-30T23:30:31.980Z nincs-uj

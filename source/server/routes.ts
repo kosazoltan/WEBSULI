@@ -11,7 +11,9 @@ import { registerAdminUserRoutes } from "./admin-users";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
-import { sendNewMaterialNotification, isResendConfigured, sendAdminNotification } from "./resend";
+import { sendNewMaterialNotification, isResendConfigured, sendAdminNotification, resolveAppBaseUrl } from "./resend";
+import { learnerLinkSecret } from "./lib/learner-token";
+import { adventNow } from "../shared/advent/calendar";
 import { sendNewMaterialNotification as sendPushNewMaterial } from "./pushNotifications";
 import { getAllAudioBase64 } from "google-tts-api";
 import { parseAudioRange, parseTtsAudioQuery, TtsAudioCache, TTS_AUDIO_CACHE_CONTROL, TTS_AUDIO_CDN_CACHE_CONTROL } from "../shared/speech-fallback";
@@ -46,7 +48,19 @@ import { withCurriculum } from "./curriculum";
 import { loadCurriculumContent } from "./curriculum/load";
 import { MATERIAL_CAPTURE_SCRIPT, rewriteLocationAssignments, withLearnerScript } from "./lib/material-capture";
 import { SPEECH_BRIDGE_SCRIPT } from "./lib/speech-bridge";
-import { lessonResultsRouter } from "./lesson-result-email";
+import { lessonResultsRouter, resultPartialEmailEnabled } from "./lesson-result-email";
+import { resultCombinedEmailEnabled } from "./lesson-result-combine";
+import { createAdventRouter } from "./advent/routes";
+import { createAdventStore } from "./advent/store";
+import { createAdventPreviewRouter } from "./advent/preview";
+import { createAdventMailReportRouter } from "./advent/mail-report";
+import { announceAdvent, type AnnounceDeps } from "./advent/announce";
+import { adventAnnounceSender } from "./advent/announce-sender";
+import { sendAdventResult } from "./advent/result-email";
+import { adventClock, adventEnabled } from "./advent/clock";
+import { defaultAdventIdentityDeps, resolveAdventSubject } from "./advent/identity";
+import { SERVER_GRADE_BANK } from "./realtime/question-provider";
+import { CHRISTMAS_ITEMS } from "../shared/advent/christmasBank/index";
 
 import { isOpenRouterConfigured } from "./ai/OpenRouterProvider";
 import { studioRouter } from "./studio/routes";
@@ -57,6 +71,8 @@ import { applyTrackedImprovement } from "./workflows/apply";
 import { lessonPublicRouter } from "./studio/lesson-routes";
 import { registerLessonClipMedia } from "./lesson-clip-media";
 import { loadClipMedia } from "./lesson-clips-db";
+import { registerLessonTtsAudio } from "./tts/audio-routes";
+import { ttsAudioStore } from "./tts/audio-store";
 import { createArbiterRouter } from "./arbiter/routes";
 import { catalogAdminRouter } from "./catalog/admin-routes";
 import { subjectMemoryAdminRouter } from "./memory/admin-routes";
@@ -68,6 +84,8 @@ import { createPlayerAdminRouter } from "./player/admin-routes";
 import { playerLinkBaseUrl } from "./player/email-template";
 import { playerAccountsEnabled } from "./player/require-player";
 import { getPlayerSessionId } from "./player/session";
+import { registerTrackRoutes } from "./tracks-routes";
+import { trackOption } from "@shared/tracks";
 import { getRealtime } from "./realtime";
 import { createRtRouter } from "./routes/rt";
 import { ViewDedup } from "./lib/view-dedup";
@@ -880,9 +898,57 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/lessons", createArbiterRouter());
   // Tanulói eredmény e-mailben az adminoknak (docs/specs/2026-10-17-eredmeny-email.md) — CSRF-fel, mint a Próba (vendég is).
   app.use("/api/lessons", lessonResultsRouter);
+  // Adventi naptár (docs/specs/2026-11-18-adventi-naptar.md R8): az ADVENT_CALENDAR flag mögött (alapból KI → a végpontok 404-et
+  // adnak, a /status `{ enabled: false }`). Az író utak CSRF-tokenesek — a fenti kivétellistába szándékosan nem kerültek be.
+  const adventIdentity = defaultAdventIdentityDeps(dbPool);
+  const adventStore = createAdventStore(dbPool);
+  app.use("/api/advent", createAdventRouter({
+    store: adventStore,
+    bank: SERVER_GRADE_BANK,
+    christmas: CHRISTMAS_ITEMS,
+    enabled: () => adventEnabled(),
+    clock: (req) => adventClock(req),
+    resolve: (req, input) => resolveAdventSubject(req, input, adventIdentity),
+    // S5 (terv 18.1): a végleges eredménykor egyetlen levél az ADMIN_EMAILS listára — csak tanulói sorról, csak a bekapcsolt naptár
+    // útján (ez a router a kapcsoló mögött él); a küldés nem akasztja meg a választ.
+    onResult: ({ row, subject, phase }) => { void sendAdventResult({ store: adventStore, row, phase, firstName: subject.firstName }); },
+  }));
+  // Adventi naptár — admin-előnézet (terv 16.5, A16; végrehajtás S6): az admin-őr mögött, a kapcsolótól FÜGGETLENÜL (a bekapcsolás
+  // előtti tulajdonosi próbára — D-11); `?date=ÉÉÉÉ-HH-NN`, a saját előnézeti sor, levél nélkül; `DELETE` a saját sort törli (CSRF).
+  app.use("/api/admin/advent/preview", isAuthenticatedAdmin, createAdventPreviewRouter({
+    store: createAdventStore(dbPool),
+    bank: SERVER_GRADE_BANK,
+    christmas: CHRISTMAS_ITEMS,
+  }));
+  // Adventi naptár — a szülői levelek száraz összesítője (tulajdonosi P-056): az admin-őr mögött, a kapcsolótól függetlenül; csak olvas,
+  // címet nem ad ki. A valódi küldés alapból KI (`ADVENT_RESULT_EMAIL_MODE=send` nélkül a végleges eredmény sem küld és nem foglal).
+  app.use("/api/admin/advent/mail-report", isAuthenticatedAdmin, createAdventMailReportRouter({ store: adventStore }));
+  // S8 — adventi értesítő levél (tulajdonosi döntés 2026-11-28): száraz futás = darabszám + levél (cím nélkül); az éles küldést a
+  // tulajdonos indítja a panelről, a száraz futás darabszámával (`confirmCount`). A naplóba csak darabszám kerül. CSRF: globális.
+  app.post("/api/admin/advent/announce", isAuthenticatedAdmin, asyncRoute(async (req: Request, res) => {
+    const dryRun = req.body?.dryRun !== false;
+    const confirmCount = Number.isInteger(req.body?.confirmCount) ? Number(req.body.confirmCount) : undefined;
+    const deps: AnnounceDeps = {
+      db: dbPool,
+      recipients: async () => ({
+        subscriptions: (await storage.getActiveEmailSubscriptions()).map((s) => s.email),
+        extras: (await storage.getActiveExtraEmails()).map((e) => e.email),
+      }),
+      send: adventAnnounceSender(),
+      secret: () => learnerLinkSecret(),
+      season: adventNow(new Date()).season,
+      baseUrl: resolveAppBaseUrl(),
+    };
+    const result = await announceAdvent(deps, { dryRun, confirmCount });
+    if (!("dryRun" in result && result.dryRun)) logger.info(`[ADVENT] értesítő: ${JSON.stringify({ ...result, html: undefined, subject: undefined })}`);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(result.status).json(result);
+  }));
   app.use("/api/lessons", lessonPublicRouter);
   // Spec 2026-11-10-fejezet-kisfilmek-v2 (6.): a kisfilmek tartalomcímzett médiája (kép, hang, mozgókép) — azonos eredet, korlátlanul gyorsítótárazható.
   registerLessonClipMedia(app, loadClipMedia);
+  // Terv 2026-11-18-tananyag-gyartas-minoseg (S8b): a nyelvleckék előre gyártott felolvasó hangja — csak olvasás, tartalomcímzett, cserélhető tároló.
+  registerLessonTtsAudio(app, ttsAudioStore());
 
   // Spec 2026-10-05-s3-katalogus-bank: a tantárgyi katalógus-bankok csak olvasó admin-nézete.
   app.use("/api/admin/catalog", catalogAdminRouter);
@@ -982,7 +1048,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Frontend fetches this token and includes it in all mutating requests (POST/PUT/DELETE)
   app.get('/api/csrf-token', (req: Request, res) => {
     const csrfToken = generateToken(req);
-    res.json({ csrfToken });
+    // Eredmény-e-mail B4b: a kör-kilét kötését (a kliens csak a rögzített párosítással egyező tokent küldi) a B4 kapcsolója hirdeti.
+    // Review #586: az összevont levél (U4b) is kikényszeríti a kötést — azt is hirdetni kell.
+    // B5b (docs/specs/2026-11-25-eredmeny-email-b5b.md, 1. pont): a „félbehagyva” pillanatkép képessége CSAK a kapcsolóval — a kliens
+    // nélküle nem küld pillanatképet (régi szerver / KI kapcsoló: nem fogy a keret). A teljes V2 eredmény-API-t ez nem hirdeti.
+    res.json({ csrfToken, ...(resultPartialEmailEnabled() || resultCombinedEmailEnabled() ? { resultOwnerBinding: true } : {}), ...(resultPartialEmailEnabled() ? { resultPartial: true } : {}), resultRoundAlias: true });
   });
 
   // HEALTH CHECK endpoint - Fast response for Autoscale deployment health checks
@@ -1881,6 +1951,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ADMIN-ONLY route - Update material
+  // #1986: külön tananyagcsoportok (6-osztályos gimnáziumi felvételi) — saját csoportok és admin-tagság.
+  registerTrackRoutes(app, { pool: dbPool, invalidateFiles: invalidateHtmlFilesCache });
+
   app.patch("/api/html-files/:id", isAuthenticatedAdmin, async (req: Request, res) => {
     try {
       // Admin authentication required
@@ -1903,6 +1976,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(400).json({
             message: "Az osztály értékének 0 és 12 között kell lennie"
           });
+        }
+        // #1986 (review #582): csoportos anyag évfolyama nem állítható el a csoport tartalmi évfolyamáról (gimi6 → 6.).
+        const tracked = await dbPool.query<{ tracks: string[] }>(`SELECT tracks FROM html_files WHERE id = $1`, [req.params.id]);
+        const clash = (tracked.rows[0]?.tracks ?? []).map((t) => trackOption(t)).find((o) => o && o.contentGrade !== classroom);
+        if (clash) {
+          return res.status(400).json({ message: `Ez az anyag a(z) „${clash.label}” csoportban van, ezért ${clash.contentGrade}. osztályos marad — előbb vedd ki a csoportból.` });
         }
         updates.classroom = classroom;
       }
@@ -2656,7 +2735,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Spec 2026-11-09-felolvasas-tartalek: a lecke „Meghallgatás” gombjának tartaléka, ha a böngésző beszédmotorja nem szól.
   // Azonos eredetű MP3 (a Vercel CSP data:/blob: hangot nem enged); mellékhatás nélküli, gyorsítótárazható (böngésző 1 nap,
-  // Vercel CDN 7 nap); a ttsAudioLimiter (index.ts) védi. Tartománykérésre 206 (iOS Safari így tölti a hangot).
+  // Vercel CDN 7 nap); a szerveres tartalék saját korlátja védi (server/tts/rate-limits.ts). Tartománykérésre 206 (iOS Safari így tölti a hangot).
   const ttsAudioCache = new TtsAudioCache<Buffer>();
   app.get("/api/tts/audio", async (req, res) => {
     const parsed = parseTtsAudioQuery(req.query as Record<string, unknown>);

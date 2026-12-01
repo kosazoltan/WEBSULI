@@ -1,2 +1,9 @@
 # A shell-szkriptek mindig LF sorvéggel (Windows autocrlf mellett a CRLF eltöri a bash-szkriptet)
 *.sh text eol=lf
+
+# Hozzáfűzős Markdown-naplók: helyi `git merge`-nél (lánc-eleje merge-main2.sh, merge-one DIRTY ág) a két oldal sorai
+# egymás után maradnak ütközés helyett (LANC-TRAP-UTKOZES, docs/specs/2026-11-30-trap-union-merge.md). A GitHub
+# merge-gombja / DIRTY-számítása ezt NEM olvassa. YAML / JSON / kód soha ne kapjon union-t (csendes duplikált kulcs).
+.hermes/projekt/TRAP.md merge=union
+.hermes/projekt/archiv/TRAP-archiv.md merge=union
+memory/index.qmd merge=union

@@ -1,0 +1,1555 @@
+{
+ "_leiras": "Valódi leckék (élő DB, 2026-11-29, IRODALOM-IDEZET-KAPU audit) idézetet / szerkezeti állítást tartalmazó szövegei, a többi mező nélkül. bad = f2266bb7 (a feltöltött forrás kitalált versszövegéből gyártva), good = 3ceb55ca (az ELTE hiteles szövegéből gyártva).",
+ "bad": {
+  "title": "5. osztály - Arany János: Családi kör - Interaktív Tananyag",
+  "subject": "Magyar irodalom",
+  "sections": [
+   "",
+   {
+    "blocks": [
+     {
+      "text": "Képzeld el, hogy esténként az egész utca kint ül a házak előtt, és mindenki együtt van. A vers ilyen világot fest le.\n\nParaszti életmód: a 19. században az emberek még **közösségben éltek**. Az asszonyok fontak, a férfiak beszélgettek, a gyerekek játszottak. A versben is ezt látjuk: a költő apja körül „beszélgetett a fél falu”, az asszonyok „rokkolni, fonni” ültek össze a ház előtt, a gyerekek „kunyhó, tábort” játszottak.\n\nElveszett világ: a vers ezért nem csak személyes emlék, hanem egy **elveszett világ felidézése**. Miért veszett el ez a világ? **Az iparosodás szétzilálta** ezeket a közösségeket."
+     },
+     {
+      "steps": [
+       "Asszonyok: „S az asszonyok rokkolni, fonni / Házunk előtt ülének össze.” – az asszonyok fontak.",
+       "Férfiak: „Midőn apám körül az estve / Beszélgetett a fél falu még” – a férfiak beszélgettek.",
+       "Gyerekek: „Akkor csoportosan tolongva / Játszottuk meg a kunyhó, tábort” – a gyerekek játszottak.",
+       ""
+      ]
+     },
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "Ahogy egy háznak alaprajza van, a versnek is van formája. Aki ismeri, könnyebben olvassa és jegyzi meg a verset.\n\nVersforma: a Családi kör **Lírai elbeszélő vers**: a költő érzései mellett emlékeket is elmesél – az esti falut, a játszó gyerekeket.\n\nStrófaszerkezet: oktáva. A versszakokat strófáknak is hívjuk. A vers **7 oktáva (8 sor)**: 7 versszakból áll, és egy oktáva 8 sorból álló versszak.\n\nRímképlet: **ABABCCDD**. A rímképlet betűi a sorvégeket jelölik: az azonos betűvel jelölt sorok rímelnek egymással.\n\nVerselés: Felező nyolcas. Miért fontos? A felező nyolcas a népi költészet jellemző versmértéke: természetesen csengő, könnyen megjegyezhető."
+     },
+     "",
+     {
+      "caption": "Strófaszerkezet: oktáva – az ábra egy 8 soros versszakot mutat. Rímképlet: ABABCCDD – az azonos színű, azonos betűjű sorok rímelnek (1–3, 2–4, 5–6, 7–8)."
+     },
+     {
+      "options": [
+       "",
+       "",
+       "Mert így minden versszak 4 sorból áll."
+      ],
+      "correctIndex": 0,
+      "feedbackPerOption": [
+       "",
+       "",
+       "Nem jó: a versszakok oktávák, vagyis 8 sorosak."
+      ]
+     },
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "A költők gyakran a természet képeivel beszélnek az emberi életről. Ezeket a visszatérő képeket motívumnak hívjuk.\n\nAlkonyat motívuma: a vers elején a nap „Lejtőre már hajolva halad”, és „a legszebb alkonyat” fénye látszik. Az alkonyat **az élet alkonyát jelképezi**: melankolikus, vagyis csendesen elmerengő, de **mégsem szomorú**.\n\nŐsz motívuma: a versben hullanak a lombok. Az ősz az ember életének őszi szakasza, ennek jelentése: **Érettség és bölcsesség**. Ez az érettség és a bölcsesség ideje, amikor az ember visszatekint az életére."
+     },
+     {
+      "steps": [
+       "",
+       "Kinek a napja? „Napomnak” – a költő saját napja, tehát nem az égi napról, hanem a saját életéről beszél.",
+       "",
+       "Milyen a hangulat? Melankolikus, de mégsem szomorú: a költő a szeretteitől kér meleget: „ti legyetek / Meleg napfénye ősz fejemnek!”"
+      ],
+      "problem": "Fejtsd meg a jelképet ebben a két sorban: „S azért, midőn elalszik lassan / Napomnak kimerült sugára”."
+     },
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "A vers három legfontosabb képe egymásra épül: a család köre, a szivárvány és az anya szíve.\n\nCsaládi kör motívuma: a családi kör jelentése **Biztonság, összetartozás**. Olyan, mint egy védőfal: véd a külvilág nehézségeitől – a külvilág nehézségei kint maradnak.\n\nSzivárvány motívuma: a költő gyermekkora boldog éve „Szebben virítál emlékemben, / Mint ama szivárvány az égen”. A szivárvány felhőből kél, és oda vissza is száll. Ilyenek az emlékek: szépek, tiszták, de **múlékonyak, mint a szivárvány**.\n\nAnyai szeretet: a vers utolsó sorai az anya szívéről szólnak. Az anyai szeretet a legnagyobb biztonság: meleg, édes, biztos – ez a vers csúcspontja."
+     },
+     {
+      "problem": "Kövesd végig, hogyan jut el a vers vége a csúcspontig: „Olly meleg, olly édes, olly biztos, / Mint az anya szíve.”"
+     },
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "A stíluseszközök a költő szerszámai: ezekkel teszi a verset ritmusossá, képszerűvé, élővé. Ha felismered őket, jobban érted, hogyan hat rád a vers.\n\nIsmétlés: az **\"Ilyenkor\" háromszor** szerepel a versben, és ez **ritmust teremt**: a visszatérő szó újra és újra az esti órához vezet.\n\nHasonlat: két dolgot vet össze, gyakran a „mint” szóval. Példa: „**Mint ama szivárvány**” – a gyermekkor szép emlékét a szivárványhoz méri.\n\nMegszemélyesítés: a költő a természetet úgy írja le, mintha élne és cselekedne. Példák a versből: „a nap halad”, „az ősz szállal”."
+     },
+     {
+      "steps": [
+       "„Ilyenkor, mikor a nap…”, „Ilyenkor, mikor a folyam…”, „Ilyenkor szívem visszavágy…” – háromszor ugyanaz a szó: ismétlés, ritmust teremt.",
+       "„Szebben virítál emlékemben, / Mint ama szivárvány az égen” – a gyermekkort a szivárvánnyal veti össze: hasonlat.",
+       "„mikor a nap / Lejtőre már hajolva halad” – a nap úgy halad, mintha élne és járna: megszemélyesítés. Ugyanilyen példa „az ősz szállal”."
+      ],
+      "answer": "Ismétlés: „Ilyenkor” háromszor; hasonlat: „Mint ama szivárvány”; megszemélyesítés: „a nap halad”, „az ősz szállal”."
+     },
+     {
+      "caption": "Ismétlés: a három részlet ugyanazzal az „Ilyenkor” szóval kezdődik, ez ritmust teremt. Hasonlat: a gyermekkor emlékét a szivárvánnyal veti össze – „Mint ama szivárvány”."
+     },
+     {
+      "question": "Melyik stíluseszköz a „Mint ama szivárvány” részlet?",
+      "correctIndex": 0,
+      "feedbackPerOption": [
+       "",
+       "Nem jó: a megszemélyesítés példája „a nap halad”, itt összevetés van.",
+       "Nem jó: az ismétlés példája az „Ilyenkor” háromszori előfordulása."
+      ]
+     },
+     {
+      "bullets": [
+       "Ismétlés: az „Ilyenkor” háromszor szerepel, és ritmust teremt.",
+       "Hasonlat: két dolgot vet össze – „Mint ama szivárvány”.",
+       "Megszemélyesítés: „**a nap halad**”, „az ősz szállal”."
+      ]
+     }
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "Egy jó vers nemcsak elmond valamit: hallani, látni és érezni is lehet. Ehhez három újabb eszközt használ a költő.\n\nHangfestés: a szavak hangzása a hangot idézi fel. Példák: „**tücsök cirpel**”, „suttogva”. Olvasd fel hangosan, és szinte hallod az esti csendet.\n\nFokozás: az egymás után következő szavak egyre erősebbek. Példa: „**meleg, édes, biztos**” – így jut el a vers a csúcspontjáig.\n\nSzínek: a vers színeket jelölő szavakat használ: „**haloványpírú**”, „barna”, „rőt”. Ezektől látjuk magunk előtt az alkonyat és az ősz tájait."
+     },
+     {
+      "steps": [
+       "Hallás: „tücsök cirpel” – hangfestés: halljuk az esti tücsökhangot.",
+       "Látás: „rőt” – színt jelölő szó: látjuk magunk előtt a kalászt.",
+       "Érzés: „meleg, édes, biztos” – fokozás: az érzés szóról szóra erősödik, egészen a vers csúcspontjáig."
+      ],
+      "problem": "Mit ad a három eszköz a vers hangulatához? Vizsgáld meg: „Csak a tücsök cirpel a gazban, / Mely rőt kalászát ingatja”, és a vers végét: „Olly meleg, olly édes, olly biztos”."
+     },
+     "",
+     {
+      "options": [
+       "„tücsök cirpel”",
+       "„rőt”",
+       "„meleg, édes, biztos”"
+      ],
+      "correctIndex": 0,
+      "feedbackPerOption": [
+       "Helyes! A „cirpel” hangzása a tücsök hangját idézi: ez hangfestés.",
+       "Nem jó: a „rőt” színt jelölő szó, a színek példája.",
+       ""
+      ]
+     },
+     {
+      "bullets": [
+       "Hangfestés: „**tücsök cirpel**”, „suttogva”.",
+       "Fokozás: „meleg, édes, biztos”.",
+       "Színek: „haloványpírú”, „barna”, „**rőt**”."
+      ]
+     }
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "Most a vers témáját és érzéseit nézzük meg: miről szól, és mit érez a költő.\n\n**Főtéma: Család**. A vers főtémája a család – Főtéma: a család, mert biztonságot nyújt, szeretetet ad, identitást formál (megmutatja, kik vagyunk), emlékeket teremt és értéket közvetít.\n\nAz idő múlása három szinten jelenik meg. **Természeti idő: Ciklikus** – körben ismétlődik, ahogy a nap minden este lenyugszik. **Életrajzi idő: Egyirányú** – az ember élete csak előre halad, a gyermekkor nem jön vissza. Történeti idő: Világ változása – a régi falusi közösség eltűnik.\n\nNosztalgia: a múltba visszavágyó érzés („szívem visszavágy / A multba”). Négy érzés van benne: öröm (szép emlékek), szomorúság (nem tér vissza), elfogadás (természetes) és vágy (újra megélni)."
+     },
+     {
+      "steps": [
+       "Öröm (szép emlékek): „Gyermek koromnak boldog éve”.",
+       "Vágy (újra megélni): „Jer vissza, jer megint”.",
+       "Szomorúság (nem tér vissza): „de nem lehet, örökre / Elszállál a mult ősze, nyara”.",
+       "Elfogadás (természetes): a költő nem lázad, hanem a szeretteitől kér meleget: „Köröttem szeretők! ti legyetek / Meleg napfénye ősz fejemnek!”"
+      ]
+     },
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     "",
+     {
+      "steps": [
+       "„Midőn apám körül az estve / Beszélgetett a fél falu még” → személyes múlt: a költő saját gyermekkora.",
+       "„S azért, midőn elalszik lassan / Napomnak kimerült sugára” → emberi lét: az élet alkonya minden emberre vár.",
+       "",
+       ""
+      ]
+     },
+     "",
+     {
+      "correctIndex": 0,
+      "feedbackPerOption": [
+       "",
+       "Nem jó: a költő tudja, hogy a múlt nem tér vissza („de nem lehet”).",
+       ""
+      ]
+     },
+     ""
+    ]
+   }
+  ],
+  "classroom": 5,
+  "experience": {
+   "quiz": [
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Egy diák azt mondja: „A vers a szabadságharc győzelme utáni boldog időkben született.” Mi a hiba az állításában?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A költő apja körül „beszélgetett a fél falu”.",
+      "",
+      ""
+     ]
+    },
+    "",
+    {
+     "options": [
+      "„S az asszonyok rokkolni, fonni / Házunk előtt ülének össze.”",
+      "„Beszélgetett a fél falu még”",
+      "„Játszottuk meg a kunyhó, tábort”"
+     ],
+     "correctIndex": 0
+    },
+    {
+     "question": "Egy diák ezt írja: „Este mindenki külön, a saját házában ült.” Miért nem illik ez a vers világához?",
+     "correctIndex": 2
+    },
+    {
+     "question": "Mit fejez ki az, hogy a költő apja körül „beszélgetett a fél falu”?",
+     "correctIndex": 1
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "options": [
+      "",
+      "Az oktáva versszak",
+      "",
+      ""
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem jó: az oktáva a 8 soros versszak neve, nem versmérték.",
+      "",
+      ""
+     ]
+    },
+    "",
+    "",
+    "",
+    {
+     "options": [
+      "",
+      "A versszakok számát",
+      "",
+      ""
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem jó: a betűk a sorvégeket jelölik, nem a versszakokat.",
+      "",
+      ""
+     ]
+    },
+    {
+     "options": [
+      "8 sorból álló versszak",
+      "4 sorból álló versszak",
+      "7 sorból álló versszak",
+      ""
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! Az oktáva 8 sorból álló versszak.",
+      "Nem jó: az oktáva 8 sorból áll, nem 4-ből.",
+      "Nem jó: a 7 a Családi kör versszakainak száma, az oktáva 8 sor.",
+      "Nem jó: az oktáva versszak, a rímképlet pedig ABABCCDD."
+     ]
+    },
+    {
+     "question": "Hány sorból áll összesen a Családi kör, ha 7 oktávából áll?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "",
+      "Nem jó: 7 · 7 = 49, pedig egy oktáva 8 sorból áll.",
+      ""
+     ]
+    },
+    {
+     "question": "Hány versszakból áll a Családi kör?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A Családi kör 7 versszakból, azaz 7 oktávából áll.",
+      "Nem jó: a 8 egy oktáva sorainak száma, a versszakok száma 7.",
+      "Nem jó: a vers 7 versszakból áll.",
+      "Nem jó: a vers 7 versszakból áll."
+     ]
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "A „Napomnak kimerült sugára” sorban kinek a napjáról van szó?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A „Napomnak” szó a költő saját napja: a saját életéről beszél.",
+      "Nem jó: a „Napomnak” szó miatt nem az égi napról, hanem a költő életéről van szó.",
+      "Nem jó: a szeretteitől meleget kér, de a „Napomnak” a saját napja."
+     ]
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Egy idős ember így szól: „Életem ősze van, sok mindent megtanultam.” Milyen jelentést kapcsol az ősz motívumához?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "A költő szerint a boldog év „Szebben virítál emlékemben, / Mint ama szivárvány az égen”. Mit állít ez az emlékről?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A „szebben … mint ama szivárvány” azt jelenti, hogy az emlék szebb a szivárványnál.",
+      "Nem jó: a „szebben” szó éppen azt mondja, hogy az emlék szebb.",
+      ""
+     ]
+    },
+    "",
+    "",
+    "",
+    "",
+    {
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Nem jó: az „Ilyenkor” nem egyszer, hanem háromszor szerepel.",
+      "",
+      "Helyes! Az „Ilyenkor” háromszor szerepel, és ritmust teremt.",
+      ""
+     ]
+    },
+    {
+     "question": "Mit teremt az „Ilyenkor” szó háromszori ismétlése?",
+     "correctIndex": 0
+    },
+    {
+     "question": "Egy versben a „Holnap” szó négy sor elején is visszatér. Melyik stíluseszköz ez?",
+     "correctIndex": 1
+    },
+    {
+     "options": [
+      "„Ilyenkor, mikor a nap…” – „Ilyenkor, mikor a folyam…”",
+      "„Mint ama szivárvány”",
+      "„az ősz szállal”"
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! Az „Ilyenkor” szó visszatér a sorok elején.",
+      "",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "",
+      "Helyes! „Mint ama szivárvány”: a gyermekkor szép emlékét a szivárványhoz méri.",
+      "",
+      "Nem jó: a nap a megszemélyesítésben szerepel („a nap halad”)."
+     ]
+    },
+    {
+     "options": [
+      "„mint”",
+      "„ilyenkor”",
+      "„halad”"
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A hasonlat gyakran a „mint” szóval vet össze két dolgot.",
+      "Nem jó: az „ilyenkor” az ismétlés példája.",
+      "Nem jó: a „halad” a megszemélyesítés példájában szerepel."
+     ]
+    },
+    {
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "",
+      "",
+      "Helyes! A lányt a „mint” szóval veti össze a széllel: ez hasonlat."
+     ]
+    },
+    {
+     "question": "Egy diák szerint a „Mint ama szivárvány” részlet megszemélyesítés. Mit felelnél neki?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem jó: az ismétlés példája az „Ilyenkor”, itt összevetés van.",
+      ""
+     ]
+    },
+    {
+     "options": [
+      "",
+      "Két dolgot vet össze a „mint” szóval",
+      ""
+     ],
+     "correctIndex": 0
+    },
+    {
+     "options": [
+      "„Mint ama szivárvány”",
+      "„a nap halad”",
+      "„Ilyenkor”"
+     ],
+     "correctIndex": 1
+    },
+    {
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Nem jó: a „mint” szóval összevet két dolgot – ez hasonlat.",
+      "",
+      ""
+     ]
+    },
+    {
+     "options": [
+      "Az őszt a „mint” szóval veti össze valamivel",
+      "",
+      "Az „ősz” szó háromszor ismétlődik"
+     ],
+     "question": "Mi teszi megszemélyesítéssé az „az ősz szállal” képet?",
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Nem jó: itt nincs „mint” szavas összevetés, ez nem hasonlat.",
+      "",
+      "Nem jó: háromszor az „Ilyenkor” ismétlődik, nem az „ősz”."
+     ]
+    },
+    "",
+    {
+     "question": "Melyik szó hangfestő példa a versből a „tücsök cirpel” mellett?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Nem jó: a „barna” színt jelölő szó.",
+      "Nem jó: a „biztos” a fokozás utolsó, legerősebb szava.",
+      "Helyes! A „suttogva” hangzása a halk beszédet idézi fel."
+     ]
+    },
+    {
+     "question": "Hangosan felolvasod: „Csak a tücsök cirpel a gazban”. Melyik érzékünkhöz szól itt a hangfestés?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem jó: a látáshoz a színszavak szólnak, például a „rőt”.",
+      ""
+     ]
+    },
+    {
+     "options": [
+      "Igaza van, a „cirpel” színszó",
+      "",
+      "Ez hangfestés: a „cirpel” hangzása a tücsök hangját idézi"
+     ],
+     "question": "Egy diák szerint a „tücsök cirpel” színt jelöl. Mi a hiba az állításában?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Nem jó: a „cirpel” hangot idéz, nem színt jelöl.",
+      "",
+      "Helyes! A „cirpel” hangzása hallhatóvá teszi a tücsköt: ez hangfestés."
+     ]
+    },
+    "",
+    {
+     "options": [
+      "„suttogva”",
+      "„meleg, édes, biztos”",
+      "„haloványpírú”"
+     ],
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Nem jó: a „suttogva” hangfestés.",
+      "",
+      "Nem jó: a „haloványpírú” színt jelölő szó."
+     ]
+    },
+    {
+     "question": "A „meleg, édes, biztos” fokozásban melyik szó a legerősebb, ahová az érzés eljut?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Nem jó: a „meleg” az első, leggyengébb szó, innen indul az erősödés.",
+      "Nem jó: az „édes” a középső lépcső, utána még erősebb szó jön.",
+      "Helyes! A „biztos” az utolsó szó, itt ér az érzés a csúcspontjára."
+     ]
+    },
+    {
+     "question": "Miért erősödik az érzés az „Olly meleg, olly édes, olly biztos” sorban?",
+     "correctIndex": 1
+    },
+    {
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Nem jó: a „haloványpírú”, „barna”, „rőt” nem hideg színek.",
+      "Helyes! A „haloványpírú”, „barna”, „rőt” meleg, őszi színek.",
+      "Nem jó: a vers színszavai a „haloványpírú”, „barna”, „rőt”.",
+      "Nem jó: a vers színszavai között nincs kék, hanem „barna” és „rőt”."
+     ]
+    },
+    {
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Nem jó: a „cirpel” hangfestés.",
+      "Helyes! A „haloványpírú” színt jelölő szó.",
+      "Nem jó: az „édes” a fokozás egyik szava."
+     ]
+    },
+    {
+     "question": "A „Mely rőt kalászát ingatja” sorban melyik szó teszi láthatóvá a kalász színét?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A „rőt” színt jelöl, tőle látjuk a kalászt.",
+      "Nem jó: az „ingatja” mozgást jelöl, nem színt.",
+      "Nem jó: a „kalászát” maga a növény, nem a színe."
+     ]
+    },
+    {
+     "question": "Egy diák rajzot készít a versről. Milyen tájat fessen a „haloványpírú”, „barna”, „rőt” színszavak alapján?",
+     "correctIndex": 1
+    },
+    "",
+    "",
+    "",
+    {
+     "question": "Egy gyerek ezt mondja: „A családomból tudom meg, kik vagyunk.” A család melyik szerepéről beszél?",
+     "correctIndex": 1
+    },
+    "",
+    "",
+    "",
+    "",
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes! A nosztalgia a múltba visszavágyó érzés: „szívem visszavágy / A multba”.",
+      "",
+      ""
+     ]
+    },
+    {
+     "question": "„Jer vissza, jer megint” – a nosztalgia melyik érzése szól ebből a sorból?",
+     "correctIndex": 1
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Melyik síkhoz tartozik a „S azért, midőn elalszik lassan / Napomnak kimerült sugára” részlet?",
+     "correctIndex": 1
+    },
+    ""
+   ],
+   "tasks": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Mondd el hangosan, kinek a napjáról szól a „Napomnak kimerült sugára” sor, és mit jelképez itt az alkonyat!"
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Mondd el szóban, hová vezeti újra és újra az olvasót a visszatérő „Ilyenkor” szó!"
+    },
+    {
+     "q": "Mit vet össze a költő a „Mint ama szivárvány” hasonlatban, és melyik szó jelzi az összevetést?"
+    },
+    "",
+    "",
+    {
+     "q": "Mondd el, miért megszemélyesítés az, hogy a nap „lejtőre már hajolva halad”!"
+    },
+    "",
+    "",
+    {
+     "q": "Olvasd fel hangosan: „Csak a tücsök cirpel a gazban”! Mondd el, melyik szó hangzása idéz fel hangot, és milyen hangot."
+    },
+    {
+     "q": "Mi a fokozás? Mutasd meg a „meleg, édes, biztos” példán!"
+    },
+    {
+     "q": "Mondd el, hová juttatja el a verset a „meleg, édes, biztos” fokozás, és hogyan!"
+    },
+    "",
+    {
+     "q": "Mondd el, milyen színű a kalász a „Mely rőt kalászát ingatja” sorban, és mit ad a színszó a vershez!"
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Melyik síkhoz rendelnéd a „Napomnak kimerült sugára” sort? Indokold egy mondatban!"
+    }
+   ],
+   "methods": [
+    {
+     "title": "Jósold meg: hová menekülnek az emberek?"
+    },
+    {
+     "title": "Hasonlat: meleg szoba a viharban"
+    },
+    {
+     "title": "Kapukérdés: ki fon?",
+     "answer": "Az asszonyok: „S az asszonyok rokkolni, fonni / Házunk előtt ülének össze.”",
+     "correctIndex": 0
+    },
+    {
+     "title": "Kapukérdés: emlék vagy több?",
+     "correctIndex": 0
+    },
+    {
+     "title": "Tévhit: csak gyerekkori emlék",
+     "correctIndex": 1
+    },
+    {
+     "title": "Tévhit a versszakokról",
+     "answer": "Hamis. A Családi kör 7 versszakból áll, és minden versszaka oktáva, azaz 8 sorból álló versszak.",
+     "prompt": "Igaz-e az állítás: a Családi kör versszakai négysorosak?",
+     "options": [
+      "Igaz, minden versszak 4 sorból áll.",
+      "Hamis: a versszakok oktávák, vagyis 8 sorosak.",
+      "Hamis: a versszakok 7 sorosak."
+     ],
+     "correctIndex": 1
+    },
+    {
+     "title": "Fejtsd meg a rímképletet!"
+    },
+    {
+     "steps": [
+      "",
+      "Kinek a napja? „Napomnak”: a költő saját napja, tehát a saját életéről beszél.",
+      "",
+      ""
+     ],
+     "title": "Fejtsd meg az alkonyat jelképét!",
+     "prompt": "Állítsd sorba a „Napomnak kimerült sugára” sor megfejtésének lépéseit!"
+    },
+    {
+     "title": "Az ősz képétől a jelentéséig"
+    },
+    {
+     "title": "A szivárványtól az anya szívéig"
+    },
+    {
+     "title": "Múlékony vagy biztos?"
+    },
+    {
+     "title": "Hiba vagy szándék?",
+     "prompt": "Anna szerint az „Ilyenkor” szó háromszori előfordulása hiba, mert a költő többször leírta ugyanazt. Bence szerint ez szándékos. Kinek van igaza, és miért?"
+    },
+    {
+     "title": "Ismerem a költő szerszámait?",
+     "answer": "Ismétlés: az „Ilyenkor” háromszor, ritmust teremt. Hasonlat: két dolgot vet össze, például „Mint ama szivárvány”. Megszemélyesítés: a természet úgy él és cselekszik, mint „a nap halad”."
+    },
+    {
+     "title": "Hallom, látom, érzem",
+     "answer": "Hangfestés: „tücsök cirpel”. Színszó: „rőt”. Fokozás: „meleg, édes, biztos”, mert az érzés szóról szóra erősödik.",
+     "prompt": "Olvasd fel hangosan: „Csak a tücsök cirpel a gazban, / Mely rőt kalászát ingatja”, majd: „Olly meleg, olly édes, olly biztos”. Keress bennük egy hangfestést, egy színszót és egy fokozást!"
+    },
+    {
+     "title": "Melyik eszköz fest képet?",
+     "answer": "A színek: a „haloványpírú”, „barna”, „rőt” szavaktól látjuk magunk előtt a tájat.",
+     "correctIndex": 1
+    },
+    {
+     "title": "Melyik érzés szól itt?",
+     "prompt": "„Gyermek koromnak boldog éve” – a nosztalgia melyik érzése jelenik meg ebben a sorban?",
+     "correctIndex": 0
+    },
+    {
+     "steps": [
+      "",
+      "„Napomnak kimerült sugára”: emberi lét, az élet alkonya minden emberre vár.",
+      "",
+      ""
+     ],
+     "title": "A három sík végigjárása"
+    },
+    {
+     "title": "A család mint kincs"
+    }
+   ]
+  },
+  "misconceptions": [
+   "",
+   "",
+   "",
+   "",
+   {
+    "text": "Tévhit: az oktáva 4 soros versszak. Az oktáva 8 sorból áll, a versben 7 van belőle."
+   }
+  ]
+ },
+ "good": {
+  "title": "Arany János: Családi kör",
+  "subject": "Magyar irodalom",
+  "sections": [
+   {
+    "blocks": [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     {
+      "text": "Első megjelenés: 1851-ben a **Losonci Phönix** közölte a verset, szerkesztője Vahot Imre volt. A kicserélt hat sor is ehhez a megjelenéshez kötődik. A szerkesztő kérésére Arany a 11–12. versszakból **hat sort kicserélt**. Az ok: a szabadságharcra utaló sorok veszélyesek voltak az önkényuralom idején. Mi most a teljes, eredeti változatot olvassuk."
+     },
+     {
+      "params": {
+       "items": [
+        "",
+        "",
+        "",
+        "A szerkesztő kérésére Arany a 11–12. versszakból hat sort kicserélt",
+        "Szerkezet: 14 versszak, összesen 110 sor; a 12. versszak 6 soros, a többi 13 versszak 8 soros.",
+        ""
+       ]
+      }
+     },
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     {
+      "text": "Egy vers formája olyan, mint egy ház alaprajza: megmutatja, miből épül. A vers szerkezete: **14 versszak**, összesen 110 sor. A 12. versszak 6 soros, a többi 13 versszak 8 soros: 13 × 8 = 104, és 104 + 6 = 110.\n\nPáros rím köti össze a sorokat: két egymás utáni sor rímel, ezért a képlete **páros rím (aabb)**. Az első versszakban a „nyúgalomba” a „lombja” szóval, a „falnak” az „elhallgat” szóval cseng össze.\n\nA ritmus kulcsa a **felező tizenkettes**: a sor tizenkét szótagú, és a közepén két hat szótagos félre oszlik. Felező tizenkettes az első sor is, amelynek első fele: „Este van, este van”."
+     },
+     {
+      "problem": "Számold meg az első sor szótagjait, és keresd meg a felezést: „Este van, este van: kiki nyúgalomba!”"
+     },
+     "",
+     {
+      "params": {
+       "caption": "Páros rím az első versszakban"
+      },
+      "caption": "A páros rím (aabb) az első versszakban: az 1–2. és a 3–4. sor cseng össze."
+     },
+     {
+      "options": [
+       "A vers 14 versszakból áll.",
+       "Minden versszak 8 soros.",
+       "A 12. versszak 6 soros.",
+       "A vers összesen 110 sorból áll."
+      ],
+      "correctIndex": 1,
+      "feedbackPerOption": [
+       "Ez igaz: a versnek 14 versszaka van, ezért nem ez a hamis állítás.",
+       "Ez a hamis állítás: a 12. versszak csak 6 soros, ezért nem minden versszak 8 soros.",
+       "Ez igaz: a 12. versszak a kivétel, 6 soros.",
+       ""
+      ]
+     }
+    ],
+    "heading": "A vers formája: versszakok, rím, ritmus"
+   },
+   {
+    "blocks": [
+     {
+      "text": "Képzeld el, hogy egy film ugyanazzal a mondattal kezdődik és végződik. A Családi kör is így épül. Az első sor így indul: **Este van, este van**. Az utolsó, 14. versszak is ezzel kezdődik. Ez a keret jelzi: a vers egy család estéjét mutatja be.\n\nAz esti udvar az 1–2. versszakban elevenedik meg. Bólingat az eperfa lombja, zúg az éji bogár, görögnek a békák, csapong a denevér, rikoltoz a bagoly. A tehén kérődzik, a cica a pitvarba iramodik. Az **esti udvar** tele van mozgással és hanggal.\n\nA vers vége ennek az ellenkezője. A tűz már nem világít, a gyermek elalszik az anyja ölében. A vendég ritkán szól, a földre szalmát hintenek. Végül csend lesz, csak a tücsök szól: az utolsó kép a **tücsök csendes birodalmát** mutatja."
+     },
+     {
+      "params": {
+       "cards": [
+        {
+         "title": "1. versszak – a kezdet"
+        },
+        {
+         "title": "14. versszak – a vég"
+        }
+       ]
+      }
+     },
+     {
+      "steps": [
+       "1. versszak: zúg az éji bogár, görögnek a békák.",
+       "",
+       "2. versszak: a tehén csendesen kérődzik, éhes borja döf rajta.",
+       ""
+      ],
+      "problem": "Egy állatgondozó szakkör listát ír az esti udvar állatairól. Kik szerepelnek az 1–2. versszakban, és mit csinálnak?"
+     },
+     "",
+     "",
+     {
+      "question": "Kakukktojás! Melyik állat NEM az esti udvar 1–2. versszakában mozog, hanem a vers végén szól?",
+      "correctIndex": 2,
+      "feedbackPerOption": [
+       "A denevér az 1. versszakban csapong, tehát az esti udvar része.",
+       "A bagoly az 1. versszakban rikoltoz, tehát az esti udvar része.",
+       "",
+       "A cica a 2. versszakban iramodik a pitvarba, tehát az esti udvar része."
+      ]
+     }
+    ]
+   },
+   {
+    "blocks": [
+     "",
+     {
+      "problem": "Fejtsd meg a képet: „Mint csillagok közé nyájas hold világa.” Ki a hold, és kik a csillagok?"
+     },
+     "",
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     "",
+     {
+      "params": {
+       "cards": [
+        {
+         "title": "Hazaérkezéskor"
+        },
+        {
+         "title": "A gyerekeket látva"
+        }
+       ]
+      }
+     },
+     {
+      "steps": [
+       "",
+       "",
+       "Aki belényúl, rettenve sikolt: „Jaj! valami ördög... vagy ha nem, hát... kis nyúl!”",
+       ""
+      ]
+     },
+     "",
+     ""
+    ]
+   },
+   {
+    "blocks": [
+     "",
+     "",
+     "",
+     {
+      "spec": {
+       "cards": [
+        "",
+        "",
+        "",
+        {
+         "back": "14 versszak, 110 sor; a 12. versszak 6 soros."
+        },
+        "",
+        "",
+        {
+         "back": "Ezzel kezdődik az 1. és a 14. versszak."
+        },
+        ""
+       ]
+      }
+     },
+     {
+      "question": "A kicserélt hat sor a 11–12. versszakból való, ahol a béna harcfi a szabadság véres napjairól beszél. Miért cserélte ki Arany ezeket a sorokat az első megjelenéskor?",
+      "correctIndex": 1
+     },
+     {
+      "text": "Miért javítja ki az apa a fiát? A nagyobbik fiú leteszi a könyvet, és kéri: „Meséljen még egyet”. Ő mesének hiszi a koldus szavait. Az apa így feddi: **Nem mese az gyermek**. A szabadság véres napjai tehát nem mese a családnak. Az egész háznép néma kegyelettel figyel, a lány pedig titokban a bátyjáról kérdez."
+     },
+     {
+      "bullets": [
+       "",
+       "A befogadott béna harcfi a szabadság véres napjairól beszél; az apa szerint „Nem mese az gyermek”.",
+       "A Családi kör egy család estéjét mutatja be az „Este van, este van” kezdettől a tücsök csendjéig."
+      ]
+     }
+    ]
+   }
+  ],
+  "classroom": 5,
+  "experience": {
+   "quiz": [
+    "",
+    {
+     "question": "Eszter cetlijén ez áll: „Arany János 1851-ben született.” Melyik évszámra kell javítania?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    {
+     "question": "Eszter ezt írta a szerzőről: „Arany János (1817–1851)”. Mi a hiba?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    {
+     "question": "Egy plakáton ez áll: „A Családi kör Nagykőrösön született, ahol Arany tanár volt.” Melyik a helyes javítás?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Jó: Arany hat sort cserélt ki a 11–12. versszakból.",
+      "A 12 a versszak sorszáma, nem a sorok száma; Arany hat sort cserélt ki.",
+      "A 11 a versszak sorszáma, nem a sorok száma; Arany hat sort cserélt ki."
+     ]
+    },
+    {
+     "options": [
+      "A 11–12. versszakból hat sort kicseréltek.",
+      "",
+      "A 11–12. versszakból hat sort teljesen kihagytak.",
+      "Az első versszakot Vahot Imre írta újra."
+     ],
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Jó: a szerkesztő kérésére Arany hat sort kicserélt a 11–12. versszakban.",
+      "",
+      "",
+      "Nem Vahot írta át: Arany cserélt ki hat sort a 11–12. versszakban."
+     ]
+    },
+    {
+     "question": "Eszter két mondatot ír: A) „A szerkesztő kérésére Arany hat sort kicserélt.” B) „A kicserélt sorok a 11–12. versszakban voltak.” Melyik helyes?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "B is igaz: a kicserélt sorok a 11–12. versszakban voltak.",
+      "",
+      "Jó: a hat sor cseréje a szerkesztő kérésére, a 11–12. versszakban történt.",
+      ""
+     ]
+    },
+    {
+     "options": [
+      "",
+      "a 11–12. versszak",
+      "",
+      ""
+     ],
+     "correctIndex": 3,
+     "feedbackPerOption": [
+      "",
+      "A 11–12. versszak a csere helye a versben, ezért beleillik.",
+      "",
+      ""
+     ]
+    },
+    "",
+    "",
+    {
+     "question": "Hány szótagú ez a félsor: „kiki nyúgalomba”?",
+     "correctIndex": 1
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Páros rímes versszakban melyik sorral rímel a 3. sor?",
+     "correctIndex": 2
+    },
+    {
+     "question": "Egy 6 soros versszak páros rímes. Hány rímpár van benne?",
+     "correctIndex": 1
+    },
+    "",
+    {
+     "question": "Hány versszakból áll a vers?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "A 12. a rövidebb, 6 soros versszak sorszáma, nem a versszakok száma.",
+      "13 a nyolcsoros versszakok száma; a 6 sorossal együtt 14 van.",
+      "Jó: a vers 14 versszakból áll.",
+      "A 110 a sorok száma, nem a versszakoké."
+     ]
+    },
+    {
+     "question": "A vers ___. versszaka 6 soros, a többi 8 soros.",
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Az első versszak 8 soros; a kivétel a 12. versszak.",
+      "Jó: a 12. versszak 6 soros, ez a kivétel.",
+      "A 13. versszak 8 soros; a kivétel a 12.",
+      "A 14. versszak 8 soros; a kivétel a 12."
+     ]
+    },
+    {
+     "question": "Hány sor van együtt a vers 13 nyolcsoros versszakában?",
+     "correctIndex": 1,
+     "feedbackPerOption": [
+      "Ez 12 · 8 = 96, egy versszakkal kevesebb.",
+      "",
+      "Ebben benne van a 6 soros versszak is: 104 + 6 = 110.",
+      "Ez 14 · 8 = 112, de csak 13 versszak nyolcsoros."
+     ]
+    },
+    {
+     "options": [
+      "A 13 nyolcsoros versszakban 104 sor van.",
+      "A 6 soros 12. versszakkal együtt 110 sor lesz.",
+      "Ha mind a 14 versszak 8 soros volna, 110 sor lenne.",
+      "Az első 11 versszakban 88 sor van."
+     ],
+     "correctIndex": 2
+    },
+    {
+     "question": "Hány sor van a vers 13. és 14. versszakában együtt?",
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "Ez 6 + 6 = 12 lenne, de a 13. és 14. versszak 8 soros.",
+      "Ez 6 + 8 = 14 lenne, de mindkét versszak 8 soros.",
+      "Jó: mindkettő 8 soros, 2 · 8 = 16.",
+      "A 6 a 12. versszak sorainak száma; itt két nyolcsoros versszak van."
+     ]
+    },
+    {
+     "question": "Hány sor van a vers elejétől a 12. versszak végéig?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Ez 12 · 8 = 96, de a 12. versszak csak 6 soros.",
+      "Ez csak az első 11 versszak: 11 · 8 = 88, a 6 sor még hiányzik.",
+      "Ez 12 · 8 + 6 = 102; a 12. versszakot kétszer számoltad."
+     ]
+    },
+    {
+     "correctIndex": 2,
+     "feedbackPerOption": [
+      "A vers első sora azt mondja: „Este van, este van”, nem reggel.",
+      "",
+      "Helyes: az „Este van, este van” sor egy család estéjét nyitja meg.",
+      "A vers az estét mutatja be, a kezdősor ezt mondja ki: „Este van”."
+     ]
+    },
+    "",
+    {
+     "question": "Az első és az utolsó versszak ugyanazzal a sorral kezdődik; ez a ___ jelzi, hogy a vers egy család estéjét mutatja be.",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem a címről van szó, hanem az első és utolsó versszak azonos kezdetéről.",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: ezzel kezdődik az első és az utolsó, 14. versszak is.",
+      "",
+      "",
+      "A bagoly az 1. versszakban rikoltoz, ez nem a keretet adó sor."
+     ]
+    },
+    {
+     "options": [
+      "",
+      "",
+      "A 14. versszak az esti udvar állatait sorolja.",
+      ""
+     ],
+     "question": "Ha az első és a 14. versszak is az „Este van, este van” sorral kezdődik, mi következik ebből?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "",
+      "A 14. versszak a csendet mutatja, az állatok az 1–2. versszakban vannak.",
+      "A sor kétszer hangzik el: az első és a 14. versszak elején."
+     ]
+    },
+    {
+     "options": [
+      "az 1–2. versszakban",
+      "az 5–6. versszakban",
+      "a 10–11. versszakban",
+      "a 14. versszakban"
+     ],
+     "question": "Hányadik versszakokban elevenedik meg az esti udvar?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: az esti udvar az 1–2. versszakban elevenedik meg.",
+      "Az esti udvar a vers elején, az 1–2. versszakban jelenik meg.",
+      "Az udvar nyüzsgése a vers legelején van, az 1–2. versszakban.",
+      "A 14. versszak a vers vége, ott már csend van."
+     ]
+    },
+    {
+     "question": "Pótold a vers sorát: „Feketén bólingat az ___ lombja.”",
+     "correctIndex": 0
+    },
+    {
+     "question": "Melyik nem illik a sorba az esti udvar 1. versszakbeli hangjai közé?",
+     "correctIndex": 3,
+     "feedbackPerOption": [
+      "",
+      "A békák az 1. versszakban görögnek, ez az esti udvar hangja.",
+      "A bagoly az 1. versszakban rikoltoz, ez is az udvar hangja.",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: az 1. versszakban csapong a denevér.",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "question": "Egy tanuló ezt írja: „A cica lustán alszik a tűz mellett.” Mit csinál valójában a cica a 2. versszakban?",
+     "correctIndex": 0
+    },
+    "",
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: a bagoly az 1. versszakban rikoltoz, az udvar tele van hanggal.",
+      "",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "A bagoly az 1. versszakban rikoltoz, a vers végén már csend van.",
+      "",
+      "A denevér az 1. versszakban csapong, a vers végén a tücsök szól."
+     ]
+    },
+    {
+     "correctIndex": 3,
+     "feedbackPerOption": [
+      "",
+      "",
+      "",
+      "Ez a kilógó: a denevér az esti udvaron, az 1. versszakban csapong."
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "",
+      "A rikoltozás a bagolyé az 1. versszakban, a végén már csend van."
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Ez az 1. versszak hangja, inkább a hangos udvart mutatja.",
+      "",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "",
+      "A bagoly az 1. versszakban rikoltoz, a vers végén csend van."
+     ]
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Egy tanuló ezt írja: „A lány nyíltan, mindenki előtt kérdezi a vándort a bátyjáról.” Mi a hiba?",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "A bátyja valóban a kérdés tárgya, a hiba a „nyíltan” szó.",
+      ""
+     ]
+    },
+    "",
+    "",
+    "",
+    {
+     "question": "Az apa kijelenti: „E fiúból pap lesz.” Melyik tény szól ez ellen?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "question": "Egészítsd ki: „Jobb izű a falat, ha ___ esznek.”",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    {
+     "question": "Egy tanuló így meséli: „A gazda hazaér, a tarisznyát az asztalra dobja, és rögtön enni kezd.” Hogyan helyes?",
+     "correctIndex": 0
+    },
+    "",
+    {
+     "question": "Egy gyerek ezt mondja: „Apa ránk nézett, és arcredői még mélyebbek lettek.” Miben tér el ez a gazdától?",
+     "correctIndex": 1
+    },
+    {
+     "question": "Egy anyuka már evett, de az apa így szól: „Gyere, ülj le te is az asztalhoz!” Melyik gondolat illik ehhez a gazda vacsorájából?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    {
+     "question": "Egy tanuló ezt írja: „A háziasszony még éhes, ezért hívja a férje az asztalhoz.” Mi a hiba a mondatban?",
+     "correctIndex": 0
+    },
+    "",
+    {
+     "question": "A gazda gondolata: „Mért ne fogadnók be, ha ___ nincsen?”",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "",
+      "Nem a kenyér hiányzik a sorból, hanem a hajlék: „ha tanyája nincsen”.",
+      "",
+      ""
+     ]
+    },
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Igen: „Beszél a szabadság véres napjairul”, és bujdosó társairól is.",
+      "",
+      "",
+      ""
+     ]
+    },
+    {
+     "question": "Az apa így feddi a fiát: „Nem ___ az gyermek.”",
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: a fiú mesének hiszi a hallottakat, ezért mondja az apa, hogy „Nem mese az gyermek”.",
+      "",
+      "A fiú „Meséljen még egyet” kéréséből látszik, hogy mesére gondol, nem álomra.",
+      ""
+     ]
+    },
+    "",
+    "",
+    {
+     "question": "Egy tanuló ezt írja: „A vendég belép, és rögtön enni kér.” Mit tesz valójában a béna harcfi, mielőtt enni kapna?",
+     "correctIndex": 0
+    },
+    "",
+    {
+     "correctIndex": 0,
+     "feedbackPerOption": [
+      "Helyes: „Mért ne fogadnók be, ha tanyája nincsen” – a gazda befogadja.",
+      "",
+      "",
+      ""
+     ]
+    },
+    "",
+    "",
+    {
+     "question": "A nagyobbik fiú leteszi a könyvet, és azt kéri: „Meséljen még egyet”. Mi derül ki ebből?",
+     "correctIndex": 0
+    },
+    "",
+    "",
+    {
+     "options": [
+      "„Nem mese az gyermek.”",
+      "„Meséljen még egyet.”",
+      "„Mért ne fogadnók be?”",
+      "„Sok jó estét!”"
+     ],
+     "question": "Egy kisfiú a nagyapja háborús emlékeit hallva így szól: „Ez csak mese!” Melyik mondattal javítaná ki a Családi kör apja?",
+     "correctIndex": 0
+    },
+    ""
+   ],
+   "tasks": [
+    "",
+    "",
+    "",
+    {
+     "q": "Hány sort cserélt ki Arany, melyik versszakokból, és mi volt ennek az oka?"
+    },
+    "",
+    {
+     "q": "Eszter cetlijén ez áll: „Arany Nagykőrösön írta a verset.” Magyarázd el, miért hibás ez, és javítsd ki!"
+    },
+    "",
+    {
+     "q": "Javítsd ki a mondatot: „A Családi kör először 1882-ben jelent meg a Losonci Phönixben, Arany János szerkesztésében.”"
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Számold meg a szótagokat a vers 2. versszakának sorában: „Csendesen kérődzik, igen jámbor fajta”. Hány szótagú a sor, és felező tizenkettes-e?"
+    },
+    {
+     "q": "Ez a mondat NEM a versből való, csak összehasonlításul írtuk: „Szól a harang, haza megy a nyáj”. Magyarázd el szóban, miért nem felező tizenkettes!"
+    },
+    "",
+    {
+     "q": "Mondd el szóban: az első versszakban melyik szó rímel a „nyúgalomba” szóra, és melyik a „falnak” szóra?"
+    },
+    {
+     "q": "Egy 8 soros versszak páros rímes. Írd le betűkkel a rímképletét, és mondd meg, hány rímpár van benne!"
+    },
+    "",
+    {
+     "q": "Hány versszakból és hány sorból áll a vers, és melyik versszak a kivétel?"
+    },
+    "",
+    {
+     "q": "Mi következne, ha mind a 14 versszak 8 soros lenne? Számold ki: 14 · 8, és mondd el szóban, mennyivel több ez a vers valódi sorszámánál!",
+     "typedAnswers": [
+      {
+       "part": "sorok száma, ha mind 8 soros"
+      }
+     ]
+    },
+    {
+     "q": "Hány sor van a vers első 11 versszakában együtt? Számold ki: 11 · 8.",
+     "typedAnswers": [
+      {
+       "part": "az első 11 versszak sorai"
+      }
+     ]
+    },
+    {
+     "q": "Melyik sorral kezdődik a Családi kör, és hányadik versszak indul újra ezzel a sorral?"
+    },
+    {
+     "q": "Mondd el, hányadik versszakokban elevenedik meg az esti udvar, és milyen az udvar!"
+    },
+    "",
+    {
+     "q": "Egy szakkör listát ír az esti udvar állatairól. Nevezz meg három állatot az 1–2. versszakból, és írd le, mit csinálnak!"
+    },
+    {
+     "q": "Magyarázd el, miért mondjuk keretesnek a verset, ha a 14. versszak is az „Este van, este van” sorral kezdődik!"
+    },
+    "",
+    "",
+    {
+     "q": "Sorold fel, mit csinál a tehén és a cica a 2. versszakban!"
+    },
+    "",
+    {
+     "q": "Mit jelez a vers kerete, vagyis az, hogy az első és az utolsó versszak ugyanazzal a sorral kezdődik?"
+    },
+    "",
+    {
+     "q": "Egy osztálytárs szerint a „nyájas hold világa” képben a hold az eladó lány, a csillagok pedig a vándorok. Javítsd ki a tévedést!"
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Javítsd ki a mondatot: „A gazda hazaérve a kapát a szegre akasztja, a tarisznyát pedig leteszi.”"
+    },
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    {
+     "q": "Magyarázd el, miért javítja ki az apa a nagyobbik fiút, amikor az a koldustól azt kéri: „Meséljen még egyet”!"
+    },
+    "",
+    "",
+    "",
+    ""
+   ],
+   "methods": [
+    {
+     "title": "Arany élete és a vers születése időrendben"
+    },
+    {
+     "title": "Ellenőrizd a bemutató mondatot!",
+     "prompt": "Ellenőrizd és javítsd ki: „A Családi kört Vahot Imre írta, és 1851-ben Arany János szerkesztésében jelent meg a Losonci Phönixben.”"
+    },
+    {
+     "title": "Kapurejtvény: a félsor",
+     "prompt": "Hány szótagú az „Este van, este van” félsor? Csak a helyes válasszal mehetsz tovább.",
+     "correctIndex": 1
+    },
+    {
+     "title": "Kapurejtvény: a sorok száma",
+     "prompt": "Ha 13 versszak 8 soros, egy versszak pedig 6 soros, hány sorból áll a vers?",
+     "correctIndex": 1
+    },
+    {
+     "title": "Igaz vagy hamis?",
+     "options": [
+      "",
+      "",
+      "Csak 8 soros versszakban igaz"
+     ],
+     "correctIndex": 1
+    },
+    {
+     "title": "Hogyan lesz csend a vers végén?"
+    },
+    {
+     "title": "Csendes-e az esti udvar?",
+     "prompt": "Peti szerint az esti udvar az 1–2. versszakban csendes, mert este mindenki pihen. Igaza van Petinek?"
+    },
+    {
+     "title": "Pap lesz-e a fiúból?",
+     "prompt": "Az apa azt mondja: „E fiúból pap lesz.” Igaz-e, hogy a nagyobbik fiú maga is papnak készül?",
+     "correctIndex": 1
+    },
+    {
+     "title": "Hold és csillagok"
+    },
+    {
+     "title": "Férjhez megy-e a lány?",
+     "correctIndex": 1
+    },
+    {
+     "title": "Találós kérdés",
+     "correctIndex": 0
+    },
+    {
+     "title": "Tippeld meg!"
+    },
+    {
+     "steps": [
+      "",
+      "",
+      "",
+      "",
+      "A nagyobbik fiú mesének hiszi, de az apa kijavítja: „Nem mese az gyermek.”"
+     ],
+     "title": "A vendég útja a zörgetéstől a beszédig"
+    },
+    {
+     "title": "Igaz vagy hamis?",
+     "answer": "Hamis: az apa nem dicséri meg, hanem kijavítja a fiát: „Nem mese az gyermek.” A szabadság véres napjai nem mese a családnak.",
+     "prompt": "Döntsd el, igaz-e ez a mondat: „A nagyobbik fiú mesének hiszi a koldus szavait, ezért az apa megdicséri.” Ha hamis, javítsd ki!"
+    }
+   ]
+  },
+  "misconceptions": [
+   "",
+   {
+    "text": "Minden versszak 8 soros – a 12. versszak csak 6 soros, így összesen 110 sor van."
+   },
+   {
+    "text": "A felező tizenkettes 12 versszakot jelent – valójában tizenkét szótagú, két hat szótagos félre oszló sort."
+   },
+   "",
+   {
+    "text": "A koldus mesét mond – az apa kijavítja a fiút: „Nem mese az gyermek”."
+   },
+   ""
+  ]
+ }
+}
