@@ -609,6 +609,22 @@ export function lessonWithoutSourceVisualIds(lesson: Lesson): Lesson {
   });
   return changed ? { ...lesson, sections } : lesson;
 }
+// Review #756: the restored conversation of an ON run repeats the refs in its JSON turns (outline, lesson) — removed key by key, with the
+// neighbouring comma, so the remaining JSON stays valid and the rest of the text is byte-identical. JSON-string aware (escaped quotes).
+const JSON_STR = String.raw`"(?:[^"\\]|\\.)*"`;
+const SOURCE_VISUAL_REF_FIELDS = [
+  String.raw`"sourceVisualId"\s*:\s*${JSON_STR}`,
+  String.raw`"sourceVisualIds"\s*:\s*\[\s*(?:${JSON_STR}\s*,?\s*)*\]`,
+  String.raw`"skippedVisuals"\s*:\s*\[\s*(?:\{\s*(?:${JSON_STR}\s*:\s*${JSON_STR}\s*,?\s*)*\}\s*,?\s*)*\]`,
+];
+export function textWithoutSourceVisualRefs(text: string): string {
+  if (!/"(?:sourceVisualIds?|skippedVisuals)"/.test(text)) return text;
+  let out = text;
+  for (const field of SOURCE_VISUAL_REF_FIELDS) {
+    out = out.replace(new RegExp(String.raw`,\s*${field}`, "g"), "").replace(new RegExp(String.raw`${field}\s*,\s*`, "g"), "").replace(new RegExp(field, "g"), "");
+  }
+  return out;
+}
 function resumeWithoutSourceVisualRefs<R extends { outline?: unknown; lesson?: Lesson }>(point: R): R {
   return { ...point, ...(point.outline !== undefined ? { outline: outlineWithoutSourceVisualRefs(point.outline) } : {}), ...(point.lesson ? { lesson: lessonWithoutSourceVisualIds(point.lesson) } : {}) };
 }
@@ -706,6 +722,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // TGM S3a-2b (tt J8): KI kapcsolónál a BE alatt mentett terv / lecke forrástétel-mezői lekerülnek (a kérések a főágéi).
   const resumedRaw = input.resume ? resumePointOf(input.resume.output) : null;
   const resumed = resumedRaw && !visualsOn ? resumeWithoutSourceVisualRefs(resumedRaw) : resumedRaw;
+  if (resumedRaw && !visualsOn) {
+    const rewritten = conversation.rewriteTexts(textWithoutSourceVisualRefs);
+    if (rewritten) log(`[EGYFUTÁS] KI kapcsoló: a mentett beszélgetés ${rewritten} szövegblokkjából a forrástétel-mezők elhagyva`);
+  }
   if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   const station: StationDeps = { conversation, log: deps.log, telemetry, onFix, sourceVisuals: visualsOn, ...(deps.visualsValidator ? { visualsValidator: deps.visualsValidator } : {}) };
 
