@@ -155,7 +155,11 @@ export function useCouponExpired(): boolean {
   return useSyncExternalStore(subscribe, isCouponExpired, () => false);
 }
 
-/* A lejárt kupon alatt a játékok képkocka-hurka is áll (#58): `requestGameFrame` a `requestAnimationFrame` helyett. */
+/*
+ * A lejárt kupon alatt (#58) és a nyitott szünet menü alatt (G-7, #74, D-10 (a)) a játékok képkocka-hurka is áll:
+ * `requestGameFrame` a `requestAnimationFrame` helyett. Szünetben az utolsó képkocka álló (CSS-sel elmosott) kép marad.
+ */
+const framesHeld = () => couponExpired || pauseOpenCount > 0;
 
 const parkedFrames = new Map<number, FrameRequestCallback>();
 let nextParkedId = -1;
@@ -166,7 +170,7 @@ let nextParkedId = -1;
  * `cancelGameFrame`-mel törli (a félretett kérésé negatív).
  */
 export function requestGameFrame(cb: FrameRequestCallback): number {
-  if (!couponExpired) return requestAnimationFrame(cb);
+  if (!framesHeld()) return requestAnimationFrame(cb);
   const id = nextParkedId--;
   parkedFrames.set(id, cb);
   return id;
@@ -178,11 +182,14 @@ export function cancelGameFrame(id: number): void {
 }
 
 subscribe(() => {
-  if (couponExpired || parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
+  if (framesHeld() || parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
   for (const [id, cb] of Array.from(parkedFrames)) {
     requestAnimationFrame((t) => {
       // A közben lecsatolt hívó (`cancelGameFrame`) kérése nem fut le.
-      if (!parkedFrames.delete(id)) return;
+      if (!parkedFrames.has(id)) return;
+      // Ha közben újra szünet / lejárt kupon lett, a kérés félretéve marad.
+      if (framesHeld()) return;
+      parkedFrames.delete(id);
       cb(t);
     });
   }
