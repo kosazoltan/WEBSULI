@@ -5,7 +5,7 @@ burkoltat látja”).
 
 ## Mért hiba
 - `questionDirector.ts` `finish()`: a flow-jel `responseMs`-e a director NYERS kezdetétől (`p.startedAtSimMs`), az ablaka a nyers
-  `p.windowMs`. A Brain Rot (`lib/brainRot/pacing.ts` `paceBrainRotDirector`) és a Szólétra (`lib/wordladder/pacing.ts`
+  `p.windowMs`. A Brain Rot (`lib/brainRot/pacing.ts` `paceBrainRotDirector`) és a Szólétra (`lib/wordLadder/pacing.ts`
   `paceDirector`) burkolója az órát az előjelzés után indítja (`+ BR_LEAD_IN_MS` / `+ LEAD_IN_MS`) és hosszabb ablakot ad
   (Brain Rot ≥ 9000 ms). A gyerek a LÁTOTT ablak első felében adott jó válasza így „lassú”-nak számít (intenzitás-cél 0,6 az
   1 helyett) — a nehézség-hangolás a gyorsan és jól válaszolót is lassúnak látja.
