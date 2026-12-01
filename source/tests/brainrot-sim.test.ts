@@ -178,7 +178,11 @@ test("review #485 Ú4: a győzelem a pontossággal monoton nem csökken (20 / 45
  * (D-J1a-10 / D-J1a-16). A kivett lapi tartalék (`couponRepeat.ts`) és a `brainrot-coupon-repeat.test.ts` elvárásai
  * ide kerültek (a megfeleltetés a végrehajtási fájl J5a 23. pontjában és a jelentésben).
  */
-/** A hibázott tétel elérte-e a közös menetközi visszatérési plafont (csak a VALÓDI ismétlések — `isReview` — számítanak). */
+/**
+ * A hibázott tétel elérte-e a közös menetközi visszatérési plafont (csak a VALÓDI ismétlések — `isReview` — számítanak).
+ * Csak KUPON módban érvényes (kanban #141, review #485 L9): a kupon-menet elvárásainak kivétele — kupon nélküli szimuláció
+ * elvárásaként ne használd.
+ */
 function returnCapReached(out: readonly { key: string; isReview: boolean }[], i: number): boolean {
   const key = out[i]!.key;
   return out.slice(0, i + 1).filter((x) => x.key === key && x.isReview).length >= MAX_RETURNS_PER_RUN;

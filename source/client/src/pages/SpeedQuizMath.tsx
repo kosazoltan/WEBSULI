@@ -1446,8 +1446,6 @@ function pickTask(level: GradeLevel, seenPrompts: readonly string[], band?: numb
 /** A fosztogató rajzolt mérete (CSS px) és találati sugara: ≥ 48 px átmérő (K.4/16), ~30%-kal nagyobb a látványnál (KSZ-12). */
 const RAIDER_PX = 44;
 const RAIDER_HIT_PX = 28;
-/** A fosztogató „magja”: ha a számdrónra bökés ilyen közel esik egy fosztogató középpontjához, az lövés, nem válasz. */
-const RAIDER_CORE_PX = 16;
 /** A főellenfél rajzolási eltolása fekvő nézetben (normalizált y). */
 const BOSS_WIDE_DY = 0.24;
 /** A győzelem ünneplése / a vereség pillanata ennyi ideig látszik az eredménylap előtt (ms). */
@@ -2525,21 +2523,10 @@ export default function SpeedQuizMath() {
   /**
    * Számdrón-választás — a közös mozgó-cél érintés (`pointerTapHandlers`, `GE/play/pointerTap.ts`): felengedéskor
    * véglegesít, ha az ujj a drón aktuális dobozán belül van vagy alig mozdult; elhúzás / `pointercancel` = visszavonás;
-   * mutatónként (nem `click`). A lenyomást elnyeli, ha a drón mögötti fosztogató közepére bökött a gyerek (az lövés).
+   * mutatónként (nem `click`). A drónra koppintás MINDIG válasz (#111, spec 2026-12-01-jatek-aprohibak): a drón mögött álló
+   * fosztogató nem nyeli el a lenyomást — a gyerek a kérdés célpontjára bök, a lövés a játéktér többi részén marad.
    */
   const droneTaps = useMemo(() => createPointerTapTracker(), []);
-  const raiderUnderFinger = useCallback(
-    (e: { clientX: number; clientY: number }): boolean => {
-      const el = worldRef.current;
-      if (!el) return false;
-      const rect = el.getBoundingClientRect();
-      const { w, h } = sizeRef.current;
-      if (coreRef.current.raiderAt((e.clientX - rect.left) / w, (e.clientY - rect.top) / h, RAIDER_CORE_PX / w, RAIDER_CORE_PX / h) < 0) return false;
-      shootAt(e.clientX, e.clientY);
-      return true;
-    },
-    [shootAt],
-  );
 
   /* ---------------- „Miért?”: szünet + a valódi magyarázókártya ---------------- */
   const openWhy = useCallback(() => {
@@ -2933,7 +2920,7 @@ export default function SpeedQuizMath() {
                       style={{ transform: "translate3d(-200px, -200px, 0)" }}
                       aria-label={`Számdrón: ${opt.label}`}
                       aria-disabled={view.reveal || paused ? "true" : undefined}
-                      {...pointerTapHandlers(droneTaps, idx, () => pickDrone(idx), { onDown: raiderUnderFinger })}
+                      {...pointerTapHandlers(droneTaps, idx, () => pickDrone(idx))}
                       {...correctDataAttrs(opt.correct)}
                     >
                       <span className="sq-drone-rotor" aria-hidden="true" />
