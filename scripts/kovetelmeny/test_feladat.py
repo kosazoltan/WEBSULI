@@ -470,6 +470,26 @@ class Szinkron(Alap):
         self.assertEqual(t["status"], "beolvadt")
         self.assertIn("nyitott elfogadási feltétel", t["next_step"] or "")
 
+    def test_ketszulos_merge_commit_kodfajljai_is_latszanak(self):  # R4 (#753 review: non-squash merge)
+        self._terv_agon("feat/terv-i", "terv-i")
+        self.prs.append(self._pr(98, "OPEN", "feat/terv-i"))
+        self.futtat()
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #98", "feat/terv-i")
+        sha = git(self.repo, "rev-parse", "HEAD").strip()
+        self.prs[-1] = self._pr(98, "MERGED", "feat/terv-i", merge=sha)
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-i")["status"], "kesz")
+
+    def test_ujrahasznalt_ag_regi_merge_nem_zarja_az_uj_nyitott_tervet(self):  # R1/R7 (#753 review: reused branch)
+        regi = self._terv_agon("feat/terv-j", "terv-j0")
+        msha = self._beolvaszt("feat/terv-j", 99)
+        self.prs.append(self._pr(99, "MERGED", "feat/terv-j", merge=msha))
+        git(self.repo, "branch", "-q", "-D", "feat/terv-j")
+        self._terv_agon("feat/terv-j", "terv-j")
+        self.prs.append(self._pr(100, "OPEN", "feat/terv-j"))
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-j")["status"], "review")
+
 class Visszatoltes(Alap):
     def test_kurallt_json_idempotens(self):
         p = self.dir / "f.json"
