@@ -47,7 +47,8 @@ export function compareRenderSettings(service, { buildCommand }) {
   };
   const sortedJson = (list) => JSON.stringify([...(Array.isArray(list) ? list : [])].sort());
   check('branch', service?.branch, 'main');
-  check('autoDeploy', service?.autoDeploy, 'yes');
+  // KAPU-VARAKOZAS S2: a deployt a scripts/ops/deploy-utemezo.mjs indítja (futásőrrel) — a commit-alapú auto-deploy ki.
+  check('autoDeploy', service?.autoDeploy, 'no');
   check('rootDir', service?.rootDir, RENDER_ROOT_DIR);
   check('buildFilter.ignoredPaths', sortedJson(service?.buildFilter?.ignoredPaths), sortedJson(RENDER_IGNORED_PATHS));
   check('buildFilter.paths', sortedJson(service?.buildFilter?.paths), '[]');

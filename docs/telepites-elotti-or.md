@@ -2,6 +2,12 @@
 
 Állapot: érvényes 2026-11-16-tól (kanban #63). Eszköz: `scripts/qa/active-runs-guard.sh`.
 
+> **2026-12-01-től (KAPU-VARAKOZAS S2, `docs/specs/2026-12-01-deploy-utemezo.md`, tulajdonosi döntés): a merge NEM
+> telepít.** A Render `autoDeploy=no`; a deployt kizárólag a `scripts/ops/deploy-utemezo.mjs` indítja (Hermes cron,
+> 5 percenként), és csak akkor, ha a futásőr és a `/api/rt/status` szabad. Ezért a lenti „ne vonj össze” szabály helyébe
+> a **„ne telepíts”** lép: a merge-kapu (`pre-merge-gate`) aktív futásnál csak figyelmeztet, a merge mehet; kézi
+> deploy (Render-felület / API) aktív futás mellett továbbra is TILOS. Az alábbi szöveg a régi (commit-deploy) rendet írja le.
+
 ## Miért kell
 
 A Render a `main` minden összevonására újratelepít, és a futó folyamatot leállítja. A graceful shutdown

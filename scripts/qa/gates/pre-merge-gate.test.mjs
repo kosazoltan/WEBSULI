@@ -133,6 +133,16 @@ test('decideMerge: hiányzó ítélet → FAIL; NEM és FELTÉTELLEL → WARN', 
   assert.equal(st(decideMerge(base({ verdict: { verdict: 'IGEN, FELTÉTELLEL', source: 'x' } })), 'független'), STATUS.WARN);
 });
 
+test('KAPU-VARAKOZAS S2: ütemezett deploy módban élő futás / meccs / őr-hiba nem állítja meg a merge-et (WARN)', () => {
+  const sched = { deployMode: 'scheduled' };
+  assert.equal(st(decideMerge(base({ ...sched, guard: { code: 1, summary: 'AKTIV=2' } })), 'futásőr'), STATUS.WARN);
+  assert.equal(st(decideMerge(base({ ...sched, guard: { code: 2, summary: 'GUARD_ERROR' } })), 'futásőr'), STATUS.WARN);
+  assert.equal(st(decideMerge(base({ ...sched, rt: { json: { mode: 'on', activeMatches: 3 } } })), 'valós idejű'), STATUS.WARN);
+  assert.equal(st(decideMerge(base({ ...sched, rt: { error: 'ECONNRESET' } })), 'valós idejű'), STATUS.WARN);
+  assert.match(decideMerge(base({ ...sched, guard: { code: 1, summary: 'AKTIV=2' } })).find((r) => r.name.startsWith('futásőr')).note, /ütemező/);
+  assert.match(decideMerge(base(sched)).find((r) => r.name === 'telepítés').note, /ütemező/);
+});
+
 test('decideMerge: futásőr 1 / 2 → FAIL', () => {
   assert.equal(st(decideMerge(base({ guard: { code: 1, summary: 'AKTIV=2' } })), 'futásőr'), STATUS.FAIL);
   assert.equal(st(decideMerge(base({ guard: { code: 2, summary: 'GUARD_ERROR' } })), 'futásőr'), STATUS.FAIL);
