@@ -23,3 +23,10 @@ Terv: docs/specs/2026-12-01-admin-dizajn-ures.md
   `D:/tmp/admin-qa-shots/ures-elotte-utana-{1366,390}.png` (`vision_analyze`: mind a 7 fülön középre igazított, halk, törés nélkül).
 - [x] `tsc` 0, `check:test` 0, eslint (változott tsx) 0.
 - [ ] kapuk + lánc
+
+## Review-javítás (#747)
+
+- Az admin fájllista üres állapota (`EmptyState.tsx`, csak az admin használja) is `ws-empty`; az üres állapot saját címsora is halk
+  (`.ws-admin .ws-empty :is(h2, h3, h4)` → `--wa-muted`).
+- A V9.1 teszt a fájl-, javítottfájl- és mentéslistát üresen kapja (csak ebben a tesztben), `h2`–`h4`-et is mér, és fülenként
+  megköveteli, hogy a 12 üres fül mindegyikén legyen mért üres állapot. Mutáció (EmptyState `ws-empty` nélkül) → bukik; teljes spec 12/12.
