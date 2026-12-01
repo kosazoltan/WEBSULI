@@ -297,3 +297,5 @@
 /* ---------- loading / empty ---------- */
 .ws-admin .animate-pulse.bg-muted { background-color: var(--wa-neutral-soft); }
 .ws-admin .ws-empty { text-align: center; color: var(--wa-muted); padding: 32px 16px; }
+/* in-card / in-section empty note (V9.1): same look, compact padding */
+.ws-admin .ws-empty.ws-empty-sm { padding: 8px 12px; }

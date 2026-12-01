@@ -156,7 +156,7 @@ export default function MaterialImprovementBackups() {
               <Loader2 className="h-8 w-8 animate-spin text-red-600" />
             </div>
           ) : backups.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
+            <div className="ws-empty">
               <Database className="h-12 w-12 mx-auto mb-3 opacity-20" />
               <p>Még nincsenek backup-ok</p>
               <p className="text-sm mt-2">

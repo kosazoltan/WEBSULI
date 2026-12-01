@@ -53,7 +53,7 @@ export function TrackAssignmentsCard() {
           <Button type="button" variant="outline" size="sm" onClick={() => refetch()} data-testid="button-track-assign-retry">Újra</Button>
         </p>
       ) : rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground" data-testid="track-assign-empty">Még nincs hozzárendelés.</p>
+        <p className="ws-empty ws-empty-sm text-xs" data-testid="track-assign-empty">Még nincs hozzárendelés.</p>
       ) : (
         <ul className="divide-y text-sm" data-testid="track-assign-list">
           {rows.map((a) => (

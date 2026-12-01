@@ -15,7 +15,11 @@ Terv: docs/specs/2026-12-01-admin-dizajn-ures.md
 
 ## Állapot
 
-- [ ] docs
-- [ ] RED
-- [ ] kód + utána-képek
+- [x] docs (72f601ca)
+- [x] RED (81c009ab): `-g V9.1` az origin/main kódon bukik — 12 eltérés (9 balra igazított, Futások `rgb(15, 23, 42)`, 3 középre
+  igazított, de nem `.ws-empty`).
+- [x] kód: `.ws-empty` 14 komponensben + `.ws-empty-sm` (kártyán / szakaszon belüli tömör változat); `tests/admin-dizajn.spec.ts`
+  12/12 zöld (4,2 perc); utána-képek 37 db `D:/tmp/admin-qa-shots/ures-utana/`; előtte/utána lap:
+  `D:/tmp/admin-qa-shots/ures-elotte-utana-{1366,390}.png` (`vision_analyze`: mind a 7 fülön középre igazított, halk, törés nélkül).
+- [x] `tsc` 0, `check:test` 0, eslint (változott tsx) 0.
 - [ ] kapuk + lánc

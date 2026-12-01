@@ -999,7 +999,7 @@ export default function Admin() {
                 ))}
               </div>
             ) : !materialViews || materialViews.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
+              <div className="ws-empty py-12">
                 <Eye className="h-12 w-12 mx-auto mb-3 opacity-20" />
                 <p className="text-sm">Még nincsenek megtekintések</p>
               </div>
