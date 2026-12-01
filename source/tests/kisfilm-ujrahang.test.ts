@@ -7,7 +7,9 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { clipBandFor } from "../shared/clip-style";
 import type { ClipDeps } from "../server/lesson-clips";
-import { makeChapterCodeClip, revoiceCodeClip } from "../server/lesson-clips-code";
+import { codeClipCostUsd, makeChapterCodeClip, REVOICE_MAX_USD, revoiceCodeClip } from "../server/lesson-clips-code";
+import { CODE_CLIP_LIMITS } from "../shared/clip-scene";
+import { CLIP_SPEECH_ATTEMPTS } from "../server/lesson-clips";
 import { mediaId } from "../server/lesson-clip-media";
 
 // KISFILM-AOEDE-UJRAHANG (measured 2026-12-01): 43 backfilled code clips were voiced by the Nova fallback (Gemini 402).
@@ -74,4 +76,32 @@ test("KISFILM-AOEDE-UJRAHANG: the script filters by --since, works under the cli
   assert.match(src, /dbClipStore\.exclusive/);
   assert.match(src, /revoiceCodeClip\(/);
   assert.match(src, /stoppedBy/);
+});
+
+test("#735 review: re-voicing keeps the stored look (band / family / variant) — only the audio changes", async () => {
+  const { input, clip } = await novaClip();
+  const other = clip.band === "explorer" ? "adventure" : "explorer";
+  const r = await revoiceCodeClip(clip, input, other, deps("aoede"), put);
+  assert.ok("clip" in r, JSON.stringify((r as { problems?: unknown }).problems));
+  assert.equal(r.clip.band, clip.band);
+  assert.equal(r.clip.family, clip.family);
+  assert.equal(r.clip.variant, clip.variant);
+  const src = readFileSync(new URL("../server/lesson-clips-code.ts", import.meta.url), "utf8");
+  assert.match(src.slice(src.indexOf("export async function revoiceCodeClip")), /clip\.fallback/, "the stored fallback video is kept");
+});
+
+test("#735 review: the cost cap reserves a full re-voice worst case (every step × every speech attempt)", () => {
+  const steps = CODE_CLIP_LIMITS.steps[1];
+  const worst = codeClipCostUsd({ chats: 0, speeches: steps * CLIP_SPEECH_ATTEMPTS, hears: steps * CLIP_SPEECH_ATTEMPTS, timings: 1 });
+  assert.ok(REVOICE_MAX_USD >= worst, `${REVOICE_MAX_USD} < ${worst}`);
+  const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
+  assert.match(src, /summary\.totalUsd \+ REVOICE_MAX_USD > opt\.cap/);
+});
+
+test("#735 review: the script refuses a non-Aoede Gemini voice override and honours the lock-loss signal", () => {
+  const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
+  assert.match(src, /LESSON_CLIP_TTS_GEMINI_VOICE/);
+  assert.match(src, /exclusive\(async \(signal\)/);
+  const upsert = src.indexOf("dbClipStore.upsert");
+  assert.ok(src.lastIndexOf("signal.aborted", upsert) > 0, "check the lock-loss signal before the upsert");
 });
