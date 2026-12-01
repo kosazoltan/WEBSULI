@@ -166,3 +166,18 @@ test("cron-atiranyit.py: jobs delivering to the old chat are retargeted to the n
   const relay = read("scripts/hermes/session-relay.sh");
   assert.ok(relay.indexOf("cron-atiranyit.py\" --old \"$old_sid\" --new \"$new_sid\"") > relay.indexOf("uj-session.mjs\" --cwd"));
 });
+
+test("folytat: review fixes — separator-bounded cwd, end-only stop marker, every nudge carries the prefix", () => {
+  const backup = fixture([
+    { id: "valodi", started: old(), last: old(), msgs: idleDone },
+    { id: "backup", started: old() + 50, last: old(), cwd: "D:\\repo\\WEBSULI-backup", msgs: idleDone },
+    { id: "alkonyvtar", started: old() - 50, last: old(), cwd: "D:\\repo\\WEBSULI\\source", msgs: idleDone },
+  ]);
+  assert.equal(run(backup).res.session_id, "valodi");
+  const quoted = [...idleDone.slice(0, 2), { role: "assistant", content: "A [MUNKA-KÉSZ] jelölő kezelését megírtam, az élő próba hátravan." }];
+  assert.equal(run(fixture([{ id: "s1", started: old(), last: old(), msgs: quoted }])).res.action, "db-ok");
+  const src = read("scripts/hermes/folytat.mjs");
+  assert.match(src, /startsWith\(NUDGE_PREFIX\) \? rawText : `\$\{NUDGE_PREFIX\} \$\{rawText\}`/);
+  assert.match(read("scripts/hermes/session-relay.sh"), /base="\$\{HERMES_HOME:-/);
+  assert.match(read("scripts/hermes/session-archive.sh"), /WEBSULI-backup is not the repo/);
+});

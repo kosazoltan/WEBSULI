@@ -26,7 +26,8 @@ const dbOnly = argv.includes('--db-only');
 const idleMin = Number(opt('--idle-min', '20'));
 const textFile = opt('--text-file');
 const repo = (process.env.WEBSULI_REPO || 'D:\\repo\\WEBSULI').toLowerCase();
-const STOP = /\[(VÁR-TULAJDONOSRA|MUNKA-KÉSZ)\]/;
+// A stop marker counts only at the very end of the answer (session-start.md: last line); a marker quoted mid-text does not.
+const STOP = /\[(VÁR-TULAJDONOSRA|MUNKA-KÉSZ)\][\s.!]*$/;
 const NUDGE_PREFIX = '[FOLYTAT]';
 const MAX_IDLE_NUDGES = 2;
 const DEFAULT_TEXT = `${NUDGE_PREFIX} Automatikus folytatás (scripts/hermes/folytat.mjs, nem tulajdonosi utasítás — az inboxban `
@@ -36,7 +37,9 @@ const DEFAULT_TEXT = `${NUDGE_PREFIX} Automatikus folytatás (scripts/hermes/fol
 const out = (code, obj) => { console.log(JSON.stringify(obj)); process.exit(code); };
 if (!Number.isFinite(idleMin) || idleMin < 1) out(2, { action: 'error', reason: '--idle-min must be >= 1' });
 if (textFile && !existsSync(textFile)) out(2, { action: 'error', reason: '--text-file not found' });
-const text = textFile ? readFileSync(textFile, 'utf8') : DEFAULT_TEXT;
+// Every nudge carries the prefix, so the no-progress guard below also counts --text-file nudges.
+const rawText = textFile ? readFileSync(textFile, 'utf8') : DEFAULT_TEXT;
+const text = rawText.trimStart().startsWith(NUDGE_PREFIX) ? rawText : `${NUDGE_PREFIX} ${rawText}`;
 
 const hermesHome = process.env.HERMES_HOME || join(process.env.LOCALAPPDATA || '', 'hermes');
 const projDir = join(hermesHome, 'projekt-tudas', 'websuli');
@@ -54,8 +57,10 @@ if (!sessionId) {
 if (!sessionId) {
   const row = db.prepare(
     "SELECT id FROM sessions WHERE archived = 0 AND source NOT IN ('cron', 'subagent')"
-    + " AND (lower(coalesce(cwd, '')) LIKE ? OR lower(coalesce(title, '')) LIKE '%websuli%') ORDER BY started_at DESC LIMIT 1",
-  ).get(`${repo}%`);
+    // cwd = the repo or a directory below it (separator-bounded: D:\\repo\\WEBSULI-backup is NOT the repo)
+    + " AND (lower(coalesce(cwd, '')) IN (?, ?) OR lower(coalesce(cwd, '')) LIKE ? OR lower(coalesce(cwd, '')) LIKE ?"
+    + " OR lower(coalesce(title, '')) LIKE '%websuli%') ORDER BY started_at DESC LIMIT 1",
+  ).get(repo, `${repo}\\`, `${repo}\\%`, `${repo}/%`);
   sessionId = row?.id;
 }
 const meta = sessionId ? db.prepare('SELECT last_activity_at, archived FROM sessions WHERE id = ?').get(sessionId) : null;

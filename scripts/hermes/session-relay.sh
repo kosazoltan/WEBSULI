@@ -22,7 +22,8 @@ here="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })"
 repo="$(cd "$here/../.." && git rev-parse --path-format=absolute --git-common-dir | sed 's#/\.git$##')"
 projekt=websuli
 H=D:/repo/Hermes-agent/scripts
-base="${LOCALAPPDATA}/hermes/projekt-tudas/$projekt"
+# same home as folytat.mjs / uj-session.mjs / cron-atiranyit.py (HERMES_HOME, default %LOCALAPPDATA%/hermes)
+base="${HERMES_HOME:-${LOCALAPPDATA}/hermes}/projekt-tudas/$projekt"
 
 # 1) guard
 if powershell -NoProfile -Command "@(Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -match 'lanc-futtat\\.sh|merge-one\\.sh' }).Count" 2>/dev/null | grep -qv '^0'; then
