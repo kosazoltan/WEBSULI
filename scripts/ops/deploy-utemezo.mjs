@@ -30,8 +30,30 @@ export function decideDeploy({ mainSha, latest, guard, rt }) {
   }
   if (rt.error) return { action: 'var', reason: `/api/rt/status nem olvasható: ${rt.error}` };
   const mode = String(rt.json?.mode ?? '').toLowerCase();
-  if (mode !== 'off' && Number(rt.json?.activeMatches) !== 0) return { action: 'var', reason: `élő meccs: activeMatches=${rt.json?.activeMatches}` };
+  // #750 review: only a real number 0 is idle — null / '' / false / missing must not read as "no matches".
+  const matches = rt.json?.activeMatches;
+  if (mode !== 'off' && !(typeof matches === 'number' && matches === 0)) return { action: 'var', reason: `élő meccs / ismeretlen meccsállapot: activeMatches=${JSON.stringify(matches)}` };
   return { action: 'telepit', commit: mainSha };
+}
+
+/** #750 review: the deploy is done only when /api/health answers 2xx with the deployed sha (not the old instance). */
+export function healthOk(status, json, sha) {
+  return status >= 200 && status < 300 && json?.revision === sha;
+}
+
+const HEALTH_TRIES = 3;
+/** #750 review: follow the deploy THIS scheduler started by its own id — a newer main HEAD must not hide its outcome. */
+export function followPending(pending, deployStatus, health) {
+  if (RUNNING.has(deployStatus)) return { action: 'fut', pending };
+  if (FAILED.has(deployStatus)) return { action: 'bukott', reason: deployStatus };
+  if (deployStatus === 'deactivated') return { action: 'lezart' };
+  if (deployStatus === 'live') {
+    if (health?.ok) return { action: 'eles' };
+    const fails = (pending.healthFails ?? 0) + 1;
+    if (fails >= HEALTH_TRIES) return { action: 'health-bukott', reason: health?.detail ?? 'ismeretlen' };
+    return { action: 'health-var', pending: { ...pending, healthFails: fails }, reason: health?.detail ?? 'ismeretlen' };
+  }
+  return { action: 'fut', pending };
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -65,6 +87,31 @@ async function main() {
   if (!renderKey()) { say('HIBA: nincs RENDER_API_KEY — nem tud dönteni'); process.exit(2); }
 
   const { RENDER_SERVICE_ID } = await import('../qa/verify-render-settings.mjs');
+  const now = Date.now();
+  // 1) Our own started deploy first, by its id (#750 review).
+  if (state.pending?.deployId) {
+    const dep = await render(`/services/${RENDER_SERVICE_ID}/deploys/${state.pending.deployId}`);
+    const status = dep?.status ?? dep?.deploy?.status;
+    let health = null;
+    if (status === 'live') {
+      const origin = new URL(gatesConfig().rtStatusUrl).origin;
+      health = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(20_000) })
+        .then(async (r) => { const j = await r.json().catch(() => null); return { ok: healthOk(r.status, j, state.pending.sha), detail: `HTTP ${r.status}, revision ${String(j?.revision ?? '?').slice(0, 8)}` }; })
+        .catch((e) => ({ ok: false, detail: `hiba: ${e.message}` }));
+    }
+    const f = followPending(state.pending, status, health);
+    const ps = state.pending.sha.slice(0, 8);
+    if (f.action === 'eles') say(`ÉLES ${ps} — Render live, /api/health OK (${health.detail})`);
+    else if (f.action === 'bukott') say(`🚨 A DEPLOY BUKOTT: ${ps} (${f.reason}). Nem próbálom vakon újra; javítás vagy kézi újraindítás kell.`);
+    else if (f.action === 'health-bukott') say(`🚨 ${ps} élő a Renderen, de az /api/health ${HEALTH_TRIES} körben sem jó (${f.reason}) — ellenőrizd.`);
+    else if (f.action === 'lezart') say(`a ${ps} deployt egy újabb váltotta (deactivated)`);
+    if (f.action === 'fut' || f.action === 'health-var') {
+      state.pending = f.pending;
+      if (!dry) writeFileSync(stateFile, JSON.stringify({ ...state, at: new Date(now).toISOString() }, null, 2));
+      return; // never start a second deploy while ours is unresolved
+    }
+    delete state.pending;
+  }
   const mainSha = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/main'], { cwd: root, encoding: 'utf8' }).split(/\s/)[0];
   const [d] = await render(`/services/${RENDER_SERVICE_ID}/deploys?limit=1`);
   const latest = d?.deploy ? { id: d.deploy.id, commit: d.deploy.commit?.id ?? null, status: d.deploy.status } : null;
@@ -84,16 +131,10 @@ async function main() {
   }
   const decision = decideDeploy({ mainSha, latest, guard, rt });
   const short = mainSha.slice(0, 8);
-  const now = Date.now();
   const changed = state.action !== decision.action || state.mainSha !== mainSha;
 
   if (decision.action === 'naprakesz') {
-    if (state.pendingHealth === mainSha || (changed && state.action && state.action !== 'naprakesz')) {
-      const origin = new URL(gatesConfig().rtStatusUrl).origin;
-      const h = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(20_000) }).then((r) => r.status).catch((e) => `hiba: ${e.message}`);
-      say(`ÉLES ${short} — Render live, /api/health → ${h}`);
-    }
-    delete state.pendingHealth;
+    // nothing to do (our own deploys are reported above by id)
   } else if (decision.action === 'fut') {
     if (changed) say(`deploy fut (${decision.reason}) — main ${short}`);
   } else if (decision.action === 'bukott') {
@@ -108,9 +149,9 @@ async function main() {
   } else if (decision.action === 'telepit') {
     if (dry) say(`DRY: telepítené a ${short} commitot (élő: ${latest ? `${String(latest.commit).slice(0, 8)} ${latest.status}` : 'nincs'})`);
     else {
-      await render(`/services/${RENDER_SERVICE_ID}/deploys`, { method: 'POST', body: JSON.stringify({ commitId: mainSha }) });
+      const started = await render(`/services/${RENDER_SERVICE_ID}/deploys`, { method: 'POST', body: JSON.stringify({ commitId: mainSha }) });
+      state.pending = { sha: mainSha, deployId: started?.id ?? started?.deploy?.id, healthFails: 0, at: new Date(now).toISOString() };
       say(`DEPLOY INDÍTVA: ${short} (nincs aktív gyártás, nincs élő meccs)`);
-      state.pendingHealth = mainSha;
     }
   }
   if (!dry) writeFileSync(stateFile, JSON.stringify({ ...state, action: decision.action, mainSha, at: new Date(now).toISOString() }, null, 2));
