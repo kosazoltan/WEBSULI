@@ -90,9 +90,10 @@ test("#735 review: re-voicing keeps the stored look (band / family / variant) �
   assert.match(src.slice(src.indexOf("export async function revoiceCodeClip")), /clip\.fallback/, "the stored fallback video is kept");
 });
 
-test("#735 review: the cost cap reserves a full re-voice worst case (every step × every speech attempt)", () => {
+test("#735 review: the cost cap reserves a full re-voice worst case (every step × every speech attempt, the mixed-voice re-record pass, a word-timing call per step)", () => {
   const steps = CODE_CLIP_LIMITS.steps[1];
-  const worst = codeClipCostUsd({ chats: 0, speeches: steps * CLIP_SPEECH_ATTEMPTS, hears: steps * CLIP_SPEECH_ATTEMPTS, timings: 1 });
+  // first pass + unifyVoice re-record pass (mixed providers): each step × every attempt, twice; one timing call per step
+  const worst = codeClipCostUsd({ chats: 0, speeches: 2 * steps * CLIP_SPEECH_ATTEMPTS, hears: 2 * steps * CLIP_SPEECH_ATTEMPTS, timings: steps });
   assert.ok(revoiceMaxUsd() >= worst, `${revoiceMaxUsd()} < ${worst}`);
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /summary\.totalUsd \+ revoiceMaxUsd\(\) > opt\.cap/);
