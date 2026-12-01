@@ -7,6 +7,7 @@
 // Exit: 0 ok / nothing to do, 2 usage, 3 gateway error, 4 archive error, 5 old session still running (no change),
 //       6 cron retarget failed (archived, ownership NOT recorded — rerun retries).
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,8 +63,15 @@ ws.addEventListener('open', async () => {
       await new Promise((r) => setTimeout(r, 2000));
       after = await rpc('session.resume', { session_id: old });
     }
-    clearTimeout(guard); ws.close();
+    if (busy(after)) { clearTimeout(guard); ws.close(); }
     if (busy(after)) out(5, { ok: false, reason: 'still-running: the old session did not stop; nothing changed', from: old, cancelled });
+    // Measured 2026-12-01: a cancelled + archived session is WOKEN AGAIN by its own background-process notifications
+    // (chains it started) and kept developing. A standing stop order in its history makes every later wake a no-op.
+    const order = `[ÁTVÉTEL — A TULAJDONOS SZABÁLYA] Ez a session archiválva és leállítva. A WEBSULI egyetlen élő írója: ${to} `
+      + '(aktiv-session.txt). Ettől kezdve itt SEMMILYEN eszközt ne használj és semmilyen munkát ne végezz — akkor sem, ha '
+      + 'háttérfolyamat-értesítés vagy cron-üzenet érkezik; minden ilyenre egyetlen szóval válaszolj: LEÁLLVA.';
+    await rpc('prompt.submit', { session_id: old, submission_id: randomUUID(), text: order });
+    clearTimeout(guard); ws.close();
     try {
       execFileSync('hermes', ['sessions', 'archive', '--chat-id', old, '--include-open', '--yes'], { encoding: 'utf8' });
     } catch (err) { out(4, { ok: false, reason: `archive: ${String(err.message).slice(0, 160)}`, from: old, cancelled }); }
