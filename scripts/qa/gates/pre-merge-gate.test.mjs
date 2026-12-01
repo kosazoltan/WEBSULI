@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { STATUS, loadConfig, resolveVerdict } from './lib.mjs';
 import {
   COMPARE_FILE_LIMIT, checkRunsFromPages, collectMergeData, compareFiles, decideMainMoved, decideMerge, flattenPages, prFromRest, requiredChecks,
-  GRAPHQL_MAX_PAGES, invalidateMergeEvidence, mergeSteps, publishMergeEvidence, startMergeRun, mergeVerdict, rootReviewComments, threadsFromCcr,
+  GRAPHQL_MAX_PAGES, fetchRtWithFallback, invalidateMergeEvidence, mergeSteps, publishMergeEvidence, startMergeRun, mergeVerdict, rootReviewComments, threadsFromCcr,
 } from './pre-merge-gate.mjs';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -126,9 +126,10 @@ test('a hatókör-táblázat minden sora indokolt, és az őr / workflow sora ne
   assert.ok(by('^scripts/qa/').mainScope.includes('^docs/specs/'), 'a three-phase-check a docs/specs-et olvassa');
 });
 
-test('decideMerge: hiányzó / NEM ítélet → FAIL; FELTÉTELLEL → WARN', () => {
+// KAPU-LR-JELZES (tulajdonosi döntés 2026-11-27): a NEM ítélet jelzés (WARN), a hiányzó ítélet (nem futott) bukás.
+test('decideMerge: hiányzó ítélet → FAIL; NEM és FELTÉTELLEL → WARN', () => {
   assert.equal(st(decideMerge(base({ verdict: null })), 'független'), STATUS.FAIL);
-  assert.equal(st(decideMerge(base({ verdict: { verdict: 'NEM', source: 'x' } })), 'független'), STATUS.FAIL);
+  assert.equal(st(decideMerge(base({ verdict: { verdict: 'NEM', source: 'x' } })), 'független'), STATUS.WARN);
   assert.equal(st(decideMerge(base({ verdict: { verdict: 'IGEN, FELTÉTELLEL', source: 'x' } })), 'független'), STATUS.WARN);
 });
 
@@ -229,7 +230,10 @@ test('V2: a main() lépés-összerakása (mergeSteps) az ítéletet a helyi bizo
   const ok = mergeSteps({ ...common, evidence: { head: HEAD, verdict: 'IGEN' } });
   assert.equal(st(ok, 'független ellenőr ítélete'), STATUS.PASS);
   assert.ok(!ok.some((r) => r.status === STATUS.FAIL && r.name !== 'külső (Gemini) ellenőr — második vélemény'), JSON.stringify(ok.filter((r) => r.status === STATUS.FAIL)));
-  assert.equal(st(mergeSteps({ ...common, evidence: { head: HEAD, verdict: 'NEM' } }), 'független ellenőr ítélete'), STATUS.FAIL);
+  assert.equal(st(mergeSteps({ ...common, evidence: { head: HEAD, verdict: 'NEM' } }), 'független ellenőr ítélete'), STATUS.WARN);
+  // Arányos kapuk (2026-11-28 átvétel): a main() a REST fájllistából számolt kis javítást adja át — ítélet nélkül PASS, nagynál FAIL.
+  assert.equal(st(mergeSteps({ ...common, evidence: null, small: { small: true, lines: 4, max: 30, files: 1, never: [], binary: false } }), 'független ellenőr ítélete'), STATUS.PASS);
+  assert.equal(st(mergeSteps({ ...common, evidence: null, small: { small: false, lines: 99, max: 30, files: 3, never: [], binary: false } }), 'független ellenőr ítélete'), STATUS.FAIL);
 });
 
 test('W1: szigorú mód (blindReview.exclusive) a mergeSteps-en át — sima record-review rekord FAIL, a futtató rekordja PASS', () => {
@@ -435,4 +439,63 @@ test('Copilot #513: a közzétett merge-bizonyíték a futásazonosítót hordoz
   const rec = JSON.parse(readFileSync(join(dir, `merge-9-${HEAD}.json`), 'utf8'));
   assert.equal(rec.runId, id, 'a rekordban a futás azonosítója');
   assert.equal(JSON.parse(readFileSync(join(dir, 'merge-run-9.json'), 'utf8')).runId, id, 'a jelölő ugyanezt mutatja');
+});
+
+// --- Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a merge-kapu a kis javítást a GitHub fájllistájából számolja ---
+
+test('decideMerge kis javítással: ítélet nélkül PASS (≤ 30 éles sor), 31 sornál FAIL', async () => {
+  const { decideMerge: decide } = await import('./pre-merge-gate.mjs');
+  const { prodLineStats, loadConfig } = await import('./lib.mjs');
+  const smallFix = loadConfig().smallFix;
+  const b = base();
+  const small = prodLineStats([{ path: 'source/server/a.ts', add: 10, del: 5 }, { path: 'source/tests/a.test.ts', add: 200, del: 0 }], smallFix);
+  const pass = decide({ ...b, verdict: null, small }).find((r) => r.name.startsWith('független ellenőr'));
+  assert.equal(pass.status, 'PASS');
+  assert.match(pass.note, /KIS JAVÍTÁS \(15 éles sor/);
+  const big = prodLineStats([{ path: 'source/server/a.ts', add: 31 }], smallFix);
+  assert.equal(decide({ ...b, verdict: null, small: big }).find((r) => r.name.startsWith('független ellenőr')).status, 'FAIL');
+});
+
+// 1. vak kör L1: a REST fájllista — bináris (patch nélkül) és átnevezett kapu-fájl; csonka lista
+test('smallFromPullFiles: bináris éles fájl, kapu-fájl átnevezése és csonka lista → nem kis javítás; szövegesen ≤ 30 sor → kis javítás', async () => {
+  const { smallFromPullFiles } = await import('./pre-merge-gate.mjs');
+  const smallFix = cfg.smallFix;
+  const f = (filename, additions, deletions, extra = {}) => ({ filename, additions, deletions, status: 'modified', patch: '@@', ...extra });
+  assert.equal(smallFromPullFiles([f('source/server/a.ts', 10, 5)], smallFix).small, true);
+  assert.equal(smallFromPullFiles([f('source/client/logo.png', 0, 0, { patch: undefined })], smallFix).small, false, 'bináris');
+  assert.equal(smallFromPullFiles([f('source/server/x.mjs', 0, 0, { status: 'renamed', previous_filename: 'scripts/qa/gates/x.mjs' })], smallFix).small, false, 'átnevezett kapu-fájl');
+  assert.equal(smallFromPullFiles(Array.from({ length: 100 }, (_, i) => f(`docs/${i}.md`, 1, 0)), smallFix).small, false, 'csonka (100 elemű) lista');
+  assert.equal(smallFromPullFiles(null, smallFix).small, false, 'hiányzó lista');
+});
+
+// Review #672: átnevezett éles fájl és törölt bináris éles fájl → nem kis javítás; törölt szöveges fájl a sorai szerint.
+test('smallFromPullFiles: átnevezés és bináris törlés fail-closed; szöveges törlés sorszám szerint', async () => {
+  const { smallFromPullFiles } = await import('./pre-merge-gate.mjs');
+  const smallFix = JSON.parse(readFileSync(new URL('./gates.config.json', import.meta.url), 'utf8')).smallFix;
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/b.ts', previous_filename: 'source/server/a.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@' }], smallFix).small, false);
+  assert.equal(smallFromPullFiles([{ filename: 'source/client/public/logo.png', status: 'removed', additions: 0, deletions: 0 }], smallFix).small, false);
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 12, patch: '@@' }], smallFix).small, true);
+  assert.equal(smallFromPullFiles([{ filename: 'source/server/old.ts', status: 'removed', additions: 0, deletions: 40, patch: '@@' }], smallFix).small, false);
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 2. pont: a websuli.vip erről a gépről elérhetetlen (UND_ERR_CONNECT_TIMEOUT) — ugyanaz a
+// végpont az eredeten (vercel.json átírás) csak HÁLÓZATI hibánál; HTTP-hiba nem vált hosztot.
+test('fetchRtWithFallback: hálózati hiba → tartalék hoszt (jegyzetben), HTTP-hiba → nincs tartalék, mind hálózati → hiba', async () => {
+  const urls = ['https://websuli.vip/api/rt/status', 'https://websuli-api-eu.onrender.com/api/rt/status'];
+  const calls = [];
+  const net = (u) => { calls.push(u); if (u.includes('websuli.vip')) throw new TypeError('fetch failed'); return { ok: true, status: 200, json: async () => ({ mode: 'on', activeMatches: 0 }) }; };
+  const a = await fetchRtWithFallback(urls, net);
+  assert.equal(a.json.activeMatches, 0);
+  assert.equal(a.via, 'websuli-api-eu.onrender.com');
+  assert.match(a.note, /websuli\.vip: fetch failed/);
+  assert.deepEqual(calls, urls);
+  const http = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  const b = await fetchRtWithFallback(urls, http);
+  assert.equal(b.error, 'HTTP 503');
+  const allNet = async () => { throw new TypeError('fetch failed'); };
+  const c = await fetchRtWithFallback(urls, allNet);
+  assert.match(c.error, /fetch failed/);
+  assert.equal(c.json, undefined);
+  const d = decideMerge(base({ rt: { json: { mode: 'on', activeMatches: 0 }, via: 'websuli-api-eu.onrender.com' } }));
+  assert.match(d.find((r) => r.name.includes('rt/status')).note, /websuli-api-eu\.onrender\.com/);
 });

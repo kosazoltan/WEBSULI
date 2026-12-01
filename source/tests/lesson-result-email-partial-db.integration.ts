@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
 import { knowledgeMaps, lessonResultEmails, lessons } from "../shared/schema";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
@@ -254,4 +255,140 @@ test("review #613: az r2 végleges beküldés után ugyanannak a körnek a régi
   assert.equal(late.json.duplicate, true, "a régi azonosítójú második végleges beküldés duplikátum");
   await sleep(300);
   assert.equal(finalMails().length, 2, "egy kör — egy végleges levélpár");
+});
+
+// ---- EMAIL-FELBESZAKADT (docs/specs/2026-11-29-eredmeny-email-felbeszakadt.md): a félbehagyás tanulói, nem körönkénti fogalom ----
+const postAs = async (roundId: string, body: Record<string, unknown>, userAgent?: string) => {
+  const res = await fetch(`${base}/api/lessons/partial-lesson/results`, { method: "POST",
+    headers: { "content-type": "application/json", ...(userAgent ? { "user-agent": userAgent } : {}) },
+    body: JSON.stringify({ kind: "quiz", roundId, ...body }) });
+  return { status: res.status, json: await res.json() as Record<string, unknown> };
+};
+test("EMAIL-FELBESZAKADT (a): a tanuló MÁSIK körének véglegese ugyanabban a leckében elnyomja a lecserélt kör pillanatképét", async () => {
+  sent.length = 0;
+  const delay = setPartialDelay(800);
+  try {
+    assert.deepEqual((await postAs("f-a-old", { picks: picksOf(1), partial: true, fingerprint: "fp-fa" })).json, { queued: true, partial: true });
+    assert.deepEqual((await postAs("f-a-new", { picks: picksOf(25), fingerprint: "fp-fa" })).json, { queued: true });
+    await waitFor(() => finalMails().length === 2);
+    await sleep(1100);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 0, "a gyerek ugyanabban a leckében végigcsinált egy kört — nincs „félbehagyva” levél");
+  assert.equal(finalMails().length, 2);
+  assert.equal(pendingPartialCount(), 0);
+});
+
+test("EMAIL-FELBESZAKADT (b): három gyorsan lecserélt kör — legfeljebb EGY „félbehagyva” levél, a legutóbbi körről", async () => {
+  sent.length = 0;
+  const delay = setPartialDelay(300);
+  try {
+    await postAs("f-b-1", { picks: picksOf(3), partial: true, fingerprint: "fp-fb" });
+    await postAs("f-b-2", { picks: picksOf(1), partial: true, fingerprint: "fp-fb" });
+    await postAs("f-b-3", { picks: picksOf(2), partial: true, fingerprint: "fp-fb" });
+    await waitFor(() => partialMails().length >= 2);
+    await sleep(500);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 2, "egy levélpár (2 admin)");
+  assert.match(partialMails()[0].subject, /félbehagyva: 2 \/ 25/);
+});
+
+test("EMAIL-FELBESZAKADT (c): a régebbi kör (kezdési idő szerint) késve érkező pillanatképe nem váltja fel az újabbat", async () => {
+  sent.length = 0;
+  const now = Date.now();
+  const delay = setPartialDelay(300);
+  try {
+    assert.deepEqual((await postAs("f-c-new", { picks: picksOf(4), partial: true, fingerprint: "fp-fc", startedAt: now - 1_000 })).json, { queued: true, partial: true });
+    assert.deepEqual((await postAs("f-c-old", { picks: picksOf(6), partial: true, fingerprint: "fp-fc", startedAt: now - 600_000 })).json,
+      { queued: false, partial: true, superseded: true });
+    await waitFor(() => partialMails().length >= 2);
+    await sleep(500);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 2);
+  assert.match(partialMails()[0].subject, /félbehagyva: 4 \/ 25/);
+});
+
+test("EMAIL-FELBESZAKADT (d): a végleges UTÁN indított új kör félbehagyása továbbra is levelet küld; más tanuló véglegese nem nyom el", async () => {
+  sent.length = 0;
+  await postAs("f-d-done", { picks: picksOf(25), fingerprint: "fp-fd" });
+  await waitFor(() => finalMails().length === 2);
+  const delay = setPartialDelay(300);
+  try {
+    assert.deepEqual((await postAs("f-d-next", { picks: picksOf(2), partial: true, fingerprint: "fp-fd" })).json, { queued: true, partial: true });
+    assert.deepEqual((await postAs("f-e-mine", { picks: picksOf(3), partial: true, fingerprint: "fp-fe1" })).json, { queued: true, partial: true });
+    await postAs("f-e-other", { picks: picksOf(25), fingerprint: "fp-fe2" });
+    await waitFor(() => partialMails().length >= 4);
+    await sleep(300);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 4, "a végleges utáni új kör és a másik tanuló köre is valódi félbehagyás");
+});
+
+test("EMAIL-FELBESZAKADT (e): gépi kliens (HeadlessChrome / bot) pillanatképe nem ütemeződik", async () => {
+  sent.length = 0;
+  const headless = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.7499.4 Safari/537.36";
+  const delay = setPartialDelay(200);
+  try {
+    assert.deepEqual((await postAs("f-bot", { picks: picksOf(3), partial: true, fingerprint: "fp-bot" }, headless)).json, { queued: false, partial: true, automated: true });
+    await sleep(450);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 0);
+});
+
+test("review #700: a régi kör véglegesének ismétlése (hálózati hiba után) nem veti el a tanuló újabb körének pillanatképét", async () => {
+  sent.length = 0;
+  const now = Date.now();
+  const delay = setPartialDelay(600);
+  try {
+    await postAs("f-f-old", { picks: picksOf(25), fingerprint: "fp-ff", startedAt: now - 600_000 });
+    await waitFor(() => finalMails().length === 2);
+    assert.deepEqual((await postAs("f-f-new", { picks: picksOf(2), partial: true, fingerprint: "fp-ff", startedAt: now - 1_000 })).json, { queued: true, partial: true });
+    await postAs("f-f-old", { picks: picksOf(25), fingerprint: "fp-ff", startedAt: now - 600_000 });
+    await waitFor(() => partialMails().length >= 2);
+    await sleep(300);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 2, "az újabb kör félbehagyása kimegy");
+});
+
+test("review #700: az elvetett (lecserélt) kör később újra küldött pillanatképe sem ütemeződik újra", async () => {
+  sent.length = 0;
+  const delay = setPartialDelay(300);
+  try {
+    await postAs("f-g-old", { picks: picksOf(2), partial: true, fingerprint: "fp-fg" });
+    await postAs("f-g-done", { picks: picksOf(25), fingerprint: "fp-fg" });
+    await waitFor(() => finalMails().length === 2);
+    assert.deepEqual((await postAs("f-g-old", { picks: picksOf(5), partial: true, fingerprint: "fp-fg" })).json, { queued: false, partial: true, superseded: true });
+    await sleep(500);
+  } finally { setPartialDelay(delay); }
+  assert.equal(partialMails().length, 0);
+});
+
+// ---- EMAIL-FELBESZAKADT 2. PR (docs/specs/2026-11-29-eredmeny-email-gepi-kliens.md): gépi kliens eredménybeküldése levél nélkül ----
+const HEADLESS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.7499.4 Safari/537.36";
+const postWith = async (roundId: string, body: Record<string, unknown>, headers: Record<string, string>) => {
+  const res = await fetch(`${base}/api/lessons/partial-lesson/results`, { method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ kind: "quiz", roundId, ...body }) });
+  return { status: res.status, json: await res.json() as Record<string, unknown> };
+};
+test("gépi kliens: HeadlessChrome VÉGLEGES kvízbeküldése sem küld levelet és nem foglal kört", async () => {
+  sent.length = 0;
+  assert.deepEqual((await postWith("g-final", { picks: picksOf(25), fingerprint: "fp-g1" }, { "user-agent": HEADLESS_UA })).json, { queued: false, automated: true });
+  await sleep(300);
+  assert.equal(sent.length, 0);
+  const flag = await db.select().from(lessonResultEmails).where(eq(lessonResultEmails.roundKey, finalRoundKeyOf("g-final", "quiz")));
+  assert.equal(flag.length, 0, "a gépi beküldés nem rögzít véglegesítés-jelzőt");
+});
+
+test("gépi kliens: X-Websuli-QA fejléc (valódi böngésző UA mellett) pillanatképe és véglegese is levél nélküli", async () => {
+  sent.length = 0;
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36";
+  const delay = setPartialDelay(200);
+  try {
+    assert.deepEqual((await postWith("g-qa", { picks: picksOf(2), partial: true, fingerprint: "fp-g2" }, { "user-agent": chrome, "x-websuli-qa": "1" })).json,
+      { queued: false, partial: true, automated: true });
+    assert.deepEqual((await postWith("g-qa-2", { picks: picksOf(25), fingerprint: "fp-g2" }, { "user-agent": chrome, "x-websuli-qa": "1" })).json, { queued: false, automated: true });
+    await sleep(450);
+  } finally { setPartialDelay(delay); }
+  assert.equal(sent.length, 0);
+  assert.deepEqual((await postWith("g-human", { picks: picksOf(25), fingerprint: "fp-g3" }, { "user-agent": chrome })).json, { queued: true }, "valódi böngésző változatlan");
+  await waitFor(() => finalMails().length === 2);
+  assert.equal(finalMails().length, 2);
 });

@@ -1,6 +1,6 @@
 import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { lessonHeaderGradeLabel } from "@shared/classrooms";
-import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Leaf, Lightbulb, ListChecks, Sparkles, Target, Volume2, XCircle, PlayCircle, Hand, Image as ImageIcon } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Leaf, Lightbulb, ListChecks, Sparkles, Swords, Target, Volume2, XCircle, PlayCircle, Hand, Image as ImageIcon } from "lucide-react";
 import { SourceImageAnim } from "./blocks/source-image";
 
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ import { balancedLayouts, choiceSeed, displayOrder } from "@shared/option-order"
 import "./triangle-lab.css";
 import "./decision-story.css";
 import { LessonExperienceView } from "./LessonExperienceView";
-import { ClipChapterButton, ClipProvider } from "./clips/ClipContext";
+import { ClipChapterBanner, ClipChapterButton, ClipHeroButton, ClipProvider } from "./clips/ClipContext";
 import type { LessonClipsResponse } from "@shared/lesson-clip";
 import type { ArbiterSource } from "./arbiter";
 import "./lesson-grade.css";
@@ -207,8 +207,9 @@ function CheckBlock({
   };
 
   return (
-    <div className="lesson-block space-y-3" data-block="check">
-      <BlockHead icon={HelpCircle} label={label ?? theme.labels.check} kind="check" />
+    <div className={cn("lesson-block space-y-3", block.boss && "ring-2 ring-amber-400 rounded-xl p-3")} data-block="check" data-boss={block.boss ? "true" : undefined}>
+      {/* V5b: a fejezetvégi boss-kérdés kiemelt fejléccel. */}
+      <BlockHead icon={block.boss ? Swords : HelpCircle} label={block.boss ? "Főellenség-kérdés" : label ?? theme.labels.check} kind="check" />
       <p className={cn("font-medium", theme.body)}>{block.question}</p>
 
       <div className="grid gap-2">
@@ -410,6 +411,7 @@ function LessonSection({
         <ClipChapterButton sectionIndex={sectionIdx} />
         <SectionMascot firstKind={section.blocks[0]?.kind} />
       </h2>
+      <ClipChapterBanner sectionIndex={sectionIdx} />
       {section.blocks.map((block, bi) => (
         <LessonBlock
           key={bi}
@@ -604,6 +606,7 @@ export function LessonRuntime({
               <span className="lesson-chip">{subjectIconSrc && <img className="ws-subject-ico" src={subjectIconSrc} alt="" aria-hidden="true" decoding="async" onError={() => { if (dbIcon) setFailedDbIcon(dbIcon); }} />}{lesson.subject}</span>
               <span className="lesson-chip">{lessonHeaderGradeLabel(lesson.classroom, categoryClassroom)}</span>
             </div>
+            <ClipHeroButton />
           </div>
           {/* Review #273: mindig renderel — kép híján a LessonArt a rajzos tartalékot (LessonCoverArt) adja. */}
           <LessonArt art={art} theme={designTheme} subject={lesson.subject} />

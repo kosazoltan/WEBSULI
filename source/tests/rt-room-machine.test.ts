@@ -320,7 +320,7 @@ describe("JM2 room-machine — kapcsolat, kilépés, gazda-váltás meccs közbe
     assert.equal(s.rematch?.status, "left");
     assert.equal(step(s, { type: "join", playerId: C, nickname: "C", avatar: null, grade: 5 }, t + 200).error, "ROOM_STARTED");
     // Az új meccs új kérdéseket kap (a used megmarad): a két fél elfogadott visszavágójával mérve.
-    let q = started();
+    const q = started();
     const firstOfMatch1 = q.s.match!.questions[A]!.key;
     for (let i = 0; i < 80 && q.s.phase !== "finished"; i++) {
       q.t = Math.max(q.t + 1, nextWakeMs(q.s, cfg)!);
@@ -544,9 +544,9 @@ describe("JM2 room-machine — kapacitás-kímélés, gazdaság, statisztika (re
     let { s, t } = started();
     s = ok(s, { type: "answer", playerId: A, round: 1, optionIndex: correctOf(s, A), clientRtMs: 1000, medianRttMs: 120 }, t + 1100);
     assert.equal(s.match!.answers[A]!.acceptedMs, 1000);
-    s = ok(s, { type: "leave", playerId: B }, t + 1200);
+    ok(s, { type: "leave", playerId: B }, t + 1200);
     // B kilépett a kör közben → azonnali zárás; a statisztika az eddig felfedett körökből (itt: egy sem) — ezért egy teljes kör:
-    let r = started();
+    const r = started();
     r.s = ok(r.s, { type: "answer", playerId: A, round: 1, optionIndex: correctOf(r.s, A), clientRtMs: 1000, medianRttMs: 120 }, r.t + 1100);
     r.s = ok(r.s, { type: "answer", playerId: B, round: 1, optionIndex: wrongOf(r.s, B), medianRttMs: 0 }, r.t + 1300);
     r.s = ok(r.s, { type: "leave", playerId: B }, r.t + 1400);

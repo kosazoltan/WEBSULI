@@ -167,7 +167,7 @@ export default function BackupManager() {
             Fontos információk
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-orange-600 dark:text-orange-300 space-y-2">
+        <CardContent className="text-sm text-orange-800 dark:text-orange-300 space-y-2">
           <p>• A biztonsági másolat letölthető a mobilodra vagy az asztali gépedre</p>
           <p>• Az oldal összeomlása esetén a másolat feltöltésével visszaállítható az összes anyag</p>
           <p>• Az import TÖRLI az összes jelenlegi tananyagot, és a fájlból állítja vissza őket</p>

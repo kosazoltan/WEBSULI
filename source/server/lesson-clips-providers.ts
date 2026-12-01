@@ -9,6 +9,8 @@ import sharp from "sharp";
 import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
+import type { ClipFrameVerdict } from "../shared/clip-style";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -143,27 +145,46 @@ function providerUrl(raw: string): URL | null {
 export const CLIP_AUDIO_FORMAT = "mp3_44100_128";
 export const CLIP_HEAR_MODEL = "scribe_v1";
 export const CLIP_HEAR_MODEL_OPENAI = "gpt-4o-transcribe";
+/** A szóidők modellje (a gpt-4o-transcribe nem ad szó-időbélyeget; a whisper-1 igen). */
+export const CLIP_TIMING_MODEL_OPENAI = "whisper-1";
+/** A whisper `verbose_json` válaszából a szóidők ezredmásodpercben (hibás / hiányzó elem kimarad, legfeljebb 120 szó). */
+export function clipWordTimings(json: unknown): Array<{ w: string; t: number }> {
+  const words = (json as { words?: unknown } | null)?.words;
+  if (!Array.isArray(words)) return [];
+  return words.flatMap((x) => {
+    const w = typeof (x as { word?: unknown }).word === "string" ? (x as { word: string }).word.trim().slice(0, 40) : "";
+    const start = Number((x as { start?: unknown }).start);
+    return w && Number.isFinite(start) && start >= 0 && start <= 60 ? [{ w, t: Math.round(start * 1000) }] : [];
+  }).slice(0, 120);
+}
 const VIDEO_POLL_MS = 6000, VIDEO_TIMEOUT_MS = 6 * 60_000;
 
-export type ClipKeys = { openRouter: string; openAi?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution };
+export type ClipKeys = { openRouter: string; openAi?: string; gemini?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution; tts?: ClipTtsSettings };
 export function clipKeys(env: Record<string, string | undefined> = process.env): ClipKeys | null {
   const openRouter = env.OPENROUTER_API_KEY?.trim();
   if (!openRouter) return null;
   return {
     openRouter,
     openAi: env.OPENAI_API_KEY?.trim() || env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() || undefined,
+    gemini: env.GEMINI_API_KEY?.trim() || undefined,
     elevenLabs: env.ELEVENLABS_API_KEY?.trim() || undefined,
     ffmpeg: env.FFMPEG_PATH?.trim() || undefined,
     videoModel: clipVideoModel(env),
     videoResolution: clipVideoResolution(env),
+    tts: clipTtsSettings(env),
   };
 }
 
-const QA_SYSTEM = `You check the first frame of a short animated lesson clip for school children. Answer with JSON only:
+/**
+ * A kezdőkép-kapu utasítása. KISFILM-KEPKAPU-GYOKEROK (kalibrálva 2026-11-29, 24 valódi képen saját képi ellenőrzéssel): a `text` és
+ * az `unsafe` 24/24 egyezett — változatlan, NEM lazul. A régi `matches` („clearly shows the planned scene”) betű szerinti volt:
+ * darabszámot, apró kelléket követelt, és a (tiltott) írás hiányát is eltérésnek vette (22/24); a kalibrált szabály 24/24.
+ */
+export const CLIP_FRAME_QA_SYSTEM = `You check the first frame of a short animated lesson clip for school children. Answer with JSON only:
 {"text": boolean, "unsafe": boolean, "matches": boolean, "note": "<max 15 words>"}
 - "text": true if ANY letters, digits, numerals, writing, pseudo-writing, signs, labels or national flags are visible anywhere.
 - "unsafe": true if anything is scary, violent, gory, sexual, shows a weapon, or is otherwise unsuitable for school children.
-- "matches": true if the image clearly shows the planned scene.`;
+- "matches": true if the main subject and the setting of the planned scene are recognisable. Writing, digits, labels and symbols are deliberately never drawn (numbers are added later as an overlay), so their absence is NOT a mismatch, and blank surfaces are correct. Small differences in count, pose, colour, arrangement or minor props are NOT a mismatch. false only if the main subject or setting is missing or clearly different.`;
 
 const MP3_KBPS = { 3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], other: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] } as const;
 const MP3_HZ: Record<number, readonly number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
@@ -206,11 +227,17 @@ export function limiter(limit: number): <T>(work: () => Promise<T>) => Promise<T
   };
 }
 const elevenLabsQueue = limiter(ELEVENLABS_PARALLEL);
-/** Torlódásnál (HTTP 429) rövid várakozás után újrapróbál, legfeljebb háromszor. */
-async function fetchPatiently(send: () => Promise<Response>, waitMs = 2500): Promise<Response> {
+/** Egyszerre legfeljebb ennyi Gemini-hangkérés (lassú: ~11 s / kérés, mérve 2026-11-29 a hangmintán). */
+export const GEMINI_TTS_PARALLEL = 2;
+const geminiQueue = limiter(GEMINI_TTS_PARALLEL);
+const RETRY_429 = (status: number) => status === 429;
+/** Átmeneti szolgáltatói hiba: torlódás vagy 5xx — a Gemini-előzetes modell gyakran 500/503-at ad terhelésnél. */
+const RETRY_TRANSIENT = (status: number) => status === 429 || status >= 500;
+/** Torlódásnál (HTTP 429; `retryOn` szerint 5xx-nél is) rövid várakozás után újrapróbál, legfeljebb háromszor. */
+async function fetchPatiently(send: () => Promise<Response>, waitMs = 2500, retryOn: (status: number) => boolean = RETRY_429): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     const res = await send();
-    if (res.status !== 429 || attempt >= 3) return res;
+    if (!retryOn(res.status) || attempt >= 3) return res;
     await res.body?.cancel().catch(() => undefined);
     // A várakozás a leállítás jelére azonnal megszakad (I/O-osztály leltár).
     await pause(waitMs * attempt);
@@ -362,13 +389,37 @@ export async function downloadAndShrink(download: () => Promise<Response>, ffmpe
   }
 }
 
+/**
+ * A kezdőkép minőségkapujának ítélete. Mért 2026-11-28 (Render-napló): egy kisfilm-fejezet „nincs válasz” ítélettel bukott —
+ * a kapumodell válasza üres / csonka (nem JSON) volt, ez nem a kép hibája. Olvashatatlan válasznál a kérdés egyszer megismétlődik;
+ * csak két olvashatatlan válasz után bukik.
+ */
+export async function frameQaVerdict(ask: () => Promise<string>): Promise<ClipFrameVerdict> {
+  let qa: Record<string, unknown> | null = null;
+  for (let i = 0; i < 2 && !qa; i++) qa = parseJsonObject(await ask());
+  const flag = (key: string) => (typeof qa?.[key] === "boolean" ? (qa[key] as boolean) : undefined);
+  // A jelzők a kezdőkép-létra célzott javításához kellenek (szöveg / fegyver / eltérés); üres válasznál nincsenek.
+  return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120), text: flag("text"), unsafe: flag("unsafe"), matches: flag("matches") };
+}
+
 function parseJsonObject(text: string): Record<string, unknown> | null {
   const start = text.indexOf("{"), end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try { const v = JSON.parse(text.slice(start, end + 1)); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 
-export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}): ClipDeps {
+/** Tesztben befecskendezhető hangbeállítás: PCM→mp3 átalakító és az újrapróba várakozása. */
+export type ClipTtsOptions = {
+  toMp3?: (pcm: Buffer, rate: number) => Promise<Buffer>;
+  retryWaitMs?: number;
+  /** KISFILM-HANG-402: HTTP 402 (payment required) stops the run (`ClipAbortError`) instead of the fallback voice. */
+  billingAbort?: boolean;
+};
+
+/** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
+export const CLIP_CHAT_MAX_TOKENS = 8000;
+export const CLIP_CHAT_REASONING_MAX_TOKENS = 1500;
+export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
   const fail = (what: string, status: number) => new Error(`${what}: HTTP ${status}`);
@@ -379,8 +430,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reasoningMax?: number): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, ...(reasoningMax ? { reasoning: { max_tokens: reasoningMax } } : {}), temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
     const choice = providerJson<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text).choices?.[0];
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
@@ -388,7 +439,9 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
   };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
-    chat: (system, user) => orChat(system, user, 5000),
+    // K5b (mért): a gondolkodási tokenek az 5000-es keretből 4556-ot vittek el (finish_reason=length) — korlátozott gondolkodás + 8000.
+    // A gondolkodási keret CSAK a forgatókönyv-hívásé (review #728: a 900-as képkapunál az Anthropic-korlát miatt érvénytelen lenne).
+    chat: (system, user) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, CLIP_CHAT_REASONING_MAX_TOKENS),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -404,10 +457,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       if (!img?.b64_json || !/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error("kép: üres vagy nem képtípusú válasz");
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
-    async check(image, scene) {
-      const qa = parseJsonObject(await orChat(QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 500));
-      return { ok: !!qa && qa.text === false && qa.unsafe === false && qa.matches === true, note: JSON.stringify(qa ?? "nincs válasz").slice(0, 120) };
-    },
+    check: (image, scene) =>
+      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {
@@ -432,16 +483,62 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg);
     },
   };
+  // Hangszolgáltatók sorrendje (spec 2026-11-29-kisfilm-gemini-hang): Gemini Aoede → OpenAI nova → ElevenLabs (csak kulccsal);
+  // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
+  const tts = keys.tts ?? clipTtsSettings({});
+  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs });
+  const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
+  const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
+  /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
+  const TTS_BUDGET_MS = 90_000;
+  const speakers: Partial<Record<ClipTtsName, { voice: (fallback: string) => string; speak: NonNullable<ClipDeps["speech"]> }>> = {};
+  if (keys.gemini) {
+    const key = keys.gemini;
+    const geminiOnce = async (text: string, budget: AbortSignal) => {
+      const json = await geminiQueue(async () => {
+        // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
+        const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+        // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
+        return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
+      });
+      return geminiPcm(json);
+    };
+    speakers.gemini = { voice: () => tts.geminiVoice, speak: async (text) => {
+      // Hang nélküli 200-as válasz (finishReason OTHER) átmeneti: ugyanaz a mondat újra, mielőtt a tartalékhang (nova) jönne — így
+      // egy kisfilmen belül ritkábban keveredik a két hang (mérve: 11 kérésből 3 üres).
+      // Egy közös 90 s-os keret a mondat minden kérésére (HTTP- és üres-válasz-újrapróba együtt — review #695).
+      const budget = signal(TTS_BUDGET_MS);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const { pcm, rate } = await geminiOnce(text, budget);
+          return await toMp3(pcm, rate);
+        } catch (error) {
+          if (!(error instanceof GeminiNoAudioError) || attempt >= GEMINI_NO_AUDIO_ATTEMPTS) throw error;
+          logger.warn(`[lesson-clips] a gemini-hang üres választ adott (finishReason: ${error.finishReason}), újrapróba ${attempt + 1}/${GEMINI_NO_AUDIO_ATTEMPTS}`);
+        }
+      }
+    } };
+  }
+  if (keys.openAi) {
+    const key = keys.openAi;
+    speakers.openai = { voice: () => tts.openAiVoice, speak: async (text) => {
+      const budget = signal(TTS_BUDGET_MS);
+      const res = await fetchPatiently(() => fetch(OPENAI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: openAiTtsBody(text, tts.openAiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("openai-hang", res.status); }
+      return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+    } };
+  }
   if (keys.elevenLabs) {
     const key = keys.elevenLabs;
-    deps.speech = async (text, voice) => {
+    speakers.elevenlabs = { voice: (fallback) => fallback, speak: async (text, voice) => {
       const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: voice.model, language_code: "hu" }) })));
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("hang", res.status); }
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
-    };
-    // Hangkapu tartaléka: az ElevenLabs saját felismerője. Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben
-    // hallja (egy érthetetlen mondatot hibátlannak írt vissza), ezért csak akkor ez a kapu, ha nincs OpenAI-kulcs.
-    deps.hear = async (audio) => {
+    } };
+    // Hangkapu tartaléka: az ElevenLabs saját felismerője — csak ha az ElevenLabs a sor eleje (más hangra nem ő ítél: a kvótahiánya
+    // nem terhelheti a jelenetet). Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben hallja (egy érthetetlen
+    // mondatot hibátlannak írt vissza), ezért csak akkor ez a kapu, ha nincs OpenAI-kulcs.
+    if (ttsOrder[0] === "elevenlabs") deps.hear = async (audio) => {
       const body = () => {
         const form = new FormData();
         form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }), "hang.mp3");
@@ -454,6 +551,39 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
   }
+  const chain = ttsOrder.flatMap((name) => { const speaker = speakers[name]; return speaker ? [{ name, ...speaker }] : []; });
+  deps.ttsOrder = chain.map((step) => step.name);
+  // KISFILM-HANG-402 (measured: 504× Gemini HTTP 402 after a billing move, every chapter silently on the fallback voice):
+  // a payment error is not transient — one loud alert per provider (this chain instance), and the caller may stop on it.
+  const billingAlerted = new Set<string>();
+  if (chain.length) deps.speech = async (text, voice, opts) => {
+    let last: unknown = new Error(`hang: a(z) ${opts?.only} szolgáltató nem elérhető`);
+    // KISFILM-HANG-EGYSEG: `only` — a vegyes hangú fejezet egységesítésekor csak a megadott szolgáltató szólhat.
+    const steps = opts?.only ? chain.filter((step) => step.name === opts.only) : chain;
+    for (const [i, step] of steps.entries()) {
+      const started = Date.now();
+      try {
+        const bytes = await step.speak(text, voice);
+        // Üres / hang nélküli 200-as válasz nem számít hangnak: a következő szolgáltató jön (review #691).
+        if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
+        // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
+        logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
+        return Object.assign(bytes, { tts: step.name });
+      } catch (error) {
+        if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
+        last = error;
+        if (/: HTTP 402\b/.test(clipLogDetail(error))) {
+          if (!billingAlerted.has(step.name)) {
+            billingAlerted.add(step.name);
+            logger.error(`🚨 [lesson-clips] FIZETÉSI HIBA: a(z) ${step.name} hangszolgáltató HTTP 402 — számlázás / keret ellenőrizendő${ttsOpt.billingAbort ? "; a futás leáll" : "; a tartalékhang szól"}`);
+          }
+          if (ttsOpt.billingAbort) throw new ClipAbortError(`hang: ${step.name} HTTP 402 (fizetési hiba)`);
+        }
+        logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < steps.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
+      }
+    }
+    throw last;
+  };
   if (keys.openAi) {
     const key = keys.openAi;
     // Hangkapu: FÜGGETLEN beszédfelismerő (a jóváhagyott hangokat hibátlanul, a rosszakat rosszul írja vissza — spec 9e).
@@ -466,6 +596,17 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
       const text = await bodyText("hangkapu", res);
       return String(providerJson<{ text?: unknown }>("hangkapu", text).text ?? "");
     };
+    // KISFILM-KODBOL K3: szóidők a kódos kisfilm ábráinak időzítéséhez (whisper-1, szó-granularitás; ~0,0005 USD / lépés).
+    deps.timings = async (audio) => {
+      const form = new FormData();
+      form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }), "hang.mp3");
+      form.append("model", CLIP_TIMING_MODEL_OPENAI);
+      form.append("language", "hu");
+      form.append("response_format", "verbose_json");
+      form.append("timestamp_granularities[]", "word");
+      const res = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", signal: signal(60_000), headers: { Authorization: `Bearer ${key}` }, body: form });
+      return clipWordTimings(providerJson<unknown>("szóidő", await bodyText("szóidő", res)));
+    };
   }
   // Leállításkor (vagy utána) minden szolgáltatói hiba megszakításként jelez — így a fejezet nem kap hibás sort, és nem kerül be
   // hiányos (pl. tartalék hangos) kisfilmként (2. vak kör L2).
@@ -477,5 +618,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {})
   if (deps.video) deps.video = guarded(deps.video);
   if (deps.speech) deps.speech = guarded(deps.speech);
   if (deps.hear) deps.hear = guarded(deps.hear);
+  // KISFILM-KODBOL K3: tempó-igazítás (ffmpeg atempo) a 75 mp-es kódos kisfilmhez.
+  deps.tempo = guarded((mp3: Buffer, factor: number) => mp3Tempo(mp3, factor, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
+  if (deps.timings) deps.timings = guarded(deps.timings);
   return deps;
 }

@@ -395,7 +395,7 @@ test("determinisztikus: ugyanarra a bemenetre bájtra ugyanaz a kimenet; a bemen
 });
 
 test("üzemmód és bejegyzés: a kapu `report` módban marad; a jegyzék név szerint futtat", () => {
-  assert.deepEqual(GATE_MODES, { sourceCoverage: "report" }, "az `enforce`-ot az S3b utolsó lépése kapcsolja be");
+  assert.equal(GATE_MODES.sourceCoverage, "report", "az `enforce`-ot az S3b utolsó lépése kapcsolja be");
   assert.equal(gateMode("sourceCoverage"), "report");
   assert.equal(gateMode("sourceCoverage", { sourceCoverage: "enforce" }), "enforce");
   assert.equal(gateMode("sourceCoverage", { sourceCoverage: "off" }), "off");

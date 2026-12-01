@@ -37,7 +37,7 @@ test("a lista láthatósága nem függ animációtól: nincs rejtett kezdőálla
 });
 
 test("a beúszás díszítés: a nyugalmi állapot látható (nincs fill-mode), és tiszteli a csökkentett mozgást", () => {
-  const frames = /@keyframes list-enter\s*\{([\s\S]*?)\n  \}/.exec(css);
+  const frames = /@keyframes list-enter\s*\{([\s\S]*?)\n {2}\}/.exec(css);
   assert.ok(frames, "megvan a keyframe");
   assert.match(frames![1], /transform:\s*translateY/, "a beúszás mozgást animál");
   // Mérve: rejtett fülön a dokumentum idővonala megáll, és egy opacity-átmenet akár 0-nál is

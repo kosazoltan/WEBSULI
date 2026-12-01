@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLIP_BAND_STYLE, CLIP_IMAGE_COMMON, clipBandFor, clipImagePrompt } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_BLANK_SURFACES, CLIP_IMAGE_COMMON, clipBandFor, clipImagePrompt } from "../shared/clip-style";
 import { DESIGN_THEME_IDS } from "../shared/lesson-design";
 import { clip2ContentProblems, clip2Schema, clipMediaUrl, type Clip2 } from "../shared/lesson-clip";
 
@@ -78,4 +78,24 @@ test("v2 tartalmi kapuk: új szám nem születhet (az ábrán sem), a lessonVisu
   const visual = clip({ scenes: [clip().scenes[0], clip().scenes[1], { say: SAY, shot: 1, camera: "still", overlay: { kind: "lessonVisual", blockIndex: 4 } }] });
   assert.deepEqual(clip2ContentProblems(visual, source, "x", [4]), []);
   assert.match(clip2ContentProblems(visual, source, "x", [2]).join(" "), /nem ábra/);
+});
+
+// Élő mérés 2026-11-28: a bukott kisfilm-fejezetek kezdőképe „text: true” okkal bukott írásos tárgyat ábrázoló jelenetnél.
+test("írásos tárgy (füzet, munkalap, tábla) a jelenetben → a kép utasítása üres lapot / táblát ír elő; más jelenetnél nincs ilyen sor", () => {
+  for (const brief of ["A girl writing in her notebook at a desk.", "Two children look at a worksheet on the table.", "A teacher points at the blackboard."]) {
+    assert.ok(clipImagePrompt(brief, clipBandFor(3)).includes(CLIP_BLANK_SURFACES), brief);
+  }
+  assert.equal(clipImagePrompt("A fox runs across a snowy meadow.", clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false);
+  assert.equal(clipImagePrompt("A boy in a booth.", clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false, "szóhatár: a „booth” nem „book”");
+  // #668 review: további írásos tárgyak; a társasjáték / kártyajáték és a testmozgás nem írásos tárgy.
+  for (const brief of ["She reads a text message on her phone.", "A boy fills in his workbook.", "Neat handwriting in old diaries.", "A magazine lies on the sofa.", "The class studies a map of Europe."]) {
+    assert.ok(clipImagePrompt(brief, clipBandFor(3)).includes(CLIP_BLANK_SURFACES), brief);
+  }
+  for (const brief of ["Friends play a board game.", "Kids play a card game in the park.", "Children do a stretching exercise."]) {
+    assert.equal(clipImagePrompt(brief, clipBandFor(3)).includes(CLIP_BLANK_SURFACES), false, brief);
+  }
+  // A szabály szövege valóban üres felületet ír elő (nem elég a nem üres érték), és nem ír elő írást.
+  assert.match(CLIP_BLANK_SURFACES, /completely blank/);
+  assert.match(CLIP_BLANK_SURFACES, /\bmap\b/);
+  assert.match(CLIP_BLANK_SURFACES, /if someone is writing/);
 });

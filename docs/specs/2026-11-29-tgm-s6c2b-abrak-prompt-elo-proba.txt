@@ -1,0 +1,4 @@
+# Élő próba ehhez a PR-hez (konvenció: docs/specs/<slug>-elo-proba.txt). Sorok: URL|várt részszöveg  vagy  LOG|regex|N
+# S6c-2b csak promptszöveget változtat (fizetős élő gyártás tilos) — a deploy épségét nézzük.
+/api/health|"status":"ok"
+/api/rt/status|"enabled":true

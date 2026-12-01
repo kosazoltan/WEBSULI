@@ -90,7 +90,7 @@ const envField = (s: Step, key: string) => { const env = childLines(s.lines, s.i
 
 /** Az `actions/github-script` lépés `with.script: |` blokkja, a blokk saját behúzása nélkül. */
 function githubScript(s: Step): string {
-  assert.match(field(s, "uses") ?? "", /^actions\/github-script@v\d+$/, `a „${s.name}” lépés nem actions/github-script`);
+  assert.match(field(s, "uses") ?? "", /^actions\/github-script@(?:v\d+|[0-9a-f]{40} # v\d+)$/, `a „${s.name}” lépés nem actions/github-script`);
   const withBlock = childLines(s.lines, s.indent, "with");
   assert.ok(withBlock, `a „${s.name}” lépésnek nincs with: blokkja`);
   const start = withBlock.findIndex((l) => indentOf(l) === s.indent + 2 && /^ *script:\s*\|\s*$/.test(l));
@@ -207,12 +207,12 @@ test("auto-review: a lépések feltételei — Post csak új SHA-ra, Skip csak i
 
 test("auto-review: szerkezeti mutációs ellenpróbák — mindegyik bukik (Copilot-szál, vak ellenőr L1)", () => {
   const mutants: Array<[string, (w: string) => string]> = [
-    ["a Post `if` feltétele az env alá kerül", (w) => w.replace(/\n {8}if: steps\.check\.outputs\.already == 'false'\n {8}uses: actions\/github-script@v7\n {8}env:\n/, "\n        uses: actions/github-script@v7\n        env:\n          if: steps.check.outputs.already == 'false'\n")],
+    ["a Post `if` feltétele az env alá kerül", (w) => w.replace(/\n {8}if: steps\.check\.outputs\.already == 'false'\n {8}uses: actions\/github-script@[^\n]+\n {8}env:\n/, "\n        uses: actions/github-script@v7\n        env:\n          if: steps.check.outputs.already == 'false'\n")],
     ["branch-szűrő a pull_request alatt", (w) => w.replace(/\n {4}types: \[([^\]]*)\]\n/, "\n    types: [$1]\n    branches: [develop]\n")],
     ["path-szűrő a pull_request alatt", (w) => w.replace(/\n {4}types: \[([^\]]*)\]\n/, "\n    types: [$1]\n    paths: ['docs/**']\n")],
     ["a STATE_KEY a with alá kerül (env helyett)", (w) => w.replace(/\n {8}env:\n {10}STATE_KEY: (.+)\n {8}with:\n/, "\n        with:\n          STATE_KEY: $1\n")],
     ["a script nem a with alatt áll", (w) => w.replace(/(\n {6}- name: Post review trigger comment[\s\S]*?)\n {8}with:\n {10}script: \|/, "$1\n        script: |")],
-    ["a Check nem github-script", (w) => w.replace(/(- name: Check if already reviewed in this push\n {8}id: check\n {8}uses: )actions\/github-script@v7/, "$1some/other-action@v1")],
+    ["a Check nem github-script", (w) => w.replace(/(- name: Check if already reviewed in this push\n {8}id: check\n {8}uses: )actions\/github-script@[^\n]+/, "$1some/other-action@v1")],
   ];
   const base = WORKFLOW.replace(/\r\n/g, "\n"); // C-92: Windows-on CRLF-fel jön
   checkStructure(base);

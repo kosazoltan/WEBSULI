@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  STATUS, createGate, externalResult, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence,
+  STATUS, createGate, externalResult, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence, prodLineStats,
 } from './lib.mjs';
 import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
@@ -83,7 +83,21 @@ export function decideMainMoved({ base, mainSha, files = [], mainFiles, mainFile
   return { status: STATUS.WARN, note: `${moved}; a PR repó-szintű ellenőrzést érint (${wide}), de a main ${mainFiles.length} változott fájlja közül egyik sem esik a hatókörébe (pl. ${mainFiles.slice(0, 5).join(', ')})` };
 }
 
-export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false }) {
+/**
+ * Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a kis javítás a GitHub REST fájllistájából. Fail-closed: hiányzó vagy 100 elemű (talán
+ * csonka) lista, változott sor nélküli (bináris / csak módváltó) éles fájl → nem kis javítás. Az átnevezés régi útja is a tiltott mintákhoz megy.
+ */
+export function smallFromPullFiles(files, smallFix) {
+  if (!Array.isArray(files) || files.length >= 100) return { lines: 0, files: 0, binary: true, never: ['(a GitHub fájllistája hiányzik vagy csonka)'], max: smallFix?.maxProdLines ?? null, small: false };
+  return prodLineStats(files.map((f) => ({
+    path: f.filename, previous: f.previous_filename, add: f.additions, del: f.deletions,
+    // Review #672: az átnevezett éles fájl tartalmának mérete a REST-rekordból nem látszik (a helyi kapu --no-renames mellett a teljes
+    // fájlt számolja) → fail-closed; a törölt fájl csak akkor nem „bináris”, ha a törölt sorai látszanak (a bináris törlés 0/0, patch nélkül).
+    binary: f.status === 'renamed' || (f.patch === undefined && !(f.status === 'removed' && Number(f.deletions) > 0)),
+  })), smallFix);
+}
+
+export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null }) {
   const out = [];
   const add = (name, status, note = '') => out.push({ name, status, note });
 
@@ -105,7 +119,7 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
   const c61 = decideMainMoved({ base, mainSha, files, mainFiles, mainFilesTruncated, repoWideScopes });
   add('main elmozdulása a PR CI-ja óta (C-61)', c61.status, c61.note);
 
-  out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid) });
+  out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid, small) });
   out.push({ name: 'külső (Gemini) ellenőr — második vélemény', ...externalResult(external, pr.headRefOid) });
 
   if (guard.code === 0) add('futásőr (active-runs-guard.sh)', STATUS.PASS, guard.summary || 'nincs aktív futás');
@@ -117,8 +131,8 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
     : 'nem indít telepítést (nincs source/ változás)');
 
   if (rt.error) add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `a végpont nem olvasható (${rt.error}) — hálózati hiba = bukás`);
-  else if (String(rt.json?.mode ?? '').toLowerCase() === 'off') add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, 'MP_MODE=off');
-  else if (Number(rt.json?.activeMatches) === 0) add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `mode=${rt.json?.mode}, activeMatches=0`);
+  else if (String(rt.json?.mode ?? '').toLowerCase() === 'off') add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `MP_MODE=off${rt.via ? ` (tartalék hoszt: ${rt.via})` : ''}`);
+  else if (Number(rt.json?.activeMatches) === 0) add('valós idejű meccsek (/api/rt/status)', STATUS.PASS, `mode=${rt.json?.mode}, activeMatches=0${rt.via ? ` (tartalék hoszt: ${rt.via}; ${rt.note})` : ''}`);
   else add('valós idejű meccsek (/api/rt/status)', STATUS.FAIL, `mode=${rt.json?.mode}, activeMatches=${rt.json?.activeMatches} — várd meg a meccsek végét`);
 
   return out;
@@ -276,17 +290,32 @@ export function ghJson(exec, root, args) {
   return JSON.parse(r.stdout || 'null');
 }
 
-async function fetchRt(url) {
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 20_000);
-    const res = await fetch(url, { signal: ctl.signal, headers: { accept: 'application/json' } });
-    clearTimeout(t);
-    if (!res.ok) return { error: `HTTP ${res.status}` };
-    return { json: await res.json() };
-  } catch (e) {
-    return { error: String(e?.message ?? e).split('\n')[0] };
+/**
+ * Az élő `/api/rt/status` lekérése hoszt-tartalékkal (docs/specs/2026-11-29-lanc-gyokerok.md 2. pont). Mérve: a websuli.vip
+ * (Vercel-élcím) erről a gépről időszakosan elérhetetlen (`fetch failed` / UND_ERR_CONNECT_TIMEOUT), az eredet (a vercel.json
+ * az `/api/*`-ot ide írja át) igen. Tartalék CSAK hálózati hibánál (kivétel); HTTP-hibánál nincs hosztváltás. A válaszadó hoszt
+ * (`via`) és a korábbi hosztok hibája (`note`) a kapu jegyzetébe kerül.
+ */
+export async function fetchRtWithFallback(urls, fetchImpl = fetch) {
+  const errors = [];
+  for (const [i, url] of urls.filter(Boolean).entries()) {
+    const host = (() => { try { return new URL(url).host; } catch { return String(url); } })();
+    let res;
+    try {
+      res = await fetchImpl(url, { signal: AbortSignal.timeout(20_000), headers: { accept: 'application/json' } });
+    } catch (e) {
+      errors.push(`${host}: ${String(e?.message ?? e).split('\n')[0]}`);
+      continue;
+    }
+    if (!res.ok) return { error: `HTTP ${res.status}`, ...(errors.length ? { note: errors.join('; ') } : {}) };
+    try {
+      const json = await res.json();
+      return { json, ...(i > 0 ? { via: host, note: errors.join('; ') } : {}) };
+    } catch (e) {
+      return { error: `érvénytelen JSON (${host})` };
+    }
   }
+  return { error: errors.join('; ') || 'nincs rt/status cím' };
 }
 
 const sleepSync = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
@@ -393,12 +422,19 @@ export function collectMergeData({ exec, root, n, log = () => {}, sleep = sleepS
  * A merge-kapu lépései a begyűjtött adatokból (V2: a `main()` ítélet-bekötése ezen át tesztelt). Az ítélet `mergeVerdict`-ből —
  * kizárólag helyi bizonyítékból, a konfig `blindReview` módjával.
  */
-export function mergeSteps({ data, evidence, external, guard, rt, cfg }) {
+/** Arányos kapuk (1. vak kör L1): a PR fájllistája a REST-ről, sorszámokkal (additions / deletions) — hiba esetén null (fail-closed). */
+export function prFilesForSmall(exec, root, n) {
+  try { return ghJson(exec, root, ['api', `repos/{owner}/{repo}/pulls/${n}/files?per_page=100`]); } catch { return null; }
+}
+
+export function mergeSteps({ data, evidence, external, guard, rt, cfg, small = null }) {
   const verdict = mergeVerdict(data.pr, evidence, cfg?.blindReview ?? null);
   return decideMerge({
     pr: data.pr, required: data.required, checkRuns: data.checkRuns, statuses: data.statuses, threads: data.threads, mainSha: data.mainSha,
     ciBaseSha: data.ciBaseSha, files: (data.pr.files ?? []).map((f) => f.path), verdict, external, guard, rt,
     repoWideScopes: cfg?.repoWideScopes ?? [], mainFiles: data.mainFiles, mainFilesTruncated: data.mainFilesTruncated,
+    // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a kis javítást a GitHub fájllistájából számoljuk, a helyi bizonyítéktól függetlenül.
+    small,
   });
 }
 
@@ -419,10 +455,12 @@ async function main() {
     const head = pr.headRefOid;
     const g = exec('bash', [join(root, 'scripts', 'qa', 'active-runs-guard.sh')], { cwd: root, timeoutMs: 90_000 });
     const summary = redact(`${g.stdout}\n${g.stderr}`).split('\n').filter((l) => /^(GUARD|AKTIV)/.test(l)).join(' ').trim();
-    const rt = await fetchRt(process.env.WEBSULI_RT_STATUS_URL || cfg.rtStatusUrl);
+    const rt = await fetchRtWithFallback(process.env.WEBSULI_RT_STATUS_URL ? [process.env.WEBSULI_RT_STATUS_URL] : [cfg.rtStatusUrl, ...(cfg.rtStatusFallbackUrls ?? [])]);
     for (const r of mergeSteps({
       data: d, evidence: readEvidence(ctx.evDir, `review-${head}`) ?? transferReviewEvidence({ evDir: ctx.evDir, head, base: 'origin/main', exec, cwd: root, accept: (ev) => mergeVerdict({ headRefOid: ev.head }, ev, cfg?.blindReview ?? null) !== null }), external: readEvidence(ctx.evDir, `external-${head}`),
       guard: { code: g.code, summary }, rt, cfg,
+      // 1. vak kör L1: a kis javítás a REST fájllistából (státusz, az átnevezés régi útja, a bináris fájl `patch` nélkül jön).
+      small: smallFromPullFiles(prFilesForSmall(exec, root, d?.pr?.number ?? n), cfg.smallFix),
     })) gate.add(r.name, r.status, r.note);
   } catch (e) {
     gate.add('adatgyűjtés (gh / hálózat)', STATUS.FAIL, String(e?.message ?? e).split('\n')[0]);

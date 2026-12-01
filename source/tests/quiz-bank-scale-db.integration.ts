@@ -461,7 +461,6 @@ test("#101 AC4: ?classroom= változat — részhalmaz a teljes válasz sorrendj�
     else assert.equal(text, fullText, `évf. ${classroom}: teljes bank`);
     outcomes.push(`${classroom}:${exp.chosen ? exp.chosen.join("+") : "teljes"}=${body.items.length}`);
   }
-  // eslint-disable-next-line no-console
   console.log(`QB_VARIANTS ${outcomes.join(" ")}`);
   // A fixture a 3–12. évfolyamot használja; a 0–1. évfolyamon a szomszédokkal sincs anyag → teljes bank.
   assert.match(outcomes.join(" "), /^0:teljes=\d+ 1:teljes=\d+ /);
@@ -545,7 +544,6 @@ test("#101 memória (tájékoztató): hideg építés + 13 évfolyam-változat +
   const h2 = process.memoryUsage().heapUsed;
   for (let i = 0; i < 100; i++) await svc.gameQuizBankResponse("block-craft-quiz");
   const h3 = process.memoryUsage().heapUsed;
-  // eslint-disable-next-line no-console
   console.log(`QB_MEM ${JSON.stringify({ fullGzipMB: mb(full!.gzip.length), fullRawMB: mb(full!.bytes), heapAfterBuildMB: mb(h1 - h0), heapAfterVariantsMB: mb(h2 - h0), heapAfter100WarmMB: mb(h3 - h0) })}`);
   assert.ok(full);
 });

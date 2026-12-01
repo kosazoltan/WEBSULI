@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { illustrationLayoutProblems, sanitizeIllustration } from "./illustration-svg";
 import { readDecisionTreeParams } from "./source-visual-render";
+import { FRACTION_MAX_DENOMINATOR, MAP_MAX_SPOTS, SENTENCE_MAX_PARTS, WORD_MAX_PARTS } from "./variety-visual-layout";
 import type { CompareCardsVisualParams, DecisionTreeVisualNode, DecisionTreeVisualParams, PictureCardsVisualParams, RuleBoxVisualParams, TableVisualParams } from "./source-visual-render";
 
 /**
@@ -291,6 +292,88 @@ export const VISUAL_PARAMS_CONTRACT = [
   'scene3d — forgatható 3D-jelenet, ha TÉRBELI forma vagy elrendezés a lényeg (épület és részei, táj folyókkal, egymáshoz viszonyított helyek): {"objects":[{"shape":"stairs","at":[0,0,0],"size":[6,4,6],"steps":4,"color":"#d98c4a","label":"zikkurat"},{"shape":"box","at":[0,4,0],"size":[1.4,1,1.4],"color":"#f1e3c6","label":"szentély"},{"shape":"river","at":[0,0,0],"points":[[-8,-6],[-5,0],[-7,6]],"width":1.2,"color":"#3b82c4","label":"Tigris"}],"labels"?:[{"text":"…","at":[x,y,z]}],"ground"?:"#e6c98f","view"?:"iso"}. shape: box|cylinder|cone|sphere|stairs|plane|river; at = talppont [x,y,z] −10…10 (y felfelé, a talaj y=0); size = [szélesség, magasság, mélység] 0.05–20 (river-nél nem kell); stairs: 2–8 felfelé kisebbedő szint; river: points [x,z] 2–12 pont. Szín #rrggbb; ≤ 40 objektum; legfeljebb 8 felirat összesen; minden felirat szava a leckéből.',
   'timeline — {"events":["i. e. 776: első olimpia","1000: István koronázása"]} (≥ 2 esemény, időrendben). process — {"steps":["…","…"]} CSAK valódi eljárásra (2–8 lépés), SOHA nem a példa lépéseinek szó szerinti ismétlésére.',
 ].join("\n");
+
+/**
+ * TGM S3a-1a (docs/specs/2026-11-29-tgm-s3a1a-forras-fajtak-hirdetese.md): one valid example per source-visual kind. The contract
+ * below embeds them verbatim and a test parses each one with the strict renderer schema, so the shape the model is shown is always
+ * a shape the renderer accepts (independent review B1: never advertise a kind without its shape).
+ */
+const EXAMPLE_SVG = '<svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg"><circle cx="40" cy="40" r="20" fill="#f4b942"/><text x="70" y="45" font-size="14">Nap</text></svg>';
+export const SOURCE_VISUAL_PARAM_EXAMPLES = {
+  table: { caption: "Hosszúság-mértékegységek", headers: ["mm", "cm", "dm"], rows: [["10", "1", "0,1"], ["100", "10", "1"]], headerTones: ["a", "b", "c"] },
+  ruleBox: { tone: "rule", heading: "Jegyezd meg!", items: ["1 cm = 10 mm", "1 dm = 10 cm"] },
+  compareCards: { cards: [{ title: "Páros szám", tone: "a", lines: ["2-vel osztható"], example: "4, 10" }, { title: "Páratlan szám", tone: "b", lines: ["2-vel osztva 1 a maradék"] }] },
+  decisionTree: { root: { text: "Osztható 2-vel?", branches: [{ label: "igen", node: { text: "páros" } }, { label: "nem", node: { text: "páratlan" } }] } },
+  pictureCards: { cards: [{ label: "Nap", svg: EXAMPLE_SVG, caption: "A Nap világít." }, { label: "Hold", svg: EXAMPLE_SVG.replace("Nap", "Hold") }] },
+} as const;
+const ex = (kind: keyof typeof SOURCE_VISUAL_PARAM_EXAMPLES) => JSON.stringify(SOURCE_VISUAL_PARAM_EXAMPLES[kind]);
+
+/**
+ * The parameter shapes of the source-visual kinds (S2a/S2b renderers) for the producer prompts — sent ONLY with a drawable source
+ * inventory (`visualParamsContract(true)`). Rules from the S2a reviews: no `**bold**` inside cells / items / card lines (J8, the
+ * renderer draws them as raw text); split a big table (J11, phone height); a source table longer than `SOURCE_TABLE_BLOCK_ROWS`
+ * goes into several blocks with the same `sourceVisualId` (the coverage gate adds the referencing blocks up).
+ */
+export const SOURCE_VISUAL_PARAMS_CONTRACT = [
+  "A FORRÁS ÁBRÁINAK FAJTÁI (a forrás vizuális leltárának tételeihez; a blokk/ábra sourceVisualId mezője a tétel id-je):",
+  `table — táblázat: ${ex("table")} 1–8 oszlop, fejléc ≤ 80, cella ≤ 120 karakter; MINDEN sor pontosan annyi cellás, ahány oszlopos a fejléc (üres cella: ""); legfeljebb ${SOURCE_TABLE_BLOCK_ROWS} sor egy blokkban — a hosszabb forrástáblát bontsd több table blokkra UGYANAZZAL a sourceVisualId-val, mindegyikben a fejléccel; headerTones oszloponként egy tónus (a|b|c|neutral).`,
+  `ruleBox — szabály / figyelem / tipp doboz: ${ex("ruleBox")} tone: rule|warning|tip; 1–8 pont, pontonként ≤ 240 karakter.`,
+  `compareCards — 2–3 összehasonlító kártya egymás mellett: ${ex("compareCards")} kártyánként 1–8 sor (≤ 200 karakter), cím ≤ 80, példa ≤ 160.`,
+  `decisionTree — döntési fa: ${ex("decisionTree")} legfeljebb 3 szint, csomópontonként 2–4 ág, összesen legfeljebb 13 csomópont; csomópont ≤ 160, ágfelirat ≤ 60 karakter; a levélnek nincs branches mezője.`,
+  `pictureCards — 2–8 képes kártya: ${ex("pictureCards")} kártyánként felirat ≤ 60, egyszerű SVG-rajz (≤ 6000 karakter, felirattal), képaláírás ≤ 120, példa ≤ 160.`,
+  "A táblázat celláiban, a doboz pontjaiban és a kártyák soraiban NINCS **kiemelés** jelölés (a csillagok betűre megjelennének) — sima szöveg.",
+  "Nagy tábla (sok oszlop és hosszú cellák) helyett több kisebb táblát vagy kártyát adj: a széles, hosszú cellás tábla telefonon nagyon magas és nehezen olvasható.",
+].join("\n");
+
+/**
+ * TGM S6c-2b (docs/specs/2026-11-29-tgm-s6c2b-abrak-prompt.md): the strict shapes of the four variety kinds — the limits of the
+ * S6c-2a renderers (`shared/variety-visual-layout.ts`). A SEPARATE table, not `VISUAL_PARAM_SCHEMAS`: that one is applied by
+ * `visualParamProblems` regardless of the flag, so adding them there would change production with the variety flag off. Here they
+ * guard the contract examples (a test parses each example), so the model is only ever shown a shape the renderer draws.
+ */
+const SENTENCE_PART = /^\[[^\]]{1,24}\] \S/u;
+export const fractionParamsSchema = z.object({
+  numerator: z.number().int().min(0).max(120),
+  denominator: z.number().int().min(1).max(FRACTION_MAX_DENOMINATOR),
+}).strict();
+export const mapParamsSchema = z.object({
+  spots: z.array(z.object({ label: label(40), x: z.number().min(0).max(100), y: z.number().min(0).max(100) }).strict()).min(1).max(MAP_MAX_SPOTS),
+}).strict();
+export const wordBuilderParamsSchema = z.object({ parts: z.array(label(24)).min(2).max(WORD_MAX_PARTS), result: label(40).optional() }).strict();
+export const sentencePartsParamsSchema = z.object({
+  parts: z.array(label(80).refine((s) => SENTENCE_PART.test(s), "\"[szerep] szöveg\" alak kell")).min(2).max(SENTENCE_MAX_PARTS),
+}).strict();
+export const VARIETY_VISUAL_PARAM_SCHEMAS = {
+  fraction: fractionParamsSchema,
+  map: mapParamsSchema,
+  wordBuilder: wordBuilderParamsSchema,
+  sentenceParts: sentencePartsParamsSchema,
+} as const;
+
+export const VARIETY_VISUAL_PARAM_EXAMPLES = {
+  fraction: { numerator: 3, denominator: 4 },
+  map: { spots: [{ label: "Buda", x: 40, y: 45 }, { label: "Pest", x: 60, y: 45 }, { label: "Esztergom", x: 30, y: 15 }] },
+  wordBuilder: { parts: ["kéz", "-vel"], result: "kézzel" },
+  sentenceParts: { parts: ["[alany] A macska", "[állítmány] alszik", "[határozó] a kályha mellett"] },
+} as const;
+const vex = (kind: keyof typeof VARIETY_VISUAL_PARAM_EXAMPLES) => JSON.stringify(VARIETY_VISUAL_PARAM_EXAMPLES[kind]);
+
+/** The parameter shapes of the four variety kinds — sent ONLY when the run's lesson-variety flag is on (`visualParamsContract(_, true)`). */
+export const VARIETY_VISUAL_PARAMS_CONTRACT = [
+  "TOVÁBBI ÁBRAFAJTÁK (pontosan ezzel az alakkal; csak a leckében ténylegesen szereplő adattal):",
+  `fraction — tört körcikkekkel és sávokkal: ${vex("fraction")} numerator (számláló) 0–120, denominator (nevező) 1–${FRACTION_MAX_DENOMINATOR} egész szám; áltört (pl. 17/4) is lehet — a program mutatja az egészeket és a maradékot.`,
+  `map — vázlatos térkép számozott helyekkel és jelmagyarázattal: ${vex("map")} 1–${MAP_MAX_SPOTS} hely, felirat ≤ 40 karakter; x és y a térképdoboz százalékában (0–100, x balról, y felülről), a valódi elhelyezkedés szerint (észak felül).`,
+  `wordBuilder — szóépítés szórészekből: ${vex("wordBuilder")} 2–${WORD_MAX_PARTS} szórész (≤ 24 karakter); a result az összeolvasott szó HELYES alakja (a program nem képez szót — az illeszkedést, hasonulást a result mutassa); result nélkül nincs összeolvasott szó.`,
+  `sentenceParts — mondatrészek színkóddal: ${vex("sentenceParts")} 2–${SENTENCE_MAX_PARTS} elem, mindegyik "[szerep] szöveg" alakú (szerep ≤ 24, elem ≤ 80 karakter); azonos szerep azonos színt kap; a részek együtt a teljes mondatot adják.`,
+].join("\n");
+
+/**
+ * The parameter contract of one run. OFF (no drawable source inventory, variety off) → exactly `VISUAL_PARAMS_CONTRACT`
+ * (byte-identical prompts); S6c-2b: the variety shapes join only with the run's variety flag on.
+ */
+export function visualParamsContract(sourceVisuals: boolean, variety = false): string {
+  return [VISUAL_PARAMS_CONTRACT, ...(variety ? [VARIETY_VISUAL_PARAMS_CONTRACT] : []), ...(sourceVisuals ? [SOURCE_VISUAL_PARAMS_CONTRACT] : [])].join("\n");
+}
 
 /**
  * Spec 2026-09-24 (élő mérés, „időszámítás” lecke): a címke-őr (grounding.blockText) animate blokknál csak

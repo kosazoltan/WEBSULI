@@ -241,7 +241,6 @@ for (const lang of ["en", "de", "fr"] as const) {
     const history = createSeenHistory(memoryStorage());
     const source = createVocabSource({ lang, entries, history, rng: seededRng(71) });
     const meanings = new Map(entries.map((e) => [e.id, { term: e.term, hu: e.hu }]));
-    const norm = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
     const askedVocab: string[] = [];
     const manualAnswers = new Set<string>();
     for (let run = 0; run < 12; run++) {

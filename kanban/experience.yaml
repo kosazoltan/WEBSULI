@@ -69,3 +69,75 @@ cards:
     observed: "Időkorlátos teszt abszolút ms-küszöbbel gépenként/terhelésenként eltérő eredményt adott (#557)"
     fix: "Gépfüggetlen arány-teszt a főági referenciához mérve; REDACT_CAP 8 KB"
     rule: "Teljesítménytesztben ugyanazon a gépen mért arány, ne abszolút ms-küszöb"
+  - id: 12
+    status: fixed
+    date: "2026-11-26"
+    observed: "Hermes szerepprofilok (architect/implementer/reviewer/terv-ellenorzo) config.yaml skills.external_dirs egy nem letezo skillre (engineering-working-method) mutat; a SOUL.md-k minden korben ~2 KB kozos protokollt ismeteltek"
+    fix: "kozos szabalyok az agent-result-protocol skillbe (external_dirs-en at mind a negy profilban), SOUL.md-k 3-3.9 KB-ra csokkentve"
+    rule: "Szerep-SOUL.md csak identitas + szerep-specifikus szabaly; kozos eljaras skillbe; external_dirs bejegyzest hermes -p <profil> skills list-tel ellenorizni"
+  - id: 13
+    status: rule
+    date: "2026-11-26"
+    observed: "deploy megölte a tulajdonos élő gyártását (2026-11-26 17:11 és 17:18)"
+    fix: "gyartas-szunet.sh őr a merge-one.sh-ban"
+    rule: "élő gyártás alatt nincs merge/deploy"
+  - id: 14
+    status: rule
+    date: "2026-11-27"
+    observed: "2026-11-27: egy nap alatt 4 felesleges teljes kapukör saját folyamathibából + 2 CI-infrahiba + review-körök"
+    fix: "láncgenerátor, LR jelzés, 2 párhuzamos hely, alacsony súlyú szálak gyűjtése, CI auto-rerun, feladatonként 1 PR"
+    rule: "WEBSULI szelet: 1 PR/feladat, lánc csak lanc-general.sh-ból"
+  - id: 15
+    status: fixed
+    date: "2026-11-29"
+    observed: "Gemini TTS egyes mondatokra determinisztikusan üres választ ad; a gyártott kisfilmben Aoede és nova keveredhet"
+    fix: "#695: 3 próba; egyszeri pótlásnál vegyes kisfilm egészben nova"
+    rule: "új szolgáltatónál előbb éles kulccsal mérj üres/hibás válasz-arányt mondatonként, a tartalék-arányt a PR-ban add meg"
+  - id: 16
+    status: observed
+    date: "2026-11-29"
+    observed: "irodalmi audit: 5/11 publikált irodalmi lecke kitalált tartalmú, a hiba a feltöltött forrásból öröklődik; egy második régi Családi kör példány (f2266bb7) is publikus"
+    fix: "IRODALOM-JAV-* feladatok (5), esemény a IRODALOM-IDEZET-KAPU-n, jelentés D:/tmp/irodalom-audit/JELENTES.md"
+    rule: "irodalmi idézet-kapu a hiteles szöveghez mérjen; azonos című lecke-duplikátumokat (más html_file) javításkor is keresd"
+  - id: 17
+    status: rule
+    date: "2026-11-29"
+    observed: "Értesítés-panaszra a gyanított ok (képernyőzár/visibilitychange) helyett a mérés körcserét + saját QA-botot mutatott; a közös TRAP/experience fájl a kód-PR-ban kétszer ütközött (DIRTY)"
+    fix: "Render request-napló UA + DB-sor párosítás; a TRAP/experience külön kis docs-PR-ban"
+    rule: "Panasznál előbb élő mérés, utána hipotézis; TRAP.md / kanban/experience.yaml ne a hosszú CI-jű kód-PR-ba kerüljön"
+  - id: 18
+    status: rule
+    date: "2026-11-29"
+    observed: "IRODALOM-JAV: 3 irodalmi lecke újragyártása a hiteles teljes szövegből 26–37 fogalmas térképet adott; az audit 3–6,5 USD/lecke becslése 18 fogalomra szólt, a 22 USD-s plafon 1 leckére sem volt elég teljes terjedelemben"
+    fix: "2 lecke célzott kézi javítás hiteles szövegből (idézet-kapu 0 hibás), a népmese a 18 fogalomra gondozott térképről + J5-folytatással; a 7/8 bankjavításnál a plafon miatt blokkolt"
+    rule: "Költségbecslés fogalomszámból (~0,3 USD/kötelező fogalom), hosszú forrásnál térkép-gondozás ~18 fogalomra indítás előtt"
+  - id: 19
+    status: rule
+    date: "2026-11-29"
+    observed: "Generált irodalmi lecke: a 'javítsd ki' feladatok szándékosan hamis állításait az idézet-kapu hibának jelöli; 1 valódi tényhiba (szolgák mélysége) csak kézi forrás-visszakereséssel derült ki"
+    fix: "kivetel.json indokkal + tényállítások grep-visszakeresése a forras.txt-ben, engedélyezett-útvonalas kézi javítás publikáláskor"
+    rule: "Közzététel előtt a kapu jelzéseit egyenként sorold be (szándékos hamis állítás / valódi hiba), és a megoldás-mintákat is vesd össze a forrással"
+  - id: 20
+    status: fixed
+    date: "2026-11-30"
+    observed: "S10: nyelvtani lecke 12/12 wordBuilder — a 40%-os ábrafajta-cél csak promptmondat + report-jelzés volt"
+    fix: "Determinisztikus fejezetenkénti fajta-terv (planVisualKinds) a szerzői és ábrakészítő kérésben + egy célzott ábrafajta-javító forduló a túlreprezentált ábrákra (PR #717)"
+    rule: "Arány-célt ne promptmondattal kérj: a program ossza ki determinisztikusan, és a kész kimenetet célzottan javítsa — a teljes lecke újragenerálása nélkül"
+  - id: 21
+    status: rule
+    date: "2026-11-30"
+    observed: "S10: a forrás táblázathibája (3/4 bővítve 3-mal: 9/16) szó szerint a leckébe került; a számolási ellenőrző csak kifejezés = érték alakot látott"
+    fix: "fraction-operation-claims.ts: szöveg / |-sor / fejléces táblázat / HTML / lecke-blokk / forrásidézet; bekötve bank, forrás-helyesbítés, 3. állomás, HTML-lecke (#716)"
+    rule: "új számolási kapu előtt mérd az élő leckéken a hamis riasztást (22 lecke 0) és vesd össze a negatív-példa szabállyal"
+  - id: 22
+    status: rule
+    date: "2026-11-30"
+    observed: "Osztályozó-pontosítás alsó-határ mellékhatása: 22/90 élő kvízbank a 60% alá"
+    fix: "PR #720: visszajátszás pesszimista átsorolási többlettel (+0,40–0,48 USD/lecke); szerződéssor kimondja a kritériumot"
+    rule: "Kvóta-osztályozó változásnál mindkét irányú bankstátusz-váltást mérj élő leckéken a merge előtt"
+  - id: 23
+    status: rule
+    date: "2026-11-30"
+    observed: "kódos kisfilm pótlás: ~1 fejezet/perc soros, ~0,035-0,045 USD/fejezet, első körben 19-25% bukás (modell: sorrend, karakterplafon, null válasz, 75 s határ)"
+    fix: "folytatható futtató 3 körrel (CLIP_MAX_ATTEMPTS=2 újrapróba), plafon 149 USD, médiakeret-megállás"
+    rule: "2000 fejezetes pótlást ~33 órás háttérfutásként tervezz, a bukott fejezeteket újrapróba-kör viszi; a minőségjavítás a következő kör előtt olvadjon be"

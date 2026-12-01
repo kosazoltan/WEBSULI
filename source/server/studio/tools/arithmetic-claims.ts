@@ -10,15 +10,49 @@
  * nem értékel (nem állít róla semmit).
  */
 
-import { EXPR, OPS, evaluateExpression } from "../../../shared/arithmetic-expression";
+import { ATOM, NUM, OPS, SIGN, evaluateExpression } from "../../../shared/arithmetic-expression";
 import { referenceValueProblems, type TypedAnswer } from "../../../shared/answer-value";
+import { fractionOperationClaims } from "./fraction-operation-claims";
 
 // Spec 2026-09-29 (egy-helyes-valasz): a kiértékelő a `shared/arithmetic-expression.ts`-be költözött (a kliens és a
 // `shared/single-choice-check.ts` is használja); itt változatlanul újraexportálva.
 export { evaluateExpression };
 
+/**
+ * P-029 S4a (spec 2026-11-18-tananyag-gyartas-minoseg 3.4, mérve szintetikus bemenettel): a felső indexes és a `^` kitevő
+ * („49 = 7²”, „168 = 2³ · 3 · 7”, „2^3 = 8”) a tag része — a kiértékelő a kitevőt eddig eldobta, és a „49 = 7” olvasatot
+ * hamisnak vette. A kitevő hatványként értékelődik (a valódi hiba — „49 = 6²”, „2³ = 9” — így is felismerhető marad).
+ */
+const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const POWER = `(?:\\s*\\^\\s*\\d{1,2}|[${SUPERSCRIPT}]{1,2})`;
+const POWER_ATOM = `(?:${ATOM})${POWER}?`;
+const POWER_EXPR = `(?:${SIGN}(?=\\d))?(?:${POWER_ATOM})(?:\\s*[${OPS}]\\s*(?:${POWER_ATOM}))*`;
 /** Egyenlőség-LÁNC: `a op b = c op d = e` — a tanulói lépéssor („40 – 18 + 4 = 22 + 4 = 26") is ilyen. */
-const CHAIN = new RegExp(`(${EXPR})((?:\\s*=\\s*${EXPR})+)(?!\\d|[.,]\\d)`, "g");
+const CHAIN = new RegExp(`(${POWER_EXPR})((?:\\s*=\\s*${POWER_EXPR})+)(?!\\d|[.,]\\d)`, "g");
+const POWER_TERM = new RegExp(`(${NUM})${POWER}`, "g");
+
+/**
+ * A kitevős tagok helyére az értékük („7²” → „49”); null, ha egy hatvány nem ábrázolható a kiértékelő tizedes alakjában. Review
+ * #709: a kis érték (`0,01^4` → `1e-8`) exponenciális szövege „1 − 8”-ként olvasódna, a kerekítés pedig nullát adna — kihagyjuk.
+ */
+function resolvePowers(expr: string): string | null {
+  let exact = true;
+  const out = expr.replace(POWER_TERM, (whole: string, base: string) => {
+    const expText = whole.slice(base.length).replace(/[\s^]/g, "");
+    const exponent = Number([...expText].map((c) => (SUPERSCRIPT.includes(c) ? String(SUPERSCRIPT.indexOf(c)) : c)).join(""));
+    const value = Number(base.replace(/[ \u00a0\u202f]/g, "").replace(",", ".")) ** exponent;
+    const decimal = String(value);
+    if (!Number.isFinite(value) || Math.abs(value) > 1e15 || /e/i.test(decimal)) { exact = false; return whole; }
+    return decimal;
+  });
+  return exact ? out : null;
+}
+
+/** Egy lánctag értéke a kitevők feloldása után (a közös kiértékelő a kitevőt nem ismeri). */
+function evaluateTerm(expr: string): number | null {
+  const resolved = resolvePowers(expr);
+  return resolved === null ? null : evaluateExpression(resolved);
+}
 
 /**
  * Every false equality in the text, as "bal = jobb (helyesen: x)". Mérve (regressziós futás
@@ -40,6 +74,9 @@ export function falseArithmeticClaims(text: string): string[] {
     if (/^[()[\]]$/.test(lead) ||(new RegExp(`[${OPS}=]`).test(lead) && /[\d)\]]/.test(beforeLead))) continue;
     // Gyök/hatvány/abszolútérték jel a lánc előtt („√25 = 5”, „|−3| = 3”): a jel nem része a kiértékelt kifejezésnek — nem ítéljük meg.
     if (/[√∛∜|^]$/u.test(prefix)) continue;
+    // P-029 S4a (mérve: „CO2 = 44”, „CH4 = 16”, „ΔH1 = −120 kJ/mol”, „Q1 = −200 kJ”): a betűhöz KÖZVETLENÜL tapadó számjegy vegyjel- vagy
+    // jelindex, nem önálló szám — a lánc a jel közepéről indult, az állítás nem számolás.
+    if (/[\p{L}_]$/u.test(text.slice(0, m.index!))) continue;
     // Spec 2026-10-05-s3-katalogus-bank (mérve a szülő-ellenőrzött korpuszon): ismeretlenes egyenlet — „x + 5 = 12”,
     // „3x + 2 = 11”, „__ × 5 = 15” — a lánc az ismeretlen UTÁN indult („5 = 12”), és helyes egyenletet hamisnak vett (a bank-
     // csomag ellenőrzésében is). Ha a műveleti jel előtt egybetűs ismeretlen (nem szó része, nem szóközös mértékegység),
@@ -94,13 +131,13 @@ export function falseArithmeticClaims(text: string): string[] {
     }
     // Tört-bővítés/-egyszerűsítés jelölése („8÷4 / 12÷4 = 2/3”: számláló és nevező külön osztva) — nem balról jobbra értékelendő.
     const fractionOp = (seg: string) => /\s\/\s/.test(seg) && /[÷:]/.test(seg);
-    const values = segments.map((seg) => fractionOp(seg) ? null : evaluateExpression(seg));
+    const values = segments.map((seg) => fractionOp(seg) ? null : evaluateTerm(seg));
     // Spec 2026-10-21-c8-szamolas-kapu (A; mérve: „0: 4 + 0 = 4”, „1: 5 + 6 + 1 = 12”, „40 · 6: 4 · 6 = 24”): a számhoz TAPADÓ, utána
     // szóközös kettőspont lépés-címke is lehet — ha a címke utáni olvasat igaz, az első tag a címke utáni érték (a „12: 4 = 3” osztás-
     // olvasata is igaz). Review #364 (Codex P1): csak az ELSŐ tag olvasata cserélődik — a lánc többi tagja („0: 4 + 0 = 4 = 5”) ellenőrzött.
     const labelled = segments.length >= 2 ? segments[0].match(/^.*\d:\s+(.+)$/su) : null;
     if (labelled && values[1] != null && (values[0] === null || Math.abs(values[0] - values[1]) > 1e-6)) {
-      const alt = evaluateExpression(labelled[1]);
+      const alt = evaluateTerm(labelled[1]);
       if (alt !== null && Math.abs(alt - values[1]) < 1e-6) values[0] = alt;
     }
     // Sorszám + ezres tagolás kétértelműsége („3 133 + 126 = 259” = a 3. lépés): ha a vezető csoport elhagyásával az állítás igaz,
@@ -108,7 +145,7 @@ export function falseArithmeticClaims(text: string): string[] {
     // ugyanígy csak az első tag olvasata cserélődik, a lánc többi tagja ellenőrzött.
     const leadGroup = segments[0].match(/^\d{1,3}\s+(?=\d{3}(?!\d))/);
     if (leadGroup && values[0] !== null && values[1] != null && Math.abs(values[0] - values[1]) > 1e-6) {
-      const alt = evaluateExpression(segments[0].slice(leadGroup[0].length));
+      const alt = evaluateTerm(segments[0].slice(leadGroup[0].length));
       if (alt !== null && Math.abs(alt - values[1]) < 1e-6) values[0] = alt;
     }
     // „1/2 = 0,5 = 50%”: a százalékjellel záruló utolsó tag a század része.
@@ -119,6 +156,8 @@ export function falseArithmeticClaims(text: string): string[] {
       if (Math.abs(a - b) > 1e-6) { problems.push(`${segments[i - 1].replace(/\s+/g, " ")} = ${segments[i].replace(/\s+/g, " ")} (helyesen: ${a})`); break; }
     }
   }
+  // P-029-TABLA-ARITMETIKA: a „3/4 bővítve 3-mal: 9/16” szerkezet és a törttáblázat-sor nem `=`-es — külön ellenőrző.
+  problems.push(...fractionOperationClaims(text));
   return problems;
 }
 

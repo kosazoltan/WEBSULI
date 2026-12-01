@@ -432,3 +432,66 @@
 [data-ws-theme] .sv-pcard-label { font-weight: 800; font-size: 1.05em; overflow-wrap: anywhere; color: var(--ws-title, var(--ws-ink)); }
 [data-ws-theme] .sv-pcard-caption { font-size: 0.88em; color: var(--ws-muted); overflow-wrap: anywhere; }
 [data-ws-theme] .sv-pcard-example { font-size: 0.88em; font-style: italic; overflow-wrap: anywhere; }
+
+/* ---------- TGM S6c-2a (docs/specs/2026-11-29-tgm-s6c2a-sav-abrak.md): a négy leíratlan ábrafajta — tört, térkép, szóépítés,
+   mondatrészek (blocks/variety-visuals.tsx). Szín KIZÁRÓLAG a sáv tokenjeiből; a tónust a forrás-ábrák `sv-tone-a|b|c` osztálya
+   adja (`--sv-tone` főszín, `--sv-mark` kontraszttal mért jelző). A tónus mellett mindig áll szám / felirat is. ---------- */
+[data-ws-theme] .vv-figure {
+  --sv-tone: var(--ws-accent); --sv-mark: var(--ws-mark-a, var(--ws-accent));
+  background: var(--lesson-surface); color: var(--lesson-ink); min-width: 0; max-width: 100%;
+  font-size: max(15px, calc(var(--grade-size, 16px) * 0.92)); line-height: 1.45;
+}
+[data-ws-theme] .vv-caption { margin-top: 10px; font-size: 0.9em; color: var(--lesson-muted); }
+[data-ws-theme] .vv-fraction { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+[data-ws-theme] .vv-pie { width: clamp(84px, 24vw, 120px); height: auto; flex: none; }
+[data-ws-theme] .vv-slice { fill: color-mix(in srgb, var(--lesson-ink) 9%, var(--lesson-surface)); stroke: var(--lesson-surface); stroke-width: 1.5; }
+[data-ws-theme] .vv-slice-on { fill: var(--sv-tone); }
+[data-ws-theme] .vv-fraction-number { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 800; font-size: 1.6em; color: var(--ws-title); }
+[data-ws-theme] .vv-frac { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; }
+[data-ws-theme] .vv-frac-line { display: block; width: 100%; min-width: 1.2em; height: 3px; margin: 3px 0; border-radius: 2px; background: var(--sv-mark); }
+[data-ws-theme] .vv-mixed { display: inline-flex; align-items: center; gap: 4px; }
+[data-ws-theme] .vv-whole { font-size: 1.25em; }
+[data-ws-theme] .vv-eq { color: var(--lesson-muted); font-weight: 600; }
+[data-ws-theme] .vv-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+[data-ws-theme] .vv-bar { display: grid; grid-template-columns: repeat(var(--vv-cells, 2), minmax(0, 1fr)); gap: 2px; height: 22px; max-width: 420px; }
+[data-ws-theme] .vv-cell { border-radius: 4px; background: color-mix(in srgb, var(--lesson-ink) 9%, var(--lesson-surface)); }
+[data-ws-theme] .vv-cell-on { background: var(--sv-tone); }
+/* Nagy nevező (> 24): egyetlen arányos kitöltés a cellák helyett (a 701-es PR review-ja — a tört értéke nem torzul). */
+[data-ws-theme] .vv-bar-solid { display: block; position: relative; border-radius: 4px; background: color-mix(in srgb, var(--lesson-ink) 9%, var(--lesson-surface)); }
+[data-ws-theme] .vv-bar-solid > .vv-cell-on { display: block; height: 100%; }
+[data-ws-theme] .vv-more { font-weight: 700; color: var(--lesson-muted); }
+[data-ws-theme] .vv-map {
+  position: relative; width: 100%; max-width: 640px; aspect-ratio: 5 / 3; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--lesson-line);
+  background-color: color-mix(in srgb, var(--ws-accent-3) 7%, var(--lesson-surface));
+  background-image: linear-gradient(color-mix(in srgb, var(--lesson-line) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--lesson-line) 70%, transparent) 1px, transparent 1px);
+  background-size: 12.5% 20%;
+}
+[data-ws-theme] .vv-marker {
+  position: absolute; transform: translate(-50%, -50%); width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 50%; border: 3px solid var(--sv-mark); background: var(--lesson-surface); color: var(--lesson-ink);
+  font-weight: 800; font-size: 14px; line-height: 1; box-shadow: 0 1px 3px color-mix(in srgb, var(--lesson-ink) 25%, transparent);
+}
+[data-ws-theme] .vv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; }
+[data-ws-theme] .vv-legend > li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+[data-ws-theme] .vv-legend-dot {
+  flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
+  border: 3px solid var(--sv-mark); font-weight: 800; font-size: 13px; line-height: 1;
+}
+[data-ws-theme] .vv-word { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-ws-theme] .vv-word-item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+[data-ws-theme] .vv-chip {
+  display: inline-block; max-width: 100%; padding: 6px 14px; border-radius: 10px; font-weight: 800; font-size: 1.15em;
+  overflow-wrap: anywhere; color: var(--lesson-ink);
+  background: color-mix(in srgb, var(--sv-tone) 16%, var(--lesson-surface)); border-bottom: 3px solid var(--sv-mark);
+}
+[data-ws-theme] .vv-chip-result { background: var(--ws-strong); color: var(--ws-strong-ink); border-bottom-color: var(--ws-strong); }
+[data-ws-theme] .vv-op { font-weight: 800; color: var(--lesson-muted); }
+[data-ws-theme] .vv-sentence { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-ws-theme] .vv-part {
+  display: inline-flex; flex-direction: column; min-width: 0; max-width: 100%; padding: 6px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--sv-tone) 14%, var(--lesson-surface)); border-bottom: 3px solid var(--sv-mark);
+}
+[data-ws-theme] .vv-role { display: block; font-size: 13px; font-weight: 700; text-transform: lowercase; color: var(--lesson-muted); }
+[data-ws-theme] .vv-part-text { display: block; font-weight: 700; overflow-wrap: anywhere; }

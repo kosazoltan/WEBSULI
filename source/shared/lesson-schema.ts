@@ -1,4 +1,4 @@
-import { V2_TRY_KINDS, V3_TRY_KINDS, trySpecProblems } from "./try-scoring";
+import { V2_TRY_KINDS, V3_TRY_KINDS, V5_TRY_KINDS, trySpecProblems } from "./try-scoring";
 import { z } from "zod";
 import { experienceSchema } from "./lesson-experience";
 import { parseReferenceExpression } from "./answer-value";
@@ -70,10 +70,22 @@ export const PROMPT_ANIM_KINDS = [
   "cycle", "labeledShape", "barChart", "venn", "illustration", "scene3d",
 ] as const satisfies ReadonlyArray<(typeof ANIM_KINDS)[number]>;
 
+/**
+ * TGM S3a-1a (docs/specs/2026-11-29-tgm-s3a1a-forras-fajtak-hirdetese.md): the source-visual kinds advertised to the producer ONLY
+ * when the prompt map carries a drawable source-visual inventory (STUDIO_SOURCE_VISUALS on) — together with their parameter shapes
+ * (`SOURCE_VISUAL_PARAMS_CONTRACT`). `sourceImage` is never advertised: the program fills it from the source crop.
+ */
+export const PROMPT_SOURCE_ANIM_KINDS = ["table", "ruleBox", "compareCards", "decisionTree", "pictureCards"] as const satisfies ReadonlyArray<(typeof ANIM_KINDS)[number]>;
+
+/** The advertised kind list of one run: OFF → exactly `PROMPT_ANIM_KINDS` (prompts byte-identical to before S3a-1a). */
+export function promptAnimKinds(sourceVisuals: boolean): ReadonlyArray<(typeof ANIM_KINDS)[number]> {
+  return sourceVisuals ? [...PROMPT_ANIM_KINDS, ...PROMPT_SOURCE_ANIM_KINDS] : PROMPT_ANIM_KINDS;
+}
+
 /** Hands-on interactions (LS-4 implements them). */
-export const TRY_KINDS = ["dragSort", "fillBlank", "match", ...V2_TRY_KINDS, ...V3_TRY_KINDS] as const;
-/** V2a: a modellnek hirdetett feladatfajták (a szerzői katalógus és a vázlat `tryKind`-ja) — az új öt a V2b-ben kerül ide. */
-export const PROMPT_TRY_KINDS = ["dragSort", "fillBlank", "match"] as const;
+export const TRY_KINDS = ["dragSort", "fillBlank", "match", ...V2_TRY_KINDS, ...V3_TRY_KINDS, ...V5_TRY_KINDS] as const;
+/** A modellnek hirdetett feladatfajták (a szerzői katalógus és a vázlat `tryKind`-ja): V2b óta az öt új gyakorlófajta is; a kártyák (V3) a V3b-ben. */
+export const PROMPT_TRY_KINDS = ["dragSort", "fillBlank", "match", ...V2_TRY_KINDS] as const;
 
 /** A hat érvényes blokk-kind — a blockSchema discriminated unionjával szinkronban. */
 export const BLOCK_KINDS = ["explain", "example", "animate", "check", "try", "recap"] as const;
@@ -211,6 +223,8 @@ const checkBlock = z.object({
   hint: filled(LESSON_TEXT_LIMITS.hint).optional(),
   coversConceptIds,
   sourceVisualId,
+  /** V5b: fejezetvégi boss-kérdés (a régi kliens levágja — sima kérdésként jelenik meg). */
+  boss: z.boolean().optional(),
 });
 
 const tryBlock = z.object({
@@ -282,7 +296,7 @@ function refineBlock(block: z.infer<typeof blockUnion>, ctx: z.RefinementCtx): v
       Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : [];
 
     // V2a: az öt új feladatfajta szabályai egy helyen (`shared/try-scoring.ts`).
-    if ((V2_TRY_KINDS as readonly string[]).includes(block.tryKind) || (V3_TRY_KINDS as readonly string[]).includes(block.tryKind)) {
+    if ([...V2_TRY_KINDS, ...V3_TRY_KINDS, ...V5_TRY_KINDS].includes(block.tryKind as never)) {
       for (const message of trySpecProblems(block.tryKind, spec)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["spec"], message });
       return;
     }

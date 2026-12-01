@@ -141,6 +141,81 @@ Az összehasonlító tábla és az idővonal már meglévő ábrafajta (`compare
 2. GREEN: `shared/try-scoring.ts`, `client/src/lesson-runtime/blocks/try-cards.tsx`, `try-blocks.tsx`, `useLessonProgress.ts`,
    `shared/lesson-block-label.ts`, `server/studio/grounding.ts`.
 3. Próbahiba, kapulánc, PR (a V2a beolvadása után).
+
+## V5a — végrehajtás (2026-11-25): szókereső és keresztrejtvény (séma, rácsgenerátor, megjelenítő; gyártás nélkül)
+A V3a-ra épül (`try` keret). Fajták: `wordSearch` (3–10 szó, 3–12 betű; a rács a szavakból számolt MAGBÓL determinisztikus,
+vízszintes / függőleges / átlós elhelyezés, kitöltés magyar betűkkel) és `crossword` (3–10 bejegyzés: megfejtés + meghatározás; a
+rácsgenerátor determinisztikus, a bejegyzések keresztezik egymást, ahol lehet; ami nem fér el keresztezve, külön sorba kerül).
+Pontozás (`shared/word-grid.ts`): szókereső — pont = megtalált szavak; keresztrejtvény — pont = helyesen kitöltött bejegyzések
+(kis- / nagybetű és ékezet nélküli összevetés NEM: a magyar ékezet számít, csak a kis- / nagybetű nem).
+1. RED: `source/tests/word-grid.test.ts` (determinizmus azonos bemenetre; minden szó / bejegyzés a rácsban olvasható; a keresztrejtvény
+   betűi ütközésmentesek; pontozás teljes / részleges / rossz; séma), `source/tests/lesson-word-grid.spec.ts` (e2e: billentyűzettel
+   megoldható, az állapot visszaáll).
+2. GREEN: `shared/word-grid.ts`, `shared/try-scoring.ts` (fajták, séma), `client/src/lesson-runtime/blocks/try-word-grid.tsx`, regiszter,
+   állapot, címke, grounding.
+3. A gyártás (szókincsleckénél kötelező kiosztás) és a fejezetvégi boss-kérdés a V5b.
+### V5a — újraépítés és review #616 (2026-11-26)
+- A V3a utódja (#619) fölé épült újra (`feat/v5a-szokereso-v2`, utasítás → RED → kód); a #616 lezárva, utódja ez a PR.
+- **Találat a rács tartalmából:** `matchSelection` (shared/word-grid.ts) — a kijelölt egyenes betűsora oda-vissza olvasva dönt, nem a generátor nyilvántartott helye; a kijelölt szakasz színeződik.
+- **Egyedi azonosítók:** a keresztrejtvény mezői `useId` előtagot kapnak (a lecke minden fejezete egyszerre mountolt).
+- **Méret 360 px-en:** a szókereső cellái nem gombok (a lecke 44 px-es gomb-minimuma átfedést okozott), a rácsok `minmax(0, 1fr)` oszlopokkal a rendelkezésre álló szélességhez igazodnak (legfeljebb 2,25 / 2 rem / cella).
+- **Grounding:** a keresztrejtvény rejtett megfejtése nem bizonyíték, csak a látható meghatározás.
+- Tesztek (RED a javítás előtt): `word-grid.test.ts`, `studio-grounding.test.ts`, `lesson-word-grid.spec.ts` (+2).
+
+## V2b — végrehajtás (2026-11-25): az öt új feladatfajta GYÁRTÁSA
+Előfeltétel: a V-kompat, a V2a és a V3a élesben (a megjelenítők a kliensen). A szerző és a vázlat innentől az öt új gyakorlófajtát is
+ismeri (`PROMPT_TRY_KINDS`), a kiosztás (S6b) fajtakészlete bővül:
+- `procedure` → `dragSort` (számtárgyban `numberLine` is); `comparison` → `match`, `categorize`; `description` → `fillBlank`,
+  `trueFalseSeries`, `highlight`; `any` → mind a gyakorlófajta, a két számos (`numberLine`, `estimate`) csak számtárgyban
+  (matematika, fizika, kémia, földrajz, természettudomány, informatika — a tantárgynévből);
+- a szomszédos try-fajta továbbra sem egyezik (`any` fejezetnél), a kiosztás determinisztikus.
+Dokumentált spec-változás: a V2a tesztje a hirdetett fajtákat a régi hármasra rögzítette — a V2b ezt szándékosan bővíti.
+1. RED: `source/tests/lesson-try-assignment.test.ts` — 300 magon minden gyakorlófajta előfordul; nem számtárgyban nincs `numberLine` /
+   `estimate`; a szerzői katalógus minden új fajta pontos spec-alakját közli; a vázlat `tryKind`-ja az újakat elfogadja.
+2. GREEN: `shared/lesson-section-shapes.ts`, `shared/lesson-schema.ts` (`PROMPT_TRY_KINDS`), `server/studio/step-io.ts` (katalógus),
+   `server/studio/single-run/engine.ts` (tantárgy → számos jelző).
+3. Próbahiba, kapulánc, PR (a V3a után).
+
+## V3b — végrehajtás (2026-11-25): kártyaformák a GYÁRTÁSBAN (V1 + V2b + V3a után)
+- Új változatossági tengely: **kártyaforma** (`CARD_FORMS`: fordítókártya, lépésenkénti felfedés, „Tudtad?”, döntés–következmény) — a
+  magból, a sorozatszabály a következőre lépteti, a job állapotába mentve (`cardForm`), folytatásnál a mentett számít (régi checkpoint:
+  nincs kártya-kiosztás).
+- Szerződés (BE változatosság): a lecke egy NEM első fejezetébe pontosan egy kiosztott kártya kerül `try` blokként (pontos spec-alak).
+- Kapu: ≥ 4 fejezetes leckénél a kiosztott kártya hiánya (vagy csak az első fejezetben) javító kört kap (`cardFormProblems`).
+- Új összefoglaló forma: **villámkártyák** (`villamkartya`) — a záró recap előtt egy `flashcards` csomag a kulcsfogalmakkal.
+- A szerzői katalógus a kártyafajták spec-alakját is közli.
+1. RED: `source/tests/lesson-card-form.test.ts`. 2. GREEN: `shared/lesson-variety-axes.ts`, `server/studio/{step-io.ts,pipeline-store.ts,
+   single-run/engine.ts}`. 3. Próbahiba, kapulánc, PR (a V1, V2a, V3a, V2b után).
+## V5b — végrehajtás (2026-11-25): boss-kérdés és szójáték a GYÁRTÁSBAN
+- **Boss-kérdés:** a `check` blokk opcionális `boss: true` jelölője (a régi kliens levágja — sima kérdésként jelenik meg). Szerződés
+  (BE változatosság, ≥ 3 fejezet): az utolsó, kérdést tartalmazó fejezet utolsó `check` blokkja boss — a lecke legalább két tanított
+  fogalmát összekötő, nehezebb, alkalmazó kérdés (`coversConceptIds` ≥ 2). Kapu (`bossProblems`): pontosan egy boss, az utolsó kérdéses
+  fejezetben, ≥ 2 fogalommal. Megjelenítés: „Főellenség-kérdés” fejléc, kiemelt keret.
+- **Szójáték:** nyelvi leckénél (a tantárgyból, `lessonLanguage`) új tengely `wordGame` (szókereső / keresztrejtvény, a magból,
+  mentve); szerződés: egy nem első fejezetbe a lecke idegen szavaival; kapu (`wordGameProblems`, ≥ 3 fejezet).
+- A sorozatjelvény (több lecke egymás után) a jutalmazási rendszert érinti — külön szelet (V5c), tulajdonosi döntéssel.
+- **Újraépítés és a #612 tanulsága (2026-11-26):** a V3b és a V5a utódja fölé épült újra (`feat/v5b-szojatek-boss-v2`). A szójáték a kártyához
+  hasonlóan a program által kiosztott blokksorban kap helyet (`placeVarietyCards`: nem első fejezet, nem a kártya és nem a villámkártya
+  helye), a boss- és a szójáték-szerződés csak ≥ 3 fejezetnél (`WORD_GAME_MIN_SECTIONS`, a kapuval egyezően) kerül a promptba.
+  RED: `lesson-boss-wordgame.test.ts` (+2).
+1. RED: `source/tests/lesson-boss-wordgame.test.ts`, `source/tests/lesson-boss.spec.ts`. 2. GREEN: `shared/lesson-schema.ts`,
+   `shared/lesson-variety-axes.ts`, `server/studio/single-run/engine.ts`, `server/studio/pipeline-store.ts`, `client/src/lesson-runtime/LessonRuntime.tsx`.
+
+### V3b — újraépítés és review #612 (2026-11-26)
+- A V2b utódja fölé épült újra (`feat/v3b-kartyak-gyartas-v2`, utasítás → RED → kód); a #612 lezárva, utódja ez a PR. A V1 review-ja (#611)
+  után a folytatás a mentett tengelyeket használja (`savedAxes`) — a kártyaforma ugyanebből az ágból töltődik vissza.
+- **Kártya helye a blokksorban (review #612):** program által kiosztott (pontos blokksorú) tervnél `placeVarietyCards` a kártyát egy nem első
+  fejezet try-helyére teszi (ha nincs ilyen, try-helyet kap a check elé), a villámkártyás összefoglalónál az utolsó fejezet recap-ja elé
+  `flashcards` try kerül; idempotens. A szerzői kérés végleges blokksora így a kártyát is hordozza — nincs ellentmondó plusz blokk.
+- **Rövid lecke:** a kártya-szerződés csak ≥ 4 fejezetnél (`CARD_MIN_SECTIONS`, a kapuval egyezően) kerül a promptba.
+- Tesztek (RED a javítás előtt): `lesson-card-form.test.ts` (+2), `lesson-variety-paths.test.ts` (motor: 4 fejezet, 12 fogalom).
+
+### V2b — újraépítés és review #612 / #617 (2026-11-26)
+- A V3a utódja (#619) fölé épült újra (`feat/v2b-gyartas-v2`, utasítás → RED → kód); a #617 lezárva, utódja ez a PR. A kiosztás a mainen
+  azóta bővült sorozatszabály (#611 `seriesShapeSalt`) minden `applySectionShapes`-hívásán megkapja a számtárgy-jelzőt.
+- **Becslés leírása (review #612):** a V2b a modellnek hirdeti a becslést, ezért a séma leírást (`prompt`) követel — nélküle csak „Becsüld meg:”
+  és egy csúszka látszana. RED: `try-scoring.test.ts` „review #612”. A #617 többi szála (csúszka, célszám, bővült mentés, V-kompat) a V2a-ban (#615) javítva.
+
 ### V3a — újraépítés és review #609 (2026-11-26)
 - A V2a squash-beolvadása (#615) után az ág egymásra épített volt: `feat/v3a-kartyak-v2` az `origin/main`-ről, a V3a saját változása három commitban (utasítás → RED → kód); a #609 lezárva, utódja ez a PR.
 - **Döntés rádiócsoport (review #609):** a döntés lehetőségei a V2a közös `RadioRow`-ját használják — egy Tab-megálló (kijelölt / első), a nyilak léptetnek és választanak. RED: `lesson-try-cards.spec.ts` „döntés: valódi rádiócsoport” (a javítás előtt a `tabindex` hiányzott).

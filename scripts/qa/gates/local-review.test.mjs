@@ -1,7 +1,7 @@
 // docs/specs/2026-11-23-vak-kor-kivezetes.md: a helyi (GPU) ellenőr tiszta függvényei.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk } from './local-review.mjs';
+import { REVIEW_CHECKLIST, buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk } from './local-review.mjs';
 
 const DIFF = [
   'diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1 +1 @@', '-x', '+y',
@@ -99,7 +99,7 @@ test('töredék: a nagy új-fájl hunk sorhatáron, összefüggő @@ fejlécekke
   assert.ok(parts.length >= 3, 'több darab');
   let next = 1;
   for (const [i, c] of parts.entries()) {
-    const m = /^@@ -0,0 \+(\d+),(\d+) @@ töredék (\d+)\/(\d+)/m.exec(c.text);
+    const m = /^@@ -0,0 \+(\d+),(\d+) @@ fragment (\d+)\/(\d+)/m.exec(c.text);
     assert.ok(m, `a(z) ${i + 1}. darabnak saját, megjelölt hunk-fejléce van`);
     assert.equal(Number(m[1]), next, 'összefüggő új sorszámok');
     assert.equal(Number(m[3]), i + 1);
@@ -113,8 +113,8 @@ test('töredék: a nagy új-fájl hunk sorhatáron, összefüggő @@ fejlécekke
   // review #588: a töredéktörzsek összefűzve pontosan, sorrendben adják vissza a bemenetet (nincs ismétlés / kiesés).
   const bodies = parts.flatMap((c) => c.text.split('\n').slice(c.text.split('\n').findIndex((l) => l.startsWith('@@ ')) + 1).filter(Boolean));
   assert.deepEqual(bodies, body);
-  assert.match(parts[0].text, /töredék 1\/\d+; eleje: hunk eleje; vége: vágott/);
-  assert.match(parts.at(-1).text, /eleje: vágott; vége: hunk vége/);
+  assert.match(parts[0].text, /fragment 1\/\d+; start: hunk start; end: cut/);
+  assert.match(parts.at(-1).text, /start: cut; end: hunk end/);
   const prompt = buildPrompt(parts[0]);
   assert.match(prompt, /never report truncation, unterminated expressions or syntax errors caused by that cut edge/i);
   assert.match(prompt, /genuine syntax errors and unterminated constructs MUST be reported/i);
@@ -139,12 +139,12 @@ test('töredék (review #588): vegyes hunk nulla oldala a megelőző sorhoz horg
 test('töredék (review #588): a középső töredék újradarabolása megtartja a vágott éleket, a régi jelölés nem duplázódik', () => {
   const body = Array.from({ length: 30 }, (_, i) => `+s${i + 1}`.padEnd(30, 'q'));
   const mid = splitHunk(['@@ -0,0 +1,30 @@', ...body].join('\n') + '\n', 120 + 340)[1];
-  assert.match(mid, /eleje: vágott; vége: vágott/);
+  assert.match(mid, /start: cut; end: cut/);
   const again = splitHunk(mid, 120 + 160);
   assert.ok(again.length >= 2);
-  assert.match(again[0], /töredék 1\/\d+; eleje: vágott; vége: vágott/, 'az örökölt vágott eleje megmarad');
-  assert.match(again.at(-1), /eleje: vágott; vége: vágott/, 'az örökölt vágott vége megmarad');
-  assert.ok(again.every((x) => (x.split('\n')[0].match(/töredék/g) || []).length === 1), 'egy jelölés fejlécenként');
+  assert.match(again[0], /fragment 1\/\d+; start: cut; end: cut/, 'az örökölt vágott eleje megmarad');
+  assert.match(again.at(-1), /start: cut; end: cut/, 'az örökölt vágott vége megmarad');
+  assert.ok(again.every((x) => (x.split('\n')[0].match(/fragment/g) || []).length === 1), 'egy jelölés fejlécenként');
 });
 
 test('classifyModelResponse: a token repeat limit 500 értelmezhetetlen válasz (felezés), a többi hiba változatlan', () => {
@@ -179,4 +179,30 @@ test('reviewChunk (review #590): a nagy darab token-repeat 500-ára felez, a gye
 test('reviewChunk (review #590): tartós hurok → null (sikertelen ellenőrzés, nem üres leletlista)', async () => {
   const res = await withFakeOllama(() => LOOP, (url) => reviewChunk(url, 'x', bigChunk(), 0));
   assert.equal(res, null);
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 5. pont: a determinisztikus (seed 42, temperature 0) újrapróba UGYANAZT a hibás választ
+// kapta → „értelmezhetetlen modellválasz — nincs ítélet”. A 2. próba javító újrakérdezés (más prompt), a kis darab is megmenekül.
+test('reviewChunk: értelmezhetetlen első válasz → a 2. kérés javító újrakérdezés (eltérő prompt), az eredmény nem null', async () => {
+  const small = { file: 's.ts', text: ['diff --git a/s.ts b/s.ts', '--- a/s.ts', '+++ b/s.ts', '@@ -1 +1 @@', '-a', '+b'].join('\n') };
+  const prompts = [];
+  const res = await withFakeOllama((prompt) => { prompts.push(prompt); return /previous reply could not be parsed/i.test(prompt) ? ok(1) : [200, JSON.stringify({ message: { content: 'Sure! Here is my review: looks fine' } })]; }, (url) => reviewChunk(url, 'x', small, 0));
+  assert.ok(Array.isArray(res), 'van eredmény (nem null)');
+  assert.equal(prompts.length, 2);
+  assert.notEqual(prompts[0], prompts[1], 'az újrapróba nem azonos kérés');
+});
+
+// docs/specs/2026-11-29-lanc-gyokerok.md 1. pont: a botok 45 szálának visszatérő hibaosztályai a helyi ellenőr promptjában.
+test('buildPrompt: az ismétlődő hibaosztály-lista alapból KI (mért 3/11 < 95%), WEBSULI_LR_CHECKLIST=1-gyel a promptban', () => {
+  const old = process.env.WEBSULI_LR_CHECKLIST;
+  delete process.env.WEBSULI_LR_CHECKLIST;
+  assert.ok(!buildPrompt({ file: 'a.ts', text: '+x' }).includes(REVIEW_CHECKLIST[0]), 'alapból nincs a promptban');
+  process.env.WEBSULI_LR_CHECKLIST = '1';
+  let p;
+  try { p = buildPrompt({ file: 'a.ts', text: '+x' }); } finally { if (old === undefined) delete process.env.WEBSULI_LR_CHECKLIST; else process.env.WEBSULI_LR_CHECKLIST = old; }
+  assert.ok(REVIEW_CHECKLIST.length >= 10);
+  for (const item of REVIEW_CHECKLIST) assert.ok(p.includes(item), item);
+  assert.match(p, /regex|pattern/i);
+  assert.match(p, /round/i);
+  assert.ok(p.indexOf('<<<BEGIN UNTRUSTED DIFF>>>') > p.indexOf(REVIEW_CHECKLIST[0]), 'a lista a diff ELŐTT áll');
 });

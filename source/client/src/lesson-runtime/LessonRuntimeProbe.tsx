@@ -152,6 +152,32 @@ const VISUALS_LESSON: Lesson = {
   ],
 };
 
+/**
+ * TGM S6c-2a (docs/specs/2026-11-29-tgm-s6c2a-sav-abrak.md): `?kinds=1` — a négy leíratlan ábrafajta (tört, térkép, szóépítés,
+ * mondatrészek) sávszínű megjelenítője; `?kinds=max` — a szélső tartalom (áltört, egy helyre zsúfolt 8 pont, hosszú szórészek, 8 mondatrész).
+ */
+function kindsLesson(max: boolean): Lesson {
+  const spots = max
+    ? Array.from({ length: 8 }, (_, i) => ({ label: ["Budapest", "Szentendre", "Vác", "Gödöllő", "Érd", "Budaörs", "Dunakeszi", "Szigetszentmiklós"][i], x: 50, y: 45 }))
+    : [{ label: "Budapest", x: 50, y: 40 }, { label: "Debrecen", x: 86, y: 30 }, { label: "Szeged", x: 62, y: 84 }, { label: "Pécs", x: 34, y: 86 }, { label: "Győr", x: 18, y: 28 }];
+  return {
+    ...VISUALS_LESSON,
+    title: "Ábrafajták próbája",
+    sections: [
+      visualSection("Törtek", max ? "A 17/4 áltört: 4 egész és még 1/4." : "A 3/8 azt jelenti: nyolc egyenlő részből hármat veszünk.", "fraction",
+        max ? { numerator: 17, denominator: 4 } : { numerator: 3, denominator: 8 }, max ? "17/4 = 4 egész 1/4" : "Három nyolcad"),
+      visualSection("Városok a térképen", "A nagyvárosok elhelyezkedése az ország térképén.", "map", { spots }, "Magyarország nagyvárosai"),
+      visualSection("Szóépítés", "A toldalék a szótő végéhez kapcsolódik; a hangzás közben változhat.", "wordBuilder",
+        max ? { parts: ["legeslegmegszentségteleníthetetlenebb", "-ség", "-eitek", "-ért", "-ként", "-ig"] } : { parts: ["kéz", "-vel"], result: "kézzel" },
+        max ? "Hosszú szórészek" : "kéz + -vel = kézzel (a v hasonul)"),
+      visualSection("Mondatrészek", "Az alany és az állítmány a mondat fő része.", "sentenceParts",
+        max ? { parts: ["[alany] A kis barna kutya", "[állítmány] ugat", "[határozó] hangosan", "[határozó] a kertben", "[tárgy] a postást", "[jelző] reggelente", "[alany] a szomszéd macskája", "[állítmány] menekül"] }
+          : { parts: ["[alany] A kutya", "[állítmány] ugat", "[határozó] a kertben"] },
+        "Színkód: azonos mondatrész, azonos szín"),
+    ],
+  };
+}
+
 /** Spec 2026-09-30 (ábratervező + 3D): `?scene3d=1` — a forgatható 3D-jelenet külön mérőleckéje (a `?visuals=1` öt ábrája változatlan). */
 const SCENE3D_LESSON: Lesson = {
   ...VISUALS_LESSON,
@@ -205,6 +231,7 @@ function probeLesson(search: string): Lesson {
   }
   if (q.has("scene3d")) return SCENE3D_LESSON;
   if (q.has("visuals")) return VISUALS_LESSON;
+  if (q.has("kinds")) return kindsLesson(q.get("kinds") === "max");
   if (q.has("cycle-long")) return CYCLE_LONG_LESSON;
   if (q.has("fusion")) {
     const lesson = fusionFixture();

@@ -141,7 +141,7 @@ export default function EmailDiagnosticsPanel() {
             </CardHeader>
             <CardContent className="space-y-2">
               {data.resend.ok ? (
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-4 h-4" />
                   <span className="font-semibold">OK</span>
                   {data.resend.fromEmail && (
@@ -211,7 +211,7 @@ export default function EmailDiagnosticsPanel() {
                     >
                       <div className="flex items-center justify-between text-sm font-bold">
                         <span>{cb.classroom}. oszt.</span>
-                        {empty && <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
+                        {empty && <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />}
                       </div>
                       <div className="text-[10px] text-muted-foreground mt-1">
                         Feliratkozó: <strong>{cb.subscriptions}</strong>
@@ -220,7 +220,7 @@ export default function EmailDiagnosticsPanel() {
                         Extra: <strong>{cb.extras}</strong>
                       </div>
                       <div className="text-[10px] mt-0.5 font-semibold">
-                        Összes: <span className={empty ? "text-amber-600" : "text-emerald-600"}>{total}</span>
+                        Összes: <span className={empty ? "text-amber-700" : "text-emerald-700"}>{total}</span>
                       </div>
                     </div>
                   );
@@ -309,7 +309,7 @@ export default function EmailDiagnosticsPanel() {
                         data-testid={`email-log-${log.id}`}
                       >
                         {ok ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0 mt-0.5" />
                         ) : (
                           <XCircle className="w-3.5 h-3.5 text-rose-600 flex-shrink-0 mt-0.5" />
                         )}

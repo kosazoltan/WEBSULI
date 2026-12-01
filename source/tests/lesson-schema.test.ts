@@ -147,13 +147,17 @@ test("animate and try only accept the planned kinds", () => {
     highlight: { text: "A macska fut.", targets: ["macska"] },
     categorize: { categories: ["x", "y"], items: [{ text: "a", category: "x" }, { text: "b", category: "y" }, { text: "c", category: "x" }] },
     numberLine: { min: 0, max: 10, target: 5, tolerance: 1 },
-    estimate: { min: 0, max: 100, answer: 50 },
+    // SPEC-VÁLTOZÁS (review #612): a becslés leírása (prompt) kötelező.
+    estimate: { prompt: "Becsüld meg!", min: 0, max: 100, answer: 50 },
     // V3a
     flipCard: { front: "a", back: "b" },
     stepReveal: { steps: ["a", "b"] },
     didYouKnow: { fact: "f" },
     decision: { situation: "s", options: [{ text: "a", consequence: "x", best: true }, { text: "b", consequence: "y", best: false }] },
     flashcards: { cards: [{ front: "a", back: "b" }, { front: "c", back: "d" }] },
+    // V5a
+    wordSearch: { words: ["alma", "körte", "szilva"] },
+    crossword: { entries: [{ answer: "alma", clue: "a" }, { answer: "körte", clue: "b" }, { answer: "meggy", clue: "c" }] },
   };
   for (const tryKind of TRY_KINDS) {
     assert.throws(

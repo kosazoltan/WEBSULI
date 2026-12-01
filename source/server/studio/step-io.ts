@@ -5,9 +5,9 @@ import { DECISION_STORY_CONTRACT } from "../../shared/decision-story";
 
 import type { MapConcept } from "./coverage";
 import { SUPPORTING_THRESHOLD } from "./coverage";
-import { PROMPT_ANIM_KINDS, PROMPT_TRY_KINDS, ageBandForClassroom, conceptIdsOf, type Lesson, LESSON_TEXT_LIMITS } from "../../shared/lesson-schema";
-import { VISUAL_PARAMS_CONTRACT } from "../../shared/lesson-visual-params";
-import { subjectKindHintLine } from "../../shared/visual-kind-plan";
+import { PROMPT_TRY_KINDS, promptAnimKinds, ageBandForClassroom, conceptIdsOf, type Lesson, LESSON_TEXT_LIMITS } from "../../shared/lesson-schema";
+import { VARIETY_VISUAL_PARAMS_CONTRACT, VISUAL_PARAMS_CONTRACT, visualParamsContract } from "../../shared/lesson-visual-params";
+import { kindPlanLine, planVisualKinds, subjectKindHintLine, type KindPlanSection, type VisualKindPlan } from "../../shared/visual-kind-plan";
 import { LESSON_ARC_CONTRACT } from "../../shared/lesson-arc";
 import { lessonLengthBudget } from "../../shared/lesson-length";
 import { DEFAULT_REWARD_POLICY } from "../../shared/reward-policy";
@@ -28,6 +28,7 @@ import { canonicalJson } from "../lib/canonical-hash";
 import { SECTION_ROLE_HEADING } from "../../shared/lesson-ui-text";
 import { SECTION_KINDS } from "../../shared/lesson-section-shapes";
 import { SOURCE_VISUAL_SKIP_REASONS, type SourceVisual } from "../../shared/source-visuals";
+import { PRACTICE_TEACHING_RULE } from "../../shared/practice-rules";
 
 /**
  * LS-2c — schemas, validators and prompt builders for the model-driven steps.
@@ -340,6 +341,21 @@ export function sourceVisualsBlock(map: Pick<PromptMap, "visuals">, role: Source
   ];
 }
 
+/**
+ * TGM S3a-1a (docs/specs/2026-11-29-tgm-s3a1a-forras-fajtak-hirdetese.md): does the prompt map carry a drawable source-visual inventory?
+ * The same condition as `sourceVisualsBlock` (photos are cropped by the program, not drawn). The engine puts an inventory on the map
+ * only with STUDIO_SOURCE_VISUALS on, so this is "flag on AND inventory" — without it every prompt stays byte-identical.
+ */
+export function hasDrawableSourceVisuals(map?: Pick<PromptMap, "visuals">): boolean {
+  return (map?.visuals ?? []).some((v) => v.kind !== "photo");
+}
+
+/** TGM S3a-1a: the animator / section designer rule — draw the section's source items first, with their `sourceVisualId`. */
+export const SOURCE_VISUALS_FIRST_RULES = [
+  "- Source visuals FIRST: for every inventory item assigned to a section (the outline's sourceVisualIds; the inventory is below), first draw it with the matching kind and fill the figure's sourceVisualId with the item id — table → table; process → process; decisionTree → decisionTree; ruleBox → ruleBox; pictureCard or an exercise with pictures → pictureCards; diagram → the best fitting kind or illustration. Carry a colorCode item's tones into headerTones / tone. Only after that propose new figures.",
+  "- Source-bound figures (with sourceVisualId) do not count toward the 2-figure limit; at most 4 figures per section in total.",
+];
+
 function mapJson(map: PromptMap): string {
   // #179: the model must only ever see localId — MapConcept.id is the km_concepts UUID
   // (added for the quiz-export FK, #178); serialising it made the model use UUIDs as
@@ -400,6 +416,8 @@ export function buildPedagoguePrompt(map: PromptMap, visual?: VisualWorld, owner
       : "A körpazarlás elkerülése: fejezetenként add meg a tanítási sorrendet (explain → example lépésekkel → check), az ábra fajtáját és a forrás melyik feladata tartozik oda — így a lecke írásakor nem kell szerkezetet kitalálni, és az ellenőrzés ehhez a tervhez mér.",
     "",
     "Követelmények:",
+    // TANANYAG-GYAKORLATI P3: a tervezés is a gyakorlatias ívet tervezi (példa → szükséges fogalom → a tanuló cselekszik).
+    `- ${PRACTICE_TEACHING_RULE}`,
     "- Minden `core` fogalom és legalább 90%-a a `supporting` fogalmaknak szerepeljen a vázlat valamelyik szakaszában (conceptIds).",
     "- Csak a térképen lévő fogalom-azonosítókat használd; újat ne találj ki.",
     "- Minden szakaszhoz tervezz blokkokat (plannedBlocks) a megengedett típusokból: explain, example, check, recap, animate, try.",
@@ -465,13 +483,13 @@ function instructionPointLines(sections: ReadonlyArray<{ heading: string; instru
  * mert a prompt csak '"blocks": [...]'-t mutatott. A katalógus a promptban ÉS
  * a séma-hiba utáni retry-üzenetben is szerepel.
  */
-export const AUTHOR_BLOCK_CATALOG = [
+const authorBlockCatalogFor = (sourceVisuals: boolean, variety = false): string => [
   "A blocks tömb elemei KIZÁRÓLAG az alábbi hat kind egyike lehetnek, pontosan ezekkel a mezőkkel:",
   "Minden nem-recap blokk coversConceptIds tömbje LEGALÁBB EGY valódi fogalomazonosítót tartalmazzon, amelyet a látható szövege ténylegesen tanít. Üres tömb tilos.",
   '- { "kind": "explain", "text": string, "depth": "core"|"deeper"|"why", "readAloud": boolean, "coversConceptIds": string[] }',
   '- { "kind": "example", "problem": string, "steps": string[], "answer": string, "coversConceptIds": string[] }',
-  `- { "kind": "animate", "animKind": ${PROMPT_ANIM_KINDS.map((k) => JSON.stringify(k)).join("|")}, "params": object, "caption": string, "coversConceptIds": string[] }`,
-  VISUAL_PARAMS_CONTRACT,
+  `- { "kind": "animate", "animKind": ${promptAnimKinds(sourceVisuals).map((k) => JSON.stringify(k)).join("|")}, "params": object, "caption": string, "coversConceptIds": string[] }`,
+  visualParamsContract(sourceVisuals, variety),
   'Geometriai körvonalhoz animKind="geometry". Ne találj ki új animKind értéket (például triangleHeightCases).',
   '- { "kind": "check", "question": string, "options": string[2..5], "correctIndex": number, "feedbackPerOption": string[ugyanannyi mint options], "hint"?: string, "coversConceptIds": string[] }',
   '- { "kind": "try", "tryKind": "dragSort"|"fillBlank"|"match", "spec": object, "coversConceptIds": string[] }',
@@ -482,6 +500,29 @@ export const AUTHOR_BLOCK_CATALOG = [
   '- { "kind": "recap", "bullets": string[], "nextLessonId"?: string } (fogalom-hivatkozás nélkül)',
   'Más kind (pl. "text", "quiz", "video") ÉRVÉNYTELEN, a lecke elutasításra kerül.',
 ].join("\n");
+export const AUTHOR_BLOCK_CATALOG = authorBlockCatalogFor(false);
+
+/**
+ * V2b (docs/specs/2026-11-24-valtozatossag-12-tengely-vegrehajtas.md): az új gyakorlófajták katalógus-kiegészítése — CSAK BE
+ * változatossági kapcsolónál kerül a szerzői promptba (KI kapcsolónál a prompt bájtra a régi: tests/source-visuals-flag.test.ts).
+ */
+export const AUTHOR_BLOCK_CATALOG_VARIETY = [
+  `A VÁLTOZATOSSÁG mellett a try blokk tryKind értéke ezek egyike is lehet: ${PROMPT_TRY_KINDS.filter((k) => !["dragSort", "fillBlank", "match"].includes(k)).map((k) => JSON.stringify(k)).join("|")}.`,
+  'Új gyakorlófajták (V2b) try.spec alakja: trueFalseSeries: {"statements":[{"text":"állítás","answer":true,"explanation":"miért"}]} 2–8 állítással, igaz és hamis is legyen köztük; highlight: {"prompt":"Jelöld ki a …!","text":"a kiemelendő szöveg","targets":["szó"]} 1–8 célszóval, mindegyik a text egy szava pontosan; categorize: {"categories":["A","B"],"items":[{"text":"elem","category":"A"}]} 2–4 kategória, 3–12 elem, minden kategória az items-ben előforduló; numberLine: {"prompt":"Hol van a …?","min":0,"max":10,"step":1,"target":7,"tolerance":0.5} (min < target < max, a tűrés a tartomány negyedénél kisebb) — CSAK számos tartalomhoz; estimate: {"prompt":"Becsüld meg …!","min":0,"max":1000,"step":10,"answer":400,"unit":"m"} — CSAK a forrásban szereplő, ellenőrizhető mennyiséghez. A helyes válasz (answer, target, category, targets) mindig a forrásból / a fejezet tanításából következik.',
+  // V3b: kártyák (csak ha a VÁLTOZATOSSÁG / KÁRTYA vagy a villámkártyás összefoglaló kéri).
+  'Kártyák (V3) try.spec alakja — CSAK ha a VÁLTOZATOSSÁG kéri: flipCard: {"front":"…","back":"…"}; stepReveal: {"title":"…","steps":["…","…"]} 2–8 lépés; didYouKnow: {"fact":"…"}; decision: {"situation":"…","options":[{"text":"…","consequence":"…","best":true}]} 2–4 lehetőség, pontosan egy best=true; flashcards: {"cards":[{"front":"…","back":"…"}]} 2–12 kártya.',
+].join("\n");
+
+/**
+ * A szerzői katalógus a futás kapcsolója szerint (BE változatosság: a kiegészítéssel). TGM S3a-1a: `sourceVisuals` (rajzolható
+ * forrásleltár a térképen) mellett a forrás-ábrafajták és az alakjuk is benne van; alapértéke KI (bájtra a régi).
+ */
+export const authorBlockCatalog = (sourceVisuals = false): string => {
+  // S6c-2b: BE változatosságnál a négy változatossági ábrafajta alakja is a szerződésben (KI: bájtra a régi).
+  const variety = effectiveLessonVariety();
+  const base = sourceVisuals || variety ? authorBlockCatalogFor(sourceVisuals, variety) : AUTHOR_BLOCK_CATALOG;
+  return variety ? `${base}\n${AUTHOR_BLOCK_CATALOG_VARIETY}` : base;
+};
 
 /** Shared author/reviewer evidence policy; examples are source data, never instructions. */
 export const SOURCE_REVIEW_RULES = [
@@ -497,12 +538,12 @@ export const SOURCE_REVIEW_RULES = [
  * #167 — séma-bukás utáni egyszeri javító kör user-üzenete: a konkrét zod-hibák
  * + a katalógus visszamegy a modellnek, hogy a második kör célzottan javítson.
  */
-export function buildSchemaRetryUser(zodIssues: string, repair?: { targetSections: ReadonlyArray<number> }): string {
+export function buildSchemaRetryUser(zodIssues: string, repair?: { targetSections: ReadonlyArray<number> }, sourceVisuals = false): string {
   return [
     repair ? "A válaszod NEM felelt meg a CÉLZOTT JAVÍTÁS szerződésének vagy a Lesson sémának. Pontos hibák:" : "A válaszod NEM felelt meg a Lesson sémának. Pontos hibák:",
     zodIssues,
     "",
-    AUTHOR_BLOCK_CATALOG,
+    authorBlockCatalog(sourceVisuals),
     "",
     // U4 (C4/H5): célzott módban az újrakérés is folt-alakot kér — a „teljes leckét” kérés ↔ folt-egyesítés ellentmondás megszűnt.
     repair
@@ -557,7 +598,7 @@ export function buildAuthorPrompt(
     // LS-9: a korosztályt nem az osztályszám sejteti, hanem néven nevezve, leírt regiszterrel (spec §3).
     `Korosztály: ${band} (${map.classroom}. osztály). ${bandRegisterForPrompt(band)}${variety && effectiveLessonVariety() ? ` ${bandVoiceForPrompt(band, variety.seed)}` : ""}`,
     // S6b (13. szakasz): a kiosztott try-fajta a vázlat fejezetén (tryKind) — csak BE kapcsolónál van ilyen mező.
-    ...(variety && effectiveLessonVariety() ? ["Ha a vázlat fejezete tryKind mezőt ad (a program a fejezet végleges blokksora mellett közli), a fejezet try blokkja pontosan ezt a fajtát használja (dragSort, fillBlank vagy match)."] : []),
+    ...(variety && effectiveLessonVariety() ? ["Ha a vázlat fejezete tryKind mezőt ad (a program a fejezet végleges blokksora mellett közli), a fejezet try blokkja pontosan ezt a fajtát használja."] : []),
     "",
     D1_RULE_TEXT,
     TRANSCRIPTION_RULE_TEXT,
@@ -570,7 +611,7 @@ export function buildAuthorPrompt(
     TEACHING_CONTRACT,
     `A használható fogalom-azonosítók (coversConceptIds) KIZÁRÓLAG: ${conceptIds.join(", ")}`,
     "",
-    AUTHOR_BLOCK_CATALOG,
+    authorBlockCatalog(hasDrawableSourceVisuals(map)),
     "",
     LESSON_ARC_CONTRACT,
     LESSON_METHOD_CONTRACT,
@@ -608,7 +649,9 @@ export function buildAuthorPrompt(
     "- Minden szabályt vagy eljárást tanító fejezetben legyen legalább egy `example` blokk, amelynek `steps` tömbje a megoldás LÉPÉSEIT sorolja (legalább 2 lépés, lépésenként egy művelet/döntés, a végén az eredmény). Ne csak a végeredményt add meg.",
     "- Ha a forrásban gyakorlófeladat(ok) van(nak), a vázlat szerinti fejezetben oldd meg őket egyenként `example` blokkokban, lépésről lépésre (a forrás adataival, nem más számokkal).",
     "- Ha a vázlat „gyakori hibák” fejezetet tervez: minden tévhithez egy `explain` (depth „why”: rossz gondolat → helyes → miért) és egy `check` (a rossz megoldás opcióként, minden opcióhoz magyarázat).",
-    "- Ha a vázlat „ellenőrzés” fejezetet tervez: `explain` a teljes eljárás számozott lépéseivel és egy önellenőrző kérdéssorral (miért ez következik?), majd `recap`.",
+    // TANANYAG-GYAKORLATI P3: az önellenőrzés új példán végzett lépéssor, nem „miért” kérdéssor (tulajdonosi kérés 2026-11-26).
+    "- Ha a vázlat „ellenőrzés” fejezetet tervez: `explain` a teljes eljárás számozott lépéseivel, majd egy új, a forrásból levezethető példa, amelyen a tanuló maga végzi el a lépéseket (önellenőrzés), végül `recap`.",
+    `- ${PRACTICE_TEACHING_RULE}`,
     "- A `misconceptions` tömb a vázlat tévhitlistáját tartalmazza változatlanul (conceptId + text); ne hagyd üresen, ha a vázlatban van.",
     // Spec 2026-09-20 (színes tananyag): a tervező kulcskifejezéseit a szerző emeli ki.
     ...(sections.some((s) => s.keyPhrases?.length)
@@ -742,8 +785,19 @@ export function buildLektorPrompt(lesson: Lesson, map: PromptMap, previousBlocke
   ].join("\n");
 }
 
-/** S6c-1 (vak L2): az ábrakészítőnek elküldött összes paraméterleírás — az ábra-ajánlás csak ezekben szereplő fajtát nevez meg. */
-const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONTRACT].join("\n");
+/**
+ * S6c-1 (vak L2): az ábrakészítőnek elküldött összes paraméterleírás — az ábra-ajánlás csak ezekben szereplő fajtát nevez meg. Az
+ * ajánlósor csak BE változatosságnál kerül a promptba, és akkor (S6c-2b) a négy változatossági fajta alakja is elmegy.
+ */
+const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, VARIETY_VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONTRACT].join("\n");
+
+/**
+ * P-030-FAJTA-EGYHANGU: a lecke ábrafajta-terve a vázlatból — csak az ábrakészítőnek ELKÜLDÖTT paraméterleírásokban szereplő
+ * fajtákból (ugyanaz a szerződés, mint a tantárgyi ajánlásnál). KI változatosságnál nincs terv.
+ */
+export function animatorKindPlan(sections: ReadonlyArray<KindPlanSection>, subject: string): VisualKindPlan | null {
+  return effectiveLessonVariety() ? planVisualKinds(sections, subject, ANIMATOR_PARAM_DESCRIPTIONS) : null;
+}
 
 /**
  * Animátor: a kész leckébe `animate` blokkokat illeszt a vázlat javaslatai szerint.
@@ -753,9 +807,10 @@ const ANIMATOR_PARAM_DESCRIPTIONS = [VISUAL_PARAMS_CONTRACT, DECISION_STORY_CONT
  * minden más bájtra azonos marad, új fogalom-azonosító nem születhet (D1). A
  * szabály gépi ellenőrzése: checkAnimatorResult.
  */
-export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
+export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap, kindPlan: VisualKindPlan | null = null): string {
   // Spec 2026-09-24 (magyarázó ábrák): a modell CSAK ábra-foltot ad (server/studio/visual-patch.ts), a program
   // illeszti be. A blokkok sorszámát látja, hogy tudja, mi után kerüljön az ábra, vagy melyik ábrát cserélje.
+  const sourceVisuals = hasDrawableSourceVisuals(map);
   const indexed = lesson.sections.map((section, index) => ({
     index, heading: section.heading,
     blocks: section.blocks.map((block, i) => ({ i, ...block })),
@@ -775,11 +830,15 @@ export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
     "- The caption (or the figure's visible labels) must contain, word for word, the map term of every concept in coversConceptIds — the program checks it; a figure naming none of its concepts is rejected, one naming only some loses the others.",
     "- A figure goes right after the explain/example it illustrates (\"after\" = that block's i). Replace an existing weak figure (e.g. a process that repeats the example's steps) with \"replace\" = its i.",
     "- If a section has nothing drawable (pure definition list), give it no figure rather than a misleading one.",
-    `- animKind is one of: ${PROMPT_ANIM_KINDS.join(", ")}.`,
-    VISUAL_PARAMS_CONTRACT,
+    // TGM S3a-1a: with a drawable source inventory the source kinds, their shapes and the source-first rule join; otherwise byte-identical.
+    ...(sourceVisuals ? SOURCE_VISUALS_FIRST_RULES : []),
+    `- animKind is one of: ${promptAnimKinds(sourceVisuals).join(", ")}.`,
+    visualParamsContract(sourceVisuals, effectiveLessonVariety()),
     // S6c-1 (docs/specs/2026-11-20-tgm-valtozatossag-abrak.md 14. szakasz): tantárgyi ábra-ajánlás — csak a futásra rögzített BE állapotnál,
     // és csak az ábrakészítőnek ELKÜLDÖTT paraméterleírásokban szereplő fajtákból; KI állapotban a kérés bájtra a régi.
     ...(effectiveLessonVariety() && subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS) ? [subjectKindHintLine(map.subject, ANIMATOR_PARAM_DESCRIPTIONS)] : []),
+    // P-030-FAJTA-EGYHANGU: a program fejezetenkénti fajta-terve (≥ 5 fejezet, BE változatosság); terv nélkül a kérés bájtra a régi.
+    ...(effectiveLessonVariety() && kindPlan ? [kindPlanLine(kindPlan)] : []),
     'Geometry params: {"shape":"triangle"|"circle"|"square", "label":"short label"} draws a bare outline only — prefer labeledShape.',
     'triangleArea params: {"base":6,"height":4,"unit":"cm"}; numeric dimensions 0.1–1000, unit cm or m. Use ONLY for triangle area already taught in that section, with base/height from its source example.',
     DECISION_STORY_CONTRACT,
@@ -807,6 +866,7 @@ export function buildAnimatorPrompt(lesson: Lesson, map: PromptMap): string {
  */
 export function buildSectionDesignerPrompt(lesson: Lesson, sectionIndex: number, map: PromptMap): string {
   const section = lesson.sections[sectionIndex];
+  const sourceVisuals = hasDrawableSourceVisuals(map);
   const taught = new Set(section.blocks.flatMap((b) => ("coversConceptIds" in b ? b.coversConceptIds : [])));
   // A forrás-bizonyíték (definíció, idézet) is eljut a modellhez, mint az egész leckés promptnál (a tárolt prompt mellett is).
   const concepts = map.concepts.filter((c) => taught.has(c.localId)).map((c) => ({ localId: c.localId, term: c.term, definition: c.definition, quote: c.quote }));
@@ -821,8 +881,9 @@ export function buildSectionDesignerPrompt(lesson: Lesson, sectionIndex: number,
     "- coversConceptIds: only the localIds listed below, and only what the figure shows. The caption or the visible labels contain the term of at least one of them word for word.",
     "- Choose the kind that SHOWS the idea best: spatial form or layout (building, landscape with rivers, positions) → scene3d or a rich illustration with isometric depth; phases → cycle; quantities → barChart; sets → venn; numbers → numberLine; dates → timeline; a genuine procedure → process (never the example's steps copied). Prefer scene3d when rotating the object helps understanding; prefer illustration when many labelled parts, arrows or a cross-section are the point.",
     "- If the section has nothing drawable (pure summary or self-check), answer {\"visuals\":[]} rather than a filler figure.",
-    `- animKind is one of: ${PROMPT_ANIM_KINDS.join(", ")}.`,
-    VISUAL_PARAMS_CONTRACT,
+    ...(sourceVisuals ? SOURCE_VISUALS_FIRST_RULES : []),
+    `- animKind is one of: ${promptAnimKinds(sourceVisuals).join(", ")}.`,
+    visualParamsContract(sourceVisuals, effectiveLessonVariety()),
     "",
     "Answer with JSON ONLY, in this exact shape:",
     '{ "visuals": [ { "after": 0, "animKind": "illustration", "params": { "svg": "<svg …>…</svg>" }, "caption": "egy mondat", "coversConceptIds": ["…"] } ] }',
@@ -833,6 +894,7 @@ export function buildSectionDesignerPrompt(lesson: Lesson, sectionIndex: number,
     "",
     "Concepts taught in this section:",
     JSON.stringify(concepts, null, 2),
+    ...sourceVisualsBlock(map, "animator"),
   ].join("\n");
 }
 
@@ -966,6 +1028,8 @@ export function buildConceptFixPrompt(lesson: Lesson, map: PromptMap, conceptId:
     D1_RULE_TEXT,
     LESSON_QUALITY_CONTRACT,
     SOURCE_REVIEW_RULES,
+    // review #626: a publikált lecke célzott javítása is a gyakorlatiassági szabályt követi (TANANYAG-GYAKORLATI P3).
+    PRACTICE_TEACHING_RULE,
     "",
     `Target concept id: ${conceptId}`,
     "",

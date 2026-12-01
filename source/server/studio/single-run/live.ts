@@ -12,6 +12,7 @@ import { createDrizzlePipelineStore } from "../pipeline-store";
 import { createLessonConversation, type ConversationState, type SingleRunEffort } from "./conversation";
 import { readSourceStation, runSingleLesson, SingleRunError, singleRunResumable, singleRunSystemPrompt, type SingleRunMap, type SingleRunPhase, type SingleRunResult } from "./engine";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
+import { ttsAudioStore } from "../../tts/audio-store";
 import { and, eq, or } from "drizzle-orm";
 import { SOURCE_VISUALS_SCHEMA_VERSION } from "../../../shared/source-visuals";
 import { sourceImagesEnabled } from "../../../shared/source-image";
@@ -181,11 +182,13 @@ async function singleRunDeps(ownerId: string, progress: (p: SingleRunProgress) =
     onPhase: (phase: SingleRunPhase, detail: string | null) => progress({ phase, detail }),
     onJob: (jobId: string, mapId: string) => progress({ phase: "pedagogue", jobId, mapId, detail: "A tananyagterv készül…" }),
     log: (m: string) => logger.info(m),
+    // SK4: a kiadás előtti kapu hangmeglét-ellenőrzése a TTS-tárból (csak olvas, szeletekben).
+    ttsHas: (ids: string[]) => ttsAudioStore().has(ids),
   };
 }
 
 /** Egy feltöltés teljes gyártása egy beszélgetésben (a hívó workflow-ján belül). */
-export async function runSingleUpload(input: { files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; targetHtmlFileId?: string; targetBaseline?: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
+export async function runSingleUpload(input: { files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; targetHtmlFileId?: string; targetBaseline?: string; authenticText?: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
   progress({ phase: "ocr", detail: "A forrás előkészítése…" });
   const files = await prepareFiles(input.files);
   const deps = await singleRunDeps(input.ownerId, progress);

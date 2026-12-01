@@ -2,7 +2,8 @@ import { publicationBankProblems } from "../../shared/lesson-experience";
 import { verifyLessonSkillBank } from "../../shared/lesson-skill-checks";
 import { and, eq, ne, inArray } from "drizzle-orm";
 import { lessonSchema, modelLessonSchema, type Lesson } from "../../shared/lesson-schema";
-import { lessonRepairSchema, markRepairCandidate, modelLessonRepairSchema, type LessonRepair } from "../../shared/lesson-repair";
+import { newTryProblems } from "../../shared/try-scoring";
+import { lessonRepairSchema, markRepairCandidate, modelLessonRepairSchema, repairArtefactSchema, type LessonRepair } from "../../shared/lesson-repair";
 import { sourceVisualsEnabled } from "./source-visuals-flag";
 import { adoptStoredOpeningForm, runWithLessonVariety } from "./lesson-variety-flag";
 import { carryVarietyMarker, storedVarietyMarker } from "../../shared/lesson-feedback-openers";
@@ -16,6 +17,7 @@ import { visualsOfSourceFiles } from "../../shared/source-visuals";
 import { buildAuthorPrompt, buildLektorPrompt, lektorReportSchema } from "./step-io";
 import { classifyNotes } from "./lektor";
 import { removeLektorBlockers } from "./choice-gate";
+import { bankItemRef } from "@shared/bank-item-ref";
 import { lektorSkillCodes } from "../workflows/learning";
 import { buildLessonExperience, teachingTextOf, type ExperienceBuildDeps, type ExperienceCheckpoint } from "./experience-builder";
 import type { AnswerKeyContext } from "./answer-key-writer";
@@ -85,7 +87,7 @@ async function loadSource(mapId: string) {
 }
 
 /** Read-only original/source; paid generation writes only the separate candidate. */
-export async function generateStructuredImprovement(fileId: string, instruction?: string): Promise<LessonRepair> {
+export async function generateStructuredImprovement(fileId: string, instruction?: string, opts: { bankOnly?: boolean } = {}): Promise<LessonRepair> {
   await workflowPhase("source");
   const { db } = await import("../db");
   const [row] = await db.select().from(lessons).where(eq(lessons.htmlFileId, fileId));
@@ -97,7 +99,8 @@ export async function generateStructuredImprovement(fileId: string, instruction?
   // docs/specs/2026-10-16-egy-futas.md (S4a/S4b): minden szerep EGY beszélgetésben (Opus 5.5 medium, tartalék GPT-6.1 Sol).
   const conversationCall = await singleRunRepairCall();
   const call: RepairCall = (step, system, user, role = requireRoleForStep(step)) => conversationCall(step, system, user, role);
-  const ownerInstruction = normalizeOwnerInstruction(instruction);
+  // TG-P7b: a csak-bank javításnak nincs tanári utasítása (a tanítás érintetlen).
+  const ownerInstruction = opts.bankOnly ? undefined : normalizeOwnerInstruction(instruction);
   const { sourceFiles, ...hashedSource } = source;
   const transcript = Array.isArray(sourceFiles) && sourceFiles.some((f) => (f as { kind?: string } | null)?.kind === "image");
   // Spec 2026-11-03-javitas-bank-megorzes: ugyanazok a bank-minőségkapuk, mint a gyártásban (friss, kulcsmentes beszélgetésben).
@@ -107,10 +110,12 @@ export async function generateStructuredImprovement(fileId: string, instruction?
     (sectionIndex) => teachingTextOf(lesson.sections[sectionIndex]), (message) => logger.info(`[STUDIO] Javítás: ${message}`));
   // Review #379: a lecke utolsó írása óta módosult térképfogalmak egysége nem vehető át (minden fogalomíró út frissíti az updatedAt-et).
   const staleConceptIds = conceptsChangedSince(await db.select({ localId: kmConcepts.localId, updatedAt: kmConcepts.updatedAt }).from(kmConcepts).where(eq(kmConcepts.mapId, row.mapId)), row.updatedAt);
-  const { candidate, review, owner, staleWarnings, lektorRemoved } = await buildStructuredImprovement(original, hashedSource, call, ownerInstruction, undefined, { transcript, gates, staleConceptIds });
+  const built = opts.bankOnly ? await buildPracticeBankRepair(original, hashedSource, call, { gates, staleConceptIds })
+    : await buildStructuredImprovement(original, hashedSource, call, ownerInstruction, undefined, { transcript, gates, staleConceptIds });
+  const { candidate, review, owner, lektorRemoved } = built;
+  const staleWarnings: StaleWarning[] | undefined = "staleWarnings" in built ? (built.staleWarnings as StaleWarning[] | undefined) : undefined;
   // Vercel-review #530: a séma (KI ágon) eldobja a jelölőt — a lezárás a tárolt lecke jelölőjét írja vissza a jelöltre (előnézet = alkalmazott).
-  const parseArtefact = (): LessonRepair => {
-  return modelLessonRepairSchema(sourceVisualsEnabled()).parse({
+  const artefactInput = () => ({
     kind: "lesson-repair-fusion-1", lessonId: row.id, baseVersion: row.version, baselineHash: repairHash(row.json), baselineMaterialHash: materialHash(material), sourceHash: repairHash(hashedSource), previousLesson: original, candidate, reviewNotes: review.notes,
     ...(ownerInstruction ? { ownerInstruction } : {}), ...(owner.corrections.length ? { sourceCorrections: owner.corrections } : {}), ...(owner.classroom !== undefined ? { classroom: owner.classroom } : {}),
     // Review #164: az eldöntetlen régi-alak jelöltek a javítás-artefaktumban maradnak (admin-nézet), nem csak a naplóban.
@@ -118,6 +123,10 @@ export async function generateStructuredImprovement(fileId: string, instruction?
     // Review #331: a lektor által blokkolt és kivett banktételek (a jegyzetek útvonalai a kivétel ELŐTTI indexekre vonatkoznak).
     ...(lektorRemoved?.length ? { lektorRemoved } : {}),
   });
+  const parseArtefact = (): LessonRepair => {
+  // Review #638: a csak-bank ág jelöltjének tanítása tárolt adat — a teljes olvasási séma zárja (`repairArtefactSchema`).
+  if (opts.bankOnly) return repairArtefactSchema(true, sourceVisualsEnabled()).parse(artefactInput());
+  return modelLessonRepairSchema(sourceVisualsEnabled()).parse({ ...artefactInput() });
   };
   return markRepairCandidate(parseArtefact());
 }
@@ -163,7 +172,7 @@ export type RepairBankGates = (ctx: AnswerKeyContext, lesson: Lesson) => Pick<Ex
  * `staleConceptIds` (review #379): a lecke utolsó írása óta módosult térképfogalmak — az egységük nem vehető át (a régi bank a régi
  * definícióból készült; a fejezetszöveg ettől még azonos lehet, pl. egy másik lecke javítása helyesbítette a közös fogalmat).
  */
-export type RepairBankOptions = { gates?: RepairBankGates; staleConceptIds?: Iterable<string> };
+export type RepairBankOptions = { gates?: RepairBankGates; staleConceptIds?: Iterable<string>; keepLegacy?: boolean };
 
 /**
  * S5a vak kör 1 (L1 — kapcsoló-szivárgás): a javítás változatossági állapota a TÁROLT lecke jelölője (nem a környezet, nem a modell);
@@ -220,6 +229,9 @@ async function buildStructuredImprovementScoped(original: Lesson, source: Repair
       const drawn = drawableCandidate(modelLessonSchema(sourceVisualsEnabled()).parse(previous), (line) => logger.info(line), "Javítás");
       dropNotes = drawn.notes;
       const parsed = drawn.lesson;
+      // Review #624/2: a leckejavító új / megváltoztatott try-blokkja is teljesítse a gyártás-határ követelményét (becslés-leírás).
+      const tryNew = newTryProblems(original, parsed);
+      if (tryNew.length) throw new Error(tryNew.join("; "));
       assertRepairTeaching(original, parsed, corrected, classroom);
       const stale = staleFormProblems(parsed, owner.corrections, sourceWords);
       if (stale.length) throw new Error(stale.join("; "));
@@ -253,6 +265,31 @@ async function buildStructuredImprovementScoped(original: Lesson, source: Repair
   return { ...await finishStructuredImprovement(original, candidate, corrected, call, progress, owner, { gates: opts.gates, staleConceptIds: opts.staleConceptIds }), owner, ...(staleWarnings.length ? { staleWarnings } : {}) };
 }
 
+/**
+ * TG-P7b: csak-bank gyakorlati javítás — a tanítás érintetlen (nincs szerzői / pedagógusi hívás), a bankok a TG-P7a szerint
+ * épülnek újra: a hibátlan csomag átvéve, a csak meta-hibás csomagban célzott tételcsere; a lektor és a záró kapuk változatlanok.
+ */
+export async function buildPracticeBankRepair(original: Lesson, source: RepairSource, call: RepairCall, opts: RepairBankOptions = {}) {
+  // A munkafolyamat fázissorrendje (source → author → banks …) marad; a szerzői fázis itt modellhívás nélküli (a tanítás az eredeti).
+  await workflowPhase("author");
+  const owner: RepairOwner = { corrections: [] };
+  const run = (stale: Iterable<string> | undefined) =>
+    finishStructuredImprovement(original, structuredClone(original), source, call, undefined, owner, { gates: opts.gates, staleConceptIds: stale, keepLegacy: true });
+  try {
+    return { ...await run(opts.staleConceptIds), owner };
+  } catch (err) {
+    // P7C-LEKTOR-REGI: a lektor egy megtartott régi tételt kifogásol, ami ki sem vehető (a bank fedése sérülne) — a tétel fogalmai
+    // egyszer újragyártódnak (nem vehetők át), a második kör blokkolója már a régi megállás.
+    if (!(err instanceof LektorBankBlockError)) throw err;
+    return { ...await run([...(opts.staleConceptIds ?? []), ...err.conceptIds]), owner };
+  }
+}
+
+/** P7C-LEKTOR-REGI: minden blokkoló létező banktételre mutat, de a kivétel a bank-szabályok miatt nem lehetséges. */
+export class LektorBankBlockError extends Error {
+  constructor(message: string, readonly conceptIds: string[]) { super(message); this.name = "LektorBankBlockError"; }
+}
+
 /** A separately inspected teaching checkpoint still passes every gate before new banks. */
 export function finishStructuredImprovement(original: Lesson, candidate: Lesson, source: RepairSource, call: RepairCall, progress?: { checkpoint?: ExperienceCheckpoint; save(checkpoint: ExperienceCheckpoint): Promise<void> }, owner?: RepairOwner, bank: RepairBankOptions = {}) {
   return runWithLessonVariety(storedVarietyMarker(original) !== undefined, () => finishStructuredImprovementScoped(original, carryVarietyMarker(candidate, original), source, call, progress, owner, bank));
@@ -270,7 +307,7 @@ async function finishStructuredImprovementScoped(original: Lesson, candidate: Le
   const reuseExcludedConceptIds = new Set([...(owner?.corrections ?? []).map(c => c.localId), ...(bank.staleConceptIds ?? [])]);
   const gates = bank.gates;
   // Review #160: a szigorú séma (U2/C8) a javító út bankhívásán is átmegy; a hívó dönt, hogy az út támogatja-e.
-  candidate.experience = await buildLessonExperience(candidate, source.concepts, { ...progress, previous: original.experience, previousSections: original.sections, reuseExcludedConceptIds, call: (system, user, _attempt, extra) => call("author", system, user, "bank", extra),
+  candidate.experience = await buildLessonExperience(candidate, source.concepts, { ...progress, previous: original.experience, previousSections: original.sections, reuseExcludedConceptIds, ...(bank.keepLegacy ? { keepLegacy: true } : {}), call: (system, user, _attempt, extra) => call("author", system, user, "bank", extra),
     ...gates?.({ classroom, concepts: source.concepts.map(c => ({ id: c.localId, term: c.term, definition: c.definition })) }, candidate),
     ...(design?.world ? { theme: design.world } : {}) });
   assertRepairCandidate(original, candidate, source, classroom);
@@ -284,7 +321,14 @@ async function finishStructuredImprovementScoped(original: Lesson, candidate: Le
     // Spec 2026-10-20-elakadas-gyokerok-elemzes (R1): csak kivehető tételekre (banktétel, ellenőrző blokk, ábra) a jelölt a tételek
     // nélkül megy tovább; ténybeli / tanítási jegyzetnél a régi megállás (az eredeti érintetlen).
     const removal = removeLektorBlockers(candidate, blockers, review.solutions);
-    if ("error" in removal) throw new Error(`A lektor javítást kér, az eredeti érintetlen: ${blockers.map(n => n.message).join("; ")}`);
+    if ("error" in removal) {
+      // P7C-LEKTOR-REGI (L3): az üzenet a kivétel okát és a jegyzetek útvonalát is mutatja.
+      const message = `A lektor javítást kér, az eredeti érintetlen (${removal.error}): ${blockers.map(n => `${n.blockPath ?? "—"} ${n.message}`).join("; ")}`;
+      // Review #661: eltérő tanítási megoldásnál (solutions[].match === false) nincs újrakör — a tanítás a hibás, nem a bank.
+      const teachingMismatch = (review.solutions ?? []).some((s: { match: boolean }) => !s.match);
+      const conceptIds = teachingMismatch ? null : flaggedBankConcepts(candidate, blockers);
+      throw conceptIds ? new LektorBankBlockError(message, conceptIds) : new Error(message);
+    }
     candidate = removal.lesson;
     lektorRemoved = removal.removed;
   }
@@ -379,4 +423,16 @@ export async function restoreStructuredImprovement(backupId: string, userId: str
     const [restoredFile] = await tx.update(htmlFiles).set({ title: saved.title, content: saved.content, description: saved.description, classroom: saved.classroom, contentType: saved.contentType }).where(eq(htmlFiles.id, original.id)).returning();
     return { success: true, restoredFile };
   });
+}
+
+/** A blokkolók által megjelölt létező banktételek fogalmai; ha bármelyik jegyzet nem létező banktételre mutat, `null`. */
+function flaggedBankConcepts(lesson: Lesson, blockers: ReadonlyArray<{ blockPath?: string | null }>): string[] | null {
+  const ids = new Set<string>();
+  for (const note of blockers) {
+    const ref = bankItemRef(note.blockPath);
+    const item = ref && lesson.experience ? lesson.experience[ref.bank][ref.index] : undefined;
+    if (!item) return null;
+    for (const id of item.coversConceptIds) ids.add(id);
+  }
+  return ids.size ? [...ids] : null;
 }

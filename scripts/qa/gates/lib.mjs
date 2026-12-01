@@ -99,6 +99,10 @@ export function realExec(cmd, args = [], { cwd, env, timeoutMs = 30 * 60_000, in
     cwd, env: env ?? process.env, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, shell,
     maxBuffer: 256 * 1024 * 1024, input,
   });
+  // Q-3 (#168): időtúllépésnél olvasható jelzés és 124-es kód (a `timeout` parancs konvenciója), nem „kilépési kód 127”.
+  if (r.error && /ETIMEDOUT/.test(`${r.error.code ?? ''} ${r.error.message}`)) {
+    return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}\nIDŐTÚLLÉPÉS ${timeoutMs / 1000} s`, ms: Date.now() - t0 };
+  }
   const stderr = `${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}`;
   return { code: r.status ?? (r.error ? 127 : 1), stdout: r.stdout ?? '', stderr, ms: Date.now() - t0 };
 }
@@ -221,8 +225,14 @@ export function writeLog(dir, gate, step, text) {
   try {
     const d = join(dir, 'logs');
     mkdirSync(d, { recursive: true });
-    const p = join(d, `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`);
-    writeFileSync(p, redact(text));
+    const name = `${gate}-${step.replace(/[^A-Za-z0-9_-]+/g, '_')}.log`;
+    const p = join(d, name);
+    const body = redact(text);
+    writeFileSync(p, body);
+    // docs/specs/2026-11-29-lanc-gyokerok.md 4. pont: a közös .git-beli naplót a párhuzamos lánc felülírja — a lánc saját
+    // könyvtárába (WEBSULI_GATE_LOG_DIR) is kerül másolat, így a bukás bizonyítéka megmarad.
+    const extra = process.env.WEBSULI_GATE_LOG_DIR;
+    if (extra) { try { mkdirSync(extra, { recursive: true }); writeFileSync(join(extra, name), body); } catch { /* csak diagnosztika */ } }
     return p;
   } catch { return null; } // a napló csak diagnosztika; a hiánya a lépés eredményét nem változtatja (ártalmatlan)
 }
@@ -362,11 +372,69 @@ export function transferReviewEvidence({ evDir, head, base = 'origin/main', exec
   return ['IGEN', 'IGEN, FELTÉTELLEL'].includes(newest.verdict) ? { ...newest, head, transferredFrom: newest.head } : null;
 }
 
-/** Az ítélet lépés-eredménye. */
-export function verdictResult(v, head) {
+/** `git diff --numstat` kimenete → `[{ path, add, del, binary }]` (a bináris fájl sorai „-”). */
+
+/**
+ * `git diff --numstat -z --no-renames` kimenete → `[{ path, add, del, binary }]` (1. vak kör L2: NUL-határolt rekordok — a Git a különleges
+ * fájlnevet így nem idézi). Érvénytelen rekord: nagy sorszámú, ismeretlen útként (fail-closed — soha nem számít nullának).
+ */
+export function parseNumstatZ(text) {
+  return String(text ?? '').split('\0').filter(Boolean).map((rec) => {
+    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(rec.replace(/^\r?\n/, ''));
+    if (!m) return { path: '(érvénytelen numstat-rekord)', add: 1e9, del: 0, binary: true };
+    const binary = m[1] === '-' || m[2] === '-';
+    return { path: m[3], add: binary ? 0 : Number(m[1]), del: binary ? 0 : Number(m[2]), binary };
+  });
+}
+export function parseNumstat(text) {
+  return String(text ?? '').split(/\r?\n/).filter(Boolean).map((line) => {
+    const [a, d, ...rest] = line.split('\t');
+    const binary = a === '-' || d === '-';
+    return { path: rest.join('\t'), add: binary ? 0 : Number(a) || 0, del: binary ? 0 : Number(d) || 0, binary };
+  });
+}
+
+/**
+ * Terv docs/specs/2026-11-23-aranyos-kapuk.md: a változás éles kódsorai és a „kis javítás” döntés. `entries`: `[{ path, add, del,
+ * binary? }]` (a helyi numstatból vagy a GitHub fájllistájából). Kis javítás: legfeljebb `maxProdLines` éles sor, nincs `never`-mintás
+ * útvonal és nincs bináris éles fájl (fail-closed). Hiányzó konfigurációnál soha nem kis javítás.
+ */
+export function prodLineStats(entries, smallFix) {
+  const re = (list) => (list ?? []).map((p) => new RegExp(p));
+  const prod = re(smallFix?.prodPatterns);
+  const exclude = re(smallFix?.prodExclude);
+  const never = re(smallFix?.never);
+  const allowed = re(smallFix?.allowedNonProd);
+  let lines = 0;
+  let files = 0;
+  let binary = false;
+  const neverHits = [];
+  for (const e of entries ?? []) {
+    // 1. vak kör L1, L3: a tiltott minták az átnevezés RÉGI útjára is; ami nem éles kód, nem teszt és nem dokumentáció (pl. gyökérszintű
+    // kapukonfig), az sem lehet kis javítás.
+    for (const p of [e.path, e.previous].filter(Boolean)) {
+      const isProd = prod.some((r) => r.test(p));
+      if (never.some((r) => r.test(p)) || (!isProd && !allowed.some((r) => r.test(p)))) neverHits.push(p);
+    }
+    if (!prod.some((r) => r.test(e.path)) || exclude.some((r) => r.test(e.path))) continue;
+    files += 1;
+    if (e.binary) binary = true;
+    lines += (Number(e.add) || 0) + (Number(e.del) || 0);
+  }
+  const max = Number(smallFix?.maxProdLines);
+  const small = Number.isFinite(max) && max > 0 && !binary && neverHits.length === 0 && lines <= max;
+  return { lines, files, binary, never: neverHits, max: Number.isFinite(max) ? max : null, small };
+}
+
+/** Az ítélet lépés-eredménye. `small`: a `prodLineStats` eredménye — kis javításnál az ítélet hiánya nem bukás (arányos kapuk). */
+export function verdictResult(v, head, small = null) {
   const how = `node scripts/qa/gates/record-review.mjs --head ${head.slice(0, 12)} --verdict IGEN --report <jelentés.md>`;
-  if (!v) return { status: STATUS.FAIL, note: `nincs független ellenőr-ítélet a ${head.slice(0, 12)} fejre — futtasd: node scripts/qa/gates/local-review.mjs (helyi GPU-ellenőr; tartalék: ${how})` };
-  if (v.verdict === 'NEM') return { status: STATUS.FAIL, note: `a független ellenőr ítélete NEM (${v.source}) — javítsd a blokkoló leleteket, és futtasd újra a local-review.mjs-t az új fejre` };
+  if (!v && small?.small) return { status: STATUS.PASS, note: `KIS JAVÍTÁS (${small.lines} éles sor ≤ ${small.max}, ${small.files} fájl) — vak ellenőri kör nem kötelező (docs/specs/2026-11-23-aranyos-kapuk.md)` };
+  const why = !v && small ? ` (nem kis javítás: ${small.never.length ? `kizárt útvonal: ${small.never.slice(0, 3).join(', ')}` : small.binary ? 'bináris éles fájl' : `${small.lines} éles sor > ${small.max}`})` : '';
+  if (!v) return { status: STATUS.FAIL, note: `nincs független ellenőr-ítélet a ${head.slice(0, 12)} fejre${why} — futtasd: node scripts/qa/gates/local-review.mjs (helyi GPU-ellenőr; tartalék: ${how})` };
+  // KAPU-LR-JELZES (tulajdonosi döntés 2026-11-27): a helyi ellenőr NEM ítélete jelzés — a leleteket a PR-szálakban / -leírásban kell
+  // kezelni (a négy külső ellenőr és a CI után a merge-kapu szál-ellenőrzése a döntő). A hiányzó ítélet (nem futott) bukás marad.
+  if (v.verdict === 'NEM') return { status: STATUS.WARN, note: `a független ellenőr ítélete NEM (${v.source}) — jelzés: a high leleteket a PR-leírásban / -szálban igazold (javítás) vagy cáfold (kód / teszt hivatkozással); új ellenőrkör nem kötelező` };
   if (v.verdict === 'IGEN, FELTÉTELLEL') return { status: STATUS.WARN, note: `IGEN, FELTÉTELLEL (${v.source}) — a feltételek jegyre / a PR-leírásba kerüljenek` };
   return { status: STATUS.PASS, note: `IGEN (${v.source})` };
 }

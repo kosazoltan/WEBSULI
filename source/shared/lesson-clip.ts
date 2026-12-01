@@ -4,6 +4,7 @@ import { sourceVisualProblems } from "./lesson-visual-params";
 import { isGoalCardText } from "./lesson-block-label";
 import { DESIGN_THEME_IDS, type DesignThemeId } from "./lesson-design";
 import { CLIP_BAND_STYLE } from "./clip-style";
+import type { CodeClip } from "./clip-scene";
 
 /**
  * Spec docs/specs/2026-11-10-fejezet-kisfilmek-v2.md: a fejezet kisfilmje három rétegben — rajzolt, mozgó jelenetek (kezdőkép + némított
@@ -59,7 +60,8 @@ export const clip2Schema = z.object({
 export type ClipOverlay = z.infer<typeof clipOverlaySchema>;
 export type Clip2Scene = z.infer<typeof clip2SceneSchema>;
 export type Clip2 = z.infer<typeof clip2Schema>;
-export type LessonClipsResponse = { clips: Array<{ sectionIndex: number; clip: Clip2 }>; pending: boolean };
+/** A végpont válasza: v2 (videós) vagy v3 (kódos, KISFILM-KODBOL) kisfilm fejezetenként. */
+export type LessonClipsResponse = { clips: Array<{ sectionIndex: number; clip: Clip2 | CodeClip }>; pending: boolean };
 
 /** A tárolt kép / hang / mozgókép azonos eredetű címe (tartalomcímzett, ezért korlátlanul gyorsítótárazható). */
 export const clipMediaUrl = (id: string): string => `/api/lesson-clips/media/${id}`;
@@ -122,8 +124,11 @@ export function clip2Texts(clip: { title: string; scenes: ReadonlyArray<{ say: s
   return [clip.title, ...clip.scenes.flatMap((scene) => [scene.say, ...overlayTexts(scene.overlay)])];
 }
 
-const numbersOf = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => n.replace(",", "."));
-const FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [[/[<>]/, "HTML-jel"], [/\*\*|`/, "markdown-jel"], [/https?:|www\./i, "webcím"]];
+/** A szövegben álló számok (tizedesvessző → pont) — a „csak a fejezet számai” kapuhoz; a kódos kisfilm (clip-scene.ts) is ezt használja. */
+export const numbersOf = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => n.replace(",", "."));
+// KISFILM-KEPKAPU-GYOKEROK: a puszta `<` / `>` relációjel (matek: összehasonlítás) nem HTML — csak a valódi címke vagy entitás tilos.
+const HTML_TAG = /<\/?[a-z!][^<>]*>|&[a-z]+;/i;
+export const CLIP_FORBIDDEN_TEXT: ReadonlyArray<readonly [RegExp, string]> = [[HTML_TAG, "HTML-jel"], [/\*\*|`/, "markdown-jel"], [/https?:|www\./i, "webcím"]];
 
 /** Tartalmi kapuk: nincs új szám (az ábrán sem), nincs jelölőnyelv vagy webcím, a `lessonVisual` létező ábrablokkra mutat. */
 export function clip2ContentProblems(clip: { title: string; scenes: ReadonlyArray<{ say: string; overlay?: ClipOverlay }> }, source: string, heading: string, animateIndexes: readonly number[]): string[] {
@@ -132,7 +137,7 @@ export function clip2ContentProblems(clip: { title: string; scenes: ReadonlyArra
   const texts = clip2Texts(clip);
   const unknown = [...new Set(texts.flatMap(numbersOf))].filter((n) => !known.has(n));
   if (unknown.length) problems.push(`Ezek a számok nem szerepelnek a fejezet szövegében: ${unknown.join(", ")}. Csak a fejezet számadatait használd.`);
-  for (const [pattern, name] of FORBIDDEN) if (texts.some((t) => pattern.test(t))) problems.push(`A szövegekben nem lehet ${name}.`);
+  for (const [pattern, name] of CLIP_FORBIDDEN_TEXT) if (texts.some((t) => pattern.test(t))) problems.push(`A szövegekben nem lehet ${name}.`);
   for (const scene of clip.scenes) if (scene.overlay?.kind === "lessonVisual" && !animateIndexes.includes(scene.overlay.blockIndex)) problems.push(`A(z) ${scene.overlay.blockIndex}. blokk nem ábra ebben a fejezetben.`);
   return problems;
 }
@@ -153,6 +158,22 @@ export const clipDraftSchema = z.object({
 }).strict();
 export type ClipDraft = z.infer<typeof clipDraftSchema>;
 
+/**
+ * A kezdőkép (angol) leírásában írás / szám / írásfelület: ezeket a képmodell felirattal rajzolja meg, a képkapu (text:false) pedig
+ * elveti. Szándékosan szűk: a puszta „book”, „paper”, „clock” nem (számlap nélkül is rajzolható), csak a szöveget hordozó helyzetek.
+ */
+export const CLIP_IMAGE_WRITING = /\b(?:chalk ?boards?|black ?boards?|white ?boards?|notebooks?|notebook pages?|worksheets?|posters?|signs?|sign ?boards?|signposts?|labels?|labelled|price tags?|number (?:cards?|lines?|tags?|signs?)|digits?|numerals?|numbers? (?:written|drawn|showing)|showing (?:the )?numbers?|writ(?:e|es|ing|ten)|equations?|formulas?|calculators?|scoreboards?|screens? (?:showing|with|displaying)|\d+)\b/i;
+
+/**
+ * Fegyver a kezdőkép leírásában (KISFILM-KEPKAPU-GYOKEROK, mérve: 13 bukás „unsafe” okkal, mind történelmi jelenet). A képkapu
+ * a fegyvert tiltja, ezért a forgatókönyv sem kérheti; a történelmi szereplők fegyver nélkül, hétköznapi helyzetben jelennek meg.
+ */
+export const CLIP_IMAGE_WEAPON = /\b(?:spears?|swords?|daggers?|knives|knife|lances?|javelins?|bows? and arrows?|guns?|rifles?|pistols?|cannons?|weapons?|armed)\b/i;
+
+/** Bemutatkozó / bemutató mondat a visszatérő szereplőkről (Bodza, Zsófi, Marci): „Szia, én Bodza vagyok”, „Ő itt Zsófi”, „a nevem …”,
+ * „Ismerjétek meg …”. A hétköznapi „vagyok” („Kíváncsi vagyok…”) NEM bemutatkozás. */
+export const CLIP_SELF_INTRO = /(?:^|[^\p{L}])(?:(?:én\s+)?(?:Bodza|Zs[oó]fi|Marci)\s+(?:és\s+(?:Bodza|Zs[oó]fi|Marci)\s+)?vagy(?:ok|unk)(?!\p{L})|a\s+nev(?:em|ünk)|bemutatkoz\p{L}*|bemutatom|(?:ő|ők)\s+itt\s+(?:Bodza|Zs[oó]fi|Marci)|ismerj(?:ed|étek)\s+meg|ismerkedj(?:etek|ünk)?\s+meg)/iu;
+
 /** A forgatókönyv kapui a korosztály szerint: jelenetszám, mondathossz, összhossz, majd a közös tartalmi kapuk. Üres lista: rendben. */
 export function clipDraftProblems(draft: ClipDraft, band: DesignThemeId, source: string, heading: string, animateIndexes: readonly number[]): string[] {
   const { scenes, sayMax, totalMax } = CLIP_BAND_STYLE[band].narration;
@@ -160,10 +181,18 @@ export function clipDraftProblems(draft: ClipDraft, band: DesignThemeId, source:
   if (draft.scenes.length < scenes[0] || draft.scenes.length > scenes[1]) problems.push(`Ebben a korosztályban ${scenes[0] === scenes[1] ? scenes[0] : `${scenes[0]}–${scenes[1]}`} jelenet kell (most ${draft.scenes.length}).`);
   draft.scenes.forEach((scene, i) => { if (scene.say.length > sayMax) problems.push(`A(z) ${i + 1}. jelenet szövege legfeljebb ${sayMax} karakter lehet (most ${scene.say.length}).`); });
   // A számjegyeket a program olvassa ki (shared/hu-numbers.ts); a sorszámot („2. törvény”) viszont nem tudná — az szavakkal álljon.
-  draft.scenes.forEach((scene, i) => { if (/\d\.\s*\p{Ll}/u.test(scene.say)) problems.push(`A(z) ${i + 1}. jelenet "say" szövegében a sorszámot szavakkal írd (pl. "második törvény").`); });
+  draft.scenes.forEach((scene, i) => { if (/\d\.\s*\p{Ll}/u.test(scene.say)) problems.push(`A(z) ${i + 1}. jelenet "say" szövegében a sorszámot szavakkal írd (pl. "második törvény"; dátumnál "negyvennegyedik évben", "március tizenötödikén").`); });
+  // A relációjel az ábrán maradhat; a mesélő szövegében szavakkal álljon (a hangmodell a jelet nem olvassa ki).
+  draft.scenes.forEach((scene, i) => { if (/[<>]/.test(scene.say) && !HTML_TAG.test(scene.say)) problems.push(`A(z) ${i + 1}. jelenet "say" szövegében a relációjelet szavakkal írd ("kisebb, mint", "nagyobb, mint").`); });
   const total = draft.scenes.reduce((sum, scene) => sum + scene.say.length, 0);
   if (total > totalMax) problems.push(`Az elmondott szöveg összesen legfeljebb ${totalMax} karakter lehet (most ${total}).`);
   if (draft.scenes[0].overlay?.kind !== "title") problems.push("Az első jelenet ábrája a kisfilm címe legyen (kind: \"title\").");
+  // Tulajdonosi kérés 2026-11-29 (a gyerekek kérték): a szereplők NE mutatkozzanak be minden kisfilm elején — a nézők ismerik őket.
+  // KISFILM-MATEK-KEP (2026-11-29): a „táblára írt szám” jellegű kezdőkép a képkapun (text:false) szinte mindig bukik — matek
+  // leckénél 12-ből 9 fejezet. A kép tárgyakat mutasson (kocka, alma, pénzérme); a számok csak az ábrán (overlay) jelenjenek meg.
+  draft.scenes.forEach((scene, i) => { if (CLIP_IMAGE_WRITING.test(scene.image)) problems.push(`A(z) ${i + 1}. jelenet képe írást, számot vagy írásfelületet ír le („${scene.image.match(CLIP_IMAGE_WRITING)?.[0]}”) — a kép csak tárgyakat és szereplőket mutasson, a számok az ábrára (overlay) kerülnek.`); });
+  draft.scenes.forEach((scene, i) => { if (CLIP_IMAGE_WEAPON.test(scene.image)) problems.push(`A(z) ${i + 1}. jelenet képe fegyvert ír le („${scene.image.match(CLIP_IMAGE_WEAPON)?.[0]}”) — a képen semmilyen fegyver nem lehet; a szereplők hétköznapi tárgyakkal, békés helyzetben jelenjenek meg.`); });
+  draft.scenes.forEach((scene, i) => { if (CLIP_SELF_INTRO.test(scene.say)) problems.push(`A(z) ${i + 1}. jelenet: a szereplők ne mutatkozzanak be, és a mesélő se mutassa be őket — kezdd rögtön a helyzettel.`); });
   return [...problems, ...clip2ContentProblems(draft, source, heading, animateIndexes)];
 }
 

@@ -1,5 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
-import { db, dbPool } from "./db";
+import pg from "pg";
+import { db, dbPool, dbSslOptions, dbUrl } from "./db";
+import { clipLockUrl } from "./lesson-clips-lock-url";
 import type { ClipLesson, ClipRow, ClipStore } from "./lesson-clips";
 import { mediaId, type ClipMedia } from "./lesson-clip-media";
 
@@ -14,6 +16,8 @@ type ClipTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 export function withClipStatementTimeout<T>(work: (tx: ClipTx) => Promise<T>, ms = CLIP_STATEMENT_TIMEOUT_MS): Promise<T> {
   return db.transaction(async (tx) => {
+    // KISFILM-KODBOL K4/K5: a pótló szkript a csak-olvasó alapú élő kapcsolaton (withlivedb.sh) KIFEJEZETTEN írható tranzakciót nyit.
+    if (process.env.CLIP_DB_READ_WRITE === "1") await tx.execute(sql.raw("SET TRANSACTION READ WRITE"));
     await tx.execute(sql.raw(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(ms))}`));
     return work(tx);
   });
@@ -103,6 +107,23 @@ export const dbClipStore: ClipStore = {
     });
   },
   async exclusive(work) {
+    // K5c: pooleres címnél a zár KÜLÖN, közvetlen kapcsolaton (a pgbouncer más háttér-folyamatra tenné a feloldást → beragadna);
+    // a kapcsolat a munka végéig nyitva, zárásakor a zár biztosan elenged (összeomlásnál is).
+    const direct = clipLockUrl(dbUrl());
+    if (direct !== dbUrl()) {
+      const lock = new pg.Client({ ...dbSslOptions(), connectionString: direct, connectionTimeoutMillis: 10_000 });
+      // K5c review T1: ha a zárkapcsolat megszakad, a work()-ot le kell állítani — az advisory lock elenged, másik worker megszerezhetné
+      const ac = new AbortController();
+      lock.on("error", () => ac.abort());
+      await lock.connect();
+      try {
+        const { rows } = await lock.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [CLIP_LOCK_KEY]);
+        if (!rows[0]?.ok) return null;
+        try { return await work(ac.signal); } finally { await lock.query("SELECT pg_advisory_unlock($1)", [CLIP_LOCK_KEY]).catch(() => undefined); }
+      } finally {
+        await lock.end().catch(() => undefined);
+      }
+    }
     const client = await dbPool.connect();
     try {
       const { rows } = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [CLIP_LOCK_KEY]);

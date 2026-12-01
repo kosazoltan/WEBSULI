@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { clip2Schema, type Clip2, type LessonClipsResponse } from "@shared/lesson-clip";
+import type { Clip2, LessonClipsResponse } from "@shared/lesson-clip";
+import { servedClipSchema, type CodeClip } from "@shared/clip-scene";
 
 /**
  * A lecke kész kisfilmjei (spec 2026-11-10-fejezet-kisfilmek-v2). Amíg a szerver szerint készül még kisfilm (`pending`), 20 mp-enként
@@ -8,14 +9,16 @@ import { clip2Schema, type Clip2, type LessonClipsResponse } from "@shared/lesso
  */
 export const CLIP_POLL_MS = 20_000;
 export const CLIP_POLL_MAX_MS = 30 * 60_000;
-export type LessonClipsState = { clips: ReadonlyMap<number, Clip2>; pending: boolean };
+export type AnyClip = Clip2 | CodeClip;
+export type LessonClipsState = { clips: ReadonlyMap<number, AnyClip>; pending: boolean };
 const EMPTY: LessonClipsState = { clips: new Map(), pending: false };
 
 function toState(body: unknown): LessonClipsState {
   const raw = body as Partial<LessonClipsResponse> | null;
-  const clips = new Map<number, Clip2>();
+  const clips = new Map<number, AnyClip>();
   for (const entry of Array.isArray(raw?.clips) ? raw.clips : []) {
-    const parsed = clip2Schema.safeParse(entry?.clip);
+    // KISFILM-KODBOL K2: a kódos (v3) kisfilm is érvényes; a szigorú séma minden ismeretlen / hibás adatot eldob.
+    const parsed = servedClipSchema.safeParse(entry?.clip);
     if (parsed.success && Number.isInteger(entry.sectionIndex)) clips.set(entry.sectionIndex, parsed.data);
   }
   return { clips, pending: raw?.pending === true };

@@ -58,7 +58,7 @@ export class Client {
     const setCookie = res.headers.getSetCookie().find((c) => c.startsWith("connect.sid="));
     if (setCookie) this.cookie = setCookie.split(";")[0]!;
     const text = await res.text();
-    let json: unknown = null;
+    let json: unknown;
     try { json = JSON.parse(text); } catch { json = null; }
     return { status: res.status, text, json };
   }
