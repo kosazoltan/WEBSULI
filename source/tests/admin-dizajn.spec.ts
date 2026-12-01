@@ -329,6 +329,41 @@ test("V6.3 / V5.4 390: a chipsor saját dobozában görgethető, a kártya ikon-
   expect(await touchProblems(page), "érintési célpontok a Fájlok fülön").toEqual([]);
 });
 
+/**
+ * V5.4 (docs/specs/2026-12-01-admin-dizajn-kedveles.md): the like toggle on an admin file card is one of the quiet icon buttons —
+ * no frame, no fill, same height as the edit button; liked it is still not a second solid primary (only Megnyitás is).
+ */
+test("V5.4 kedvelés-gomb: keret nélküli ikon-gomb, a szerkesztés-gombbal azonos magas, kedvelve sem tömör kék (1366 + 390)", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockAll(page);
+  await page.route("**/api/materials/f-html/likes/check", (r) => r.fulfill({ json: { liked: true, totalLikes: 3 } }));
+  await page.route("**/api/materials/f-lesson/likes/check", (r) => r.fulfill({ json: { liked: false, totalLikes: 0 } }));
+  for (const vp of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(vp);
+    await openTab(page, "files");
+    for (const [id, liked] of [["f-lesson", "false"], ["f-html", "true"]] as const) {
+      const like = page.getByTestId(`button-like-${id}`);
+      await expect(like).toHaveAttribute("aria-pressed", liked);
+      const m = await like.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const edit = el.closest('[data-testid^="card-file-"]')!.querySelector<HTMLElement>('[data-testid="button-edit-file"]')!;
+        const open = el.closest('[data-testid^="card-file-"]')!.querySelector<HTMLElement>('[data-testid="button-view-file"]')!;
+        return { bg: s.backgroundColor, frame: s.borderTopWidth === "0px" || s.borderTopColor === "rgba(0, 0, 0, 0)", color: s.color,
+          h: el.getBoundingClientRect().height, editH: edit.getBoundingClientRect().height,
+          // same footer row as "Megnyitás" (the icon buttons may wrap to the next row on a narrow card)
+          dy: Math.abs((el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2 - (open.getBoundingClientRect().top + open.getBoundingClientRect().bottom) / 2) };
+      });
+      const where = `${vp.width} ${id} liked=${liked}`;
+      expect(m.bg, `${where}: háttér nélküli`).toBe("rgba(0, 0, 0, 0)");
+      expect(m.frame, `${where}: keret nélküli`).toBe(true);
+      expect(Math.abs(m.h - m.editH), `${where}: magasság ${m.h} = szerkesztés ${m.editH}`).toBeLessThanOrEqual(0.5);
+      expect(m.dy, `${where}: függőlegesen egy vonalban a Megnyitás gombbal`).toBeLessThanOrEqual(1);
+      if (vp.width < 1024) expect(m.h, `${where}: ≥ 44 px`).toBeGreaterThanOrEqual(44);
+      expect(m.color, `${where}: felirat`).toBe(liked === "true" ? "rgb(34, 100, 147)" : "rgb(36, 67, 93)");
+    }
+  }
+});
+
 for (const w of [1366, 390]) {
   test(`V10.1 kontraszt + V7 gombrendszer${w < 1024 ? " + V10.2 érintés" : ""}: minden fül ${w}`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -359,4 +394,50 @@ test("V10.3 nincs vízszintes kilógás 360 / 390 / 768 / 1024 / 1366 / 1920 px-
     }
   }
   expect(bad).toEqual([]);
+});
+
+/**
+ * V9.1 (docs/specs/2026-12-01-admin-dizajn-ures.md): every visible empty-list sentence ("Még nincs…", "Nincs …") sits in the shared
+ * `.ws-empty` block, centred and muted. --muted-foreground is the HSL mapping of --wa-muted (off by ≤ 2/255), both accepted.
+ */
+test("V9.1 üres állapot: minden fülön .ws-empty, középre igazított, halk", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await mockAll(page);
+  // Review #747: empty lists here (registered later = consulted first), so the file list, the improver and the backups render
+  // their empty state too — the other tests keep the filled fixtures.
+  for (const api of ["/api/html-files", "/api/admin/improved-files", "/api/admin/improvement-backups"]) {
+    await page.route(`**${api}`, (route) => route.fulfill({ json: [] }));
+  }
+  const bad: string[] = [];
+  const perTab = new Map<string, number>();
+  let seen = 0;
+  for (const tab of ADMIN_TAB_VALUES) {
+    await openTab(page, tab);
+    const r = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="admin-content"]') ?? document.body;
+      const out: { text: string; inEmpty: boolean; align: string; color: string }[] = [];
+      for (const el of root.querySelectorAll<HTMLElement>("p, div, h2, h3, h4")) {
+        const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(" ").trim();
+        if (!/^(Még nincs|Nincs)/.test(own) || own.length > 160 || el.getBoundingClientRect().width === 0) continue;
+        const s = getComputedStyle(el);
+        out.push({ text: own.slice(0, 40), inEmpty: !!el.closest(".ws-empty"), align: s.textAlign, color: s.color });
+      }
+      return out;
+    });
+    seen += r.length;
+    perTab.set(tab, r.length);
+    for (const x of r) {
+      if (!x.inEmpty || x.align !== "center" || !["rgb(61, 88, 115)", "rgb(62, 89, 117)"].includes(x.color)) {
+        bad.push(`${tab}: „${x.text}” ws-empty=${x.inEmpty} align=${x.align} color=${x.color}`);
+      }
+    }
+  }
+  expect(seen, "legalább 8 üres állapot mérve (ne legyen üres mérés)").toBeGreaterThanOrEqual(8);
+  // every tab whose list is empty under this fixture must actually be measured (a dropped .ws-empty cannot hide behind the total)
+  const expected = ["files", "tags", "material-views", "workflows", "lesson-repair", "improve-materials", "improvement-backups",
+    "emails", "email-debug", "parent-dashboard", "learners", "players"];
+  expect(expected.filter((t) => !perTab.get(t)), "üres állapot nélküli fül a mérésben").toEqual([]);
+  expect(bad, bad.join("\n")).toEqual([]);
 });

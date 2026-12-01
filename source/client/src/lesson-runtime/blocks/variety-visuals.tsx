@@ -173,3 +173,52 @@ export function SentencePartsVisual({ params, caption }: Props) {
     </figure>
   );
 }
+
+/* ------------------------------------------------------------------ folyamat és idővonal (csak jelölt leckén — S6c-2c) */
+
+/** S6c-2c: a modell paraméteréből csak a nem üres szövegek (tűrő olvasás); 2-nél kevesebb elemnél nincs ábra. */
+const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []);
+/** ≤ 5 lépés széles tárolóban egy sorban fér el; több lépés mindig egymás alatt (a CSS tárolólekérdezése dönt). */
+const PROCESS_ROW_MAX = 5;
+/** „1848: forradalom” — a kettőspont előtti, legfeljebb ennyi karakteres rész az időpont. */
+const TIMELINE_WHEN_MAX = 24;
+
+export function ProcessVisual({ params, caption }: Props) {
+  const steps = texts(params.steps);
+  if (steps.length < 2) return null;
+  return (
+    <figure className={FRAME} data-anim="process" data-style="v2">
+      <div className="vv-flow">
+        <ol className="vv-steps" data-layout={steps.length <= PROCESS_ROW_MAX ? "row" : "column"}>
+          {steps.map((step, i) => (
+            <li key={i} className={`vv-step ${toneClass(TONE_ORDER[i % 3])}`}>
+              <span className="vv-step-num" aria-hidden="true">{i + 1}</span><span className="vv-step-text">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <Caption text={caption} fallback="Folyamat" />
+    </figure>
+  );
+}
+
+export function TimelineVisual({ params, caption }: Props) {
+  const events = texts(params.events).map((e) => {
+    const at = e.indexOf(": ");
+    return at > 0 && at <= TIMELINE_WHEN_MAX ? { when: e.slice(0, at), what: e.slice(at + 2) } : { when: "", what: e };
+  });
+  if (events.length < 2) return null;
+  return (
+    <figure className={FRAME} data-anim="timeline" data-style="v2">
+      <ol className="vv-timeline">
+        {events.map((e, i) => (
+          <li key={i} className={`vv-event ${toneClass(TONE_ORDER[i % 3])}`}>
+            <span className="vv-event-dot" aria-hidden="true" />
+            {e.when && <span className="vv-event-when">{e.when}</span>}<span className="vv-event-what">{e.what}</span>
+          </li>
+        ))}
+      </ol>
+      <Caption text={caption} fallback="Idővonal" />
+    </figure>
+  );
+}
