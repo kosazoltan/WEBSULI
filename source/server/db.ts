@@ -36,6 +36,13 @@ if (isE2eMode()) {
 // SSL: Auto-detect Neon/Render/Supabase URLs OR sslmode= param in connection string
 const requiresSSL = DATABASE_URL.includes('neon.tech') || DATABASE_URL.includes('render.com') || DATABASE_URL.includes('supabase') || DATABASE_URL.includes('sslmode=');
 
+/** A kapcsolat SSL-beállítása (a kisfilm-zár külön, közvetlen kapcsolata is ezt használja — K5c). */
+export function dbSslOptions(): pg.ClientConfig {
+  return requiresSSL ? { ssl: { rejectUnauthorized: process.env.NODE_ENV === 'production', ...(process.env.DATABASE_CA_CERT ? { ca: process.env.DATABASE_CA_CERT } : {}) } } : {};
+}
+/** A használt adatbázis-cím (a kisfilm-zár közvetlen címének alapja). */
+export const dbUrl = (): string => DATABASE_URL;
+
 const pool = new Pool({
   connectionString: DATABASE_URL,
   max: 10, // Reduced for Neon free tier (max ~100 connections shared across all clients)
