@@ -216,8 +216,51 @@
 .advent-snow[data-paused="true"] .advent-snow__flake { animation-play-state: paused; }
 @keyframes advent-fall { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--advent-drift, 0px), 105vh, 0); } }
 
+/* ADVENT-PONT (docs/specs/2026-12-01-advent-pont.md): points bar, celebration, praise view, "Adventi csillag" gift. */
+.advent-points {
+  position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px;
+  border-radius: 12px; background: rgba(11, 29, 58, 0.85); border: 1px solid rgba(246, 196, 83, 0.55); font-size: 14px; font-weight: 800;
+}
+.advent-points__label { flex: 0 1 auto; color: var(--advent-gold-2); white-space: nowrap; }
+.advent-points__track { flex: 1 1 auto; min-width: 48px; height: 10px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.18); }
+.advent-points__fill { display: block; width: 100%; height: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--advent-gold) 0%, var(--advent-gold-2) 100%); transition: transform 600ms ease-out; }
+/* Focus-scrolling inside the scrolling dialog keeps a margin, so the "Tovább" button is never clipped by a sub-pixel (360 × 640). */
+.advent-dialog { scroll-padding-block: 8px; }
+.advent-celebrate { position: relative; margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; text-align: center; background: rgba(246, 196, 83, 0.14); border: 1px solid var(--advent-gold-2); overflow: hidden; }
+.advent-celebrate__text { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 800; color: var(--advent-gold-2); animation: advent-star 1.2s ease-out 1; }
+.advent-celebrate__total { margin: 0; font-size: 15px; font-weight: 700; }
+.advent-sparks { position: absolute; inset: 0; pointer-events: none; }
+.advent-spark {
+  position: absolute; left: calc(6% + var(--spark-i) * 12%); top: 60%; font-size: 18px; opacity: 0;
+  animation: advent-spark 1.6s ease-out calc(var(--spark-i) * 90ms) 2 both;
+}
+@keyframes advent-spark { 0% { opacity: 0; transform: translateY(0) scale(0.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-56px) scale(1.1) rotate(25deg); } }
+.advent-praise__stage, .advent-giftbox { position: relative; align-self: center; width: 160px; height: 140px; }
+.advent-praise__art { width: 100%; height: 100%; object-fit: contain; border-radius: 14px; background: radial-gradient(circle at 50% 45%, #fff3c4 0%, var(--advent-gold) 55%, #c98a1b 100%); }
+.advent-giftbox__box { position: absolute; left: 30px; right: 30px; bottom: 6px; height: 72px; border-radius: 8px; background: linear-gradient(90deg, var(--advent-red) 0 42%, var(--advent-gold) 42% 58%, var(--advent-red) 58%); }
+.advent-giftbox__lid { position: absolute; left: 22px; right: 22px; bottom: 76px; height: 22px; border-radius: 8px; background: linear-gradient(90deg, #a8242d 0 42%, var(--advent-gold-2) 42% 58%, #a8242d 58%); transform-origin: left bottom; animation: advent-lid 900ms ease-out 300ms both; }
+@keyframes advent-lid { from { transform: rotate(0deg); } to { transform: translate(-6px, -18px) rotate(-28deg); } }
+.advent-certificate { margin: 0; padding: 12px; border-radius: 14px; text-align: center; color: #2a1c05; background: linear-gradient(180deg, #fff9e0 0%, #ffe9a8 100%); border: 3px double #c98a1b; }
+.advent-certificate p { margin: 0; }
+.advent-certificate__badge { font-size: 44px; line-height: 1; color: #c98a1b; }
+.advent-certificate__title { font-size: 24px; font-weight: 800; }
+.advent-certificate__name { font-size: 17px; font-weight: 700; line-height: 1.35; }
+.advent-certificate__date { font-size: 14px; }
+.advent-star-gift[data-surprise="true"] .advent-certificate { animation: advent-star 1.2s ease-out 900ms both; }
+@media print {
+  body.advent-print * { visibility: hidden !important; }
+  body.advent-print .advent-certificate, body.advent-print .advent-certificate * { visibility: visible !important; }
+  /* The dialog is transformed and scrolls: undo that, or the certificate would be clipped to the dialog box (review #752). */
+  body.advent-print .advent-dialog { position: static; transform: none; animation: none; max-height: none; overflow: visible; border: 0; box-shadow: none; }
+  body.advent-print .advent-certificate { position: fixed; left: 10%; right: 10%; top: 15%; padding: 40px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .advent-door[data-state="solved"], .advent-gift, .advent-dialog, .advent-snow__flake, .advent-door__spinner, .advent-tree-star { animation: none; }
+  /* ADVENT-PONT: the praise text and points stay; sparks, the opening lid and the pulse do not move. */
+  .advent-celebrate__text, .advent-giftbox__lid, .advent-star-gift[data-surprise="true"] .advent-certificate { animation: none; }
+  .advent-spark { display: none; animation: none; }
+  .advent-points__fill { transition: none; }
 }
 
 /* Főoldali kártya (terv 14.): teljes szélesség, alacsony; a doboz mérete rögzített, hogy a lista ne ugorjon. */

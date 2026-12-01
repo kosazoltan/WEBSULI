@@ -10,6 +10,7 @@ import { CreationProgress } from "./CreationProgress";
 import { WorkflowMonitor } from "./WorkflowMonitor";
 import { rememberOneStepRun } from "./studio-run-storage";
 import { classroomDisplayLabel } from "@shared/classrooms";
+import { describeWorkflowError } from "@shared/workflow-error";
 
 /** docs/specs/2026-10-15-admin-tananyag-draft.md + 2026-10-16-draft-kezeles.md — a szerver `OwnerDraft` típusának kliensoldali tükre. */
 type OwnerDraft = {
@@ -188,7 +189,7 @@ export default function DraftLessons({ onOpenStudio }: { onOpenStudio?: () => vo
               ) : (
                 <>
                   {/* Az újraindulás szerveroldali üzenete egy másik felület „Újra” gombjára utal — itt a tény elég. */}
-                  {d.error && <p className="text-sm break-words">Megállt: {d.nextRecovery?.strategy === "restart" ? "a szerver újraindult a gyártás közben." : d.error.length > 220 ? `${d.error.slice(0, 220)}…` : d.error}</p>}
+                  {d.error && <p className="text-sm break-words">Megállt: {d.nextRecovery?.strategy === "restart" ? "a szerver újraindult a gyártás közben." : ((s) => s.length > 220 ? `${s.slice(0, 220)}…` : s)(describeWorkflowError(d.error).summary)}</p>}
                   {next === "resume" && d.nextRecovery && <p className="text-sm text-muted-foreground break-words">A program következő lépése: {d.nextRecovery.reason}</p>}
                   {next === "remake" && <p className="text-sm text-muted-foreground break-words" data-testid="draft-remake-why">
                     {d.ownerless ? "Régi, napló nélküli gyártás: csak újragyártható." : "A mentett részekből nem folytatható: újragyártható ugyanabból a forrásból."}

@@ -67,7 +67,7 @@ export default function LessonRepairWorkbench() {
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Keresés: cím, évfolyam (pl. 4 osztályos angol)…" className="pl-9 min-h-11" aria-label="Lecke keresése" data-testid="lesson-repair-search" />
           </div>
           {files.isLoading && <p className="text-sm text-muted-foreground">Betöltés…</p>}
-          {!files.isLoading && shown.length === 0 && <p className="text-sm text-muted-foreground">Nincs javítható tananyag{query ? " erre a keresésre" : ""}.</p>}
+          {!files.isLoading && shown.length === 0 && <p className="ws-empty ws-empty-sm text-sm">Nincs javítható tananyag{query ? " erre a keresésre" : ""}.</p>}
           <ul className="max-h-72 overflow-y-auto divide-y rounded-md border" role="listbox" aria-label="Leckék">
             {shown.map((f) => (
               <li key={f.id}>
@@ -115,7 +115,7 @@ export default function LessonRepairWorkbench() {
             <p className="font-medium mb-1">Tanult javítási szabályok{learned.data ? ` (${learned.data.snapshot.version})` : ""}</p>
             {rules.length
               ? <ul className="list-disc pl-5 space-y-0.5 text-muted-foreground">{rules.map((c) => <li key={c}><span className="text-foreground">{SKILL_RULES[c][0]}:</span> {SKILL_RULES[c][1]}</li>)}</ul>
-              : <p className="text-muted-foreground">{learned.isLoading ? "Betöltés…" : "Még nincs tanult kiegészítés; az alapmódszer és a lenti skillek érvényesek."}</p>}
+              : <p className="ws-empty ws-empty-sm">{learned.isLoading ? "Betöltés…" : "Még nincs tanult kiegészítés; az alapmódszer és a lenti skillek érvényesek."}</p>}
           </div>
           <div>
             <p className="font-medium mb-1">Skillek</p>
