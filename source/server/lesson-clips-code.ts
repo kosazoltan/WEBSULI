@@ -29,7 +29,8 @@ export function chapterUsesCode(mode: ClipGenMode, subject: string): boolean {
 }
 
 /** A kódos gyártás változata: a régebbi változattal elhasznált próbálkozás nem számít (új esély az új utasítással). */
-export const CODE_CLIP_VERSION = 1;
+// 2: KISFILM-POTLAS-BUKASOK (narration fitted before the voice, length repair) — the chapters failed with v1 get a new chance.
+export const CODE_CLIP_VERSION = 2;
 export const CODE_DRAFT_ROUNDS = 3;
 /**
  * Egységárak (USD, felső becslés): forgatókönyv-hívás (haiku, ~4k be + 2k ki), hang (Gemini Aoede soronként), hangkapu
@@ -180,6 +181,9 @@ export const CODE_NARRATION_BUDGET_MS = 84_000;
 /** The shortening aims a little lower (the model overshoots its character budget). */
 export const CODE_NARRATION_SHORTEN_TO_MS = 78_000;
 
+const SHORTEN_SYSTEM = `Egy magyar iskolai magyarázó kisfilm kész forgatókönyvének mesélő-szövegeit rövidíted. Válaszod KIZÁRÓLAG egyetlen
+JSON-objektum: {"say":["…", …]} — előtte és utána semmi. A számot számjeggyel írd; jelet (=, <, >, +), zárójelet, emojit ne írj.`;
+
 /**
  * One cheap text call: the SAME script with shorter `say` texts (per-step character budget). Accepted only if the merged script passes
  * the validator and every text got no longer; otherwise null (the caller keeps the original).
@@ -191,8 +195,15 @@ tartalom, ugyanazok a számok számjeggyel (új tény, új szám nem lehet), az 
 mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.
 ${list}`;
   logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés)`);
-  const reply = (parseJsonObject(await deps.chat(codeClipSystemPrompt(family), ask)) as { say?: unknown } | null)?.say;
-  if (!Array.isArray(reply) || reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
+  let answer: string;
+  // #754 review: the call is optional — a provider error / timeout keeps the already valid original script (only shutdown aborts).
+  try { answer = await deps.chat(SHORTEN_SYSTEM, ask); }
+  catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a rövidítő kör nem érhető el, az eredeti szöveg marad: ${clipLogDetail(error)}`); return null; }
+  // #754 review: a reply in the full-script format (`steps[].say`) is accepted too.
+  const parsed = parseJsonObject(answer) as { say?: unknown; steps?: unknown } | null;
+  const said = parsed?.say;
+  const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
+  if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
   const shorter = { ...draft, steps: draft.steps.map((s, i) => ({ ...s, say: (reply[i] as string).trim() })) };
   if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
   if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;

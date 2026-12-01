@@ -8,7 +8,7 @@ import { clipBandFor } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
 import type { CodeClipDraft } from "../shared/clip-scene";
 import type { ClipDeps } from "../server/lesson-clips";
-import { CODE_NARRATION_BUDGET_MS, estimateNarrationMs, makeChapterCodeClip, type CodeClipInput } from "../server/lesson-clips-code";
+import { CODE_CLIP_VERSION, CODE_NARRATION_BUDGET_MS, estimateNarrationMs, makeChapterCodeClip, type CodeClipInput } from "../server/lesson-clips-code";
 import { mediaId } from "../server/lesson-clip-media";
 
 // KISFILM-POTLAS-BUKASOK (docs/specs/2026-12-01-kisfilm-potlas-bukasok.md): measured on the 12-01 backfill — 22/72 failures were the
@@ -100,4 +100,22 @@ test("only say-length problems left after the repair rounds → one targeted sho
   assert.equal(d.prompts.length, 4);
   assert.match(d.prompts[3], /legfeljebb 130 karakter/);
   assert.equal(r.stats.chats, 4);
+});
+
+test("#754 review: a provider error in the optional shortening call keeps the original script; a full-script reply is accepted", async () => {
+  const long = numberHeavy();
+  const d = deps([JSON.stringify(long)]);
+  const chat = d.chat;
+  d.chat = async (s, u) => { if (d.prompts.length >= 1) { d.prompts.push(u); throw new Error("HTTP 503"); } return chat(s, u); };
+  const r = await makeChapterCodeClip(input(), clipBandFor(6), d, async (_k, _m, b) => mediaId(b));
+  assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  assert.deepEqual(d.spoken, long.steps.map((s) => spokenHu(s.say)));
+  const full = deps([JSON.stringify(long), JSON.stringify(FIXTURE_DRAFT_STUDIO)]);
+  const r2 = await makeChapterCodeClip(input(), clipBandFor(6), full, async (_k, _m, b) => mediaId(b));
+  assert.ok("clip" in r2);
+  assert.deepEqual(full.spoken, FIXTURE_DRAFT_STUDIO.steps.map((s) => spokenHu(s.say)));
+});
+
+test("#754 review: the code version is bumped — chapters failed with v1 get a new chance under the fixed generation", () => {
+  assert.equal(CODE_CLIP_VERSION, 2);
 });
