@@ -299,3 +299,5 @@
 .ws-admin .ws-empty { text-align: center; color: var(--wa-muted); padding: 32px 16px; }
 /* in-card / in-section empty note (V9.1): same look, compact padding */
 .ws-admin .ws-empty.ws-empty-sm { padding: 8px 12px; }
+/* an empty state's own title is quiet too (review #747: EmptyState's h3 stayed ink) */
+.ws-admin .ws-empty :is(h2, h3, h4) { color: var(--wa-muted); }
