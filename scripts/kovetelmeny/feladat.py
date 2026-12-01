@@ -994,7 +994,9 @@ SPEC_DOC_PREFIXES = ("docs/", ".hermes/", "memory/")
 
 def _commit_files(repo: str, sha: str) -> list[str] | None:
     """Files changed by a (squash) merge commit; None when the commit is not available locally (no fetch yet)."""
-    r = _git(repo, "show", "--name-only", "--format=", sha, "--")
+    # diff against the first parent: works for squash and for two-parent merge commits (plain `git show` lists no files
+    # for a clean merge — #753 review)
+    r = _git(repo, "diff", "--name-only", f"{sha}^1", sha, "--")
     return None if r.returncode != 0 else [x for x in r.stdout.split("\n") if x.strip()]
 
 
@@ -1028,9 +1030,10 @@ def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
             if p:
                 ch |= link(c, code, "pr", n, state=p["state"], extra=_pr_extra(p, rep.get("_szalak", {})))
         known = [by_num[n] for n in nums if n in by_num]
-        merged = [p for p in known if p["state"] == "MERGED"]
-        if merged:
-            p = max(merged, key=lambda x: x["number"])
+        # the newest PR decides: an older merged PR on a reused branch must not close a plan whose own PR is open (#753)
+        newest = max(known, key=lambda x: x["number"]) if known else None
+        if newest and newest["state"] == "MERGED":
+            p = newest
             sha = (p.get("mergeCommit") or {}).get("oid")
             files = _commit_files(repo, sha) if sha else None
             code_files = [f for f in (files or []) if not f.startswith(SPEC_DOC_PREFIXES)]
@@ -1050,7 +1053,7 @@ def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
                             else "terv beolvadt, megvalósítás nincs — feladat / PR kell"))
                 if files is not None:  # final decision only with the merge commit at hand (no fetch → retried later)
                     ch |= add_event(c, code, "pr", f"{ev}: SPEC-szinkron döntés", actor="szinkron", evidence=sha, dedupe=key)
-        elif any(p["state"] == "OPEN" for p in known):
+        elif newest and newest["state"] == "OPEN":
             ch |= _advance(c, code, "review", evidence="PR #" + ", #".join(str(p["number"]) for p in known
                                                                           if p["state"] == "OPEN") + " nyitott")
         rep["valtozas"] += ch
