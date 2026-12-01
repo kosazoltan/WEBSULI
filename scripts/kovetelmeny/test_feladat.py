@@ -382,6 +382,9 @@ class Szinkron(Alap):
         prs = {r[0] for r in self.c.execute("SELECT ref FROM task_links l JOIN tasks t ON t.id=l.task_id "
                                             "WHERE t.code='SPEC:2026-11-26-terv-a' AND l.kind='pr'")}
         self.assertEqual(prs, {"90"})
+        kep = self.allapotkep()  # R7: the first run already stores the full PR metadata (#753 review)
+        self.assertEqual(self.futtat()["valtozas"], 0)
+        self.assertEqual(self.allapotkep(), kep)
 
     def test_spec_kodos_merge_utan_kesz(self):  # R4 + R7
         self._terv_agon("feat/terv-b", "terv-b")
