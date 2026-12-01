@@ -1,5 +1,6 @@
 import { OUTLINE_MAX_SECTIONS } from "../step-io";
 import { OUTLINE_LIMITS } from "../step-io";
+import { VISUAL_WORLD_IDS } from "../../../shared/lesson-visuals";
 
 /**
  * Eszköz (2026-09-19): a tervkészítő vázlatának determinisztikus tisztítása a séma- és
@@ -39,6 +40,25 @@ export function autofixOutlineVisuals(raw: unknown, visualIds: ReadonlySet<strin
     if (kept.length) outline.skippedVisuals = kept; else delete outline.skippedVisuals;
   }
   return { outline, fixes };
+}
+
+/**
+ * P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): a terv `visual.world` mezője zárt lista (`VISUAL_WORLD_IDS`). A listán
+ * kívüli (vagy hibás alakú) érték a séma ELŐTT a javasolt világra cserélődik; javaslat nélkül (az egyfutásos motor nem javasol világot
+ * és a mezőt nem olvassa) a kéretlen `visual` mező elhagyódik — javító forduló helyett.
+ */
+export function autofixOutlineWorld(raw: unknown, suggested?: string): OutlineAutofixResult {
+  if (!isObj(raw) || raw.visual === undefined) return { outline: raw, fixes: [] };
+  const world = isObj(raw.visual) ? raw.visual.world : undefined;
+  if (typeof world === "string" && (VISUAL_WORLD_IDS as readonly string[]).includes(world)) return { outline: raw, fixes: [] };
+  const outline = structuredClone(raw);
+  const given = typeof world === "string" ? `„${world.slice(0, 60)}”` : "hibás alakú";
+  if (suggested !== undefined && (VISUAL_WORLD_IDS as readonly string[]).includes(suggested)) {
+    outline.visual = { world: suggested };
+    return { outline, fixes: [`listán kívüli vizuális világ (${given}) → ${suggested}`] };
+  }
+  delete outline.visual;
+  return { outline, fixes: [`listán kívüli vizuális világ (${given}) elhagyva`] };
 }
 
 export function autofixOutline(raw: unknown, concepts: ReadonlyArray<{ localId: string }>, maxSections = OUTLINE_MAX_SECTIONS): OutlineAutofixResult {
