@@ -46,7 +46,8 @@ const MUTATIONS: Array<[Kind, string, (p: any) => void, RegExp]> = [
   ["table", "9 oszlop", (p) => { p.headers = Array.from({ length: 9 }, (_, i) => `o${i}`); p.rows = [p.headers]; delete p.headerTones; }, /table\.headers:/],
   ["table", "121 karakteres cella", (p) => { p.rows[0][0] = text(121); }, /table\.rows\.0\.0:/],
   ["table", "81 karakteres fejléc", (p) => { p.headers[0] = text(81); }, /table\.headers\.0:/],
-  ["table", "üres fejléc", (p) => { p.headers[1] = "  "; }, /table\.headers\.1:/],
+  // S3a-2a (tt J5 a — docs/specs/2026-12-01-tgm-s3a2a-forrasabra-normalizalas.md): az üres sarokfejléc érvényes, a csupa üres fejléc nem.
+  ["table", "csupa üres fejléc", (p) => { p.headers = p.headers.map(() => "  "); }, /table\.headers:/],
   ["table", "rejtő kulcs: hidden", (p) => { p.hidden = true; }, /table\.params: .*hidden/],
   ["table", "rejtő kulcs: maxRows 0", (p) => { p.maxRows = 0; }, /table\.params: .*maxRows/],
   ["table", "tónusok száma ≠ oszlopok száma", (p) => { p.headerTones = ["a"]; }, /table\.headerTones:/],
@@ -276,7 +277,8 @@ test("B1 — a hibás paraméterű új fajtájú blokk determinisztikusan kiesik
   const animate = (animKind: string, params: unknown) => ({ kind: "animate", animKind, params, caption: "Felirat", coversConceptIds: ["c1"] });
   const explain = { kind: "explain", text: "Szöveg.", depth: "core", readAloud: false, coversConceptIds: ["c1"] };
   // A „gyártó-tipp” alakok: a lecke sémája elfogadja (`params: z.record`), a rajzoló viszont semmit nem rajzolna belőlük.
-  const guessed = [animate("table", { title: "T", headers: ["a"], rows: [["1"]] }), animate("table", { columns: ["a", "b"], rows: [{ a: 1 }] }),
+  // S3a-2a (vak J4): az ismeretlen kulcs (`title`) a séma előtt elhagyódik — ez a tipp csak a fejlécnél hosszabb sora miatt hibás.
+  const guessed = [animate("table", { title: "T", headers: ["a"], rows: [["1", "2"]] }), animate("table", { columns: ["a", "b"], rows: [{ a: 1 }] }),
     animate("ruleBox", { heading: "Cím", items: ["pont"] }), animate("ruleBox", { title: "Cím", text: "pont" }), animate("compareCards", { left: {}, right: {} })];
   const kept = [explain, animate("table", TABLE), animate("ruleBox", RULE), animate("compareCards", CARDS), animate("process", {}), animate("geometry", {}), animate("cycle", { phases: [] })];
   const lesson = lessonSchema.parse({ title: "t", subject: "s", classroom: 6, mapId: "m", sourceOnly: true, misconceptions: [],
@@ -301,9 +303,14 @@ test("B1 — a hibás paraméterű új fajtájú blokk determinisztikusan kiesik
   assert.deepEqual(cleaned, result.lesson);
   assert.equal(withoutUndrawableVisuals(cleaned, (line) => log.push(line), telemetry), cleaned);
   assert.equal(telemetry.gates.undrawableVisualsDropped, 5, "hibátlan leckén a számláló nem nő");
-  // Mutációs ellenpróba: egyetlen rejtő kulcs az érvényes táblán → pontosan az az egy blokk esik ki.
+  // Mutációs ellenpróba: egyetlen normalizálhatatlan hiba (a fejlécnél hosszabb sor) az érvényes táblán → pontosan az az egy blokk esik ki.
+  // S3a-2a (vak J4): a rejtő kulcs (`hidden`) ma már a séma előtt elhagyódik — a tábla teljes tartalmával megjelenik.
   const mutated = structuredClone(cleaned);
-  (mutated.sections[0].blocks[1] as { params: Record<string, unknown> }).params.hidden = true;
+  const mutatedParams = (mutated.sections[0].blocks[1] as unknown as { params: { rows: string[][] } }).params;
+  mutatedParams.rows[0] = [...mutatedParams.rows[0], "többlet"];
+  const hidden = structuredClone(cleaned);
+  (hidden.sections[0].blocks[1] as { params: Record<string, unknown> }).params.hidden = true;
+  assert.deepEqual(dropUndrawableSourceVisuals(hidden).dropped, [], "a rejtő kulcs elhagyva, a blokk megmarad");
   assert.deepEqual(dropUndrawableSourceVisuals(mutated).dropped.map((d) => d.path), ["sections[0].blocks[1]"]);
 });
 

@@ -167,8 +167,11 @@ export type SingleRunDeps = {
  * kimenetéből — determinisztikus, javítókör nélkül; tételenként naplózva, a darabszám a telemetriában. Változatlan leckénél ugyanazt
  * az objektumot adja vissza.
  */
-export function withoutUndrawableVisuals(lesson: Lesson, log?: (line: string) => void, telemetry?: { gates: { undrawableVisualsDropped?: number } }, onDropped?: (dropped: DroppedSourceVisual[]) => void): Lesson {
-  const { lesson: kept, dropped } = dropUndrawableSourceVisuals(lesson);
+export function withoutUndrawableVisuals(lesson: Lesson, log?: (line: string) => void, telemetry?: { gates: { undrawableVisualsDropped?: number; visualBlocksNormalized?: number } }, onDropped?: (dropped: DroppedSourceVisual[]) => void): Lesson {
+  const { lesson: kept, dropped, normalized, split } = dropUndrawableSourceVisuals(lesson);
+  // S3a-2a (vak J4): a séma előtt normalizált / bontott blokkok — naplózva és számlálva (a kiesés helyett).
+  if (normalized) log?.(`[EGYFUTÁS] Forrás-ábra blokk normalizálva: ${normalized}${split ? ` (táblabontás: +${split} blokk)` : ""}`);
+  if (normalized && telemetry) telemetry.gates.visualBlocksNormalized = (telemetry.gates.visualBlocksNormalized ?? 0) + normalized;
   if (dropped.length) onDropped?.(dropped);
   for (const d of dropped) log?.(`[EGYFUTÁS] Kirajzolhatatlan ábrablokk kivéve: ${d.path} (${d.animKind}) — ${d.problems.join("; ").slice(0, 300)}`);
   if (dropped.length && telemetry) telemetry.gates.undrawableVisualsDropped = (telemetry.gates.undrawableVisualsDropped ?? 0) + dropped.length;
@@ -515,12 +518,12 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     // Spec 2026-11-18-tananyag-gyartas-minoseg (S1a): a vizuális leltár megítélése az ELFOGADOTT fogalmak után. A hibás tétel kimarad
     // és megszámolódik — a `problems` listába nem kerül, ezért javító fordulót nem indít (az a teljes JSON-t az átirattal kérné újra).
     // Az oldal-környezet és az érvényesítő hibaága: `sourcePageContext`, `judgeSourceVisuals` (review J1, J3).
-    const { visuals, dropped, removedConceptRefs, truncatedCells, validatorError } = judgeSourceVisuals(raw.visuals, { fileNames: names, conceptIds: ids, ...sourcePageContext(files, real) }, deps.log, deps.visualsValidator);
+    const { visuals, dropped, removedConceptRefs, truncatedCells, normalized, validatorError } = judgeSourceVisuals(raw.visuals, { fileNames: names, conceptIds: ids, ...sourcePageContext(files, real) }, deps.log, deps.visualsValidator);
     if (validatorError && deps.telemetry) deps.telemetry.gates.visualsValidatorError = 1;
     const visualsMissing = Array.isArray(raw.visuals) ? 0 : 1;
     const visualsConceptRefsRemoved = removedConceptRefs.reduce((sum, r) => sum + r.conceptIds.length, 0);
     const visualsCellsTruncated = truncatedCells.reduce((sum, t) => sum + t.cells, 0);
-    if (deps.telemetry) Object.assign(deps.telemetry.gates, { visualsDropped: dropped.length, visualsMissing, visualsConceptRefsRemoved, visualsCellsTruncated });
+    if (deps.telemetry) Object.assign(deps.telemetry.gates, { visualsDropped: dropped.length, visualsMissing, visualsConceptRefsRemoved, visualsCellsTruncated, ...(normalized ? { visualsNormalized: normalized } : {}) });
     for (const t of truncatedCells) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${t.id} — ${t.cells} túl hosszú cella / fejléc csonkolva (a táblázat megmaradt)`);
     for (const r of removedConceptRefs) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${r.id} — törölt, nem létező fogalom-hivatkozás: ${r.conceptIds.join(", ")}`);
     if (visualsMissing) deps.log?.("[EGYFUTÁS] Vizuális leltár: a válaszban nincs `visuals` tömb — a futás üres leltárral megy tovább.");
