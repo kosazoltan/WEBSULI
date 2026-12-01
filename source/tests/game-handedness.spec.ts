@@ -64,15 +64,29 @@ function measureSides(page: Page, controlsId: string): Promise<Sides> {
   }, controlsId);
 }
 
+type GameTestWindow = { __websuliGame?: { forceState: (patch: Record<string, unknown>) => void; probe: () => Record<string, unknown> } };
+
+/**
+ * Review #745: a Brainrot oldalsávjának egyetlen gombja (szünet) csak nyitott kérdésnél látszik — a mérés előtt kérdést nyitunk a
+ * teszt-API-val, így a gomb jelenléte és oldala mindkét kezességnél ténylegesen mérve van.
+ */
+async function openQuestionIfNeeded(page: Page, c: GameMobileCase): Promise<void> {
+  if (c.id !== brainRot.id) return;
+  await page.waitForFunction(() => typeof (window as unknown as GameTestWindow).__websuliGame?.forceState === "function", undefined, { timeout: 15_000 });
+  await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame!.forceState({ question: true }));
+  await expect(page.getByTestId("br-quiz-pause")).toBeVisible({ timeout: 10_000 });
+}
+
 async function expectSides(page: Page, c: GameMobileCase, hand: "left" | "right"): Promise<void> {
   // A vezérlők elrendezése (és a méretezés) egy-két képkocka alatt áll be.
   await expect.poll(async () => (await measureSides(page, c.touchControlsTestId!)).joystick !== null, { timeout: 10_000 }).toBe(true);
+  await openQuestionIfNeeded(page, c);
   const s = await measureSides(page, c.touchControlsTestId!);
   const mid = s.width / 2;
   const onStickSide = (x: number) => (hand === "right" ? x < mid : x > mid);
   expect(onStickSide(s.joystick!), `${c.id}: a joystick (${Math.round(s.joystick!)} px) a ${hand === "right" ? "bal" : "jobb"} oldalon`).toBe(true);
-  // A Brainrot oldalsávjában kérdés nélkül nincs gomb (csak állapotjelző) — a többi játékban legalább egy akciógomb van.
-  if (c.id !== brainRot.id) expect(s.buttons.length, `${c.id}: van akciógomb`).toBeGreaterThan(0);
+  // Minden játékban legalább egy akciógomb (a Brainrotban a nyitott kérdés szünetgombja) mérve van.
+  expect(s.buttons.length, `${c.id}: van akciógomb`).toBeGreaterThan(0);
   for (const b of s.buttons) {
     expect(onStickSide(b.x), `${c.id}: a(z) „${b.label}” gomb (${Math.round(b.x)} px) a joystickkal SZEMBEN`).toBe(false);
   }
@@ -121,6 +135,23 @@ test.describe("közös preferencia a kezdőképernyő választójával", () => {
     await startGame(page, tsunami);
     await expectSides(page, tsunami, "left");
   });
+
+  test("a Tornádó kezdőképernyőjén is választható: a játék beállítása és a közös preferencia együtt frissül", async ({ page }) => {
+    await page.goto(tornado.path);
+    await expect(startLocator(page, tornado)).toBeVisible({ timeout: 20_000 });
+    const left = page.getByTestId("game-hand-left");
+    if (!(await left.isVisible())) await page.locator("[data-game-start] summary").first().tap();
+    await left.tap();
+    await expect(left).toHaveAttribute("aria-pressed", "true");
+    const stored = await page.evaluate(() => ({
+      shared: localStorage.getItem("websuli.game.hand"),
+      tornado: (JSON.parse(localStorage.getItem("websuli.tornado.v1") ?? "{}") as { settings?: { leftHanded?: boolean } }).settings?.leftHanded,
+    }));
+    expect(stored).toEqual({ shared: "left", tornado: true });
+    await startLocator(page, tornado).click();
+    await tornado.playReady(page);
+    await expectSides(page, tornado, "left");
+  });
 });
 /** A kérdés-állapot célpontjai (kövek / kristályok) balkezes elrendezésben sem fedik a joystickot és a látható akciógombokat. */
 function overlapsWithControls(page: Page, quizScope: string): Promise<string[]> {
@@ -160,4 +191,51 @@ for (const c of [blockCraft, spaceAsteroid]) {
       });
     });
   }
+}
+
+/*
+ * Review #745: a BlockCraft rúnakövei a VÁSZONRA rajzolódnak (nem DOM-gombok) — a módosított alsó kősáv (`belowBand`) helyét a
+ * `probe().stoneRects` méri. Balkezes álló nézetben a kövek nem kerülhetnek a tükrözött joystick / akciógombok alá.
+ */
+for (const v of VIEWS.filter((x) => x.width < x.height).concat([{ name: "kis álló", width: 360, height: 640 }])) {
+  test.describe(`${blockCraft.id} — balkezes rúnakövek (vászon) ${v.width}×${v.height}`, () => {
+    test.use({ viewport: { width: v.width, height: v.height } });
+
+    test("a vászonra rajzolt rúnakövek nem fedik a tükrözött vezérlőket", async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("websuli.game.hand", "left"));
+      await startGame(page, blockCraft);
+      await page.waitForFunction(() => typeof (window as unknown as GameTestWindow).__websuliGame?.forceState === "function", undefined, { timeout: 15_000 });
+      await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame!.forceState({ question: true }));
+      await expect(page.locator('[data-testid="bc-quiz"] [data-correct]').first()).toHaveAttribute("data-armed", "true", { timeout: 15_000 });
+      // A kősáv mérése ~5 Hz: várunk, amíg a kövek a sávba állnak (blockcraft-play.spec.ts N1 mintájára).
+      await expect
+        .poll(() => page.evaluate(() => String((window as unknown as GameTestWindow).__websuliGame!.probe().stoneBand)), { timeout: 10_000 })
+        .not.toBe("null");
+      const report = await page.evaluate(() => {
+        const g = (window as unknown as GameTestWindow).__websuliGame!;
+        const stones = JSON.parse(String(g.probe().stoneRects)) as Array<{ x0: number; y0: number; x1: number; y1: number } | null>;
+        const band = JSON.parse(String(g.probe().stoneBand)) as { top: number } | null;
+        const runesBottom = Math.max(...Array.from(document.querySelectorAll('[data-testid="bc-quiz"] [data-correct]')).map((e) => e.getBoundingClientRect().bottom));
+        const controls = Array.from(document.querySelectorAll('[data-game-controls] button, [data-game-controls] [data-testid="virtual-joystick"]')).filter((el) => {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+        });
+        const overlaps: string[] = [];
+        stones.forEach((st, i) => {
+          if (!st) return;
+          for (const c of controls) {
+            const b = c.getBoundingClientRect();
+            const ix = Math.min(st.x1, b.right) - Math.max(st.x0, b.left);
+            const iy = Math.min(st.y1, b.bottom) - Math.max(st.y0, b.top);
+            if (ix >= 1 && iy >= 1) overlaps.push(`kő#${i} × ${(c.getAttribute("aria-label") ?? c.getAttribute("data-testid") ?? "").slice(0, 20)}`);
+          }
+        });
+        return { overlaps, stones: stones.filter(Boolean).length, belowRunes: band ? band.top >= runesBottom : null };
+      });
+      expect(report.stones, "mind a négy kő mérve").toBe(4);
+      expect(report.overlaps, "a kövek nem fedik a tükrözött vezérlőket").toEqual([]);
+      test.info().annotations.push({ type: "kősáv", description: report.belowRunes ? "alsó sáv (a rúnagombok alatt)" : "más sáv" });
+    });
+  });
 }
