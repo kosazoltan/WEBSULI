@@ -224,6 +224,8 @@
 .advent-points__label { flex: 0 1 auto; color: var(--advent-gold-2); white-space: nowrap; }
 .advent-points__track { flex: 1 1 auto; min-width: 48px; height: 10px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.18); }
 .advent-points__fill { display: block; width: 100%; height: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--advent-gold) 0%, var(--advent-gold-2) 100%); transition: transform 600ms ease-out; }
+/* Focus-scrolling inside the scrolling dialog keeps a margin, so the "Tovább" button is never clipped by a sub-pixel (360 × 640). */
+.advent-dialog { scroll-padding-block: 8px; }
 .advent-celebrate { position: relative; margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; text-align: center; background: rgba(246, 196, 83, 0.14); border: 1px solid var(--advent-gold-2); overflow: hidden; }
 .advent-celebrate__text { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 800; color: var(--advent-gold-2); animation: advent-star 1.2s ease-out 1; }
 .advent-celebrate__total { margin: 0; font-size: 15px; font-weight: 700; }

@@ -109,6 +109,7 @@ test("a bankból eltűnt kérdés (S2b C5 szerződés): újranyitáskor `questio
   await page.getByTestId("advent-next").tap();
   await expect(page.getByTestId("advent-door-2")).toHaveAttribute("data-state", "solved");
   // 2) A megoldott ablak újranyitása (ADVENT-PONT P2): a kérdést nem kéri le újra — a dicsérő nézet nyílik, akkor is, ha a kérdés eltűnt.
+  // A 2. ablak itt már `solved`: a koppintás a klienst a dicsérő nézetre viszi, `/open` kérés NEM indul — ezért várt a 0.
   let opens = 0;
   await page.route("**/api/advent/doors/2/open", (route) => { opens++; return route.fulfill({ json: { day: 2, question: null, answered: null } }); });
   await tapDoor(page, 2);
