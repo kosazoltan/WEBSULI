@@ -63,3 +63,35 @@ test("session-start.md: step 0 archives the other sessions and moves the chat in
     assert.ok(prompt.includes(token), `missing ${token}`);
   }
 });
+
+test("SESSION-EGY-ELO: uj-session.mjs inherits model/provider, titles the session and opens it in the Desktop after the proof", () => {
+  const src = read("scripts/hermes/uj-session.mjs");
+  const create = src.slice(src.indexOf("'session.create'"), src.indexOf("'prompt.submit'"));
+  for (const key of ["model", "provider", "title"]) assert.match(create, new RegExp(`\\b${key}\\b`), `session.create without ${key}`);
+  assert.match(src, /SELECT model, billing_provider FROM sessions WHERE id = \?/);
+  const proof = src.indexOf("if (n >= 1)");
+  const open = src.indexOf("hermes://open/");
+  assert.ok(open > 0 && proof > 0, "the new session must be opened with the hermes://open/<id> deep link");
+  assert.match(src, /--no-open/);
+  assert.match(src, /opened/);
+});
+
+test("SESSION-EGY-ELO: session-atvetel.mjs cancels the other live session, archives it and records this one", () => {
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  for (const token of ["'prompt.cancel'", "'session.resume'", "'archive', '--chat-id'", "aktiv-session.txt", "cron-atiranyit.py"]) {
+    assert.ok(src.includes(token), `missing ${token}`);
+  }
+  // --dry-run has no side effect: it answers before the gateway is touched
+  assert.ok(src.indexOf("if (dry)") < src.indexOf("gateway attach"), "dry-run must stop before the gateway");
+  const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--dry-run", "--to", "proba-session"], {
+    encoding: "utf8",
+    env: { ...process.env, LOCALAPPDATA: join(ROOT, "nincs-ilyen-mappa") },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout.trim()).ok, true);
+});
+
+test("SESSION-EGY-ELO: session-start.md stops on a second live session (take over or stop)", () => {
+  const prompt = read("scripts/hermes/session-start.md");
+  assert.ok(prompt.includes("MÁSIK ÉLŐ SESSION") && prompt.includes("session-atvetel.mjs"));
+});
