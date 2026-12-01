@@ -944,8 +944,10 @@ def sync_gh(c, gh_prs, gh_threads, rep: dict) -> list[dict]:
     return prs
 
 
-def sync_specs(c, repo: str, base: str, napok: int, extra_refs: list[str], rep: dict):
-    """Új terv (még a gyűjtő sem ismeri, és egyetlen feladat sem hivatkozik rá) → SPEC:<téma> feladat, tervezve."""
+def sync_specs(c, repo: str, base: str, napok: int, extra_refs: list[str], rep: dict, ref_prs: dict | None = None):
+    """Új terv (még a gyűjtő sem ismeri, és egyetlen feladat sem hivatkozik rá) → SPEC:<téma> feladat, tervezve.
+    FDB-SPEC-SZINKRON: an open PR's branch ref (ref_prs: ref → PR) becomes the task's branch + PR link, so sync_gh follows it."""
+    ref_prs = ref_prs or {}
     hatar = (dt.date.today() - dt.timedelta(days=napok)).isoformat()
     known = {r[0] for r in c.execute("SELECT spec FROM tasks WHERE spec IS NOT NULL")}
     known |= {r[0] for r in c.execute("SELECT ref FROM task_links WHERE kind='spec'")}
@@ -966,12 +968,77 @@ def sync_specs(c, repo: str, base: str, napok: int, extra_refs: list[str], rep: 
             title = head.lstrip("# ").strip() or code
             new_task(c, code, title, origin=f"spec:{ref}", status="tervezve", spec=f, source="szinkron", actor="szinkron")
             link(c, code, "spec", f)
+            p = ref_prs.get(ref)
+            if p:
+                head = p.get("headRefName")
+                if head and mask(head) == head:
+                    update_fields(c, code, branch=head)
+                link(c, code, "pr", str(p["number"]), state=p["state"])
             v = f[:-3] + "-vegrehajtas.md"
             if v in files:
                 link(c, code, "spec", v)
             known.add(f)
             rep["uj"] += 1
             rep["valtozas"] += 1
+
+
+SPEC_DOC_PREFIXES = ("docs/", ".hermes/", "memory/")
+
+
+def _commit_files(repo: str, sha: str) -> list[str] | None:
+    """Files changed by a (squash) merge commit; None when the commit is not available locally (no fetch yet)."""
+    r = _git(repo, "show", "--name-only", "--format=", sha, "--")
+    return None if r.returncode != 0 else [x for x in r.stdout.split("\n") if x.strip()]
+
+
+def sync_spec_tasks(c, repo: str, base: str, prs: list[dict], rep: dict):
+    """FDB-SPEC-SZINKRON (docs/specs/2026-12-01-feladat-spec-szinkron.md): a SPEC:<topic> task created from a plan follows
+    its PR — branch / PR link backfilled (R2, R3); OPEN → review; MERGED with code files → kesz (the plan shipped, R4);
+    MERGED docs-only → beolvadt + next step (R5). Closed / blocked tasks are never touched (R7)."""
+    by_num = {str(p["number"]): p for p in prs}
+    by_head: dict[str, list] = {}
+    for p in prs:
+        by_head.setdefault(p.get("headRefName") or "", []).append(p)
+    rows = _rows(c.execute("SELECT id, code, origin, branch, spec, status FROM tasks WHERE code LIKE 'SPEC:%' "
+                           "AND origin LIKE 'spec:%'"))
+    for t in rows:
+        if t["status"] in LEZART or t["status"] == "blokkolt":
+            continue
+        code, ch = t["code"], False
+        mm = re.match(r"spec:refs/remotes/origin/(.+)$", t["origin"] or "")
+        head = t["branch"] or (mm.group(1) if mm else None)
+        if head and not t["branch"] and mask(head) == head:
+            ch |= update_fields(c, code, branch=head)
+        nums = {r[0] for r in c.execute("SELECT ref FROM task_links WHERE task_id=? AND kind='pr'", (t["id"],))}
+        nums |= {str(p["number"]) for p in by_head.get(head or "", [])} if head else set()
+        if not nums and t["spec"]:
+            log = _git(repo, "log", base, "--diff-filter=A", "--format=%s", "--", t["spec"]).stdout.strip().split("\n")
+            prm = PR_SUBJ_RE.search(log[-1]) if log and log[-1] else None
+            if prm:
+                nums.add(prm.group(1))
+        for n in sorted(nums, key=lambda x: int(x) if x.isdigit() else 0):
+            p = by_num.get(n)
+            if p:
+                ch |= link(c, code, "pr", n, state=p["state"])
+        known = [by_num[n] for n in nums if n in by_num]
+        merged = [p for p in known if p["state"] == "MERGED"]
+        if merged:
+            p = max(merged, key=lambda x: x["number"])
+            sha = (p.get("mergeCommit") or {}).get("oid")
+            files = _commit_files(repo, sha) if sha else None
+            code_files = [f for f in (files or []) if not f.startswith(SPEC_DOC_PREFIXES)]
+            ev = f"PR #{p['number']} beolvadt ({(sha or '?')[:12]})"
+            if files is not None and code_files:
+                ch |= set_status(c, code, "kesz", actor="szinkron", source="szinkron",
+                                 evidence=f"{ev}; a terv megvalósult: {len(code_files)} kódfájl a merge-commitban")
+            else:
+                ch |= _advance(c, code, "beolvadt", evidence=ev)
+                if files is not None:
+                    ch |= update_fields(c, code, next_step="terv beolvadt, megvalósítás nincs — feladat / PR kell")
+        elif any(p["state"] == "OPEN" for p in known):
+            ch |= _advance(c, code, "review", evidence="PR #" + ", #".join(str(p["number"]) for p in known
+                                                                          if p["state"] == "OPEN") + " nyitott")
+        rep["valtozas"] += ch
 
 
 def sync(c, repo: str, base: str = "origin/main", napok: int = 45, gh_prs=None, gh_threads=None, fetch: bool = False) -> dict:
@@ -989,13 +1056,16 @@ def sync(c, repo: str, base: str = "origin/main", napok: int = 45, gh_prs=None, 
     else:
         prs = []
         rep["nem_elerheto"].append("gh")
-    open_refs = []
+    open_refs, ref_prs = [], {}
     for p in prs:
         ref = f"refs/remotes/origin/{p.get('headRefName')}"
         if p["state"] == "OPEN" and _git(repo, "rev-parse", "-q", "--verify", ref).returncode == 0:
             open_refs.append(ref)
+            ref_prs[ref] = p
     if "git" not in rep["nem_elerheto"]:
-        sync_specs(c, repo, base, napok, open_refs, rep)
+        sync_specs(c, repo, base, napok, open_refs, rep, ref_prs=ref_prs)
+        if prs:
+            sync_spec_tasks(c, repo, base, prs, rep)
     rep["ismeretlen_szelet"] = sorted(rep["ismeretlen_szelet"])
     rep["ketertelmu"] = sorted(rep["ketertelmu"])
     meta = {k: rep[k] for k in ("ido", "valtozas", "uj", "nem_elerheto")}
