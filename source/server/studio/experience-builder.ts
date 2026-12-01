@@ -30,6 +30,7 @@ import { calibrateRubric, retainTightened, retainTightenedPhrases } from "../../
 import type { QuizBlindItem } from "./quiz-blind-check";
 import type { LessonBankPlan, OpenTask } from "../../shared/lesson-experience";
 import { isPracticeQuotaOverOnly, isPracticeQuotaProblem, practiceMetaProblems, practiceQuotaEnabled, practiceQuotaFindings, practiceQuotaProblems, practiceRatioRepairIssues, targetedQuotaIssues } from "../../shared/practice-policy";
+import { RUN_ROUND_LIMITS } from "../../shared/run-budget";
 
 /**
  * Spec 2026-10-19-eroforras-s3a: a bankkérés ÁLLANDÓ előtagja (szerepkészség + módszertan + válaszszabályok, ≈ 4 000 token). A bank
@@ -205,7 +206,7 @@ export class RetryableBankCallError extends Error {
 }
 
 /** Spec 2026-09-19: model attempts per bank packet on the cheap bank model (initial + repairs). */
-export const PACKET_ATTEMPTS = 3;
+export const PACKET_ATTEMPTS = RUN_ROUND_LIMITS.packetAttempts;
 /** Spec 2026-10-20-elakadas-r3-ismetlodo-hiba: ennyi egymást követő azonos hibalista után nincs újabb kör (korai kivétel). */
 export const STUCK_SAME_ISSUE_RUNS = 3;
 /** Spec 2026-10-20-elakadas-r3-ismetlodo-hiba: a hibalista sorrendfüggetlen lenyomata (két kísérlet azonos hibáinak felismeréséhez). */
@@ -214,7 +215,7 @@ export function issueSignature(issues: readonly string[]): string {
   return JSON.stringify([...issues].map((i) => i.trim()).sort());
 }
 /** One extra attempt after PACKET_ATTEMPTS failures, which the caller may route to the rescue model. */
-export const PACKET_RESCUE_ATTEMPTS = 1;
+export const PACKET_RESCUE_ATTEMPTS = RUN_ROUND_LIMITS.packetRescue;
 /**
  * GYAK-KVOTA-KOLTSEG (docs/specs/2026-11-30-gyak-kvota-koltseg.md): a CSAK felső határ feletti (túl gyakorlatias) csomag ennyi célzott
  * javító kört kap, utána nyitott leletként átmegy (a végleges bank mérése jelzi). Mért: az élő 11-27…11-29 bukások 77%-ában a felső
