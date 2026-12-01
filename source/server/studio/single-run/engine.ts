@@ -19,10 +19,10 @@ import { experienceProblems } from "../../../shared/lesson-experience-validation
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
 import { checkLessonArc } from "../../../shared/lesson-arc";
 import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
-import { checkVerbatim } from "../verbatim";
+import { checkVerbatim, relocateQuote } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
-import { autofixOutline, autofixOutlineVisuals } from "../tools/outline-autofix";
+import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
 import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
@@ -278,6 +278,10 @@ function realSourceText(file: ExtractorFile): string | undefined {
   return file.kind === "text" && !file.content.startsWith("data:") && file.content.trim() ? file.content : undefined;
 }
 
+/** Review #737: az idézet és az áthelyezett forrásszakasz számsora azonos-e (számjegycsoportok sorrendben). */
+const numbersOf = (s: string): string => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).join("|");
+export const sameNumbers = (a: string, b: string): boolean => numbersOf(a) === numbersOf(b);
+
 /**
  * Egy állomás: kérés → JSON → determinisztikus ellenőrzés → (hiba esetén) visszajelzés ugyanabban a beszélgetésben, legfeljebb
  * SINGLE_RUN_FIX_ROUNDS javító fordulóval. A végén vagy az elfogadott érték, vagy SingleRunError a pontos okokkal.
@@ -301,7 +305,11 @@ export async function runStation<T>(deps: StationDeps, name: string, request: Tu
       }
     }
     // Review #264: csak valóban következő javító fordulót jelzünk (az utolsó bukás után nincs több kísérlet).
-    if (round < SINGLE_RUN_FIX_ROUNDS) deps.onFix?.(name, round + 1);
+    if (round < SINGLE_RUN_FIX_ROUNDS) {
+      deps.onFix?.(name, round + 1);
+      // P-029 S4b: a javító forduló oka a job kimenetében is (nem csak a naplóban).
+      deps.telemetry?.addFixReason({ station: name, attempt: round + 1, reason: problems[0] ?? "" });
+    }
     deps.log?.(`[EGYFUTÁS] ${name}: ${round + 1}. ellenőrzés hibás (${problems.length}): ${problems.slice(0, 3).join(" | ").slice(0, 400)}`);
     blocks = [text(`A PROGRAM ELLENŐRZÉSE (${name}) ezeket a hibákat találta:\n- ${problems.slice(0, 40).join("\n- ")}\nJavítsd mindet, és add vissza a TELJES kért JSON-t újra.`)];
   }
@@ -464,6 +472,7 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     if (!concepts.length) problems.push("Nincs egyetlen fogalom sem (concepts).");
     const ids = new Set<string>();
     const checked: SourceConcept[] = [];
+    let relocated = 0;
     for (const c of concepts) {
       if (typeof c.id !== "string" || !c.id.trim() || ids.has(c.id)) { problems.push(`Hiányzó vagy ismétlődő fogalomazonosító: ${String(c.id)}`); continue; }
       ids.add(c.id);
@@ -472,14 +481,27 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       if (!weight) { problems.push(`${c.id}: az examWeight core / supporting / extra legyen.`); continue; }
       const sourceFile = names.length === 1 ? names[0] : typeof c.sourceFile === "string" && names.includes(c.sourceFile) ? c.sourceFile : null;
       if (!sourceFile) { problems.push(`${c.id}: a sourceFile a forrásfájlok egyike legyen (${names.join(", ")}).`); continue; }
-      const verbatim = perFile[sourceFile] !== undefined ? checkVerbatim(c.quote, perFile[sourceFile]) : { ok: false };
-      if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${c.quote.slice(0, 120)}”.`);
-      const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote: c.quote });
+      let quote = c.quote;
+      let verbatim = perFile[sourceFile] !== undefined ? checkVerbatim(quote, perFile[sourceFile]) : { ok: false };
+      // P-029 S4b: OCR- / írásjel-eltérésű idézet a forrás saját szövegére igazítva, javító forduló nélkül (a mérce változatlanul a
+      // `checkVerbatim`: a visszaadott szakasz maga a forrás). Kitalált idézetnél `relocateQuote` null → a mai hibaüzenet.
+      if (!verbatim.ok && perFile[sourceFile] !== undefined) {
+        const moved = relocateQuote(quote, perFile[sourceFile]);
+        // Review #737: a hasonlósági küszöb számeltérést is elfogadna („900 Celsius-fok” → a forrás „100”-a) — eltérő számsornál
+        // nincs áthelyezés, a modell javító fordulót kap (a definíció is a hibás számra épülhet).
+        if (moved !== null && sameNumbers(quote, moved) && checkVerbatim(moved, perFile[sourceFile]).ok) { quote = moved; verbatim = { ok: true }; relocated++; }
+      }
+      if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${quote.slice(0, 120)}”.`);
+      const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote });
       if (admin) { problems.push(admin); continue; }
-      checked.push({ sourceFile, id: c.id, term: c.term, definition: c.definition, quote: c.quote, type: typeof c.type === "string" ? c.type : "concept", examWeight: weight,
+      checked.push({ sourceFile, id: c.id, term: c.term, definition: c.definition, quote, type: typeof c.type === "string" ? c.type : "concept", examWeight: weight,
         relatedIds: Array.isArray(c.relatedIds) ? c.relatedIds.filter((r): r is string => typeof r === "string") : [], verbatimOk: verbatim.ok });
     }
     if (problems.length) return { ok: false, problems };
+    if (relocated) {
+      if (deps.telemetry) deps.telemetry.gates.quotesRelocated = (deps.telemetry.gates.quotesRelocated ?? 0) + relocated;
+      deps.log?.(`[EGYFUTÁS] ${relocated} idézet a forrás saját szövegére igazítva (javító forduló nélkül).`);
+    }
     // Spec 2026-10-03-forras-aritmetika-helyesbites (S4b: a régi útról áthozva): a forrás hamis egyenlősége (pl. a tanuló hibás
     // megoldása) nem tanítható tényként — a definíció determinisztikusan, modell nélkül helyesbítve, a helyesbítés a promptokba is megy.
     const corrections = arithmeticSourceCorrections(checked.map((c) => ({ localId: c.id, term: c.term, definition: c.definition, quote: c.quote })));
@@ -789,7 +811,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const planned = resumed?.outline ?? input.approvedOutline;
   const plannedOutline = planned !== undefined ? approvedOutlineOf(planned, concepts) : await runStation(station, "tananyagterv", withRoleRunbook([text(`2. ÁLLOMÁS — TANANYAGTERV.\n${withKnowledge(buildPedagoguePrompt(promptMap, undefined, owner), await knowledgeBlock("pedagogue"))}\nVálaszolj kizárólag a vázlat JSON-jával.`)], "pedagogue"), (json) => {
     // S1b: a forrás-vizuális hivatkozások tisztítása a fejezet-összevonás UTÁN (az összevont fejezet tételei megmaradnak).
-    const fixed = autofixOutlineVisuals(autofixOutline(json, concepts, lessonLengthBudget(promptMap).maxSections).outline, visualIds).outline;
+    // P-029 S4b: a listán kívüli `visual.world` (a motor nem javasol világot) elhagyva — javító forduló helyett.
+    const world = autofixOutlineWorld(autofixOutlineVisuals(autofixOutline(json, concepts, lessonLengthBudget(promptMap).maxSections).outline, visualIds).outline);
+    for (const fix of world.fixes) log(`[EGYFUTÁS] Tananyagterv: ${fix}`);
+    const fixed = world.outline;
     const parsed = outlineSchema.safeParse(fixed);
     if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
     const covers = outlineCoversMap(parsed.data.sections, concepts);
@@ -960,7 +985,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       "a példák megoldása és a szerkezet (fejezetek, blokkfajták, azonosítók) maradjon. Add vissza a TELJES lecke JSON-t (gyakorlóbank nélkül).",
     ].join("\n"))], "author");
     try {
-      const reply = await timed(telemetry, "szókeret", () => conversation.send(request), { fix: true });
+      const reply = await timed(telemetry, "szókeret", () => conversation.send(request), { fix: true, reason: `a Tananyag lap ${baseWords} látható szó, a keret legfeljebb ${budget.maxWords}` });
       if (reply.truncated) { log("[EGYFUTÁS] A rövidítő forduló levágódott — az eredeti lecke marad."); return base; }
       const checked = validate(parseModelJson(reply.text).json);
       if (!checked.ok) { log(`[EGYFUTÁS] A rövidített lecke hibás (${checked.problems.slice(0, 3).join(" | ").slice(0, 300)}) — az eredeti marad.`); return base; }
@@ -1042,7 +1067,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         JSON.stringify(base.sections.map((sec, index) => ({ index, heading: sec.heading, blocks: sec.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
         "Válaszolj kizárólag az ábrafolt JSON-jával.",
       ].join("\n"))], "animator");
-      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
+      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true, reason: `${requested.length} forráshoz kötött ábra kiesett: ${requested[0]?.reason ?? ""}` });
       // A nem JSON javító válasz nem illeszthető folt (nem az egész ábra-forduló elmaradása — az első folt már a leckében van).
       let fixJson: unknown = null;
       if (!fixReply.truncated) try { fixJson = parseModelJson(fixReply.text).json; } catch { fixJson = null; }
@@ -1086,7 +1111,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       const rebalanced = await rebalanceVisualKinds({
         // A végleges mérés (`visualKindCounts`) is a teljes leltárt veszi forráshoz kötöttnek — ugyanaz a halmaz.
         lesson, plan: kindPlan, sourceIds: new Set(visuals.map((v) => v.id)),
-        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true }),
+        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true, reason: "ábrafajta-arány: egy fajta túl sok ábrát visz (célzott csere)" }),
         parse: (replyText) => parseModelJson(replyText).json,
         fit: (base, json) => fitVisualPatch(base, json).lesson,
       });
@@ -1196,6 +1221,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         // Review #264: az utolsó (mentő) kísérlet után nincs újabb — akkor nem ígérünk javító kísérletet.
         if (attempt + 1 < PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS) phase(currentPhase, `${label}: ${progress.done}/${progress.total} csomag kész — a ${section + 1}. fejezet csomagjának javító kísérlete (${attempt + 2}.)…`);
         telemetry.gates.answerKeyFails += reason.split("válaszkulcs-teszt: a hibás").length - 1;
+        telemetry.addFixReason({ station: "gyakorlóbank", section, attempt, reason });
         log(`[EGYFUTÁS] bankcsomag ${section + 1}. fejezet, ${attempt + 1}. kísérlet: ${reason.slice(0, 300)}`);
       },
     });
@@ -1351,7 +1377,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         JSON.stringify(base.sections.map((s, index) => ({ index, heading: s.heading, blocks: s.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
       ].join("\n"))], "animator");
       try {
-        const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true });
+        const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true, reason: verdict.problems[0] ?? "hiányzó forrástétel" });
         const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn, visuals);
         const recheck = patched.lesson ? finalProblems(patched.lesson) : null;
         if (patched.lesson && recheck && !recheck.problems.length) { publishable = patched.lesson; coverage = recheck.coverage; }
@@ -1501,7 +1527,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
         phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
         try {
-          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true });
+          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true, reason: verdict.problems[0] ?? "nem hiteles idézet" });
           const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
           const patched = patch ? applyQuoteRepair(publishable, patch) : null;
           const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;

@@ -40,6 +40,10 @@ export type RunGates = {
   gateErrors?: number;
   /** 1, ha a forrás vizuális leltárának érvényesítője kivételt dobott — a vizuális ellenőrzés elmaradt, a futás ment tovább (P-066). */
   visualsValidatorError?: number;
+  /** P-029 S4b: az 1. állomás OCR- / írásjel-eltérésű idézetei a forrás saját szövegére igazítva (javító forduló nélkül). */
+  quotesRelocated?: number;
+  /** P-029 S4b: a `fixReasons` plafonja (60) fölött elhagyott okok száma. */
+  fixReasonsDropped?: number;
   /** A Tananyag lap a szókeret fölött maradt (a rövidítő forduló után is). */
   lengthOverBudget: boolean;
   /** A szókeret-túllépés rövidítő fordulója elfogadott, rövidebb leckét adott (J5). */
@@ -59,6 +63,14 @@ export const RUN_GATE_RESULT_LIMITS = { results: 20, problems: 20, problemChars:
 export type RunVisuals = { proposed: number; kept: number; fixRound: boolean; failure?: string;
   dropped: Array<{ section: number; animKind?: string; sourceVisualId?: string; reason: string }> };
 export const RUN_VISUALS_LIMITS = { dropped: 40, reasonChars: 200 } as const;
+/**
+ * P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): egy javító forduló / bankkísérlet oka. `station`: az állomás
+ * neve; `section`: a bankcsomag fejezete (0-tól); `attempt`: az állomás javító fordulója (1-től) vagy a bankkísérlet sorszáma (0-tól).
+ */
+export type RunFixReason = { station: string; section?: number; attempt?: number; reason: string };
+export const RUN_FIX_REASON_LIMITS = { reasons: 60, reasonChars: 300 } as const;
+/** A JobMonitor kapusorában szövegesen mutatott (legutóbbi) okok száma. */
+export const RUN_FIX_REASON_VIEW = 5;
 
 export type RunTelemetry = {
   version: 1;
@@ -76,6 +88,8 @@ export type RunTelemetry = {
   rulesVersion?: string;
   /** S3a-1b: az ábrafolt eredménye (csak BE kapcsolós, leltáras futásban). */
   visuals?: RunVisuals;
+  /** P-029 S4b: a javító fordulók és bankkísérletek okai futási sorrendben (régi telemetriában és javítás nélküli futásban hiányzik). */
+  fixReasons?: RunFixReason[];
 };
 
 /** A mentett telemetria biztonságos kiolvasása (régi jobnál nincs). */
@@ -125,6 +139,10 @@ export function telemetryView(t: RunTelemetry): TelemetryView {
       ...(sourceCoverage && sourceCoverage.metrics.total ? [`Forrás-fedettség (${sourceCoverage.mode === "enforce" ? "éles kapu" : "csak mérés"}): ${sourceCoverage.metrics.shown}/${sourceCoverage.metrics.total - sourceCoverage.metrics.skipped} vizuális tétel jelent meg${sourceCoverage.ok ? "" : " — a kapu szerint hiányos"}`] : []),
       ...(g.gateErrors ? [`Gyártási kapu hibája (a futás ment tovább): ${g.gateErrors}`] : []),
       ...(g.visualsValidatorError ? ["A forrás vizuális leltárának érvényesítője hibázott — a vizuális ellenőrzés elmaradt"] : []),
+      ...(g.quotesRelocated ? [`Idézet a forrás saját szövegére igazítva (javító forduló nélkül): ${g.quotesRelocated}`] : []),
+      ...(t.fixReasons?.length ? [`Javító fordulók rögzített oka: ${t.fixReasons.length}${g.fixReasonsDropped ? ` (további ${g.fixReasonsDropped} elhagyva)` : ""}`] : []),
+      // Review #737: a JobMonitor az okok szövegét is mutatja (az utolsó RUN_FIX_REASON_VIEW, egyenként 160 karakterre vágva).
+      ...(t.fixReasons ?? []).slice(-RUN_FIX_REASON_VIEW).map((r) => `Javítás oka — ${r.station}${r.section !== undefined ? ` (${r.section + 1}. fejezet)` : ""}: ${r.reason.slice(0, 160)}`),
       ...(g.lengthShortened ? ["A szókeret-túllépés rövidítő fordulóval javítva"] : []),
       ...(g.lengthOverBudget ? ["A Tananyag lap a szókeret fölött maradt"] : []),
     ],

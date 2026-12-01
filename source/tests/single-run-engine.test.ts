@@ -1358,3 +1358,75 @@ test("IRODALOM-IDEZET-KAPU: irodalmi lecke hiteles szöveg nélkül → report: 
   assert.deepEqual(quoteRows(off.mem), []);
   assert.equal(quoteOutOf(off.mem).quoteGate, undefined);
 });
+
+/* P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): javító forduló megelőzése és az okok a job kimenetében. */
+const s4bTelemetry = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: RunTelemetry }).telemetry;
+const s4bSource = (quote: string) => JSON.stringify({ title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: TRANSCRIPT,
+  concepts: [{ id: "area", term: "terület", definition: "A síkidom által lefedett rész nagysága.", quote, type: "concept", examWeight: "core", relatedIds: [] }] });
+
+test("S4b (E23): írásjel- / OCR-eltérésű idézet javító forduló nélkül a forrás saját szövegére igazítva; quotesRelocated = 1", async () => {
+  const client = withOverride(scriptedClient(), (station) => (station === "1" ? s4bSource("A teglalap területe, az  oldalak szorzata") : null));
+  const mem = memoryStore();
+  const maps: SingleRunMap[] = [];
+  const result = await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem, maps));
+  assert.equal(result.htmlFileId, "html1");
+  assert.ok(!client.calls.includes("forrás és tudásbank"), `nincs javító forduló: ${client.calls.join(",")}`);
+  assert.equal(maps[0].concepts[0].quote, "A téglalap területe az oldalak szorzata.", "a mentett idézet a forrás saját szövege");
+  assert.ok(TRANSCRIPT.includes(maps[0].concepts[0].quote));
+  assert.equal(s4bTelemetry(mem).gates.quotesRelocated, 1);
+});
+
+test("S4b (E23 ellenpróba): a forrásban nem szereplő idézet továbbra is javító fordulót kap, áthelyezés nincs", async () => {
+  let first = true;
+  const client = withOverride(scriptedClient(), (station) => {
+    if (station === "forrás és tudásbank") return s4bSource("A téglalap területe az oldalak szorzata.");
+    if (station !== "1" || !first) return null;
+    first = false;
+    return s4bSource("a terület mindig piros");
+  });
+  const mem = memoryStore();
+  await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem));
+  assert.ok(client.calls.includes("forrás és tudásbank"), "javító forduló a kitalált idézetre");
+  assert.equal(s4bTelemetry(mem).gates.quotesRelocated ?? 0, 0);
+});
+
+test("S4b (E24): a listán kívüli visual.world nem kér javító fordulót a tervre", async () => {
+  const client = scriptedClient({ outline: [{ ...outline, visual: { world: "számegyenes-kaland" } }] });
+  const mem = memoryStore();
+  const result = await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem));
+  assert.equal(result.htmlFileId, "html1");
+  assert.ok(!client.calls.includes("tananyagterv"), `nincs javító forduló: ${client.calls.join(",")}`);
+});
+
+test("S4b (E26): az állomás javító fordulójának és a bankkísérletnek az oka a telemetriában (fixReasons)", async () => {
+  let bankCalls = 0;
+  const client = withOverride(scriptedClient({ outline: [{ sections: [] }] }), (station) => (station === "5" && bankCalls++ === 0 ? "ez nem JSON" : null));
+  const mem = memoryStore();
+  await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem));
+  const reasons = s4bTelemetry(mem).fixReasons ?? [];
+  const plan = reasons.find((r) => r.station === "tananyagterv");
+  assert.ok(plan, JSON.stringify(reasons));
+  assert.equal(plan!.attempt, 1);
+  assert.ok(plan!.reason.length > 0 && plan!.reason.length <= 300);
+  const bank = reasons.find((r) => r.station === "gyakorlóbank");
+  assert.ok(bank, JSON.stringify(reasons));
+  assert.equal(bank!.section, 0);
+  assert.equal(bank!.attempt, 0);
+});
+
+test("S4b review #737: számeltérésű idézet NEM kerül áthelyezésre (900 ≠ 100) — javító fordulót kap; a közvetlen javító forduló oka is rögzül", async () => {
+  const { sameNumbers } = await import("../server/studio/single-run/engine");
+  assert.equal(sameNumbers("forráspontja 900 Celsius-fok", "forráspontja 100 Celsius-fok"), false);
+  assert.equal(sameNumbers("A teglalap 2,5 cm", "A téglalap 2,5 cm."), true);
+  const SOURCE = "A víz forráspontja normál légnyomáson 100 Celsius-fok. A téglalap területe az oldalak szorzata.";
+  const reply = (quote: string) => JSON.stringify({ title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: SOURCE,
+    concepts: [{ id: "area", term: "terület", definition: "A síkidom által lefedett rész nagysága.", quote, type: "concept", examWeight: "core", relatedIds: [] }] });
+  const client = withOverride(scriptedClient(), (station) => (station === "1" ? reply("A víz forráspontja normál légnyomáson 900 Celsius-fok.")
+    : station === "forrás és tudásbank" ? reply("A téglalap területe az oldalak szorzata.") : null));
+  const mem = memoryStore();
+  await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: SOURCE }], ownerId: "u1" }, deps(client, mem));
+  assert.ok(client.calls.includes("forrás és tudásbank"), "számeltérésnél javító forduló");
+  assert.equal(s4bTelemetry(mem).gates.quotesRelocated ?? 0, 0);
+  const reasons = s4bTelemetry(mem).fixReasons ?? [];
+  assert.ok(reasons.some((r) => r.station === "forrás és tudásbank" && /quote nem szó szerint/.test(r.reason)), JSON.stringify(reasons));
+});
