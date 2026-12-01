@@ -5,6 +5,8 @@ A WEBSULI (D:/repo/WEBSULI, GitHub kosazoltan/WEBSULI) fejlesztését folytatod 
    - `bash scripts/hermes/session-archive.sh --keep-newest` — archiválja az összes korábban indult WEBSULI-sessiont
      (ez a session a legújabb, megmarad). Nem nulla kilépésnél jelentsd a hibát, és ismételd meg a javítás után.
    - `desktop_project` eszköz: `switch` → `websuli` (a session a WEBSULI projektbe kerül).
+   - Ha a kontextusban „MÁSIK ÉLŐ SESSION” jelzés áll (folytonosság-plugin), párhuzamos fejlesztés TILOS: előbb
+     `node scripts/hermes/session-atvetel.mjs` (a másik kör leállítása + archiválás, ez a session lesz az egyetlen író).
 1. Olvasd be a handoffot: `{{HANDOFF}}` (teljes egészében, az elejétől a végéig). Futtasd:
    `python3 scripts/kovetelmeny/feladat.py attekintes` és `python3 D:/repo/Hermes-agent/scripts/folytonossag/inbox.py brief`.
 2. Értsd meg a célt, a kész és a hátralévő lépéseket; a „Következő lépés” sorrendjében tervezz és valósíts meg, a repó
