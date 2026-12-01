@@ -14,4 +14,12 @@ Terv: docs/specs/2026-12-01-gyartas-glosszarium-100.md
 
 ## Eltérés a tervtől
 
-Nincs.
+- A „Félkész leckék” lista (`DraftLessons.tsx`) ugyanazt a nyers hibaszöveget mutatta (220 karakterre vágva) — itt is a
+  `describeWorkflowError` összefoglalója jelenik meg.
+- A RED-teszt egy sora a `experienceSchema.shape`-et használta (a séma `superRefine`-os, nincs `shape`) — a kódcommitban
+  `glossaryEntrySchema` elemenkénti ellenőrzésre javítva; a mért RED-ok változatlan (hiányzó modul; a fő ágon az 5 fejezetes
+  integrációs eset pontosan a élő `too_big … path: ["glossary"]` hibát adja).
+
+## Eredmény
+
+- Célzott teszt 6/6, kapcsolódó bank-/lecke-tesztek 75/75, `tsc` 0, `check:test` 0, eslint 0.

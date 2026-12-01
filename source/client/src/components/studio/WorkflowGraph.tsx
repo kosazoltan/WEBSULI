@@ -2,8 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Circle, Clock3, RefreshCw, TriangleAlert } from "lucide-react";
 import { WORKFLOW_STATE_LABELS, workflowStepDisplay, type WorkflowView, type WorkflowVisit } from "@shared/lesson-workflow";
 import { SKILL_RULES, skillForMode } from "@shared/lesson-skill";
+import { describeWorkflowError } from "@shared/workflow-error";
 
 const elapsed = (visit: WorkflowVisit) => visit.finishedAt === undefined ? "Folyamatban" : `${((visit.finishedAt - visit.startedAt) / 1000).toLocaleString("hu-HU", { maximumFractionDigits: 1 })} mp`;
+/** Spec 2026-12-01-gyartas-glosszarium-100: readable Hungarian sentence; raw (e.g. Zod JSON) text collapsed, wrapped at 390 px. */
+function WorkflowErrorText({ text }: { text: string }) {
+  const { summary, details } = describeWorkflowError(text);
+  return <>
+    <span className="block min-w-0 [overflow-wrap:anywhere]">{summary}</span>
+    {details && <details className="mt-1 min-w-0 text-xs"><summary className="min-h-11 cursor-pointer">Technikai részletek</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{details}</pre></details>}
+  </>;
+}
 const visitLabel = { done: "Befejezett", running: "Folyamatban", error: "Megállt", waiting: "Döntésre vár" };
 
 /** Connections and cards come from the persisted, versioned execution definition. */
@@ -72,11 +81,11 @@ export function WorkflowGraph({ run }: { run: WorkflowView }) {
         <p className="flex flex-wrap items-center gap-2"><Clock3 className="h-4 w-4" />{visit.attempt}. kör · {visit.state === "running" && run.state === "interrupted" ? "Megszakadt; befejezési idő nem ismert" : `${elapsed(visit)} · ${visitLabel[visit.state]}`}</p>
         <p>Bemeneti token: {visit.tokensIn?.toLocaleString("hu-HU") ?? "nincs mérés"} · Kimeneti token: {visit.tokensOut?.toLocaleString("hu-HU") ?? "nincs mérés"}</p>
         {visit.cacheHits > 0 && <p>{visit.cacheHits} mentett részeredmény újrahasználva.</p>}
-        {visit.error && <p className="break-words text-red-700 dark:text-red-300">{visit.error}</p>}
+        {visit.error && <div className="min-w-0 break-words text-red-700 dark:text-red-300"><WorkflowErrorText text={visit.error} /></div>}
       </div>)}
     </div>
-    {run.error && <p role="alert" className="mt-3 break-words rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{run.error}</p>}
-    {run.history?.map((attempt, i) => <details key={i} className="mt-3 rounded-lg border p-3 text-sm"><summary className="min-h-11 cursor-pointer">Korábbi végrehajtás {i + 1}: {WORKFLOW_STATE_LABELS[attempt.state]}</summary><ol className="space-y-2">{attempt.visits.map((v, n) => <li key={n} className="break-words">{run.definition.steps.find(s => s.id === v.step)?.label} · {visitLabel[v.state]} · {elapsed(v)}{v.error && ` · ${v.error}`}</li>)}</ol></details>)}
+    {run.error && <div role="alert" className="mt-3 min-w-0 break-words rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><WorkflowErrorText text={run.error} /></div>}
+    {run.history?.map((attempt, i) => <details key={i} className="mt-3 rounded-lg border p-3 text-sm"><summary className="min-h-11 cursor-pointer">Korábbi végrehajtás {i + 1}: {WORKFLOW_STATE_LABELS[attempt.state]}</summary><ol className="space-y-2">{attempt.visits.map((v, n) => <li key={n} className="break-words">{run.definition.steps.find(s => s.id === v.step)?.label} · {visitLabel[v.state]} · {elapsed(v)}{v.error && ` · ${describeWorkflowError(v.error).summary}`}</li>)}</ol></details>)}
     {run.result?.kind === "material" && <a className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white" href={`/preview/${encodeURIComponent(run.result.id)}`}>Tananyag megnyitása<ArrowRight className="h-4 w-4" /></a>}
     {run.result?.kind === "candidate" && <p className="mt-3 text-sm">A jelölt az Okosítás fülön nézhető át és alkalmazható.</p>}
     {run.result?.kind === "proposal" && <p className="mt-3 text-sm">A javaslat a kérő felületen jelent meg; tárolt tananyag nem változott.</p>}

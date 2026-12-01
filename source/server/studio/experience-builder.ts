@@ -3,7 +3,7 @@ import { gateQuestionProblems, hasFigureReference, questionKey, quizDuplicateKey
 import { normalizeBankPacket } from "./bank-normalize";
 import { logger } from "../lib/logger";
 import { z } from "zod";
-import { LESSON_BANK_RESERVE, LESSON_BANK_SIZES, LESSON_METHOD_CONTRACT, LESSON_METHOD_VERSION, bankPacketContract, experienceSchema, experiencePacketSchema, experienceTheme, experienceQuizSchema, glossaryEntrySchema, lessonLanguage, methodSchema, openTaskSchema, bankPlanSchema, type LessonExperience } from "../../shared/lesson-experience";
+import { LESSON_BANK_RESERVE, LESSON_BANK_SIZES, LESSON_METHOD_CONTRACT, LESSON_METHOD_VERSION, bankPacketContract, experienceSchema, experiencePacketSchema, experienceTheme, experienceQuizSchema, glossaryEntrySchema, lessonLanguage, mergeLessonGlossary, methodSchema, openTaskSchema, bankPlanSchema, type LessonExperience } from "../../shared/lesson-experience";
 import { lessonOpenerVersion, playfulQuestioningContract } from "../../shared/lesson-opener";
 import { lessonOpenerEnabled } from "./lesson-opener-flag";
 import { effectiveLessonVariety } from "./lesson-variety-flag";
@@ -512,7 +512,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     ? unitCatalog(deps.catalog, concepts.filter(c => unit.conceptIds.includes(c.localId)), { quizTarget: bankUnitQuota(plan, unitIndex).quizTarget, used: catalogUsed })
     : undefined);
   const catalogOf = (unitIndex: number) => { const u = unitCatalogs[unitIndex]; return u && (u.verbatim.length || u.samples.length) ? u : undefined; };
-  const methods: LessonExperience["methods"] = [], tasks: LessonExperience["tasks"] = [], quiz: LessonExperience["quiz"] = [], glossary: LessonExperience["glossary"] = [];
+  const methods: LessonExperience["methods"] = [], tasks: LessonExperience["tasks"] = [], quiz: LessonExperience["quiz"] = [], glossaryPackets: LessonExperience["glossary"][] = [];
   type Prior = { methods: LessonExperience["methods"]; tasks: LessonExperience["tasks"]; quiz: LessonExperience["quiz"] };
   /** Questions/methods a packet must not repeat: the packets that were complete before it started. */
   const crossProblems = (packet: PacketContent, prior: Prior): string[] => {
@@ -1058,11 +1058,15 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         ({ packet } = await buildUnit(start + i, chunk[i], { methods: [...methods], tasks: [...tasks], quiz: [...quiz] }, { packet: result.raw, issues: conflicts }));
       }
       // Review #534 (Copilot): BE állapotban a kész bank módszersorrendje a kiosztásé (a magé), nem a modell válaszáé; KI: változatlan.
-      methods.push(...orderMethodsByQuota(packet.methods, effectiveLessonVariety() ? unitTeaching(start + i, chunk[i]).methodKinds : undefined)); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossary.push(...packet.glossary);
+      methods.push(...orderMethodsByQuota(packet.methods, effectiveLessonVariety() ? unitTeaching(start + i, chunk[i]).methodKinds : undefined)); tasks.push(...packet.tasks); quiz.push(...packet.quiz); glossaryPackets.push(packet.glossary);
     }
     progress({ done: Math.min(start + chunk.length, plan.units.length), total: plan.units.length });
   }
-  const experience = experienceSchema.parse({ version: LESSON_METHOD_VERSION, scoringVersion: scoringVersionFor(tasks, deps.previous?.scoringVersion), theme: deps.theme ?? deps.previous?.theme ?? experienceTheme(`${lesson.subject}:${lesson.title}`), methods, tasks, quiz, language, bankPlan: plan, glossary: glossary.filter((g, i) => glossary.findIndex(other => other.word === g.word && other.translation === g.translation) === i) });
+  // Spec 2026-12-01-gyartas-glosszarium-100: dedupe + cap BEFORE the schema (a long language lesson merged 126 > 100 entries
+  // and stopped the run with a deterministic ZodError that no repair round can fix).
+  const mergedGlossary = mergeLessonGlossary(glossaryPackets);
+  if (mergedGlossary.dropped) logger.warn(`[STUDIO] Szójegyzék levágva (${lesson.title}): ${mergedGlossary.glossary.length + mergedGlossary.dropped} egyedi elemből ${mergedGlossary.glossary.length} maradt (${mergedGlossary.dropped} levágva, ${mergedGlossary.duplicates} ismétlődés kiszűrve), fejezetenként arányosan.`);
+  const experience = experienceSchema.parse({ version: LESSON_METHOD_VERSION, scoringVersion: scoringVersionFor(tasks, deps.previous?.scoringVersion), theme: deps.theme ?? deps.previous?.theme ?? experienceTheme(`${lesson.subject}:${lesson.title}`), methods, tasks, quiz, language, bankPlan: plan, glossary: mergedGlossary.glossary });
   const problems = experienceProblems(lesson, experience);
   if (problems.length) throw new Error(`A fúziós lecke nem teljes: ${problems.join("; ")}`);
   return experience;

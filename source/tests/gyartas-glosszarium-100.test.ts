@@ -4,7 +4,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { buildLessonExperience } from "../server/studio/experience-builder";
-import { experienceSchema, LESSON_GLOSSARY_MAX, mergeLessonGlossary, normalizeGlossaryTerm } from "../shared/lesson-experience";
+import { glossaryEntrySchema, LESSON_GLOSSARY_MAX, mergeLessonGlossary, normalizeGlossaryTerm } from "../shared/lesson-experience";
 import { lessonSchema } from "../shared/lesson-schema";
 import { standardFusionFixture } from "../shared/fixtures/lesson-fusion";
 import { describeWorkflowError } from "../shared/workflow-error";
@@ -48,7 +48,7 @@ test("mergeLessonGlossary dedupes by normalized term and caps deterministically,
   const chapters = merged.glossary.map(g => chapterOf(g.word));
   assert.deepEqual(chapters, [...chapters].sort((a, b) => a - b));
   assert.deepEqual(mergeLessonGlossary(packets), merged, "deterministic");
-  assert.ok(experienceSchema.shape.glossary.safeParse(merged.glossary).success);
+  assert.ok(merged.glossary.every(g => glossaryEntrySchema.safeParse(g).success));
 });
 
 test("mergeLessonGlossary leaves a short glossary untouched", () => {
