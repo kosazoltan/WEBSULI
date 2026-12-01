@@ -650,7 +650,7 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
     result = await makeChapterCodeClip({ title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: job.lessonId, sectionIndex: section.sectionIndex, theme }, job.band, deps, store.putMedia);
   } catch (error) {
-    if (error instanceof ClipAbortError) { logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos)`); return { status: "abort", usd: 0 }; }
+    if (error instanceof ClipAbortError) { logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos)`); return { status: "abort", usd: 0, problems: [error.message] }; }
     throw error;
   }
   const usd = codeClipCostUsd(result.stats);
