@@ -49,7 +49,9 @@ try {
 } catch (err) { out(3, { ok: false, error: `gateway attach failed: ${String(err.message).slice(0, 200)}` }); }
 if (attach.state !== 'ready') out(3, { ok: false, error: `gateway not ready: ${attach.state} ${attach.reason_code ?? ''}` });
 
-const ws = new WebSocket(attach.url, attach.protocols);
+// `WebSocket` is a Node.js global since v22 (stable, no import needed); fail clearly on an older runtime.
+if (typeof globalThis.WebSocket !== 'function') out(3, { ok: false, error: 'Node.js >= 22 with the global WebSocket is required' });
+const ws = new globalThis.WebSocket(attach.url, attach.protocols);
 let nextId = 1;
 const pending = new Map();
 const guard = setTimeout(() => out(4, { ok: false, error: 'timeout waiting for the gateway' }), timeoutS * 1000);
