@@ -1770,6 +1770,7 @@ export default function TsunamiEscapeEnglish() {
   const awaitSettleForRef = useRef<number | null>(null);
   const markSettled = (id: number) => {
     if (placedForRef.current !== id || settledForRef.current === id) return;
+    if (!freeWithFreshBoxes(id)) return;
     awaitSettleForRef.current = null;
     settledForRef.current = id;
     settleMsRef.current = Math.round(performance.now() - shownAtRef.current);
@@ -1863,6 +1864,26 @@ export default function TsunamiEscapeEnglish() {
     return ok.reduce((best, c) => (Math.abs(c - current) < Math.abs(best - current) ? c : best));
   };
   const solveShift = (obs: Obstacle[], f: FigureRect, current: number): number => findShift(obs, f, current) ?? current;
+  /**
+   * A nyugalom-jelzés előtt FRISS méréssel: a kérdés-kártya a döntés után is nőhet (a sorkorlát / betűtípus utólagos újramérése) —
+   * terhelt gépen mérve (2026-12-01, 360×640 és 844×390 6× CPU): a jelzés pillanatában a kártya teteje 19 px-re a figura
+   * talpába ért, mert a döntés és a 250 ms-os követő a kártya korábbi dobozával számolt. Ha a kirajzolt eltolásnál a figura
+   * nem szabad, és van szabad eltolás, az lesz a cél, és a jelzés a megérkezésig vár; szabad eltolás híján (nincs jobb hely)
+   * a jelzés a régi módon megy.
+   */
+  const freeWithFreshBoxes = (id: number): boolean => {
+    const fig = figureRect();
+    if (!fig) return true;
+    const obs = withQuestion(questionBoxes());
+    const shown = reducedMotion ? (liveRef.current.shiftPx ?? 0) : (liveRef.current.shownShiftPx ?? liveRef.current.shiftPx ?? 0);
+    trackRef.current = { at: performance.now(), obs, id };
+    if (!hitsAt(obs, fig, shown)) return true;
+    const free = findShift(obs, fig, liveRef.current.shiftPx ?? 0);
+    if (free === null) return true;
+    liveRef.current.shiftPx = free;
+    awaitSettleForRef.current = id;
+    return false;
+  };
   /**
    * Az elrendezés akkor jó, ha a figura a kérdés alatt BÁRHOVÁ mozoghat (x = 8…92 %): minden helyzetben van szabad eltolás.
    * Fekvő nézetben a szélső válasz-oszlop és a tárcsa között nincs hely a figurának — ott a középre tett kompakt sáv a jó (a két
