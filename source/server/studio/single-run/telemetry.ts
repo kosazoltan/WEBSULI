@@ -84,8 +84,12 @@ export class TelemetryRecorder {
   }
 }
 
-/** Egy állomás-forduló időmérése és rögzítése (a hiba változatlanul továbbmegy). */
-export async function timed(recorder: TelemetryRecorder | undefined, station: string, send: () => Promise<ModelReply>, opts: { fix?: boolean; fresh?: boolean } = {}): Promise<ModelReply> {
+/**
+ * Egy állomás-forduló időmérése és rögzítése (a hiba változatlanul továbbmegy). `reason` (P-029 S4b, review #737): a közvetlenül
+ * indított javító forduló oka a `fixReasons`-be — a `runStation` és a bankkísérlet a saját okát maga rögzíti, ott nincs `reason`.
+ */
+export async function timed(recorder: TelemetryRecorder | undefined, station: string, send: () => Promise<ModelReply>, opts: { fix?: boolean; fresh?: boolean; reason?: string } = {}): Promise<ModelReply> {
+  if (opts.reason !== undefined) recorder?.addFixReason({ station, reason: opts.reason });
   const start = Date.now();
   const reply = await send();
   recorder?.record(station, reply, Date.now() - start, opts);

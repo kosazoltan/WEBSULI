@@ -278,6 +278,10 @@ function realSourceText(file: ExtractorFile): string | undefined {
   return file.kind === "text" && !file.content.startsWith("data:") && file.content.trim() ? file.content : undefined;
 }
 
+/** Review #737: az idézet és az áthelyezett forrásszakasz számsora azonos-e (számjegycsoportok sorrendben). */
+const numbersOf = (s: string): string => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).join("|");
+export const sameNumbers = (a: string, b: string): boolean => numbersOf(a) === numbersOf(b);
+
 /**
  * Egy állomás: kérés → JSON → determinisztikus ellenőrzés → (hiba esetén) visszajelzés ugyanabban a beszélgetésben, legfeljebb
  * SINGLE_RUN_FIX_ROUNDS javító fordulóval. A végén vagy az elfogadott érték, vagy SingleRunError a pontos okokkal.
@@ -483,7 +487,9 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       // `checkVerbatim`: a visszaadott szakasz maga a forrás). Kitalált idézetnél `relocateQuote` null → a mai hibaüzenet.
       if (!verbatim.ok && perFile[sourceFile] !== undefined) {
         const moved = relocateQuote(quote, perFile[sourceFile]);
-        if (moved !== null && checkVerbatim(moved, perFile[sourceFile]).ok) { quote = moved; verbatim = { ok: true }; relocated++; }
+        // Review #737: a hasonlósági küszöb számeltérést is elfogadna („900 Celsius-fok” → a forrás „100”-a) — eltérő számsornál
+        // nincs áthelyezés, a modell javító fordulót kap (a definíció is a hibás számra épülhet).
+        if (moved !== null && sameNumbers(quote, moved) && checkVerbatim(moved, perFile[sourceFile]).ok) { quote = moved; verbatim = { ok: true }; relocated++; }
       }
       if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${quote.slice(0, 120)}”.`);
       const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote });
@@ -979,7 +985,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       "a példák megoldása és a szerkezet (fejezetek, blokkfajták, azonosítók) maradjon. Add vissza a TELJES lecke JSON-t (gyakorlóbank nélkül).",
     ].join("\n"))], "author");
     try {
-      const reply = await timed(telemetry, "szókeret", () => conversation.send(request), { fix: true });
+      const reply = await timed(telemetry, "szókeret", () => conversation.send(request), { fix: true, reason: `a Tananyag lap ${baseWords} látható szó, a keret legfeljebb ${budget.maxWords}` });
       if (reply.truncated) { log("[EGYFUTÁS] A rövidítő forduló levágódott — az eredeti lecke marad."); return base; }
       const checked = validate(parseModelJson(reply.text).json);
       if (!checked.ok) { log(`[EGYFUTÁS] A rövidített lecke hibás (${checked.problems.slice(0, 3).join(" | ").slice(0, 300)}) — az eredeti marad.`); return base; }
@@ -1061,7 +1067,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         JSON.stringify(base.sections.map((sec, index) => ({ index, heading: sec.heading, blocks: sec.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
         "Válaszolj kizárólag az ábrafolt JSON-jával.",
       ].join("\n"))], "animator");
-      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true });
+      const fixReply = await timed(telemetry, "ábrák", () => conversation.send(fixRequest), { fix: true, reason: `${requested.length} forráshoz kötött ábra kiesett: ${requested[0]?.reason ?? ""}` });
       // A nem JSON javító válasz nem illeszthető folt (nem az egész ábra-forduló elmaradása — az első folt már a leckében van).
       let fixJson: unknown = null;
       if (!fixReply.truncated) try { fixJson = parseModelJson(fixReply.text).json; } catch { fixJson = null; }
@@ -1105,7 +1111,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       const rebalanced = await rebalanceVisualKinds({
         // A végleges mérés (`visualKindCounts`) is a teljes leltárt veszi forráshoz kötöttnek — ugyanaz a halmaz.
         lesson, plan: kindPlan, sourceIds: new Set(visuals.map((v) => v.id)),
-        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true }),
+        send: (request) => timed(telemetry, "ábrák", () => conversation.send(withRoleRunbook([text(request)], "animator")), { fix: true, reason: "ábrafajta-arány: egy fajta túl sok ábrát visz (célzott csere)" }),
         parse: (replyText) => parseModelJson(replyText).json,
         fit: (base, json) => fitVisualPatch(base, json).lesson,
       });
@@ -1371,7 +1377,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         JSON.stringify(base.sections.map((s, index) => ({ index, heading: s.heading, blocks: s.blocks.map((b, i) => ({ i, kind: b.kind, ...(b.kind === "animate" ? { animKind: b.animKind } : {}), ...("coversConceptIds" in b ? { coversConceptIds: b.coversConceptIds } : {}) })) }))),
       ].join("\n"))], "animator");
       try {
-        const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true });
+        const reply = await timed(telemetry, "forráspótlás", () => conversation.send(request), { fix: true, reason: verdict.problems[0] ?? "hiányzó forrástétel" });
         const patched = reply.truncated ? { lesson: null, rejected: [] } : coveragePatchedLesson(base, parseModelJson(reply.text).json, concepts, visualsOn, visuals);
         const recheck = patched.lesson ? finalProblems(patched.lesson) : null;
         if (patched.lesson && recheck && !recheck.problems.length) { publishable = patched.lesson; coverage = recheck.coverage; }
@@ -1521,7 +1527,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
         phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
         try {
-          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true });
+          const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true, reason: verdict.problems[0] ?? "nem hiteles idézet" });
           const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
           const patched = patch ? applyQuoteRepair(publishable, patch) : null;
           const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;

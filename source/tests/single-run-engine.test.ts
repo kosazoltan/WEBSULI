@@ -1413,3 +1413,20 @@ test("S4b (E26): az állomás javító fordulójának és a bankkísérletnek az
   assert.equal(bank!.section, 0);
   assert.equal(bank!.attempt, 0);
 });
+
+test("S4b review #737: számeltérésű idézet NEM kerül áthelyezésre (900 ≠ 100) — javító fordulót kap; a közvetlen javító forduló oka is rögzül", async () => {
+  const { sameNumbers } = await import("../server/studio/single-run/engine");
+  assert.equal(sameNumbers("forráspontja 900 Celsius-fok", "forráspontja 100 Celsius-fok"), false);
+  assert.equal(sameNumbers("A teglalap 2,5 cm", "A téglalap 2,5 cm."), true);
+  const SOURCE = "A víz forráspontja normál légnyomáson 100 Celsius-fok. A téglalap területe az oldalak szorzata.";
+  const reply = (quote: string) => JSON.stringify({ title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: SOURCE,
+    concepts: [{ id: "area", term: "terület", definition: "A síkidom által lefedett rész nagysága.", quote, type: "concept", examWeight: "core", relatedIds: [] }] });
+  const client = withOverride(scriptedClient(), (station) => (station === "1" ? reply("A víz forráspontja normál légnyomáson 900 Celsius-fok.")
+    : station === "forrás és tudásbank" ? reply("A téglalap területe az oldalak szorzata.") : null));
+  const mem = memoryStore();
+  await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: SOURCE }], ownerId: "u1" }, deps(client, mem));
+  assert.ok(client.calls.includes("forrás és tudásbank"), "számeltérésnél javító forduló");
+  assert.equal(s4bTelemetry(mem).gates.quotesRelocated ?? 0, 0);
+  const reasons = s4bTelemetry(mem).fixReasons ?? [];
+  assert.ok(reasons.some((r) => r.station === "forrás és tudásbank" && /quote nem szó szerint/.test(r.reason)), JSON.stringify(reasons));
+});

@@ -87,6 +87,19 @@ test("S4b (E26): fixReasons — legfeljebb 60 ok, ok ≤ 300 karakter, a túlcso
   assert.equal(resumed.snapshot("claude-opus-5-5").fixReasons!.length, 60, "a plafon a teljes listára érvényes");
   assert.equal(resumed.snapshot("claude-opus-5-5").gates.fixReasonsDropped, 2);
   assert.ok(telemetryView(t).gates.includes("Javító fordulók rögzített oka: 60 (további 1 elhagyva)"), JSON.stringify(telemetryView(t).gates));
+  // Review #737: az okok szövege is látszik — az utolsó 5, egyenként 160 karakterre vágva, a fejezet 1-től számozva.
+  const reasonLines = telemetryView(t).gates.filter((g) => g.startsWith("Javítás oka — "));
+  assert.equal(reasonLines.length, 5);
+  assert.equal(reasonLines[0], `Javítás oka — gyakorlóbank (${(55 % 3) + 1}. fejezet): ${"x".repeat(160)}`);
   rec.gates.quotesRelocated = 2;
   assert.ok(telemetryView(rec.snapshot("m")).gates.includes("Idézet a forrás saját szövegére igazítva (javító forduló nélkül): 2"));
+});
+
+test("S4b review #737: a közvetlen javító forduló (timed reason) oka a fixReasons-be kerül; reason nélkül nem", async () => {
+  const { timed } = await import("../server/studio/single-run/telemetry");
+  const rec = new TelemetryRecorder(null, () => 0);
+  const reply = { text: "{}", model: "m", truncated: false, usage: { input: 1, cachedInput: 0, output: 1 } };
+  await timed(rec, "szókeret", async () => reply, { fix: true, reason: "a Tananyag lap 3000 látható szó" });
+  await timed(rec, "tananyag", async () => reply, { fix: true });
+  assert.deepEqual(rec.snapshot("m").fixReasons, [{ station: "szókeret", reason: "a Tananyag lap 3000 látható szó" }]);
 });

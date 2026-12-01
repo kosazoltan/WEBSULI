@@ -69,6 +69,8 @@ export const RUN_VISUALS_LIMITS = { dropped: 40, reasonChars: 200 } as const;
  */
 export type RunFixReason = { station: string; section?: number; attempt?: number; reason: string };
 export const RUN_FIX_REASON_LIMITS = { reasons: 60, reasonChars: 300 } as const;
+/** A JobMonitor kapusorában szövegesen mutatott (legutóbbi) okok száma. */
+export const RUN_FIX_REASON_VIEW = 5;
 
 export type RunTelemetry = {
   version: 1;
@@ -139,6 +141,8 @@ export function telemetryView(t: RunTelemetry): TelemetryView {
       ...(g.visualsValidatorError ? ["A forrás vizuális leltárának érvényesítője hibázott — a vizuális ellenőrzés elmaradt"] : []),
       ...(g.quotesRelocated ? [`Idézet a forrás saját szövegére igazítva (javító forduló nélkül): ${g.quotesRelocated}`] : []),
       ...(t.fixReasons?.length ? [`Javító fordulók rögzített oka: ${t.fixReasons.length}${g.fixReasonsDropped ? ` (további ${g.fixReasonsDropped} elhagyva)` : ""}`] : []),
+      // Review #737: a JobMonitor az okok szövegét is mutatja (az utolsó RUN_FIX_REASON_VIEW, egyenként 160 karakterre vágva).
+      ...(t.fixReasons ?? []).slice(-RUN_FIX_REASON_VIEW).map((r) => `Javítás oka — ${r.station}${r.section !== undefined ? ` (${r.section + 1}. fejezet)` : ""}: ${r.reason.slice(0, 160)}`),
       ...(g.lengthShortened ? ["A szókeret-túllépés rövidítő fordulóval javítva"] : []),
       ...(g.lengthOverBudget ? ["A Tananyag lap a szókeret fölött maradt"] : []),
     ],
