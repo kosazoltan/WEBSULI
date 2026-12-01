@@ -92,11 +92,20 @@ export function normalizeSourceVisualParams<T>(kind: string, params: T): Normali
   return fixes.length ? { params: out as T, fixes } : { params, fixes: [] };
 }
 
-/** A `SOURCE_TABLE_BLOCK_ROWS`-nál hosszabb tábla egymást követő, azonos fejlécű darabokra; rövidebbnél egyelemű lista (ugyanaz). */
+const blankRow = (row: unknown) => Array.isArray(row) && row.every((cell) => typeof cell === "string" && cell.trim() === "");
+
+/**
+ * A `SOURCE_TABLE_BLOCK_ROWS`-nál hosszabb tábla egymást követő, azonos fejlécű darabokra; rövidebbnél egyelemű lista (ugyanaz).
+ * Review #740: a csupa üres sorokból álló darab (pl. a 21. üres sor) nem lesz külön, üres folytatás-blokk — tartalmat nem hordoz.
+ */
 export function splitSourceTable<T>(params: T): T[] {
   if (!isObj(params) || !Array.isArray(params.rows) || params.rows.length <= SOURCE_TABLE_BLOCK_ROWS) return [params];
   const rows = params.rows as unknown[];
   const parts: T[] = [];
-  for (let at = 0; at < rows.length; at += SOURCE_TABLE_BLOCK_ROWS) parts.push({ ...params, rows: rows.slice(at, at + SOURCE_TABLE_BLOCK_ROWS) } as T);
+  for (let at = 0; at < rows.length; at += SOURCE_TABLE_BLOCK_ROWS) {
+    const chunk = rows.slice(at, at + SOURCE_TABLE_BLOCK_ROWS);
+    if (parts.length && chunk.every(blankRow)) continue;
+    parts.push({ ...params, rows: chunk } as T);
+  }
   return parts;
 }

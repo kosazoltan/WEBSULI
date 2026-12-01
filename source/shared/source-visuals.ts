@@ -13,8 +13,9 @@ export const SOURCE_VISUAL_LIMITS = { maxItems: 60, maxChars: 40000 } as const;
 /**
  * A leltár sémaverziója (review J4): a különálló kinyerés tartalmi lenyomatának része (`singleRunMapHash`), így a séma változása után
  * ugyanarra a fájlra nem a régi alakú (vagy leltár nélküli) térkép jön vissza jelzés nélkül. A séma érdemi változásakor emelendő.
+ * 2: S3a-2a (review #740) — üres sarokfejléc, számcella, csonka sor normalizálva; a régi (hiányos) leltár nem jöhet vissza.
  */
-export const SOURCE_VISUALS_SCHEMA_VERSION = 1;
+export const SOURCE_VISUALS_SCHEMA_VERSION = 2;
 /** A döntési fa legnagyobb mélysége (a gyökér az 1. szint). */
 export const SOURCE_VISUAL_TREE_DEPTH = 4;
 /** `verified: "text"`, ha a tétel 3+ betűs szavainak legalább ekkora hányada szerepel az oldal kinyert szövegében. */

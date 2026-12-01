@@ -149,3 +149,28 @@ test("N1: az ábrafolt (BE) a forrás-tábla apróságait a séma előtt normali
   const off = applyVisualPatch(base as never, patch, [], { sourceVisualKinds: false });
   assert.equal(off?.added ?? 0, 0, "KI: az új fajta a főág szerint elutasítva");
 });
+
+test("review #740: a bontott tábla együtt áll vagy esik; a csupa üres folytatás nem lesz külön blokk", () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => [`${i + 1}.`, `sor ${i + 1}`]);
+  // A 21. sor háromcellás (a fejléc kétoszlopos) → az EGÉSZ blokk kiesik, egyetlen kiesési sorral (nincs csonkolt 20 soros tábla).
+  const bad = dropUndrawableSourceVisuals(lessonOf(animate("table", { headers: ["#", "x"], rows: [...rows(20), ["21.", "sor", "többlet"]] }, "v1")));
+  assert.equal(bad.dropped.length, 1);
+  assert.equal(bad.lesson.sections[0].blocks.length, 1, "csak a magyarázat marad");
+  assert.equal(bad.normalized, 0);
+  // 20 kitöltött + 1 csupa üres sor → egy 20 soros blokk, üres folytatás nélkül.
+  const blank = dropUndrawableSourceVisuals(lessonOf(animate("table", { headers: ["#", "x"], rows: [...rows(20), ["", ""]] }, "v1")));
+  assert.deepEqual(blank.dropped, []);
+  const kept = blank.lesson.sections[0].blocks.slice(1) as Array<{ params: { rows: unknown[] } }>;
+  assert.deepEqual(kept.map((k) => k.params.rows.length), [20]);
+  assert.equal(splitSourceTable({ headers: ["a"], rows: [...rows(20).map((r) => [r[0]]), [""], [" "]] }).length, 1);
+});
+
+test("review #740: a javítási út (drawableCandidate) kiesés nélkül is a normalizált jelöltet adja tovább", async () => {
+  const { drawableCandidate } = await import("../server/studio/undrawable-visuals");
+  const lesson = { ...lessonOf(animate("table", { headers: ["a", "b", "c"], rows: [[2, 3, 6]] }, "v1")), title: "t" };
+  const r = drawableCandidate(lesson as never);
+  assert.deepEqual(r.dropped, []);
+  assert.deepEqual((r.lesson.sections[0].blocks[1] as unknown as { params: { rows: string[][] } }).params.rows, [["2", "3", "6"]]);
+  const clean = lessonOf(animate("table", table()));
+  assert.equal(drawableCandidate(clean as never).lesson, clean, "változatlan leckénél ugyanaz az objektum");
+});

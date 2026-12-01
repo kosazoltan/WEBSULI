@@ -222,13 +222,13 @@ export function dropUndrawableSourceVisuals<L extends { sections: ReadonlyArray<
       if (kind) {
         const fixed = normalizeSourceVisualParams(kind, b.params);
         const parts = kind === "table" ? splitSourceTable(fixed.params) : [fixed.params];
-        if (fixed.fixes.length || parts.length > 1) candidates = parts.map((params) => ({ ...(block as object), params }));
+        if (fixed.fixes.length || parts.length !== 1 || parts[0] !== fixed.params) candidates = parts.map((params) => ({ ...(block as object), params }));
       }
-      const kept = candidates.filter((candidate) => {
-        const problems = sourceVisualProblems(candidate);
-        if (problems) dropped.push({ path: `sections[${i}].blocks[${j}]`, animKind: String((candidate as { animKind?: unknown }).animKind), problems: problems.slice(0, 5) });
-        return !problems;
-      });
+      // Review #740: a bontott tábla darabjai együtt állnak vagy esnek — egy hibás darab az EGÉSZ blokkot kiejti (egy kiesési sorral),
+      // csonkolt tábla nem maradhat.
+      const failing = candidates.map((candidate) => sourceVisualProblems(candidate)).find((p) => p !== null) ?? null;
+      if (failing) dropped.push({ path: `sections[${i}].blocks[${j}]`, animKind: String(b?.animKind), problems: failing.slice(0, 5) });
+      const kept = failing ? [] : candidates;
       // Csak a normalizálással MEGMENTETT blokk számít (a normalizálás után is hibás a `dropped` sora).
       if (kept.length && kept[0] !== block) { normalized++; split += kept.length - 1; }
       if (kept.length !== 1 || kept[0] !== block) changed = true;
