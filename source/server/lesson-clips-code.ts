@@ -141,7 +141,7 @@ export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps:
 export const CODE_TTS_PARALLEL = 3;
 async function inParallel<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0, failure: unknown = null;
-  const lane = async () => { while (next < items.length && !failure) { const item = items[next++]; try { await work(item); } catch (error) { failure ??= error; } } };
+  const lane = async () => { while (next < items.length && !failure) { const item = items[next++]; try { await work(item); } catch (error) { if (!failure || (error instanceof ClipAbortError && !(failure instanceof ClipAbortError))) failure = error; } } };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
   if (failure) throw failure;
 }
@@ -218,7 +218,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       }
     }
   } catch (error) {
-    if (error instanceof ClipAbortError) throw error;
+    if (error instanceof ClipAbortError) { error.partialStats = { speeches: stats.speeches, chats: stats.chats }; throw error; }
     return { problems: [`hang: ${clipLogDetail(error)}`], stats };
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);

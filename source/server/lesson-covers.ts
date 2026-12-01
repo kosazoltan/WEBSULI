@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { db, dbPool } from "./db";
+import { db } from "./db";
+import { withSessionLock } from "./db-advisory-lock";
 import { getHtmlFilesCache } from "./cache/HtmlFilesCache";
 import { designAssets } from "../shared/schema";
 import { computeLessonArt } from "../shared/lesson-art-compute";
@@ -152,7 +153,7 @@ export type CoverStore = {
   link(lesson: LessonLite, coverId: string): Promise<boolean>;
   insertedToday(): Promise<number>;
   /** Review #384: példányok közötti kizárás (Postgres advisory lock) — foglalt zárnál null, a kör kimarad. */
-  exclusive<T>(work: () => Promise<T>): Promise<T | null>;
+  exclusive<T>(work: (signal?: AbortSignal) => Promise<T>): Promise<T | null>;
 };
 
 /** A lecke tartalomkulcsa, ha automatikus borítót kap (ugyanaz a szabály, mint mentéskor; a mostani kép kézi pinként számít). */
@@ -165,7 +166,7 @@ export function coverTarget(l: LessonLite, storedIds: ReadonlySet<string>): stri
 
 export type SweepReport = { missing: number; made: string[]; failed: string[]; linked: number };
 /** Egy söprés: a hiányzó borítók közül legfeljebb `maxImages` gyártása, majd minden érintett lecke összekötése. */
-export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts: { maxImages: number; skip?: ReadonlySet<string> }): Promise<SweepReport> {
+export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts: { maxImages: number; skip?: ReadonlySet<string>; signal?: AbortSignal }): Promise<SweepReport> {
   let stored = await store.storedIds();
   const groups = new Map<string, LessonLite[]>();
   for (const l of await store.lessons()) {
@@ -175,6 +176,8 @@ export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts
   const missing = [...groups.entries()].filter(([id]) => !stored.has(id) && !opts.skip?.has(id));
   const report: SweepReport = { missing: missing.length, made: [], failed: [], linked: 0 };
   for (const [id, group] of missing.slice(0, Math.max(0, opts.maxImages))) {
+    // K5d review T1: lock lost → stop making new covers immediately
+    if (opts.signal?.aborted) break;
     const lead = group[0];
     try {
       const json = await store.lessonJson(lead.id);
@@ -247,14 +250,8 @@ export const dbCoverStore: CoverStore = {
     });
   },
   async exclusive(work) {
-    const client = await dbPool.connect();
-    try {
-      const { rows } = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [COVER_LOCK_KEY]);
-      if (!rows[0]?.ok) return null;
-      try { return await work(); } finally { await client.query("SELECT pg_advisory_unlock($1)", [COVER_LOCK_KEY]).catch(() => undefined); }
-    } finally {
-      client.release();
-    }
+    // K5d: session-level lock on its own direct (non-pooler) connection (the pooler would strand it on a shared backend).
+    return withSessionLock(COVER_LOCK_KEY, (signal) => work(signal));
   },
   async insertedToday() {
     const { rows } = await db.execute(sql`SELECT count(*)::int AS n FROM design_assets WHERE origin = ${AUTO_ORIGIN} AND approved_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`);
@@ -273,8 +270,8 @@ export function coverWorkerConfig(env: Record<string, string | undefined> = proc
 export type WorkerState = { day: string; images: number; failed: Set<string> };
 export async function runCoverRound(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now = new Date(), onLinked: () => void = invalidateHomeList): Promise<SweepReport | null> {
   // Review #384: egyszerre egy példány költhet (a napi keret a táblából számol, a zár alatt pontos).
-  return store.exclusive(async () => {
-    const r = await coverRoundLocked(store, deps, dailyLimit, state, now);
+  return store.exclusive(async (signal) => {
+    const r = await coverRoundLocked(store, deps, dailyLimit, state, now, signal);
     // A főoldali lista (HtmlFilesCache, 5 perc) a cover mezőt tárolja — összekötés után ürül, hogy az új kép azonnal látsszon.
     if (r.linked) onLinked();
     return r;
@@ -283,13 +280,13 @@ export async function runCoverRound(store: CoverStore, deps: CoverDeps, dailyLim
 function invalidateHomeList(): void {
   try { getHtmlFilesCache().invalidate(); } catch (error) { logger.warn("[lesson-covers] a főoldali lista gyorsítótára nem üríthető:", error); }
 }
-async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now: Date): Promise<SweepReport> {
+async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now: Date, signal?: AbortSignal): Promise<SweepReport> {
   const today = now.toISOString().slice(0, 10);
   if (today !== state.day) { state.day = today; state.images = 0; state.failed.clear(); }
   // Képhívás-plafon: naponta legfeljebb a plafon kétszerese (a minőségkapu bukása új képet kér).
   const counted: CoverDeps = { chat: deps.chat, image: async p => { state.images++; return deps.image(p); } };
   const remaining = Math.max(0, Math.min(dailyLimit - (await store.insertedToday()), Math.floor((2 * dailyLimit - state.images) / 2)));
-  const r = await sweepLessonCovers(store, counted, { maxImages: remaining, skip: state.failed });
+  const r = await sweepLessonCovers(store, counted, { maxImages: remaining, skip: state.failed, signal });
   for (const id of r.failed) state.failed.add(id);
   return r;
 }
