@@ -4,7 +4,8 @@
 // Takeover: THIS session (or --to <id>) becomes the single writer; the recorded live session (aktiv-session.txt) is
 // stopped (its running turn and queued prompts cancelled over the gateway), archived, and its crons retargeted.
 // Usage: node scripts/hermes/session-atvetel.mjs [--to <session id>] [--dry-run]
-// Exit: 0 ok / nothing to do, 2 usage, 3 gateway error, 4 archive error.
+// Exit: 0 ok / nothing to do, 2 usage, 3 gateway error, 4 archive error, 5 old session still running (no change),
+//       6 cron retarget failed (archived, ownership NOT recorded — rerun retries).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -16,7 +17,9 @@ const dry = args.includes('--dry-run');
 const out = (code, obj) => { process.stdout.write(`${JSON.stringify(obj)}\n`); process.exit(code); };
 const to = opt('--to') ?? process.env.HERMES_SESSION_ID ?? process.env.HERMES_SESSION_CHAT_ID ?? '';
 if (!to) out(2, { ok: false, reason: 'no target session (--to or HERMES_SESSION_ID)' });
-const base = join(process.env.LOCALAPPDATA ?? '', 'hermes', 'projekt-tudas', 'websuli');
+// same home as session-relay.sh and folytat.mjs (HERMES_HOME override first)
+const hermesHome = process.env.HERMES_HOME || join(process.env.LOCALAPPDATA || '', 'hermes');
+const base = join(hermesHome, 'projekt-tudas', 'websuli');
 const aktivFile = join(base, 'aktiv-session.txt');
 const old = existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '';
 if (!old || old === to) {
@@ -52,16 +55,27 @@ ws.addEventListener('open', async () => {
       await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
       cancelled.push(p.admission_id);
     }
-    const after = await rpc('session.resume', { session_id: old });
+    // the cancel is asynchronous: wait (bounded) until the old session is idle with no live prompt
+    const busy = (st) => Boolean(st.running) || (st.pending ?? []).some((p) => p.status !== 'terminal');
+    let after = await rpc('session.resume', { session_id: old });
+    for (let i = 0; i < 10 && busy(after); i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      after = await rpc('session.resume', { session_id: old });
+    }
     clearTimeout(guard); ws.close();
+    if (busy(after)) out(5, { ok: false, reason: 'still-running: the old session did not stop; nothing changed', from: old, cancelled });
     try {
       execFileSync('hermes', ['sessions', 'archive', '--chat-id', old, '--include-open', '--yes'], { encoding: 'utf8' });
     } catch (err) { out(4, { ok: false, reason: `archive: ${String(err.message).slice(0, 160)}`, from: old, cancelled }); }
-    writeFileSync(aktivFile, `${to}\n`);
     const here = dirname(fileURLToPath(import.meta.url));
-    try { execFileSync('python3', [join(here, 'cron-atiranyit.py'), '--old', old, '--new', to], { encoding: 'utf8' }); }
-    catch { /* crons are optional; the daily guard reports a stale delivery */ }
-    out(0, { ok: true, action: 'taken-over', from: old, to, cancelled, old_running: Boolean(after.running),
+    try {
+      execFileSync('python3', [join(here, 'cron-atiranyit.py'), '--old', old, '--new', to], { encoding: 'utf8' });
+    } catch (err) {
+      // ownership is NOT recorded, so a rerun retries the retarget instead of exiting on "already-owner"
+      out(6, { ok: false, reason: `cron retarget failed: ${String(err.message).slice(0, 160)}`, from: old, to, cancelled, archived: true });
+    }
+    writeFileSync(aktivFile, `${to}\n`);
+    out(0, { ok: true, action: 'taken-over', from: old, to, cancelled,
       note: 'chains/merge loops the old session started keep running as OS processes: check lanc-futtat/merge-one by worktree' });
   } catch (err) { out(3, { ok: false, reason: String(err.message).slice(0, 200), from: old, cancelled }); }
 });

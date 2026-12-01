@@ -59,9 +59,11 @@ function inheritedModel(sessionId) {
     const db = new DatabaseSync(join(hermesHome, 'state.db'), { readOnly: true });
     try {
       const row = db.prepare('SELECT model, billing_provider FROM sessions WHERE id = ?').get(sessionId);
-      return row ? { ...(row.model ? { model: String(row.model) } : {}), ...(row.billing_provider ? { provider: String(row.billing_provider) } : {}) } : {};
+      // a failed lookup stops the relay (outer handler) — silently falling back to the gateway default model is the bug
+      if (!row) throw new Error(`inherit: session ${sessionId} not in state.db`);
+      return { ...(row.model ? { model: String(row.model) } : {}), ...(row.billing_provider ? { provider: String(row.billing_provider) } : {}) };
     } finally { db.close(); }
-  }).catch(() => ({}));
+  });
 }
 
 /** Bring the new session forward in the Desktop (Windows: the registered hermes:// handler). */
