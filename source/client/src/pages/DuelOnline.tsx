@@ -1286,10 +1286,19 @@ function ResultView(props: {
         ))}
       </div>
       <div className="dm-actions dm-result-actions">
-        {canRematch && !ui ? (
-          <button type="button" className="game-btn game-btn-primary" data-testid="duel-rematch" disabled={busy} onClick={() => void rematch()}>
+        {/* Kanban #111: the button stays in place after the tap (disabled, "sent") while the rival's answer is pending — the row
+            must not jump under the finger. During the request the room is back in the lobby phase, so `canRematch` is false here. */}
+        {(canRematch && !ui) || (!closed && ui?.mode === "waiting" && ui.byMe) ? (
+          <button
+            type="button"
+            className="game-btn game-btn-primary"
+            data-testid="duel-rematch"
+            data-state={ui ? "sent" : "idle"}
+            disabled={busy || !!ui}
+            onClick={() => void rematch()}
+          >
             <Swords className="h-5 w-5" aria-hidden="true" />
-            Visszavágó
+            {ui ? "Kérés elküldve…" : "Visszavágó"}
           </button>
         ) : null}
         {props.onNewSetup ? (
