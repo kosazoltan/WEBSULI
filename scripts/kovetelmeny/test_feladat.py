@@ -349,6 +349,157 @@ class Szinkron(Alap):
         self.assertEqual(F.get_task(self.c, "PROBA")["status"], "blokkolt")
 
 
+    # --- FDB-SPEC-SZINKRON (docs/specs/2026-12-01-feladat-spec-szinkron.md) ---------------------------------------------
+    def _pr(self, n, state, head, merge=None):
+        return {"number": n, "title": f"pr {n}", "state": state, "headRefName": head,
+                "mergeCommit": {"oid": merge} if merge else None, "mergedAt": None, "url": "u", "isDraft": False}
+
+    def _terv_agon(self, ag, nev, kod=True):
+        git(self.repo, "checkout", "-q", "-b", ag)
+        (self.repo / "docs" / "specs" / f"2026-11-26-{nev}.md").write_text(f"# {nev}\n", encoding="utf-8")
+        if kod:
+            (self.repo / f"{nev}.py").write_text("x = 1\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", f"feat: {nev}")
+        sha = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "update-ref", f"refs/remotes/origin/{ag}", sha)
+        git(self.repo, "checkout", "-q", "main")
+        return sha
+
+    def _beolvaszt(self, ag, n):
+        git(self.repo, "merge", "-q", "--squash", ag)
+        git(self.repo, "commit", "-q", "-m", f"feat: {ag} (#{n})")
+        return git(self.repo, "rev-parse", "HEAD").strip()
+
+    def test_spec_nyitott_pr_agan_aggal_es_pr_rel_review(self):  # R1
+        self._terv_agon("feat/terv-a", "terv-a")
+        self.prs.append(self._pr(90, "OPEN", "feat/terv-a"))
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-a")
+        self.assertIsNotNone(t)
+        self.assertEqual(t["branch"], "feat/terv-a")
+        self.assertEqual(t["status"], "review")
+        prs = {r[0] for r in self.c.execute("SELECT ref FROM task_links l JOIN tasks t ON t.id=l.task_id "
+                                            "WHERE t.code='SPEC:2026-11-26-terv-a' AND l.kind='pr'")}
+        self.assertEqual(prs, {"90"})
+        kep = self.allapotkep()  # R7: the first run already stores the full PR metadata (#753 review)
+        self.assertEqual(self.futtat()["valtozas"], 0)
+        self.assertEqual(self.allapotkep(), kep)
+
+    def test_spec_kodos_merge_utan_kesz(self):  # R4 + R7
+        self._terv_agon("feat/terv-b", "terv-b")
+        self.prs.append(self._pr(91, "OPEN", "feat/terv-b"))
+        self.futtat()
+        sha = self._beolvaszt("feat/terv-b", 91)
+        self.prs[-1] = self._pr(91, "MERGED", "feat/terv-b", merge=sha)
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-b")
+        self.assertEqual(t["status"], "kesz")
+        ev = [r[0] for r in self.c.execute("SELECT e.evidence FROM task_events e JOIN tasks t ON t.id=e.task_id "
+                                           "WHERE t.code='SPEC:2026-11-26-terv-b' AND e.kind='allapot'")]
+        self.assertTrue(any(e and "#91" in e and sha[:12] in e for e in ev), ev)
+        kep = self.allapotkep()
+        self.assertEqual(self.futtat()["valtozas"], 0)
+        self.assertEqual(self.allapotkep(), kep)
+
+    def test_spec_csak_docs_merge_beolvadt_marad(self):  # R5
+        self._terv_agon("docs/terv-c", "terv-c", kod=False)
+        self.prs.append(self._pr(92, "OPEN", "docs/terv-c"))
+        self.futtat()
+        sha = self._beolvaszt("docs/terv-c", 92)
+        self.prs[-1] = self._pr(92, "MERGED", "docs/terv-c", merge=sha)
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-c")
+        self.assertEqual(t["status"], "beolvadt")
+        self.assertIn("megvalósítás", t["next_step"] or "")
+
+    def test_regi_ag_nelkuli_spec_sor_potlasa(self):  # R2
+        sha = self._terv_agon("feat/terv-d", "terv-d")
+        F.new_task(self.c, "SPEC:2026-11-26-terv-d", "régi", origin="spec:refs/remotes/origin/feat/terv-d",
+                   status="tervezve", spec="docs/specs/2026-11-26-terv-d.md", source="szinkron", actor="szinkron")
+        F.link(self.c, "SPEC:2026-11-26-terv-d", "spec", "docs/specs/2026-11-26-terv-d.md")
+        msha = self._beolvaszt("feat/terv-d", 93)
+        self.prs.append(self._pr(93, "MERGED", "feat/terv-d", merge=msha))
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-d")
+        self.assertEqual(t["branch"], "feat/terv-d")
+        self.assertEqual(t["status"], "kesz")
+
+    def test_foagi_terv_pr_hivatkozasa_a_targysorbol(self):  # R3
+        (self.repo / "docs" / "specs" / "2026-11-26-terv-e.md").write_text("# e\n", encoding="utf-8")
+        (self.repo / "e.py").write_text("e = 1\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "feat: terv-e (#94)")
+        sha = git(self.repo, "rev-parse", "HEAD").strip()
+        self.prs.append(self._pr(94, "MERGED", "feat/terv-e", merge=sha))
+        self.futtat()
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-e")["status"], "kesz")
+
+    def test_kezzel_blokkolt_spec_sort_nem_ir_felul(self):  # R7
+        self._terv_agon("feat/terv-f", "terv-f")
+        self.prs.append(self._pr(95, "OPEN", "feat/terv-f"))
+        self.futtat()
+        F.set_status(self.c, "SPEC:2026-11-26-terv-f", "blokkolt", actor="teszt", blocker="döntésre vár")
+        sha = self._beolvaszt("feat/terv-f", 95)
+        self.prs[-1] = self._pr(95, "MERGED", "feat/terv-f", merge=sha)
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-f")["status"], "blokkolt")
+
+    def test_kezzel_ujranyitott_spec_sort_a_regi_merge_nem_zarja_ujra(self):  # R7 (#753 review)
+        self._terv_agon("feat/terv-g", "terv-g")
+        self.prs.append(self._pr(96, "OPEN", "feat/terv-g"))
+        self.futtat()
+        sha = self._beolvaszt("feat/terv-g", 96)
+        self.prs[-1] = self._pr(96, "MERGED", "feat/terv-g", merge=sha)
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-g")["status"], "kesz")
+        F.set_status(self.c, "SPEC:2026-11-26-terv-g", "folyamatban", actor="teszt", force=True, reason="regresszió")
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-g")["status"], "folyamatban")
+
+    def test_nyitott_elfogadasi_feltetel_nem_szakitja_meg_a_szinkront(self):  # R4 (#753 review)
+        self._terv_agon("feat/terv-h", "terv-h")
+        self.prs.append(self._pr(97, "OPEN", "feat/terv-h"))
+        self.futtat()
+        F.add_criterion(self.c, "SPEC:2026-11-26-terv-h", "élő megtekintés")
+        sha = self._beolvaszt("feat/terv-h", 97)
+        self.prs[-1] = self._pr(97, "MERGED", "feat/terv-h", merge=sha)
+        self.futtat()
+        t = F.get_task(self.c, "SPEC:2026-11-26-terv-h")
+        self.assertEqual(t["status"], "beolvadt")
+        self.assertIn("nyitott elfogadási feltétel", t["next_step"] or "")
+
+    def test_ketszulos_merge_commit_kodfajljai_is_latszanak(self):  # R4 (#753 review: non-squash merge)
+        self._terv_agon("feat/terv-i", "terv-i")
+        self.prs.append(self._pr(98, "OPEN", "feat/terv-i"))
+        self.futtat()
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #98", "feat/terv-i")
+        sha = git(self.repo, "rev-parse", "HEAD").strip()
+        self.prs[-1] = self._pr(98, "MERGED", "feat/terv-i", merge=sha)
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-i")["status"], "kesz")
+
+    def test_ujrahasznalt_ag_regi_merge_nem_zarja_az_uj_nyitott_tervet(self):  # R1/R7 (#753 review: reused branch)
+        regi = self._terv_agon("feat/terv-j", "terv-j0")
+        msha = self._beolvaszt("feat/terv-j", 99)
+        self.prs.append(self._pr(99, "MERGED", "feat/terv-j", merge=msha))
+        git(self.repo, "branch", "-q", "-D", "feat/terv-j")
+        self._terv_agon("feat/terv-j", "terv-j")
+        self.prs.append(self._pr(100, "OPEN", "feat/terv-j"))
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-j")["status"], "review")
+
+    def test_lezart_pr_esemeny_mar_az_elso_futasban(self):  # R6/R7 (#753 review: closed PR linked late)
+        self._terv_agon("feat/terv-k", "terv-k")
+        F.new_task(self.c, "SPEC:2026-11-26-terv-k", "régi", origin="spec:refs/remotes/origin/feat/terv-k",
+                   status="tervezve", spec="docs/specs/2026-11-26-terv-k.md", source="szinkron", actor="szinkron")
+        F.link(self.c, "SPEC:2026-11-26-terv-k", "spec", "docs/specs/2026-11-26-terv-k.md")
+        self.prs.append(self._pr(101, "CLOSED", "feat/terv-k"))
+        self.futtat()
+        self.assertEqual(F.get_task(self.c, "SPEC:2026-11-26-terv-k")["status"], "tervezve")
+        self.assertEqual(self.futtat()["valtozas"], 0)
+
 class Visszatoltes(Alap):
     def test_kurallt_json_idempotens(self):
         p = self.dir / "f.json"
