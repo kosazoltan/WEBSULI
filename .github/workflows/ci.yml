@@ -33,7 +33,7 @@ jobs:
       # Minőségkapuk (docs/minosegkapuk.md, tulajdonosi utasítás 2026-11-17): a kapuk és a kapu-bizonyíték hook saját tesztjei,
       # valamint a .agents ↔ .claude skill-tükör ellenőrzése (a tartalom nem csúszhat szét).
       - name: Minőségkapuk saját tesztjei
-        run: node --test scripts/qa/gates/*.test.mjs scripts/qa/hooks/*.test.mjs
+        run: node --test scripts/qa/gates/*.test.mjs scripts/qa/hooks/*.test.mjs scripts/ops/*.test.mjs
       - name: Skill-tükör (.agents/skills ↔ .claude/skills)
         run: node scripts/qa/gates/skills-sync-check.mjs
       - name: Háromfázisú rend ellenőrzése
