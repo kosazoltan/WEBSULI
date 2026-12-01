@@ -139,3 +139,9 @@ test("session-start.md: stop-marker convention and the nudge is not an owner ins
     assert.ok(prompt.includes(token), `missing ${token}`);
   }
 });
+
+test("relay scripts hand node a native script path (Git Bash /d/... paths fail in node.exe)", () => {
+  for (const f of ["scripts/hermes/session-relay.sh", "scripts/hermes/folytat-cron.sh"]) {
+    assert.match(read(f), /pwd -W 2>\/dev\/null \|\| pwd/, f);
+  }
+});
