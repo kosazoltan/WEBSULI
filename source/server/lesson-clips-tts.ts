@@ -54,6 +54,27 @@ export class GeminiNoAudioError extends Error {
 /** Egy mondatra legfeljebb ennyi Gemini-kérés hang nélküli válasznál (spec 2026-11-29-kisfilm-gemini-ures-valasz). */
 export const GEMINI_NO_AUDIO_ATTEMPTS = 3;
 
+/**
+ * KISFILM-HANG-KVOTA: the quota id of a Gemini HTTP 429 body when it is a billing matter — a free-tier (`…-FreeTier`) or daily
+ * (`…PerDay…`) quota (measured 2026-12-01: `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, 10/day). A paid per-minute
+ * limit is transient → `null`. Only the id (safe characters) leaves this function, never the raw provider body.
+ */
+export function geminiBillingQuota(body: string): string | null {
+  let json: unknown;
+  try { json = JSON.parse(body); } catch { return null; }
+  const details = (json as { error?: { details?: unknown } })?.error?.details;
+  if (!Array.isArray(details)) return null;
+  for (const detail of details) {
+    const violations = (detail as { violations?: unknown })?.violations;
+    if (!Array.isArray(violations)) continue;
+    for (const violation of violations) {
+      const id = String((violation as { quotaId?: unknown })?.quotaId ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+      if (/FreeTier|PerDay/.test(id)) return id;
+    }
+  }
+  return null;
+}
+
 /** A Gemini-válaszból a PCM-hang és a mintavétel; hang nélküli válasznál `GeminiNoAudioError` (a törzs nem kerül a hibába). */
 export function geminiPcm(json: unknown): { pcm: Buffer; rate: number } {
   const candidate = (json as { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ inlineData?: { data?: unknown; mimeType?: unknown } }> } }> })?.candidates?.[0];
