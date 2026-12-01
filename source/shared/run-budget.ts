@@ -6,22 +6,29 @@ import type { RunTelemetry } from "./run-telemetry";
  * (`trialBudgetVerdict`, wired in SK3b through the measurement harness). The round limits keep today's values.
  */
 
-/** USD per million tokens (Opus 5.5: input 4, output 20; a cache read costs 10% of the input price, as in `scripts/content-review/lib.ts`). */
-export const PRICE_PER_MTOK = { input: 4, cached: 0.4, output: 20 } as const;
+/**
+ * USD per million tokens (Opus 5.5: input 4, output 20; a cache read costs 10%, a cache write 125% of the input price, as in
+ * `scripts/content-review/lib.ts`). Old telemetry has no `cacheWrite`: its cache writes are priced as plain input (a lower bound —
+ * `runCostUsdUpper` gives the upper bound with every uncached input token priced as a cache write).
+ */
+export const PRICE_PER_MTOK = { input: 4, cached: 0.4, cacheWrite: 5, output: 20 } as const;
 
 const finite = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
 
 /** The computed cost of a run from its stations (fresh calls are already inside the stations); missing / old telemetry → 0. */
-export function runCostUsd(telemetry: Pick<RunTelemetry, "stations"> | null | undefined): number {
+export function runCostUsd(telemetry: Pick<RunTelemetry, "stations"> | null | undefined, upper = false): number {
   const stations = telemetry && typeof telemetry === "object" && telemetry.stations && typeof telemetry.stations === "object" ? Object.values(telemetry.stations) : [];
   let usd = 0;
   for (const s of stations) {
     const input = finite(s?.input), cached = Math.min(finite(s?.cached), input), output = finite(s?.output);
     if (!input && !output) continue;
-    usd += ((input - cached) * PRICE_PER_MTOK.input + cached * PRICE_PER_MTOK.cached + output * PRICE_PER_MTOK.output) / 1e6;
+    const cacheWrite = upper ? input - cached : Math.min(finite(s?.cacheWrite), input - cached);
+    usd += ((input - cached - cacheWrite) * PRICE_PER_MTOK.input + cached * PRICE_PER_MTOK.cached + cacheWrite * PRICE_PER_MTOK.cacheWrite + output * PRICE_PER_MTOK.output) / 1e6;
   }
   return usd;
 }
+/** The upper bound for old telemetry without `cacheWrite`: every uncached input token priced as a cache write. */
+export const runCostUsdUpper = (telemetry: Pick<RunTelemetry, "stations"> | null | undefined): number => runCostUsd(telemetry, true);
 
 /** The round limits in one place — today's values, unchanged (station fix rounds, lektor rounds, bank packet attempts + rescue). */
 export const RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAttempts: 3, packetRescue: 1 } as const;
@@ -29,7 +36,9 @@ export const RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAt
 /**
  * Alert thresholds (USD): the 95th percentile of the measured live baseline (`scripts/measure/run-budget-baseline.mts`, 2026-12-01,
  * 255 runs with telemetry over 34 days: per run mean 6.58 / p95 12.07 / max 25.15 USD; per Europe/Budapest day mean 49.33 / p95
- * 177.04 / max 894.38 USD). Overridable with `RUN_BUDGET_ALERT_USD` / `RUN_BUDGET_ALERT_DAY_USD`.
+ * 177.04 / max 894.38 USD). That telemetry has no cache-write split, so these are lower bounds; the upper bound (every uncached input
+ * token a cache write) is run p95 13.02 / day p95 189.59 USD. The lower bound is kept: an alert only informs, a few extra alerts are
+ * cheaper than missed ones. Overridable with `RUN_BUDGET_ALERT_USD` / `RUN_BUDGET_ALERT_DAY_USD`.
  */
 export const RUN_BUDGET_ALERT = { runUsd: 12.07, dayUsd: 177.04 } as const;
 export type BudgetThresholds = { runUsd: number; dayUsd: number };
@@ -54,7 +63,9 @@ export function budgetAlerts(input: { runUsd: number; dayUsdBefore: number; alre
 /** ONLY for the paid trial run: stop before the next model call once the computed cost has reached the hard budget. */
 export function trialBudgetVerdict(telemetry: Pick<RunTelemetry, "stations"> | null | undefined, hardStopUsd: number): { state: "ok" | "stop"; reason?: string } {
   const usd = runCostUsd(telemetry);
-  if (Math.round(usd * 100) < Math.round(hardStopUsd * 100)) return { state: "ok" };
+  // Review #757: the unrounded cost is compared (7.498 USD is still under a 7.50 budget); only the message is rounded. The tiny
+  // tolerance absorbs float noise of the token sum (e.g. 7.5 computed as 7.499999999).
+  if (usd < hardStopUsd - 1e-9) return { state: "ok" };
   return { state: "stop", reason: `A próbafutás számolt költsége ${usd.toFixed(2)} USD elérte a ${hardStopUsd.toFixed(2)} USD keretet — a következő modellhívás nem indul.` };
 }
 

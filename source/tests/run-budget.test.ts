@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { budgetAlerts, budgetBaseline, PRICE_PER_MTOK, RUN_BUDGET_ALERT, RUN_ROUND_LIMITS, runBudgetThresholds, runCostUsd, runCostUsdUpper, trialBudgetVerdict } from "../shared/run-budget";
 import { TelemetryRecorder } from "../server/studio/single-run/telemetry";
+import type { StationTelemetry } from "../shared/run-telemetry";
 import { SINGLE_RUN_FIX_ROUNDS, SINGLE_RUN_REVIEW_ROUNDS } from "../server/studio/single-run/engine";
 import { PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS } from "../server/studio/experience-builder";
 
 /* P-029 SK3a (docs/specs/2026-12-01-p029-sk3a-futaskeret.md): futáskeret — költség, körkorlátok, jelzési küszöbök, próbakeret. */
 
-const station = (input: number, cached: number, output: number) => ({ turns: 1, fixTurns: 0, input, cached, output, ms: 1000 });
+const station = (input: number, cached: number, output: number): StationTelemetry => ({ turns: 1, fixTurns: 0, input, cached, output, ms: 1000 });
 const telemetry = (stations: Record<string, ReturnType<typeof station>>) => ({ version: 1 as const, model: "m", fallback: false, models: ["m"], totalMs: 0, stations, fresh: { calls: 0, input: 0, cached: 0, output: 0 }, gates: {} });
 
 test("K1: a futás költsége az állomások tokenjeiből (a gyorsítótárból olvasott bemenet olcsóbb); régi / hiányzó telemetria → 0", () => {

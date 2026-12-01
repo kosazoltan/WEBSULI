@@ -34,7 +34,7 @@ const isBinarySource = (file: ExtractorFile) => /^data:[^;,]+;base64,/.test(file
 const sourceAsText = (file: ExtractorFile) => `FORRÁS (${file.name}):
 ${file.extractedText ?? file.content}`;
 
-export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number } };
+export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number; cacheWrite?: number } };
 
 /** Egy szolgáltató egy modellje: a teljes beszélgetésből a következő asszisztens-válasz. */
 export interface ModelClient {
@@ -94,7 +94,7 @@ export function anthropicClient(opts: { apiKey?: string; model?: string; client?
       const text = msg.content.filter((c): c is Anthropic.TextBlock => c.type === "text").map((c) => c.text).join("");
       const u = msg.usage;
       return { text, model, truncated: msg.stop_reason === "max_tokens",
-        usage: { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens, cachedInput: u.cache_read_input_tokens ?? 0 } };
+        usage: { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens, cachedInput: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 } };
     },
   };
 }
