@@ -329,6 +329,37 @@ test("V6.3 / V5.4 390: a chipsor saját dobozában görgethető, a kártya ikon-
   expect(await touchProblems(page), "érintési célpontok a Fájlok fülön").toEqual([]);
 });
 
+/**
+ * V5.4 (docs/specs/2026-12-01-admin-dizajn-kedveles.md): the like toggle on an admin file card is one of the quiet icon buttons —
+ * no frame, no fill, same height as the edit button; liked it is still not a second solid primary (only Megnyitás is).
+ */
+test("V5.4 kedvelés-gomb: keret nélküli ikon-gomb, a szerkesztés-gombbal azonos magas, kedvelve sem tömör kék (1366 + 390)", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockAll(page);
+  await page.route("**/api/materials/f-html/likes/check", (r) => r.fulfill({ json: { liked: true, totalLikes: 3 } }));
+  await page.route("**/api/materials/f-lesson/likes/check", (r) => r.fulfill({ json: { liked: false, totalLikes: 0 } }));
+  for (const vp of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(vp);
+    await openTab(page, "files");
+    for (const [id, liked] of [["f-lesson", "false"], ["f-html", "true"]] as const) {
+      const like = page.getByTestId(`button-like-${id}`);
+      await expect(like).toHaveAttribute("aria-pressed", liked);
+      const m = await like.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const edit = el.closest('[data-testid^="card-file-"]')!.querySelector<HTMLElement>('[data-testid="button-edit-file"]')!;
+        return { bg: s.backgroundColor, frame: s.borderTopWidth === "0px" || s.borderTopColor === "rgba(0, 0, 0, 0)", color: s.color,
+          h: el.getBoundingClientRect().height, editH: edit.getBoundingClientRect().height };
+      });
+      const where = `${vp.width} ${id} liked=${liked}`;
+      expect(m.bg, `${where}: háttér nélküli`).toBe("rgba(0, 0, 0, 0)");
+      expect(m.frame, `${where}: keret nélküli`).toBe(true);
+      expect(Math.abs(m.h - m.editH), `${where}: magasság ${m.h} = szerkesztés ${m.editH}`).toBeLessThanOrEqual(0.5);
+      if (vp.width < 1024) expect(m.h, `${where}: ≥ 44 px`).toBeGreaterThanOrEqual(44);
+      expect(m.color, `${where}: felirat`).toBe(liked === "true" ? "rgb(34, 100, 147)" : "rgb(36, 67, 93)");
+    }
+  }
+});
+
 for (const w of [1366, 390]) {
   test(`V10.1 kontraszt + V7 gombrendszer${w < 1024 ? " + V10.2 érintés" : ""}: minden fül ${w}`, async ({ page }) => {
     test.setTimeout(300_000);
