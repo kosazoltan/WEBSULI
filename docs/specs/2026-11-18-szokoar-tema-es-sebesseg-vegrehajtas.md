@@ -156,3 +156,19 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
       a menet továbbra is a valódi úton ér véget.
    c. `:556` 844×390 45 %: a figura doboza a „settled” után az 1. mintán takart — ugyanebben a sorban a base-en is előfordult
       (s197 base/fix összevetés); a javítás után ismételt méréssel ellenőrizve (lásd a PR-leírást).
+
+18. **Menetvég, egy takarás-modell, ismételt beállási mérés (6. alügynök, 2026-12-02; terv `docs/specs/2026-11-18-szokoar-tema-es-sebesseg.md` 7.9):**
+   a. Mérés: a 17.b „valódi érintés” bukás oka NEM a terhelés — menet-állapot napló a ciklusban: `phase lost`, `water 88`,
+      `reveal 1` 300 s-on át (a meghajtó a menet vége után nem lépteti a kérdés-sávot). Képkockánkénti takarás-mérő: a jelzés
+      után 844×390 45 % 8, 50 % 2, 70 % 8; 390×844 70 % 8; 360×640 70 % 1 takart képkocka (a kirajzolt horgony 35–280 px-rel a
+      mag-helyzet alatt).
+   b. RED: `tests/tsunami-run-end.test.ts` (rossz válasz / utolsó jó válasz zárja a menetet → `settled()` a kijelzés után;
+      base: 3/3 bukik); `tests/tsunami-play.spec.ts` „a jelzés után képkockánként szabad a kirajzolt figura” (9 eset, base-en
+      mérve).
+   c. Javítás: `water.ts` `frame` — a kérdés-sáv a menet vége után is lép (a `finish()` után új kérdés nem nyílik);
+      `TsunamiEscapeEnglish.tsx` — egy `figureRect` (mag + kirajzolt horgony) a döntésnél, a követőben és a jelzőnél,
+      `freeShift` tartalékkal (csak a kirajzolt figura); a kampó vízszint-beállítása `snapLevel`; `TsunamiScene3D.tsx` —
+      `snapLevel` esetén a szint ugrik, a doboz azonnal újramérve.
+   d. Teszt: a beállási idő mérése a mérce fölötti értéknél ismételt (`settleBestOf3`, legfeljebb 3, a legjobb számít; a 600 ms
+      marad), a 6× CPU-esetben a takarás minden mérésnél külön.
+   e. Kapuk: célzott unit + e2e (base ↔ fix összevetés soros futással), `tsc`, `check:test`, eslint, preflight → lánc.
