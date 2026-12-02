@@ -65,7 +65,7 @@ export async function runPreflight({ gate, ctx, bodyFile }) {
     if (!tests.length) return { status: STATUS.SKIP, note: 'nincs preflightTests' };
     if (!existsSync(join(src, 'node_modules'))) return { status: STATUS.FAIL, note: 'nincs source/node_modules — npm.cmd ci --prefix source --ignore-scripts (C-38)' };
     const r = exec(node, ['--import', 'tsx', '--test', ...tests], { cwd: src });
-    writeLog(ctx.evDir, 'preflight', 'guard-tests', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'preflight', 'guard-tests', `${r.stdout}\n${r.stderr}`);
     return cmdResult(r, tests.join(', '));
   });
   await gate.step('bot-hibaosztály emlékeztető', () => {

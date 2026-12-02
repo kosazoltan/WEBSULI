@@ -213,7 +213,7 @@ async function main() {
     if (runs.length) return { status: STATUS.SKIP, note: 'a böngészős út buildel' };
     if (!changed.some((f) => /^source\/(client|server|shared)\//.test(f))) return { status: STATUS.SKIP, note: 'nincs kliens- / szerver- / közös kód változás' };
     const r = exec('npm', ['run', 'build'], { cwd: src, timeoutMs: 20 * 60_000 });
-    writeLog(ctx.evDir, 'pre-pr-gate', 'build', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'pre-pr-gate', 'build', `${r.stdout}\n${r.stderr}`);
     return cmdResult(r);
   });
 
@@ -227,7 +227,7 @@ async function main() {
         if (!docker) return { status: STATUS.FAIL, note: `NOT RUN → bukás: nincs Docker (az eldobható Postgres kell). Parancs: (cd source && node ${e2eArgs(run).join(' ')})` };
         gate.log(`[pre-pr-gate] futtatás: (cd source && node ${e2eArgs(run).join(' ')})`);
         const r = exec(node, e2eArgs(run), { cwd: src, timeoutMs: E2E_EXEC_TIMEOUT_MS, env: { ...process.env, WEBSULI_E2E_TIMEOUT_MIN: String(E2E_HARNESS_TIMEOUT_MIN) } });
-        writeLog(ctx.evDir, 'pre-pr-gate', `e2e-${run.label}`, `${r.stdout}\n${r.stderr}`);
+        writeLog(ctx.logRoot ?? ctx.evDir, 'pre-pr-gate', `e2e-${run.label}`, `${r.stdout}\n${r.stderr}`);
         return cmdResult(r, `${run.specs.length} spec, szoftveres WebGL, buildelt szerver, workers=1`);
       });
     }
@@ -237,7 +237,7 @@ async function main() {
     if (!cls.db) return { status: STATUS.SKIP, note: 'nincs tároló / séma / migráció változás (a CI mindig futtatja)' };
     if (!dockerOk()) return { status: STATUS.NOT_RUN, note: 'nincs Docker — az eldobható Postgres nem indítható; kockázat: a DB-út csak a CI-ban fut' };
     const r = exec('npm', ['run', 'test:learning-db'], { cwd: src, timeoutMs: 30 * 60_000 });
-    writeLog(ctx.evDir, 'pre-pr-gate', 'learning-db', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'pre-pr-gate', 'learning-db', `${r.stdout}\n${r.stderr}`);
     return cmdResult(r);
   });
 

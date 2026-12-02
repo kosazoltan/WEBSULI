@@ -3,8 +3,8 @@
 // Függőség nélküli Node ESM; Windows x64 és Linux.
 
 import { spawnSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const GATES_DIR = dirname(fileURLToPath(import.meta.url));
@@ -219,6 +219,27 @@ export function readEvidence(dir, name) {
 
 export function listEvidence(dir) {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
+}
+
+/** Q-1 (FELADAT#31, C-75): munkafánként ennyi fej-könyvtárnyi kapunapló marad meg (a régebbiek a következő futáskor törlődnek). */
+export const LOG_KEEP_HEADS = 5;
+
+/**
+ * Q-1 (docs/specs/2026-12-02-kapunaplo-munkafankent-q1.md): a kapunapló gyökere munkafánként és fejenként —
+ * `<evDir>/wt/<munkafa>/<fej12>/` (a `writeLog` ez alá, `logs/`-ba ír), így két párhuzamos munkafa nem írja felül egymás naplóját.
+ * Forgatás: munkafánként a legutóbbi `keep` fej-könyvtár marad (mtime szerint); a forgatás hibája nem akadályozza a naplózást.
+ */
+export function scopedLogRoot(evDir, { worktree, head }, keep = LOG_KEEP_HEADS) {
+  const safe = (s, n) => (String(s ?? '').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, n) || 'ismeretlen');
+  const wtDir = join(evDir, 'wt', safe(worktree, 80));
+  const root = join(wtDir, safe(head, 12));
+  try {
+    mkdirSync(root, { recursive: true });
+    const others = readdirSync(wtDir, { withFileTypes: true }).filter((e) => e.isDirectory() && join(wtDir, e.name) !== root)
+      .map((e) => ({ p: join(wtDir, e.name), t: statSync(join(wtDir, e.name)).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const o of others.slice(Math.max(0, keep - 1))) rmSync(o.p, { recursive: true, force: true });
+  } catch { /* a forgatás csak takarítás; a napló írása ettől függetlenül megy (ártalmatlan) */ }
+  return root;
 }
 
 export function writeLog(dir, gate, step, text) {
@@ -468,6 +489,8 @@ export function makeContext({ exec = realExec, cwd = process.cwd(), base, cfg } 
     node: process.execPath,
   };
   ctx.evDir = evidenceDir(ctx.git.commonDir());
+  // Q-1: munkafánkénti, fejfüggő kapunapló (hiba esetén a régi, közös `evDir` marad).
+  try { ctx.logRoot = scopedLogRoot(ctx.evDir, { worktree: basename(root), head: ctx.git.head() }); } catch { ctx.logRoot = ctx.evDir; }
   return ctx;
 }
 
