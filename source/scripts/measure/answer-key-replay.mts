@@ -7,7 +7,8 @@
 // Kulcs: AI_INTEGRATIONS_ANTHROPIC_API_KEY (vagy ANTHROPIC_API_KEY) env / source/.env. Költség: rövid hívások, futásonként ~6 batch.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { withReadOnlyDb } from "../lib/read-only-db"; // importja a source/.env-et is betölti
+import { withReadOnlyDb } from "../lib/read-only-db";
+import { installUsdCap, usdCapFromEnv } from "../lib/usd-cap"; // importja a source/.env-et is betölti
 import { createLessonConversation } from "../../server/studio/single-run/conversation";
 import { freshSystemPrompt } from "../../server/studio/single-run/engine";
 import { ANSWER_KEY_SYSTEM } from "../../server/studio/answer-key-writer";
@@ -22,6 +23,8 @@ process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ||= process.env.ANTHROPIC_API_KEY 
 if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY?.trim() && !process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim()) {
   throw new Error("Nincs modellkulcs (AI_INTEGRATIONS_ANTHROPIC_API_KEY / ANTHROPIC_API_KEY) — a visszajátszás el sem indul.");
 }
+// P-054 J6: developer USD cap on every paid call (WEBSULI_USD_CAP, default 15 USD; the ledger survives a restart).
+installUsdCap({ cap: usdCapFromEnv(process.env, 15), ledgerPath: join(dir, "usd-ledger.json"), label: "answer-key-replay" });
 const PROD_LABEL = "VÁLASZKULCS-TESZTEK (a pontozó próbája)."; // engine.ts:678 — a gyártói hívás labelje
 
 type Entry = { id: string; q: string; sample: string; required: string[][]; bonus?: string[][]; minWords?: number; needsSentence?: boolean;
