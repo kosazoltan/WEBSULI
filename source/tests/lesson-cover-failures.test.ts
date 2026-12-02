@@ -73,3 +73,50 @@ test("tartós műveletek nélküli (régi alakú) tároló: a régi viselkedés 
   for (let i = 1; i <= 4; i++) await runCoverRound(m.s, f.d, 5, fresh(), day(i), () => {});
   assert.equal(f.calls.image, 8);
 });
+
+test("#795 review: kézi visszaállítás (a tartós sor törlése) a futó worker memóriabeli tiltását is feloldja — a következő söprés próbál", async () => {
+  const m = store(true);
+  const f = deps(() => TEXTY);
+  const state = fresh();
+  for (let i = 0; i < 3; i++) { state.failed.clear(); await runCoverRound(m.s, f.d, 5, state, day(1), () => {}); }
+  assert.equal(m.failures.get(coverId), 3);
+  assert.ok(state.failed.has(coverId));
+  const before = f.calls.image;
+  await runCoverRound(m.s, f.d, 5, state, day(1), () => {});
+  assert.equal(f.calls.image, before, "3 bukás után ugyanazon a napon sincs képhívás");
+  m.failures.delete(coverId); // documented manual reset
+  await runCoverRound(m.s, f.d, 5, state, day(1), () => {});
+  assert.equal(f.calls.image, before + 2, "a kézi visszaállítás után a következő söprés újra próbál (nem vár UTC-napváltásra / újraindításra)");
+});
+
+test("#795 review: a bukás a kísérlet lezárásakor tartósan rögzül — a söprés végi storedIds()/link() hibája nem nyeli el", async () => {
+  for (const broken of ["storedIds", "link"] as const) {
+    const m = store(true);
+    const f = deps(() => TEXTY);
+    let storedCalls = 0;
+    const origStored = m.s.storedIds;
+    // A second lesson whose cover already exists, so the end-of-sweep linking really runs (and throws).
+    const other: LessonLite = { id: "c", htmlFileId: "f-c", subject: "Történelem", classroom: 6, title: "A honfoglalás kora", picture: "hero-studio" };
+    const otherId = lessonCoverId({ subject: other.subject, title: other.title }, "studio");
+    let linkCalls = 0;
+    const s: CoverStore = {
+      ...m.s,
+      storedIds: async () => { storedCalls++; if (broken === "storedIds" && storedCalls > 1) throw new Error("db down"); return new Set([...(await origStored()), otherId]); },
+      link: async () => { linkCalls++; if (broken === "link") throw new Error("db down"); return true; },
+      lessons: async () => [lesson, other],
+    };
+    await runCoverRound(s, f.d, 5, fresh(), day(1), () => {}).catch(() => undefined);
+    assert.equal(m.failures.get(coverId), 1, `${broken}: a bukás rögzült`);
+    if (broken === "link") assert.ok(linkCalls > 0, "a link() tényleg lefutott");
+  }
+});
+
+test("#795 review: ugyanazon a napon (azonos WorkerState) egy bukás után a kulcs kimarad, amíg a tartós sora megvan", async () => {
+  const m = store(true);
+  const f = deps(() => TEXTY);
+  const state = fresh();
+  await runCoverRound(m.s, f.d, 5, state, day(1), () => {});
+  await runCoverRound(m.s, f.d, 5, state, day(1), () => {});
+  assert.equal(f.calls.image, 2);
+  assert.equal(m.failures.get(coverId), 1);
+});
