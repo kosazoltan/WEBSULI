@@ -59,9 +59,9 @@ test("classifyResendEvent: kemény visszapattanás és panasz tiltás, átmeneti
   assert.equal(classifyResendEvent(JSON.parse(bounced("Transient"))).action, "log");
   const complained = { type: "email.complained", data: { email_id: "em_2", to: "szulo@pelda.hu" } };
   assert.deepEqual(classifyResendEvent(complained), { action: "suppress", kind: "complained", recipients: ["szulo@pelda.hu"], resendId: "em_2" });
-  assert.equal(classifyResendEvent({ type: "email.delivered", data: { to: ["a@b.hu"] } }).action, "ignore");
+  assert.equal(classifyResendEvent({ type: "email.delivered", data: { to: ["a@pelda.hu"] } }).action, "ignore");
   // Érvénytelen címet nem tiltunk.
-  assert.deepEqual(classifyResendEvent(JSON.parse(bounced("Permanent", ["nem-cim", " x@y.hu "]))), { action: "suppress", kind: "bounced", recipients: ["x@y.hu"], resendId: "em_1" });
+  assert.deepEqual(classifyResendEvent(JSON.parse(bounced("Permanent", ["nem-cim", " x@pelda.hu "]))), { action: "suppress", kind: "bounced", recipients: ["x@pelda.hu"], resendId: "em_1" });
 });
 
 test("maskEmail: a napló nem tartalmazza a teljes címet", () => {
@@ -104,7 +104,7 @@ test("handleResendWebhook: átmeneti visszapattanás és ismeretlen esemény nem
   const { store, calls } = memoryStore();
   const t = bounced("Transient");
   assert.deepEqual((await handleResendWebhook({ headers: sign(t), body: t }, { secret: SECRET, store, now: () => NOW * 1000, log: () => {} })).body, { ok: true, action: "logged", recipients: 1 });
-  const d = JSON.stringify({ type: "email.delivered", data: { email_id: "em_3", to: ["a@b.hu"] } });
+  const d = JSON.stringify({ type: "email.delivered", data: { email_id: "em_3", to: ["a@pelda.hu"] } });
   assert.deepEqual((await handleResendWebhook({ headers: sign(d), body: d }, { secret: SECRET, store, now: () => NOW * 1000, log: () => {} })).body, { ok: true, action: "ignored", recipients: 0 });
   assert.equal(calls.length, 0);
 });
