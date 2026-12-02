@@ -2,7 +2,8 @@
  * Egyfutásos gyártás — a futás telemetriájának alakja és a felület nézete (docs/specs/2026-10-16-egyfutas-atvilagitas.md, J3).
  * A szerver (`server/studio/single-run/telemetry.ts`) gyűjti; a `GET /api/studio/jobs/:id` `produced.telemetry`-ként adja; a JobMonitor mutatja.
  */
-export type StationTelemetry = { turns: number; fixTurns: number; input: number; cached: number; output: number; ms: number };
+/** `cacheWrite` (P-029 SK3a, review #757): the cache-creation part of `input` — only when > 0; old telemetry has none. */
+export type StationTelemetry = { turns: number; fixTurns: number; input: number; cached: number; output: number; ms: number; cacheWrite?: number };
 export type RunGates = {
   /** A szócsoport-pontozóval elvben megkülönböztethetetlen (nem blokkoló) hibás próbák (J1). */
   answerKeyNotes: number;
