@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// GH-COST-GUARD R4.2 (docs/specs/2026-12-02-gh-g1g2-kapuk.md): the browser suite runs locally (`npm run gate:full`),
+// never on GitHub Actions.
+if (process.env.CI) {
+    throw new Error('GH-COST-GUARD R2.3: E2E must run locally, not in CI.');
+}
+
 // Az `npm run test:e2e` harness szabad portot ad (WEBSULI_E2E_PORT), hogy egy másik checkout 5000-es
 // szervere ne akadályozza a futást; közvetlen `playwright test` (CI) esetén marad az 5000.
 const port = process.env.WEBSULI_E2E_PORT || '5000';
@@ -13,9 +19,9 @@ export default defineConfig({
     // reporting zero tests from it.
     testMatch: '**/*.spec.ts',
     fullyParallel: true,
-    forbidOnly: !!process.env.CI,
-    retries: process.env.CI ? 2 : 0,
-    workers: process.env.CI ? 1 : undefined,
+    forbidOnly: true,
+    retries: 1,
+    workers: undefined,
     reporter: 'html',
     use: {
         baseURL: `http://localhost:${port}`,

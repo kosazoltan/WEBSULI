@@ -15,6 +15,11 @@
     "gate:push": "node scripts/qa/gates/pre-push-gate.mjs",
     "gate:pr": "node scripts/qa/gates/pre-pr-gate.mjs",
     "gate:merge": "node scripts/qa/gates/pre-merge-gate.mjs",
-    "pr:body": "node scripts/qa/gates/pr-body.mjs"
+    "pr:body": "node scripts/qa/gates/pr-body.mjs",
+    "gate:full": "node scripts/qa/ci-local.mjs",
+    "qa:ci-local": "npm run gate:full",
+    "gate:evidence": "node scripts/qa/gate-evidence.mjs",
+    "gate:commit": "node scripts/qa/gate-commit.mjs --staged",
+    "gate:hooks:install": "node scripts/qa/gate-hooks-install.mjs"
   }
 }

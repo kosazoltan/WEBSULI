@@ -1,0 +1,11 @@
+{
+  "leiras": "qa:ci-local (docs/specs/2026-12-02-ci-local.md): Windows-only E2E differences of the local chain (font/layout rendering differs from the Linux CI). Such a test still runs; its failure is reported but does not fail the local e2e job. Only with a measured reason; the GitHub CI (Linux) keeps enforcing it.",
+  "tesztek": [
+    {
+      "fajl": "tests/game-win-paths.spec.ts",
+      "cim": "/games/space-asteroid-quiz: győzelmi/lezáró képernyő viewporton, gombok ≥44px",
+      "ok": "Windows font metrics: the last button ends at 861 px > viewport 846 px (3/3 attempts, local run 272a0bc4 2026-12-02); passes on Linux CI",
+      "mert": "2026-12-02"
+    }
+  ]
+}
