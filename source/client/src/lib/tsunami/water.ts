@@ -16,6 +16,7 @@ import { createFixedLoop, SIM_STEP_MS, type FixedLoop } from "@/game-engine/play
 import type { DirectorConfig } from "@/game-engine/play/questionDirector";
 import { fitsAllViewports } from "@/game-engine/play/promptFit";
 import type { QuestionOutcome, QuestionPresentation, QuestionResult } from "@/game-engine/play/types";
+import { X_EDGE_MAX, X_EDGE_MIN } from "./edge";
 
 export const TSUNAMI_GAME_ID = "tsunami-english";
 /** A kérdés alatti lassítás (a víz emelkedése és a mozgás ennyiszeres sebességgel fut — nem áll meg). */
@@ -94,6 +95,8 @@ export type WaterCore = {
   applyOutcome(result: QuestionResult): void;
   running(): boolean;
   forceEnd(won: boolean): void;
+  /** A vízszintes korlát szűkítése (%) a kirajzolt figura szerint (#197); a 8–92 %-on belül marad, alapból 8–92. */
+  setXBounds(minPct: number, maxPct: number): void;
   drainEvents(cb: (e: WaterEvent) => void): void;
 };
 
@@ -120,6 +123,8 @@ export function createWaterCore(opts: { seed: number | string; difficulty: Tsuna
   const input: WaterInput = { move: 0, sprint: false };
   const events: WaterEvent[] = [];
   let zoneTimer = 0;
+  let xMin = X_EDGE_MIN;
+  let xMax = X_EDGE_MAX;
   const emit = (type: WaterEventType, amount = 0) => {
     if (events.length < EVENT_CAP) events.push({ type, amount, at: st.timeMs });
   };
@@ -151,7 +156,7 @@ export function createWaterCore(opts: { seed: number | string; difficulty: Tsuna
         return;
       }
       const move = Math.max(-1, Math.min(1, Number.isFinite(input.move) ? input.move : 0));
-      st.x = Math.max(8, Math.min(92, st.x + 38 * (input.sprint ? 1.5 : 1) * move * dt + st.drift * dt));
+      st.x = Math.max(xMin, Math.min(xMax, st.x + 38 * (input.sprint ? 1.5 : 1) * move * dt + st.drift * dt));
       zoneTimer += dt;
       if (zoneTimer >= tuning.zoneEverySec) {
         zoneTimer = 0;
@@ -177,6 +182,10 @@ export function createWaterCore(opts: { seed: number | string; difficulty: Tsuna
     },
     running: () => st.phase === "run",
     forceEnd: (won) => end(won),
+    setXBounds(minPct, maxPct) {
+      xMin = Number.isFinite(minPct) ? Math.max(X_EDGE_MIN, Math.min(50, minPct)) : X_EDGE_MIN;
+      xMax = Number.isFinite(maxPct) ? Math.min(X_EDGE_MAX, Math.max(50, maxPct)) : X_EDGE_MAX;
+    },
     drainEvents(cb) {
       const list = events.splice(0, events.length);
       for (const e of list) cb(e);

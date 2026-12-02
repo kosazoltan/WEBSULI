@@ -87,6 +87,7 @@ import type { FourChoiceQuiz, GameQuizBankResponse } from "@/types/gameQuiz";
 import QuizFeedbackCard from "@/game-engine/QuizFeedbackCard";
 import TsunamiScene3D, { SHELTER_TOP_LANDSCAPE, SHELTER_TOP_PORTRAIT, SHELTER_X, type TsunamiLive } from "@/game-engine/scenes/TsunamiScene3D";
 import { paceTsunamiDirector } from "@/lib/tsunami/pacing";
+import { edgeLimitPct } from "@/lib/tsunami/edge";
 import { dampShift, isShiftSettled } from "@/lib/tsunami/shift";
 import { buildFeedback, type FeedbackCard } from "@/game-engine/feedback";
 import {
@@ -1456,6 +1457,9 @@ export default function TsunamiEscapeEnglish() {
       progressRef.current = Math.min(1, core.state().correct / Math.max(1, core.state().target));
       // A meghajtó képkockája (a sim ugyanezt hívja): kérdés-óra → menetvégnél a kérdés lezárása → kérdés-sáv → időskála
       // (szünet 0, nyitott kérdés slowMo — a világ lassul, nem áll) → fix lépés → események.
+      // #197: a vízszintes korlát a kirajzolt figura szerint (álló nézetben a 8–92 % kevés — a test kilógna a képből).
+      const edge = liveRef.current.edgeLimitPct;
+      if (edge) core.setXBounds(edge.min, edge.max);
       const alpha = driver.frame(dt, isPaused, onEvent);
       const st = core.state();
       const live = liveRef.current;
@@ -2411,6 +2415,7 @@ function drawFlat(canvas: HTMLCanvasElement, driver: TsunamiDriver, live: Tsunam
   // A kirajzolt figura doboza (a játéktér-koordinátákban, mint a 3D-jelenet `figureBoxPx`-e) és a talpponthoz mért kiterjedése.
   live.figureBoxPx = { left: fx - FLAT_FIGURE.half, top: wy - FLAT_FIGURE.up + shift, right: fx + FLAT_FIGURE.half, bottom: wy + FLAT_FIGURE.down + shift };
   live.figureExtentPx = { up: FLAT_FIGURE.up, down: FLAT_FIGURE.down, left: FLAT_FIGURE.half, right: FLAT_FIGURE.half };
+  live.edgeLimitPct = edgeLimitPct(w, FLAT_FIGURE.half, FLAT_FIGURE.half);
   live.figureAnchorDyPx = 0;
   live.figureAnchorYPx = wy;
 }
