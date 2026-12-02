@@ -59,6 +59,9 @@ const post = async (inst: Instance, fingerprint: string, roundId: string, body: 
   return { status: res.status, json: await res.json() as Record<string, unknown> };
 };
 const partialMails = () => sent.filter(m => /félbehagyva/.test(m.subject));
+// One mail = one message per admin recipient (ADMIN_EMAILS has two): "exactly one mail" is exactly one per recipient.
+const ADMINS = ["admin-a@example.test", "admin-b@example.test"];
+const recipientsOf = (mails: Array<{ to: string }>) => mails.map(m => m.to).sort();
 const finalMails = () => sent.filter(m => !/félbehagyva/.test(m.subject));
 const reset = () => { sent.length = 0; A.resetResultShutdownForTests(); };
 const handoffRows = async (roundId: string) => (await db.execute(sql`SELECT status, payload IS NULL AS scrubbed FROM lesson_result_partial_handoff
@@ -108,7 +111,7 @@ test("a real abandonment is not lost: handed off on shutdown, adopted, sent once
   assert.equal(partialMails().length, 0, "not before it is due");
   await waitFor(() => partialMails().length >= 2);
   await sleep(300);
-  assert.equal(partialMails().length, 2, "one abandoned mail (two admins)");
+  assert.deepEqual(recipientsOf(partialMails()), ADMINS, "one abandoned mail (one message per admin)");
   assert.ok(partialMails().every(m => m.via === "B"));
   assert.deepEqual(await handoffRows("h3-real"), [{ status: "sent", scrubbed: true }]);
 });
@@ -121,7 +124,7 @@ test("two instances adopting the same handed-off snapshot send exactly one mail 
   assert.equal(await B.adoptHandedOffPartials(), 1);
   assert.equal(await C.adoptHandedOffPartials(), 1);
   await sleep(DELAY + 900);
-  assert.equal(partialMails().length, 2);
+  assert.deepEqual(recipientsOf(partialMails()), ADMINS, "exactly one abandoned mail — one message per admin, no duplicate from the second adopter");
 });
 
 test("a snapshot arriving DURING shutdown is handed off too (no immediate mail)", async () => {
