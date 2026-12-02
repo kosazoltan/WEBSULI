@@ -49,8 +49,8 @@ function matrixCombos(matrix) {
     if (k === 'include' || k === 'exclude') continue;
     if (Array.isArray(v)) { n *= v.length; any = true; } else if (typeof v === 'string' && v.includes('${{')) return Infinity;
   }
-  // `include` entries usually extend existing combinations; an include-only matrix has one combination per entry.
-  return any ? Math.max(0, n - asArray(matrix.exclude).length) : asArray(matrix.include).length;
+  // Review #844 (Vercel): `include` entries may ADD combinations — count each as a possible extra job (upper bound, fail-closed).
+  return (any ? Math.max(0, n - asArray(matrix.exclude).length) : 0) + asArray(matrix.include).length;
 }
 
 function draftBotGuard(cond) {

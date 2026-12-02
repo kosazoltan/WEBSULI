@@ -45,7 +45,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/pr-files.txt"
+          # Review #844 (Vercel): a renamed file counts with BOTH paths (a code file moved into docs/ is not docs-only).
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files.txt"
           node scripts/qa/ci-docs-only.mjs --files "$RUNNER_TEMP/pr-files.txt"
 
   three-phase:
