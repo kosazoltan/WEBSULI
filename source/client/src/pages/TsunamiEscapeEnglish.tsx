@@ -1844,7 +1844,7 @@ export default function TsunamiEscapeEnglish() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const figureRect = (only: "both" | "drawn" = "both"): FigureRect | null => {
+  const figureRect = (only: "both" | "drawn" | "core" = "both"): FigureRect | null => {
     const st = driverRef.current?.core.state();
     const sr = stageRect();
     if (!sr || !st) return null;
@@ -1853,10 +1853,12 @@ export default function TsunamiEscapeEnglish() {
     // drawn anchor's offset (wave crest, board lift, rider depth), AND the drawn anchor itself. While the drawn water level
     // still eases toward the core state, the rect covers both (measured 2026-12-02, 844x390 45 %: the tracker used the
     // core-state rect alone, called the figure free, and the drawn figure — 35 px lower — stood under the card for ~100 ms
-    // after the settle signal). `"drawn"`: only the drawn figure (the fallback when the combined rect fits nowhere).
+    // after the settle signal). `"drawn"`: only the drawn figure (the fallback when the combined rect fits nowhere). `"core"`:
+    // only the core state — the layout CHOICE is about where the figure will be; at the decision the scene may not yet have
+    // drawn (and re-measured) the new level (measured: a stale drawn anchor made every candidate look unsolvable).
     const fy = sr.top + (1 - (st.water * WATER_VIEW_SCALE) / 100) * sr.height + (liveRef.current.figureAnchorDyPx ?? 0);
     const drawnY = liveRef.current.figureAnchorYPx;
-    const drawnFy = drawnY === undefined ? fy : sr.top + drawnY;
+    const drawnFy = drawnY === undefined || only === "core" ? fy : sr.top + drawnY;
     const fyTop = only === "drawn" ? drawnFy : Math.min(fy, drawnFy);
     const fyBottom = only === "drawn" ? drawnFy : Math.max(fy, drawnFy);
     const ext = liveRef.current.figureExtentPx ?? { up: FIGURE_HEIGHT_PX, down: 10, left: FIGURE_HALF_WIDTH_PX, right: FIGURE_HALF_WIDTH_PX };
@@ -1945,7 +1947,7 @@ export default function TsunamiEscapeEnglish() {
     if (decidedForRef.current === presIdNow) return;
     const el = quizElRef.current;
     measureStage();
-    const fig = figureRect();
+    const fig = figureRect("core");
     if (!el || !fig) return;
     // Csak a teljes elrendezésre döntünk: ha a válaszgombok még nincsenek a DOM-ban (az első képkocka), a következő rendernél.
     if (document.querySelectorAll('[data-testid="ts-question"] .play-question-option').length < (pres?.options.length ?? 4)) return;
