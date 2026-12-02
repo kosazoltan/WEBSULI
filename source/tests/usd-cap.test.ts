@@ -1,7 +1,7 @@
 // P-054 J6 (docs/specs/2026-12-02-or-j6-fejlesztoi-usd-plafon.md): developer USD cap — synthetic contract test (fake model client).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LessonConversation, type ModelClient, type ModelReply } from "../server/studio/single-run/conversation";
@@ -68,4 +68,25 @@ test("installUsdCap: új telepítés a korábbi főkönyvet folytatja (újraind�
   const conv = new LessonConversation("r", fakeClient(calls), null);
   const r = await conv.send([{ type: "text", text: "y" }]);
   assert.equal(r.text, "ok");
+});
+
+test("review #784: a közös főkönyv más folyamat költését is látja, és nem írja felül", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "usd-cap-"));
+  const ledgerPath = join(dir, "ledger.json");
+  const calls = { n: 0 };
+  const cap = installUsdCap({ cap: 2.5, ledgerPath, label: "a" });
+  try {
+    cap.setItem("a");
+    const conv = new LessonConversation("r", fakeClient(calls), null);
+    await conv.send([{ type: "text", text: "1" }]); // 1.0 in "a"
+    // Another process books 1.6 USD into the same file meanwhile.
+    const other = JSON.parse(readFileSync(ledgerPath, "utf8"));
+    other.items.b = { usd: 1.6, calls: 2 };
+    writeFileSync(ledgerPath, JSON.stringify(other));
+    assert.equal(Math.round(cap.spent() * 100) / 100, 2.6);
+    await assert.rejects(conv.send([{ type: "text", text: "2" }]), (e: unknown) => e instanceof UsdCapError);
+    const after = JSON.parse(readFileSync(ledgerPath, "utf8"));
+    assert.equal(after.items.b.usd, 1.6, "a másik folyamat tétele megmaradt");
+    assert.equal(calls.n, 1);
+  } finally { cap.uninstall(); }
 });

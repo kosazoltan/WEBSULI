@@ -4,7 +4,7 @@
  * `UsdCapError`, AFTER a call its cost is added to a JSON ledger (written after every call; earlier runs in the same ledger count,
  * so a restart does not reset the budget). Cache writes are priced separately at 2x input (`ttl: "1h"`, shared/run-budget.ts).
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { LessonConversation, type ModelReply } from "../../server/studio/single-run/conversation";
 import { PRICE_PER_MTOK } from "../../shared/run-budget";
 
@@ -46,28 +46,55 @@ export type UsdCapHandle = {
   uninstall(): void;
 };
 
+const LOCK_STALE_MS = 60_000;
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Review #784: processes sharing one ledger (same output folder) must not overwrite each other's spending. Every read-modify-write
+ * runs under an exclusive lock file (`<ledger>.lock`, O_EXCL; a lock older than 60 s is considered stale) and re-reads the file.
+ */
+function withLedgerLock<T>(ledgerPath: string, work: () => T): T {
+  const lock = `${ledgerPath}.lock`;
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try { closeSync(openSync(lock, "wx")); break; } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      try { if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) { rmSync(lock, { force: true }); continue; } } catch { continue; }
+      if (Date.now() > deadline) throw new Error(`USD-főkönyv zárolása nem sikerült: ${lock}`, { cause: error });
+      sleepSync(25);
+    }
+  }
+  try { return work(); } finally { rmSync(lock, { force: true }); }
+}
+
 export function installUsdCap(opts: { cap: number; ledgerPath: string; label: string }): UsdCapHandle {
-  const ledger: Ledger = existsSync(opts.ledgerPath)
+  const read = (): Ledger => existsSync(opts.ledgerPath)
     ? { ...(JSON.parse(readFileSync(opts.ledgerPath, "utf8")) as Ledger), cap: opts.cap, label: opts.label }
     : { cap: opts.cap, label: opts.label, items: {}, updatedAt: new Date().toISOString() };
-  let item = "default";
-  const spent = () => Object.values(ledger.items).reduce((s, e) => s + e.usd, 0);
-  const save = () => {
+  const write = (ledger: Ledger) => {
     ledger.updatedAt = new Date().toISOString();
-    const tmp = `${opts.ledgerPath}.tmp`;
+    const tmp = `${opts.ledgerPath}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(ledger, null, 1));
     renameSync(tmp, opts.ledgerPath);
   };
-  save();
+  let item = "default";
+  const total = (ledger: Ledger) => Object.values(ledger.items).reduce((s, e) => s + e.usd, 0);
+  // Always the file's current state (another process may have spent in the meantime).
+  const spent = () => withLedgerLock(opts.ledgerPath, () => total(read()));
+  withLedgerLock(opts.ledgerPath, () => write(read()));
   const original = LessonConversation.prototype.send;
   LessonConversation.prototype.send = async function (this: LessonConversation, ...args: Parameters<typeof original>) {
     const before = spent();
     if (before >= opts.cap) throw new UsdCapError(before, opts.cap);
     const reply = await original.apply(this, args);
-    const e = (ledger.items[item] ??= { usd: 0, calls: 0 });
-    e.usd += replyCostUsd(reply);
-    e.calls++;
-    save();
+    const cost = replyCostUsd(reply);
+    withLedgerLock(opts.ledgerPath, () => {
+      const ledger = read();
+      const e = (ledger.items[item] ??= { usd: 0, calls: 0 });
+      e.usd += cost;
+      e.calls++;
+      write(ledger);
+    });
     return reply;
   };
   return {
