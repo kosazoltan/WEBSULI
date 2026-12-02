@@ -2,13 +2,24 @@
  * P-054 J4 (docs/specs/2026-12-02-or-j4-postdeploy-smoke.md): read-only post-deploy smoke — four public GETs, no key, no write.
  * The fetch is injected (contract test); the CLI is `postdeploy-cli.mts`.
  */
+import { LESSON_SCORING_VERSION, SCORING_HEADER as SCORING_HEADER_NAME } from "../../shared/answer-value";
 export type SmokeResponse = { status: number; text(): Promise<string> };
 export type SmokeFetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<SmokeResponse>;
 export type SmokeCheck = { name: "health" | "lista" | "lecke" | "front"; ok: boolean; note: string };
 export type SmokeResult = { ok: boolean; checks: SmokeCheck[] };
 
-/** The newest scoring version the client could send; the server accepts any version >= the lesson's. */
-const SCORING_HEADER = { "x-websuli-scoring": "99" };
+/** Review #785: exactly what the real client sends — a lesson needing a newer scorer must fail the smoke, as it fails for pupils. */
+const SCORING_HEADER = { [SCORING_HEADER_NAME]: String(LESSON_SCORING_VERSION) };
+
+/** Review #785: credentials, query and fragment never reach a report or a log line. */
+export function redactUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    u.username = ""; u.password = ""; u.search = ""; u.hash = "";
+    return u.toString().replace(/\/$/, "");
+  } catch { return "<érvénytelen URL>"; }
+}
+const redactText = (text: string) => text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (m) => redactUrl(m));
 
 type Got = { status: number; body: string } | { error: string };
 async function get(fetch: SmokeFetch, url: string, headers?: Record<string, string>): Promise<Got> {
@@ -16,7 +27,7 @@ async function get(fetch: SmokeFetch, url: string, headers?: Record<string, stri
     const r = await fetch(url, headers ? { headers } : undefined);
     return { status: r.status, body: await r.text() };
   } catch (error) {
-    return { error: (error instanceof Error ? error.message : String(error)).slice(0, 200) };
+    return { error: redactText(error instanceof Error ? error.message : String(error)).slice(0, 200) };
   }
 }
 const parse = (body: string): unknown => { try { return JSON.parse(body); } catch { return undefined; } };
@@ -61,8 +72,12 @@ export async function runPostdeploySmoke(opts: {
   const deadline = now() + (opts.waitMs ?? 0);
   let health = evaluateHealth(await get(opts.fetch, `${opts.api}/api/health`), opts.sha);
   // Wait only for the expected revision (a deploy still rolling out); any other failure is reported at once.
-  while (!health.ok && opts.sha && health.revision !== undefined && now() < deadline) {
-    await sleep(opts.pollMs ?? 30_000);
+  // Review #785: never sleep past the deadline and never start a request after it.
+  while (!health.ok && opts.sha && health.revision !== undefined) {
+    const left = deadline - now();
+    if (left <= 0) break;
+    await sleep(Math.min(opts.pollMs ?? 30_000, left));
+    if (now() >= deadline) break;
     health = evaluateHealth(await get(opts.fetch, `${opts.api}/api/health`), opts.sha);
   }
   const checks: SmokeCheck[] = [{ name: "health", ok: health.ok, note: health.note }];

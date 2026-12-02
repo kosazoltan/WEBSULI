@@ -1,7 +1,8 @@
 // P-054 J4 (docs/specs/2026-12-02-or-j4-postdeploy-smoke.md): read-only post-deploy smoke — synthetic contract test (fake fetch).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runPostdeploySmoke, type SmokeFetch } from "../scripts/smoke/postdeploy";
+import { redactUrl, runPostdeploySmoke, type SmokeFetch } from "../scripts/smoke/postdeploy";
+import { LESSON_SCORING_VERSION } from "../shared/answer-value";
 
 const API = "https://api.example.test", FRONT = "https://front.example.test";
 const SHA = "a".repeat(40);
@@ -31,7 +32,7 @@ test("minden végpont zöld → ok, négy ellenőrzés, a lecke a pontozó-fejl�
   assert.equal(r.ok, true);
   assert.deepEqual(r.checks.map(c => [c.name, c.ok]), [["health", true], ["lista", true], ["lecke", true], ["front", true]]);
   const lessonCall = seen.find(s => s.url.endsWith("/api/lessons/by-file/l-1"));
-  assert.ok(lessonCall?.headers?.["x-websuli-scoring"]);
+  assert.equal(lessonCall?.headers?.["x-websuli-scoring"], String(LESSON_SCORING_VERSION), "a valódi kliens verziója, nem mesterséges érték");
 });
 
 test("régi revízió várakozás nélkül → health bukik; a többi ellenőrzés így is lefut", async () => {
@@ -70,4 +71,23 @@ test("hálózati hiba → bukás, nem kivétel; sha nélkül a revízió nem kö
   assert.match(r.checks[0].note, /ECONNREFUSED/);
   const any = await runPostdeploySmoke({ ...base, fetch: fakeFetch(greenRoutes("d".repeat(40))) });
   assert.equal(any.ok, true);
+});
+
+test("review #785: a várakozás nem lépi túl a határidőt — rövidebb maradéknál csak a maradékot alszik, utána nincs új kérés", async () => {
+  let t = 0, healthCalls = 0;
+  const slept: number[] = [];
+  const routes = greenRoutes();
+  routes[`${API}/api/health`] = () => { healthCalls++; return json({ status: "ok", revision: "c".repeat(40) }); };
+  const r = await runPostdeploySmoke({ ...base, fetch: fakeFetch(routes), sha: SHA, waitMs: 1_000, pollMs: 30_000, now: () => t, sleep: async (ms) => { slept.push(ms); t += ms; } });
+  assert.equal(r.ok, false);
+  assert.deepEqual(slept, [1_000]);
+  assert.equal(healthCalls, 1, "a határidő után nincs új health-kérés");
+});
+
+test("review #785: a riport és a hibaüzenet nem tartalmaz hitelesítő adatot, queryt, fragmentet", async () => {
+  const secretUrl = ["https://", ["user", "jelszo"].join(":"), "@api.example.test/x?token=titok#frag"].join("");
+  assert.equal(redactUrl(secretUrl), "https://api.example.test/x");
+  const failing: SmokeFetch = async () => { throw new Error(`connect failed ${secretUrl}`); };
+  const res = await runPostdeploySmoke({ ...base, fetch: failing });
+  assert.ok(res.checks.every(c => !c.note.includes("titok") && !c.note.includes("jelszo")));
 });
