@@ -353,11 +353,24 @@ test('ci.yml: pontosan egy „Playwright E2E” nevű job van, always() feltéte
   const summary = jobBlock('e2e-tests');
   assert.match(summary, /^    name: Playwright E2E$/m);
   assert.match(summary, /^    needs: \[changes, lint-typecheck, e2e-parts, native-arch\]$/m);
-  assert.match(summary, /^    if: \$\{\{ always\(\) \}\}$/m);
+  // ACTIONS-KOLTSEG-ELSZALADAS (2026-12-02): the summary runs always() but only in the expensive round
+  // (nightly schedule, manual dispatch or a `cloud-ci`-labelled PR); otherwise it is skipped (= passing required check).
+  assert.match(summary, /^    if: \$\{\{ always\(\) && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch' \|\| contains\(github\.event\.pull_request\.labels\.\*\.name, 'cloud-ci'\)\) \}\}$/m);
   assert.match(summary, /PARTS_RESULT: \$\{\{ needs\.e2e-parts\.result \}\}/);
   assert.match(summary, /test "\$PARTS_RESULT" = "success"/);
   assert.match(summary, /e2e-shards\.mjs check .*--total "\$E2E_SHARDS"/);
   assert.doesNotMatch(jobBlock('e2e-parts'), /name: Playwright E2E/);
+});
+
+test('ci.yml: the expensive jobs (browser shards, Windows) run only nightly / on demand / with the cloud-ci label', () => {
+  const heavy = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'cloud-ci')";
+  // CI-SAJAT-FUTTATO A (docs-only skip) adds `needs.changes.outputs.code == 'true' && (…)` around the same condition.
+  for (const job of ['e2e-parts', 'native-arch']) assert.match(jobBlock(job), new RegExp(`^    if: \\$\\{\\{ .*${heavy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'), job);
+  assert.match(ci, /^  schedule:\r?\n    - cron: '30 1 \* \* \*'$/m);
+  assert.match(ci, /types: \[opened, synchronize, reopened, labeled\]/);
+  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  // The cheap jobs never wait for the expensive-round condition (their `if:` is only the docs-only skip).
+  for (const job of ['lint-typecheck', 'unit-tests', 'learning-db']) assert.ok(!jobBlock(job).includes(heavy), job);
 });
 
 test('ci.yml: a részek a szeletet a felosztóval jelölik ki, és ennek a tesztfájlnak a futtatása a CI része', () => {
