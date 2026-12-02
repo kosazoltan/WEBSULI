@@ -1,7 +1,8 @@
 /**
  * P-054 J8 (docs/specs/2026-12-02-or-j8-push-e2e.md): web push delivery with a send-time guard. The stored endpoint and keys are
  * re-validated before EVERY send (rows stored before the subscribe-time check could point anywhere — SSRF); an invalid row is
- * not sent to and is removed. 404 / 410 remove the subscription; sends run with bounded concurrency.
+ * not sent to and is removed. 404 / 410 remove the subscription; `removed` counts only deletions that succeeded. Sends run with
+ * bounded concurrency.
  */
 import { validatePushEndpoint, validatePushKeys } from "./lib/push-endpoint";
 import { logger } from "./lib/logger";
@@ -23,14 +24,25 @@ export async function deliverPush(subs: readonly StoredPushSubscription[], paylo
   const log = deps.log ?? ((m: string) => logger.info(m));
   const result: PushDeliveryResult = { sent: 0, failed: 0, skipped: 0, removed: 0, total: subs.length };
   const queue = [...subs];
+  // Review #791: success is reported (counter + log) only after the row is really deleted; a failed deletion is logged with the
+  // host only — the endpoint path is a per-device token and never reaches the log.
+  const tryRemove = async (endpoint: string): Promise<boolean> => {
+    try {
+      await deps.remove(endpoint);
+      result.removed++;
+      return true;
+    } catch (error) {
+      log(`[PUSH] törlés sikertelen (${hostOf(endpoint)}): ${error instanceof Error ? error.name : "ismeretlen hiba"}`);
+      return false;
+    }
+  };
   const worker = async () => {
     for (let sub = queue.shift(); sub; sub = queue.shift()) {
       const endpoint = validatePushEndpoint(sub.endpoint);
       const keys = validatePushKeys(sub.keys);
       if (!endpoint || !keys) {
         result.skipped++;
-        log(`[PUSH] érvénytelen tárolt feliratkozás (${hostOf(sub.endpoint)}) — nincs küldés, törölve`);
-        await deps.remove(sub.endpoint).catch(() => undefined);
+        if (await tryRemove(sub.endpoint)) log(`[PUSH] érvénytelen tárolt feliratkozás (${hostOf(sub.endpoint)}) — nincs küldés, törölve`);
         continue;
       }
       try {
@@ -40,10 +52,7 @@ export async function deliverPush(subs: readonly StoredPushSubscription[], paylo
         result.failed++;
         const status = statusOf(error);
         log(`[PUSH] küldés sikertelen (${hostOf(endpoint)}): ${status ?? (error instanceof Error ? error.message : String(error))}`);
-        if (status === 404 || status === 410) {
-          await deps.remove(sub.endpoint).catch(() => undefined);
-          result.removed++;
-        }
+        if (status === 404 || status === 410) await tryRemove(sub.endpoint);
       }
     }
   };
