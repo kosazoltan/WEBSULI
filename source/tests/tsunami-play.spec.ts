@@ -98,7 +98,9 @@ async function settleBestOf3(page: Page, label: string, water: number | null): P
   const startWater = water ?? (await probe(page)).water;
   const all: Array<number | null> = [];
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) {
+    // Retry: answer, then reopen the SAME case. The director may open its own (short) question right after the reveal — that
+    // one is answered too, until the long-answer question is the open one.
+    for (let reopen = 0; attempt > 0 && reopen < 4; reopen++) {
       const answered = (await probe(page)).questionsAnswered;
       await page.locator('[data-testid="ts-question"] [data-correct="true"]').first().tap();
       await expect.poll(async () => (await probe(page)).questionsAnswered, { timeout: 10_000 }).toBeGreaterThan(answered);
@@ -106,6 +108,10 @@ async function settleBestOf3(page: Page, label: string, water: number | null): P
       await openQuestion(page, { water: startWater });
       await openQuestion(page, { question: true, longAnswers: true, longPrompt: true });
       await expect(quiz).toHaveAttribute("data-armed", "true", { timeout: 10_000 });
+      const shortest = await page.evaluate(() =>
+        Math.min(...Array.from(document.querySelectorAll('[data-testid="ts-question"] .play-question-label')).map((el) => (el as HTMLElement).innerText.length)),
+      );
+      if (shortest > 20) break;
     }
     await expect(quiz).toHaveAttribute("data-layout", "settled", { timeout: 3_000 });
     const ms = await read();
@@ -623,6 +629,14 @@ test.describe("844x390: 6× lassított CPU — a „nyugalomban” jelzéskor a 
           await expect.poll(async () => (await probe(page)).questionsAnswered, { timeout: 20_000 }).toBeGreaterThan(answered);
           await expect(page.getByTestId("ts-quiz")).toHaveCount(0, { timeout: 30_000 });
           await openQuestion(page, { water: 35 });
+          // The director may open its own question right after the reveal: answer it, the measured one is opened below.
+          for (let extra = 0; extra < 3 && (await page.getByTestId("ts-quiz").count()) > 0; extra++) {
+            const n = (await probe(page)).questionsAnswered;
+            await page.locator('[data-testid="ts-question"] [data-correct="true"]').first().tap();
+            await expect.poll(async () => (await probe(page)).questionsAnswered, { timeout: 20_000 }).toBeGreaterThan(n);
+            await expect(page.getByTestId("ts-quiz")).toHaveCount(0, { timeout: 30_000 });
+            await openQuestion(page, { water: 35 });
+          }
         }
         const atSettle = await page.evaluate(
           () =>
