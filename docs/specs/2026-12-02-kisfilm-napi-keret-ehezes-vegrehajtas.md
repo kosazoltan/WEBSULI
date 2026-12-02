@@ -4,7 +4,7 @@ Terv: `docs/specs/2026-12-02-kisfilm-napi-keret-ehezes.md`. Ág: `fix/kisfilm-na
 
 1. RED: `tests/lesson-clip-worker.test.ts` — a szerver köre `producer: "server"`-rel ír; az 5 napos kisfilm nélküli lecke
    gyártást kap; `tests/lesson-clips-db.integration.ts` — `lessonsToday()` csak a szerver sorát számolja, migráció = séma.
-2. Kód: migráció `0050_lesson_clip_producer.sql`, `shared/schema.ts`, `server/lesson-clips.ts` (`ClipProducer`,
+2. Kód: migráció `0051_lesson_clip_producer.sql`, `shared/schema.ts`, `server/lesson-clips.ts` (`ClipProducer`,
    `CLIP_CATCHUP_DAYS`, `runClipRound`, `makeAndStoreCodeClip`), `server/lesson-clips-db.ts` (`upsert`, `lessonsToday`,
    `freshLessons` korlát), `scripts/kisfilm-kod-potlas.mts` (`backfill`), `scripts/kisfilm-ujrahang.mts` (`revoice`).
 
