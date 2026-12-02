@@ -15,6 +15,7 @@ import {
   type ThreeSceneController,
 } from "@/game-engine/three-look";
 import { dampShift, isShiftSettled } from "@/lib/tsunami/shift";
+import { edgeLimitPct } from "@/lib/tsunami/edge";
 
 /**
  * Side-view 3D seaside for Tsunami Escape (spec: docs/specs/2026-09-29-jatekok-3d-latvany.md,
@@ -78,6 +79,8 @@ export type TsunamiLive = {
    * perspective of the rider's depth). The page adds it to the core-state water line so its cover model matches the drawn figure.
    */
   figureAnchorDyPx?: number;
+  /** A jelenet írja vissza: a figura legszélső vízszintes helye (%), amelynél a kirajzolt teste a képen belül marad (#197). */
+  edgeLimitPct?: { min: number; max: number };
   /**
    * The drawn anchor's y on the canvas without the view shift, in px. The drawn water level eases toward the core state
    * (measured 6x CPU: ~15 px behind), so the page covers both the drawn and the core-state position.
@@ -1576,6 +1579,7 @@ function setupTsunami(
     const ax = ((figCorner.x + 1) / 2) * lastW;
     const ay = ((1 - figCorner.y) / 2) * lastH;
     live.figureExtentPx = { up: ay - t, down: b - ay, left: ax - l, right: r - ax };
+    live.edgeLimitPct = edgeLimitPct(lastW, ax - l, r - ax, CAM_DIST / (CAM_DIST - PLAYER_Z));
     // The camera shift moves a point at the rider's depth by shift * CAM_DIST / (CAM_DIST - PLAYER_Z) px (pure translation).
     const unshiftedAy = ay - (live.shownShiftPx ?? 0) * (CAM_DIST / (CAM_DIST - PLAYER_Z));
     const waterLineY = lastH * (1 - (level - EYE + HALF_FULL) / (2 * HALF_H));
