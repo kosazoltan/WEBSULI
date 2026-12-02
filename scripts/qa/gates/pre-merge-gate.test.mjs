@@ -81,7 +81,9 @@ test('C-61 pontosítás (C1–C5): csak az ellenőrzés által olvasott fájlkö
   assert.equal(c({ files: qa, mainFiles: ['source/client/src/pages/BrainRotSteal.tsx', 'source/tests/brain-rot-core.test.ts', 'docs/handoffs/x.md'] }), STATUS.WARN);
   // C2: a main az ellenőrzés által olvasott fájlt változtatott → FAIL
   for (const m of ['scripts/qa/three-phase-check.mjs', 'docs/specs/2026-11-18-x-vegrehajtas.md', 'render.yaml', '.agents/skills/websuli-lint-ellenor/SKILL.md',
-    '.claude/skills/websuli-merge-elotti-kapu/SKILL.md', '.github/workflows/ci.yml']) {
+    '.claude/skills/websuli-merge-elotti-kapu/SKILL.md', '.github/workflows/ci.yml',
+    // Review #763: the mirror check also reads the .hermes copies — a main change there needs a new CI round.
+    '.hermes/skills/websuli-lint-ellenor/SKILL.md']) {
     assert.equal(c({ files: qa, mainFiles: ['source/client/src/a.ts', m] }), STATUS.FAIL, m);
   }
   // C3: őr-teszt vagy workflow a PR-ban + bármely main-változás → FAIL (a szigor marad)
