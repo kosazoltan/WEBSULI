@@ -20,7 +20,7 @@ test('full plan covers every ci.yml job with a local equivalent and the dependen
   assert.deepEqual(by['e2e-kiegeszito'].needs, ['e2e']);
   assert.ok(plan.every((j) => j.steps.length > 0 && j.ci), 'every job names its ci.yml counterpart and has steps');
   const flat = JSON.stringify(plan);
-  for (const needle of ['tsconfig.test.json', '--max-warnings', 'run-learning-db-tests.ts', 'three-phase-check.mjs', 'skills-sync-check.mjs', 'e2e-shards.mjs', 'check-native-arch.mjs', 'hooks']) {
+  for (const needle of ['tsconfig.test.json', '--max-warnings', 'run-learning-db-tests.ts', 'three-phase-check.mjs', 'skills-sync-check.mjs', 'gate-e2e.mjs', 'check-native-arch.mjs', 'hooks']) {
     assert.ok(flat.includes(needle), needle);
   }
 });
@@ -83,6 +83,7 @@ test('package.json exposes gate:full / gate:evidence / gate:commit', () => {
   assert.equal(pkg.scripts['qa:ci-local'], 'npm run gate:full');
   assert.equal(pkg.scripts['gate:evidence'], 'node scripts/qa/gate-evidence.mjs');
   assert.equal(pkg.scripts['gate:commit'], 'node scripts/qa/gate-commit.mjs --staged');
+  assert.equal(pkg.scripts['gate:e2e'], 'node scripts/qa/gate-e2e.mjs');
 });
 
 test('eslint ratchet: a new finding (file + rule) is an increase, a fixed one a decrease', () => {
@@ -117,12 +118,10 @@ test('e2e verdict: only measured Windows-only failures are tolerated', () => {
   assert.deepEqual(left.suites[0].suites[0].specs.map((x) => x.title), ['B', 'C']);
 });
 
-test('G2.5: e2e runs with retries 1 and a flaky or failed test blocks', () => {
-  const e2e = buildPlan({ mode: 'full' }).find((j) => j.id === 'e2e');
-  const flat = JSON.stringify(e2e);
-  assert.ok(flat.includes('"--retries","1"'), 'retries 1');
-  assert.ok(!flat.includes('"--retries","2"'));
-  assert.ok(flat.includes('e2e-stats'), 'stats step blocks on flaky');
+test('G2.5: the e2e jobs go through the S8 runner (gate:e2e)', () => {
+  const plan = buildPlan({ mode: 'full' });
+  assert.ok(JSON.stringify(plan.find((j) => j.id === 'e2e')).includes('gate-e2e.mjs'));
+  assert.ok(JSON.stringify(plan.find((j) => j.id === 'e2e-kiegeszito')).includes('--extra'));
 });
 
 test('G2.5: e2e stats — flaky or unexpected => blocking', async () => {

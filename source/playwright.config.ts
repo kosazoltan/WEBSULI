@@ -22,7 +22,8 @@ export default defineConfig({
     forbidOnly: true,
     retries: 1,
     workers: undefined,
-    reporter: 'html',
+    // E2E-LOCAL-MODEL-USE S4.5: list on the console + html that never opens (gate:e2e adds json via --reporter).
+    reporter: [['list'], ['html', { open: 'never' }]],
     use: {
         baseURL: `http://localhost:${port}`,
         trace: 'on-first-retry',

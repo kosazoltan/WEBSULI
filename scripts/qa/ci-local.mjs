@@ -78,24 +78,11 @@ export function buildPlan(o) {
     { id: 'build', ci: 'Build (E2E / natív)', needs: ['typecheck'], steps: [
       { shell: 'npm run build', cwd: 'source', env: { NODE_ENV: 'production' } },
     ] },
-    { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló', needs: ['build'], after: ['learning-db'], steps: [
-      n(['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'], 'source', { stdoutTo: list }),
-      n(['../scripts/qa/e2e-shards.mjs', 'quarantine-list', '--list', list, '--quarantine', 'tests/e2e-karanten.json', '--out', qList, '--invert-out', qInvert], 'source'),
-      // Measured Windows-only differences (scripts/qa/ci-local-platform.json) leave the blocking run and the counter list;
-      // they run non-blocking in e2e-kiegeszito.
-      n(['scripts/qa/ci-local.mjs', 'platform-split', list, qInvert, pInvert, pKnown, pList]),
-      // G2.5: retries 1; a flaky (passed on retry) or failed test blocks (e2e-stats), flaky ones go to .gate/traps-pending.md.
-      e2eRun(['--test-list-invert', pInvert, '--retries', '1', '--workers', String(o.workers || 6), '--reporter=dot,json'],
-        { PLAYWRIGHT_JSON_OUTPUT_NAME: join(reports, 'e2e-report-1.json') }, { allowFail: true }),
-      n(['scripts/qa/ci-local.mjs', 'e2e-stats', join(reports, 'e2e-report-1.json'), join(work, 'e2e-stats.json')]),
-      n(['../scripts/qa/e2e-shards.mjs', 'check', '--list', pList, '--reports', reports, '--total', '1', '--quarantine', 'tests/e2e-karanten.json'], 'source'),
+    // E2E-LOCAL-MODEL-USE S8: the deterministic runner (host lock, free port, 30 min limit, retries 1, flaky = FAIL).
+    { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló (gate:e2e)', needs: ['build'], after: ['learning-db'], steps: [
+      n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 6)]),
     ] },
-    { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito)', needs: ['e2e'], steps: [
-      ...kiegeszitoConfigs(yml).map((c) => e2eRun(['--config', c, '--test-list-invert', qInvert])),
-      e2eRun(['--test-list', pKnown], {}, { allowFail: true, ifNonEmpty: pKnown }),
-      e2eRun(['--test-list', qList, '--reporter=dot,json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: join(work, 'e2e-quarantine-report.json') }, { allowFail: true, ifNonEmpty: qList }),
-      n(['../scripts/qa/e2e-shards.mjs', 'quarantine-report', '--quarantine', 'tests/e2e-karanten.json', '--report', join(work, 'e2e-quarantine-report.json')], 'source', { allowFail: true }),
-    ] },
+    { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito) (gate:e2e --extra)', needs: ['e2e'], steps: [n(['scripts/qa/gate-e2e.mjs', '--extra'])] },
   ];
 }
 
@@ -252,7 +239,7 @@ function runStep(step, log, baseEnv) {
 /** passed / failed / skipped of a node:test log (spec or tap reporter), or the e2e stats file. */
 function jobCounts(id, logFile, work) {
   if (id === 'e2e') {
-    try { const st = JSON.parse(readFileSync(join(work, 'e2e-stats.json'), 'utf8')); return { passed: st.passed, failed: st.failed, flaky: st.flaky }; } catch { return undefined; }
+    try { const st = JSON.parse(readFileSync(join(root, '.gate', 'e2e-stats.json'), 'utf8')); return { passed: st.passed, failed: st.failed, flaky: st.flaky }; } catch { return undefined; }
   }
   if (id !== 'unit-tests' && id !== 'learning-db') return undefined;
   let text = '';

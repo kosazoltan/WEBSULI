@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+// E2E-LOCAL-MODEL-USE S8 runner = `npm run gate:e2e` (deterministic, no LLM; docs/specs/2026-12-02-gh-g1g2-kapuk.md).
+//  - host lock `e2e-host.lock` in the OS temp dir ({repo, agent, pid, started_utc}); stale = dead pid or > 45 min; max 1 E2E
+//    per host. Never takes a nehez.sh slot itself, so a caller already inside nehez.sh cannot deadlock with it.
+//  - free port per run (the harness passes WEBSULI_E2E_PORT to playwright.config.ts webServer/baseURL), 30 min hard limit,
+//    the whole process tree is killed on exit / failure / timeout, retries 1, forbidOnly (config).
+//  - .gate/e2e-results.json (json reporter), .gate/e2e-summary.txt (≤ 200 lines), .gate/e2e-stats.json (for E1 "e2e").
+//  - exit 0 = PASS, 1 = test FAIL (flaky too), 2 = environment FAIL (port, browser, docker, OOM, no report).
+//   node scripts/qa/gate-e2e.mjs [--workers 6]          the full non-quarantined list + counter check
+//   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const source = join(root, 'source');
+const gate = join(root, '.gate');
+export const LOCK = join(tmpdir(), 'e2e-host.lock');
+export const STALE_MS = 45 * 60 * 1000;
+export const HARD_LIMIT_MS = 30 * 60 * 1000;
+const ENV_PATTERNS = [/EADDRINUSE/, /Executable doesn't exist/i, /browserType\.launch/i, /heap out of memory/i, /ENOMEM/,
+  /Disposable PostgreSQL did not become ready/, /docker.*(not found|cannot connect|error during connect)/i, /Migrations failed/, /E2E seed failed/];
+
+/** 'free' | 'held' | 'stale' for a lock file content (S6.3). */
+export function lockState(content, now = Date.now(), isAlive = pidAlive) {
+  if (!content) return 'free';
+  let l;
+  try { l = JSON.parse(content); } catch { return 'stale'; }
+  if (!isAlive(l.pid)) return 'stale';
+  if (!(now - Date.parse(l.started_utc) <= STALE_MS)) return 'stale';
+  return 'held';
+}
+
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+export async function acquireLock({ agent = process.env.GATE_AGENT || 'hermes', waitMs = Number(process.env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 15e3, log = console.log } = {}) {
+  const t0 = Date.now();
+  for (;;) {
+    try {
+      const fd = openSync(LOCK, 'wx');
+      writeSync(fd, JSON.stringify({ repo: 'kosazoltan/WEBSULI', agent, pid: process.pid, started_utc: new Date().toISOString() }));
+      closeSync(fd);
+      return () => { try { if (JSON.parse(readFileSync(LOCK, 'utf8')).pid === process.pid) rmSync(LOCK); } catch { /* already gone */ } };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let content = '';
+      try { content = readFileSync(LOCK, 'utf8'); } catch { continue; }
+      const st = lockState(content);
+      if (st === 'stale') { log(`gate:e2e: removing stale ${LOCK}: ${content.slice(0, 200)}`); try { rmSync(LOCK); } catch { /* raced */ } continue; }
+      if (Date.now() - t0 > waitMs) throw Object.assign(new Error(`host E2E lock held too long: ${content.slice(0, 200)}`), { env: true });
+      log(`gate:e2e: waiting for the host E2E lock (${content.slice(0, 160)})`);
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+  }
+}
+
+function killTree(pid) {
+  if (!pid) return;
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGKILL');
+  } catch { /* already gone */ }
+}
+
+/** Run one child with the hard limit; resolves {code, timedOut, out}. */
+function runChild(args, env, limitMs, logFile) {
+  return new Promise((res) => {
+    const child = spawn(process.execPath, args, { cwd: source, env, windowsHide: true, detached: process.platform !== 'win32' });
+    let out = '';
+    const write = (d) => { out += d; if (out.length > 4e6) out = out.slice(-2e6); writeFileSync(logFile, d, { flag: 'a' }); };
+    child.stdout.on('data', write);
+    child.stderr.on('data', write);
+    const onExit = () => killTree(child.pid);
+    process.once('exit', onExit);
+    process.once('SIGINT', () => { onExit(); process.exit(2); });
+    process.once('SIGTERM', () => { onExit(); process.exit(2); });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, limitMs);
+    child.on('close', (code) => { clearTimeout(timer); killTree(child.pid); process.removeListener('exit', onExit); res({ code: code ?? 1, timedOut, out }); });
+    child.on('error', (e) => { clearTimeout(timer); res({ code: 2, timedOut, out: String(e) }); });
+  });
+}
+
+export function e2eStats(report) {
+  const st = report.stats || {};
+  const r = { passed: st.expected ?? 0, failed: st.unexpected ?? 0, flaky: st.flaky ?? 0, skipped: st.skipped ?? 0 };
+  return { ...r, block: r.failed > 0 || r.flaky > 0 };
+}
+
+function eachTest(report, fn) {
+  const walk = (suite, titles) => {
+    for (const spec of suite.specs || []) for (const t of spec.tests || []) fn(spec, t, [...titles, spec.title].join(' › '));
+    for (const s of suite.suites || []) walk(s, s.title && !/\.(spec|test)\.ts$/.test(s.title) ? [...titles, s.title] : titles);
+  };
+  for (const s of report.suites || []) walk(s, []);
+}
+
+/** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
+export function summarize(report, { head = '', durationS = 0, extra = [] } = {}, maxLines = 200) {
+  const st = e2eStats(report);
+  const lines = [`gate:e2e ${st.block ? 'FAIL' : 'PASS'} head=${head} passed=${st.passed} failed=${st.failed} flaky=${st.flaky} skipped=${st.skipped} duration_s=${durationS}`, ...extra];
+  const failed = [];
+  const flaky = [];
+  eachTest(report, (spec, t, title) => {
+    const id = `${spec.file}:${spec.line} › ${title}`;
+    if (t.status === 'unexpected') failed.push({ id, t });
+    if (t.status === 'flaky') flaky.push(id);
+  });
+  for (const { id, t } of failed.slice(0, 5)) {
+    lines.push('', `FAILED ${id}`);
+    const last = (t.results || []).at(-1) || {};
+    const msg = String(last.error?.message || last.errors?.[0]?.message || '').replace(/\u001b\[[0-9;]*m/g, '');
+    lines.push(...msg.split(/\r?\n/).slice(0, 30).map((l) => `  ${l}`));
+    for (const a of last.attachments || []) if (a.path) lines.push(`  artefact: ${a.name} ${a.path}`);
+  }
+  if (failed.length > 5) lines.push('', `… ${failed.length - 5} more failed test(s) — see .gate/e2e-results.json`);
+  if (flaky.length) lines.push('', 'FLAKY (passed only on retry = FAIL):', ...flaky.map((f) => `  ${f}`));
+  return lines.slice(0, maxLines).join('\n') + '\n';
+}
+
+export function classifyExit({ code, timedOut, out, report }) {
+  if (timedOut) return 1; // S6.6: exceeding the hard limit is a FAIL
+  if (!report) return ENV_PATTERNS.some((re) => re.test(out)) || code !== 0 ? 2 : 2;
+  if (ENV_PATTERNS.some((re) => re.test(out)) && (report.stats?.expected ?? 0) === 0) return 2;
+  return e2eStats(report).block || code !== 0 ? 1 : 0;
+}
+
+function node(args, opts = {}) {
+  return execFileSync(process.execPath, args, { cwd: source, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, ...opts });
+}
+
+async function main(argv) {
+  const t0 = Date.now();
+  mkdirSync(gate, { recursive: true });
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const env = { ...process.env };
+  for (const k of ['CI', 'DATABASE_URL', 'PLAYWRIGHT_BROWSERS_PATH']) delete env[k];
+  const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
+  writeFileSync(logFile, '');
+  let release;
+  try { release = await acquireLock(); } catch (e) { console.log(`gate:e2e ENV: ${e.message}`); return 2; }
+  try {
+    const list = join(gate, 'e2e-list.json');
+    const qList = join(gate, 'e2e-quarantine.txt');
+    const qInv = join(gate, 'e2e-quarantine-invert.txt');
+    const known = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'ci-local-platform.json'), 'utf8')).tesztek || [];
+    const knownLines = known.map((k) => `${k.fajl.replace(/^tests\//, '')} › ${k.cim}`);
+    const pKnown = join(gate, 'e2e-platform-known.txt');
+    const pInv = join(gate, 'e2e-local-invert.txt');
+    const harness = ['--import', 'tsx', 'scripts/run-e2e-tests.ts'];
+    if (argv.includes('--extra')) {
+      const yml = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+      const configs = [...new Set([...yml.matchAll(/--config (playwright\.[a-z0-9-]+\.config\.ts)/g)].map((m) => m[1]))];
+      let fail = 0;
+      const deadline = t0 + HARD_LIMIT_MS;
+      for (const c of configs) {
+        const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(qInv) ? qInv : pInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
+        console.log(`gate:e2e --extra ${c}: exit ${r.code}${r.timedOut ? ' (30 min limit)' : ''}`);
+        if (r.timedOut) return 1;
+        if (r.code !== 0) fail = ENV_PATTERNS.some((re) => re.test(r.out)) ? Math.max(fail, 2) : 1;
+      }
+      for (const f of [pKnown, qList]) {
+        if (existsSync(f) && readFileSync(f, 'utf8').trim()) {
+          const r = await runChild([...harness, '--test-list', f, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
+          console.log(`gate:e2e --extra non-blocking ${f}: exit ${r.code}`);
+        }
+      }
+      return fail;
+    }
+    try {
+      writeFileSync(list, node(['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'], { env }));
+      node(['../scripts/qa/e2e-shards.mjs', 'quarantine-list', '--list', list, '--quarantine', 'tests/e2e-karanten.json', '--out', qList, '--invert-out', qInv], { env });
+    } catch (e) {
+      console.log(`gate:e2e ENV: test listing failed: ${String(e.message).slice(0, 300)}`);
+      return 2;
+    }
+    writeFileSync(pInv, readFileSync(qInv, 'utf8') + knownLines.map((l) => `${l}\n`).join(''));
+    writeFileSync(pKnown, knownLines.map((l) => `${l}\n`).join(''));
+    const { withoutTests } = await import('./ci-local.mjs');
+    const localList = join(gate, 'e2e-list.local.json');
+    writeFileSync(localList, JSON.stringify(withoutTests(JSON.parse(readFileSync(list, 'utf8')), known)));
+    const results = join(gate, 'e2e-results.json');
+    rmSync(results, { force: true });
+    const workers = argv[argv.indexOf('--workers') + 1] && argv.includes('--workers') ? argv[argv.indexOf('--workers') + 1] : (process.env.E2E_WORKERS || '6');
+    const r = await runChild([...harness, '--test-list-invert', pInv, '--retries', '1', '--workers', String(workers), '--reporter=list,json'],
+      { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: results }, HARD_LIMIT_MS, logFile);
+    let report = null;
+    try { report = JSON.parse(readFileSync(results, 'utf8')); } catch { report = null; }
+    let code = classifyExit({ ...r, report });
+    const extra = [];
+    if (r.timedOut) extra.push('HARD LIMIT: 30 min exceeded — process tree killed (S6.6)');
+    if (report && code !== 2) {
+      const dir = join(gate, 'e2e-reports');
+      mkdirSync(dir, { recursive: true });
+      copyFileSync(results, join(dir, 'e2e-report-1.json'));
+      try {
+        node(['../scripts/qa/e2e-shards.mjs', 'check', '--list', localList, '--reports', dir, '--total', '1', '--quarantine', 'tests/e2e-karanten.json'], { env, stdio: 'pipe' });
+      } catch (e) {
+        extra.push(`counter check FAILED: ${String(e.stdout || e.message).split('\n').filter((l) => /HIBA|ELTÉR|nem ment/.test(l)).slice(0, 5).join(' | ')}`);
+        if (code === 0) code = 1;
+      }
+    }
+    const durationS = Math.round((Date.now() - t0) / 1000);
+    if (!report) extra.push(`no JSON report (environment): ${r.out.split(/\r?\n/).filter((l) => ENV_PATTERNS.some((re) => re.test(l))).slice(0, 5).join(' | ') || 'see .gate/e2e.log'}`);
+    const summary = summarize(report || {}, { head, durationS, extra });
+    writeFileSync(join(gate, 'e2e-summary.txt'), summary);
+    const st = report ? e2eStats(report) : { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+    writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ ...st, exit: code, duration_s: durationS }));
+    if (report) {
+      const flaky = [];
+      eachTest(report, (spec, t, title) => { if (t.status === 'flaky') flaky.push(`${spec.file}:${spec.line} › ${title}`); });
+      if (flaky.length) writeFileSync(join(gate, 'traps-pending.md'), flaky.map((f) => `| ${new Date().toISOString()} | E2E flaky (passed on retry) | ${f} | gate:e2e BLOCK — root cause first, then a TRAP line |\n`).join(''), { flag: 'a' });
+    }
+    console.log(summary.split('\n')[0]);
+    console.log(`gate:e2e exit ${code} (0 PASS, 1 test FAIL, 2 environment) — summary: .gate/e2e-summary.txt`);
+    return code;
+  } finally {
+    release();
+  }
+}
+
+if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
+  main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(`gate:e2e ENV: ${e.message}`); process.exit(2); });
+}
