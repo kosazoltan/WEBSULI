@@ -1,13 +1,14 @@
 // docs/specs/2026-11-17-minosegkapuk.md — a közös könyvtár: szűrő (E15), futtató / összesítő (D2), diff-elemzés, bizonyíték-tár, ítélet (D9).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   STATUS, createGate, parseNumstat, parseNumstatZ, parseUnifiedZero, prodLineStats, readEvidence, redact, resolveVerdict, verdictLine, verdictResult, writeEvidence, writeLog,
   loadConfig, scopedLogRoot,
 } from './lib.mjs';
+import * as lib from './lib.mjs';
 
 // A szintetikus titkokat / címeket futásidőben rakjuk össze, hogy a repó saját őrei (no-real-emails-guard, lint-gate) ne lássák.
 const at = '@';
@@ -323,4 +324,31 @@ test('Q-1 (C-75): két munkafa ugyanarra a kapulépésre két külön naplófáj
   assert.equal(kept.length, 5, kept.join(','));
   assert.ok(kept.includes('777777777777'), 'az aktuális fej megmarad');
   assert.deepEqual(readdirSync(join(ev, 'wt', 'nincsuj')), ['aaaaaaaaaaaa'], 'a másik munkafa forgatása független');
+});
+
+test('Q-1 review #767: worktree log id is collision-safe; a reused head counts as recent; a root mkdir error reaches the caller', () => {
+  const id = (p) => (typeof lib.worktreeLogId === 'function' ? lib.worktreeLogId(p) : 'WEBSULI');
+  const one = id('/jobs/one/WEBSULI');
+  const two = id('/jobs/two/WEBSULI');
+  assert.notEqual(one, two, 'same basename, different worktree path → different log scope');
+  assert.match(one, /^WEBSULI-[0-9a-f]{8}$/);
+  assert.equal(id('/jobs/one/WEBSULI'), one, 'stable for the same path');
+
+  const ev = mkdtempSync(join(tmpdir(), 'gate-ev-'));
+  const heads = ['1', '2', '3', '4', '5'].map((d) => d.repeat(40));
+  heads.forEach((h, i) => {
+    const r = scopedLogRoot(ev, { worktree: 'wt', head: h });
+    writeLog(r, 'g', 's', h);
+    const t = new Date(Date.now() - (60 - i) * 60_000);
+    utimesSync(r, t, t);
+  });
+  writeLog(scopedLogRoot(ev, { worktree: 'wt', head: heads[0] }), 'g', 's', 'friss'); // back to the oldest head
+  scopedLogRoot(ev, { worktree: 'wt', head: '6'.repeat(40) });
+  const kept = readdirSync(join(ev, 'wt', 'wt')).sort();
+  assert.ok(kept.includes('111111111111'), `the just-used head stays: ${kept.join(',')}`);
+  assert.ok(!kept.includes('222222222222'), `the least recently used head goes: ${kept.join(',')}`);
+
+  const bad = mkdtempSync(join(tmpdir(), 'gate-ev-'));
+  writeFileSync(join(bad, 'wt'), 'not a directory');
+  assert.throws(() => scopedLogRoot(bad, { worktree: 'x', head: 'a'.repeat(40) }), 'the caller falls back to the shared evDir');
 });
