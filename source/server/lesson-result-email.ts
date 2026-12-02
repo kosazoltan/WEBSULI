@@ -377,7 +377,10 @@ function isSuperseded(key: string, now = Date.now()): boolean {
  * (kezdési idő szerint; ismeretlen kezdésnél érkezés szerint) felváltja a régebbi kör várakozóját, a régebbi kör késve érkező
  * pillanatképe nem ütemeződik.
  */
-function schedulePartial(key: string, payload: PartialPayload, delayMs = partialDelayMs): boolean {
+function schedulePartial(key: string, incoming: PartialPayload, delayMs = partialDelayMs): boolean {
+  // Review #811 T3: a newer local snapshot of an ADOPTED round keeps the adopted row's id — the atomic claim stays the first defence.
+  const held = (pendingPartials.get(key) ?? bestPartials.get(key))?.payload.handoffId;
+  const payload = !incoming.handoffId && held ? { ...incoming, handoffId: held } : incoming;
   const { ownerKey: owner, answered, startedAt } = payload;
   const send = partialSend(payload);
   if (isSuperseded(key)) return false;
@@ -505,8 +508,11 @@ export async function adoptHandedOffPartials(now = Date.now()): Promise<number> 
   let adopted = 0;
   for (const row of rows) {
     const key = `${row.lesson_id}|${row.round_id}`;
-    // Held in memory (local snapshot or already adopted): that copy sends and its claim consumes the row.
-    if (pendingPartials.has(key) || bestPartials.has(key)) continue;
+    // Held in memory (local snapshot or already adopted): that copy sends and its claim consumes the row — unless the handed-off one
+    // has MORE answers (review #811 T1, R7): then it replaces the waiting copy (schedulePartial keeps the larger one).
+    const waiting = pendingPartials.get(key);
+    if (bestPartials.has(key) && !waiting) continue;
+    if (waiting && (waiting.payload.handoffId === row.id || row.answered <= waiting.answered)) continue;
     if (isSuperseded(key)) { dropHandoffLater(key); continue; }
     const payload: PartialPayload = { lessonId: row.lesson_id, roundId: row.round_id, aliases: row.payload.aliases ?? [], userId: row.payload.userId ?? null,
       pairedName: row.payload.pairedName ?? null, learnerFirst: row.payload.learnerFirst ?? null, guest: row.payload.guest ?? true, graded: row.payload.graded,
@@ -541,13 +547,16 @@ async function attemptPartial(lessonId: string, roundId: string, version: number
     for (const id of [roundId, ...aliases]) if (await roundFinalized(lessonId, id)) { forgetPartial(key); return null; }
     // Review #700: a véglegesítés-lekérdezés (await) alatt a kört elvethette egy másik kör véglegese / újabb pillanatképe — újra a kapu.
     if (partialVersions.get(key) !== version) return null;
-    if (payload && !claimed) {
-      // EMAIL-FELBESZAKADT-DEPLOY: the learner finished meanwhile on ANY instance (durable trace) → no abandoned mail.
+    if (payload) {
+      // EMAIL-FELBESZAKADT-DEPLOY: the learner finished meanwhile on ANY instance (durable trace) → no abandoned mail. Review #811 T0:
+      // checked on every attempt (the retry too) — only the atomic claim is done once.
       if (await learnerFinalizedSince(payload)) { forgetPartial(key); dropHandoffLater(key); return null; }
       if (partialVersions.get(key) !== version) return null;
       // Atomic claim: an adopted snapshot sends only with its own row back (another adopter / a newer local copy already took it).
-      if (!(await claimHandoff(payload))) { forgetPartial(key); return null; }
-      claimed = true;
+      if (!claimed) {
+        if (!(await claimHandoff(payload))) { forgetPartial(key); return null; }
+        claimed = true;
+      }
     }
     const report = { failed: 0 };
     await sendLessonResult(input, false, report);

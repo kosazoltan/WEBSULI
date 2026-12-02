@@ -64,12 +64,13 @@ const partialMails = () => sent.filter(m => /félbehagyva/.test(m.subject));
 const ADMINS = ["admin-a@example.test", "admin-b@example.test"];
 const recipientsOf = (mails: Array<{ to: string }>) => mails.map(m => m.to).sort();
 const finalMails = () => sent.filter(m => !/félbehagyva/.test(m.subject));
-const reset = () => { sent.length = 0; failing.clear(); A.resetResultShutdownForTests(); };
+// Each test starts without other tests' leftover handed-off rows (they would be adopted by the next adoption call).
+const reset = async () => { sent.length = 0; failing.clear(); A.resetResultShutdownForTests(); await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL WHERE status = 'pending'`); };
 const handoffRows = async (roundId: string) => (await db.execute(sql`SELECT status, payload IS NULL AS scrubbed FROM lesson_result_partial_handoff
   WHERE lesson_id = 'handoff-lesson' AND round_id = ${roundId}`)).rows as Array<{ status: string; scrubbed: boolean }>;
 
 test("6beb5fda: snapshot on the old instance, the learner's final on the NEW instance, then the old one shuts down -> no abandoned mail", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   // 17:31:05 the 36% snapshot reaches the old instance (A)
   assert.equal((await post(A, "fp-6beb", "h1-old", { picks: picksOf(9), partial: true, lastAnsweredAt: now, startedAt: now - 60_000 })).json.queued, true);
@@ -86,7 +87,7 @@ test("6beb5fda: snapshot on the old instance, the learner's final on the NEW ins
 });
 
 test("c7f6626f: the old instance shuts down before the learner finishes on the new instance -> handed off, then suppressed", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   await post(A, "fp-c7f6", "h2-old", { picks: picksOf(1), partial: true, lastAnsweredAt: now, startedAt: now - 30_000 });
   // 18:26:44 SIGTERM on the old instance (the new one is already live)
@@ -102,7 +103,7 @@ test("c7f6626f: the old instance shuts down before the learner finishes on the n
 });
 
 test("a real abandonment is not lost: handed off on shutdown, adopted, sent once with the REMAINING delay", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   await post(A, "fp-real", "h3-real", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
   await A.flushLessonResults(5000);
@@ -118,7 +119,7 @@ test("a real abandonment is not lost: handed off on shutdown, adopted, sent once
 });
 
 test("two instances adopting the same handed-off snapshot send exactly one mail (atomic claim)", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   await post(A, "fp-dup", "h4-dup", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
   await A.flushLessonResults(5000);
@@ -129,7 +130,7 @@ test("two instances adopting the same handed-off snapshot send exactly one mail 
 });
 
 test("a snapshot arriving DURING shutdown is handed off too (no immediate mail)", async () => {
-  reset();
+  await reset();
   await A.flushLessonResults(1000);
   const now = Date.now();
   await post(A, "fp-late", "h5-late", { picks: picksOf(2), partial: true, lastAnsweredAt: now, startedAt: now - 10_000 });
@@ -140,7 +141,7 @@ test("a snapshot arriving DURING shutdown is handed off too (no immediate mail)"
 });
 
 test("a failed handoff write falls back to the immediate send (the real abandonment is not lost)", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   await post(A, "fp-fault", "h6-fault", { picks: picksOf(2), partial: true, lastAnsweredAt: now, startedAt: now - 10_000 });
   A.setHandoffFault(() => { throw new Error("db down"); });
@@ -150,7 +151,7 @@ test("a failed handoff write falls back to the immediate send (the real abandonm
 });
 
 test("review #811 T0: a failed first send's retry still honours a final of the learner on ANOTHER instance", async () => {
-  reset();
+  await reset();
   A.setPartialDelay(50);
   try {
     failing.add("A");
@@ -168,7 +169,7 @@ test("review #811 T0: a failed first send's retry still honours a final of the l
 });
 
 test("review #811 T1: an adopted snapshot with MORE answers replaces the instance's local one for the same round (R7)", async () => {
-  reset();
+  await reset();
   const now = Date.now();
   // the new instance (B) holds 4 answers of the round, the old one (A) 9 — then A shuts down
   await post(B, "fp-merge", "h8-merge", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 30_000 });
