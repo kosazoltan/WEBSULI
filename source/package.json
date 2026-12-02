@@ -30,7 +30,10 @@
     "tar": "^7.5.22",
     "underscore": "^1.13.8",
     "uuid": "^11.1.1",
-    "@xmldom/xmldom": "^0.9.8"
+    "@xmldom/xmldom": "^0.9.8",
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    }
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.123.0",
@@ -139,7 +142,7 @@
     "vaul": "^1.1.2",
     "web-push": "^3.6.7",
     "wouter": "^3.3.5",
-    "ws": "^8.21.3",
+    "ws": "^8.23.1",
     "zod": "^3.24.2",
     "zod-validation-error": "^3.4.0"
   },
