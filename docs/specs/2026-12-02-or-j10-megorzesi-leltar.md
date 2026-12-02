@@ -20,7 +20,9 @@ Csak olvasó mérőszkript: `source/scripts/measure/db-retention-inventory.mts` 
     lejárata; `player_auth_codes` — `server/player/account-store.ts` törlés; `lesson_result_pending` —
     `server/lesson-result-combine.ts`; `lesson_clip_media` — `server/lesson-clips-db.ts` cserélt média; `session` —
     `connect-pg-simple` lejárat).
-  - `classifyRetention(stats, rules)`: táblánként `szabály` / `nő-szabály-nélkül` (az utolsó 30 napban nőtt, nincs szabály) /
+  - `CONTENT_TABLES`: tananyag / fiók táblák (leckék, térképek, fogalmak, kisfilmek, borítók, felhasználók) — a növekedés maga a
+    termék, ezért `tartalom`, nem lelet.
+  - `classifyRetention(stats, rules)`: táblánként `szabály` / `tartalom` / `nő-szabály-nélkül` (az utolsó 30 napban nőtt, nincs szabály) /
     `nagy-szabály-nélkül` (≥ 50 MB, nincs szabály) / `álló`; rendezett leletlista.
 - `db-retention-inventory.mts`: `pg_stat_user_tables` (sor, méret) + a `created_at` oszlopos táblákra 7 / 30 napos új sorok és a
   legrégebbi sor kora; kimenet: konzol-táblázat + `docs/measurements/<nap>-db-retention.json`. Írás, törlés NINCS.
