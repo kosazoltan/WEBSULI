@@ -91,6 +91,7 @@ import { getRealtime } from "./realtime";
 import { createRtRouter } from "./routes/rt";
 import { ViewDedup } from "./lib/view-dedup";
 import { maskEmail } from "./lib/mask-email";
+import { createSubscribeEmailHandler } from "./subscribe-email";
 import { createGameScoreUserLimiter } from "./lib/game-score-limits";
 import { ScoreRunDedup } from "./lib/score-run-dedup";
 import { getMaterialOrigin } from "./utils/config";
@@ -1639,47 +1640,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // PUBLIC email subscription route (no authentication required)
   // Anyone can subscribe to email notifications
-  app.post("/api/subscribe-email", async (req, res) => {
-    try {
-      const { email, classrooms } = req.body;
-
-      if (!email || typeof email !== 'string') {
-        return res.status(400).json({ message: "Email cím megadása kötelező" });
-      }
-
-      if (!Array.isArray(classrooms) || classrooms.length === 0) {
-        return res.status(400).json({ message: "Legalább egy osztály kiválasztása kötelező" });
-      }
-
-      // Validate all classrooms are valid numbers 0-12 (0=Programming, 1-12=Grades)
-      if (!classrooms.every((c: unknown) => typeof c === 'number' && Number.isInteger(c) && c >= 0 && c <= 12)) {
-        return res.status(400).json({ message: "Minden osztálynak 0 és 12 között kell lennie" });
-      }
-
-      // Email validáció
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return res.status(400).json({ message: "Érvénytelen email cím formátum" });
-      }
-
-      // Add email without authentication (no addedBy user)
-      await storage.addExtraEmail(email.trim(), classrooms, null);
-
-      logger.info(`[EMAIL SUBSCRIBE] Public subscription: ${maskEmail(email.trim())}`);
-
-      res.json({
-        success: true,
-        message: "Sikeresen feliratkoztál az email értesítésekre"
-      });
-    } catch (error: unknown) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      logger.error("Error subscribing email:", error);
-      if (err.message?.includes('duplicate') || err.message?.includes('unique')) {
-        return res.status(400).json({ message: "Ez az email cím már fel van iratkozva" });
-      }
-      res.status(500).json({ message: "Nem sikerült feliratkozni. Próbáld újra később." });
-    }
-  });
+  // SEC-06: no enumeration — a known address gets the same answer as a new one (server/subscribe-email.ts).
+  app.post("/api/subscribe-email", createSubscribeEmailHandler(storage));
 
   // PUBLIC HTML file routes (viewing)
   // Anyone can view materials without authentication
