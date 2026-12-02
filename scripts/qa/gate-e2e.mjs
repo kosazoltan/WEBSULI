@@ -66,6 +66,17 @@ function killTree(pid) {
   } catch { /* already gone */ }
 }
 
+/** The harness's own disposable Postgres containers (by name, from its log) — stopped by name if a kill skipped its cleanup. */
+export function harnessContainers(out) {
+  return [...new Set([...String(out).matchAll(/Disposable PostgreSQL 17 ready: container (websuli-e2e-[0-9a-f]+)/g)].map((m) => m[1]))];
+}
+
+function stopOwnContainers(out) {
+  for (const name of harnessContainers(out)) {
+    try { execFileSync(process.platform === 'win32' ? 'docker.exe' : 'docker', ['stop', '--time', '2', name], { stdio: 'ignore' }); } catch { /* already gone */ }
+  }
+}
+
 /** Run one child with the hard limit; resolves {code, timedOut, out}. */
 function runChild(args, env, limitMs, logFile) {
   return new Promise((res) => {
@@ -80,7 +91,7 @@ function runChild(args, env, limitMs, logFile) {
     process.once('SIGTERM', () => { onExit(); process.exit(2); });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, limitMs);
-    child.on('close', (code) => { clearTimeout(timer); killTree(child.pid); process.removeListener('exit', onExit); res({ code: code ?? 1, timedOut, out }); });
+    child.on('close', (code) => { clearTimeout(timer); killTree(child.pid); if (timedOut || code !== 0) stopOwnContainers(out); process.removeListener('exit', onExit); res({ code: code ?? 1, timedOut, out }); });
     child.on('error', (e) => { clearTimeout(timer); res({ code: 2, timedOut, out: String(e) }); });
   });
 }
@@ -100,9 +111,10 @@ function eachTest(report, fn) {
 }
 
 /** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
-export function summarize(report, { head = '', durationS = 0, extra = [] } = {}, maxLines = 200) {
+export function summarize(report, { head = '', durationS = 0, extra = [], exit } = {}, maxLines = 200) {
   const st = e2eStats(report);
-  const lines = [`gate:e2e ${st.block ? 'FAIL' : 'PASS'} head=${head} passed=${st.passed} failed=${st.failed} flaky=${st.flaky} skipped=${st.skipped} duration_s=${durationS}`, ...extra];
+  const verdict = exit === undefined ? (st.block ? 'FAIL' : 'PASS') : exit === 0 ? 'PASS' : exit === 2 ? 'ENV-FAIL' : 'FAIL';
+  const lines = [`gate:e2e ${verdict} head=${head} passed=${st.passed} failed=${st.failed} flaky=${st.flaky} skipped=${st.skipped} duration_s=${durationS}`, ...extra];
   const failed = [];
   const flaky = [];
   eachTest(report, (spec, t, title) => {
@@ -206,7 +218,7 @@ async function main(argv) {
     }
     const durationS = Math.round((Date.now() - t0) / 1000);
     if (!report) extra.push(`no JSON report (environment): ${r.out.split(/\r?\n/).filter((l) => ENV_PATTERNS.some((re) => re.test(l))).slice(0, 5).join(' | ') || 'see .gate/e2e.log'}`);
-    const summary = summarize(report || {}, { head, durationS, extra });
+    const summary = summarize(report || {}, { head, durationS, extra, exit: code });
     writeFileSync(join(gate, 'e2e-summary.txt'), summary);
     const st = report ? e2eStats(report) : { passed: 0, failed: 0, flaky: 0, skipped: 0 };
     writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ ...st, exit: code, duration_s: durationS }));

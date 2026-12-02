@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { lockState, summarize, classifyExit, e2eStats, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
+const { lockState, summarize, classifyExit, e2eStats, harnessContainers, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
 
 test('S6: host lock in the OS temp dir; dead pid or > 45 min is stale', () => {
   assert.match(LOCK, /e2e-host\.lock$/);
@@ -53,4 +53,10 @@ test('S4.5: playwright html reporter never opens; the spec copy is in the repo r
   const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
   assert.match(cfg, /\['html', \{ open: 'never' \}\]/);
   assert.match(readFileSync(join(root, 'E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md'), 'utf8'), /E2E-LOCAL-MODEL-USE v1\.0\.0/);
+});
+
+test('a killed run is never summarised as PASS; the harness containers are found by name for cleanup', () => {
+  assert.match(summarize({}, { head: 'h', exit: 1, extra: ['HARD LIMIT'] }), /^gate:e2e FAIL /);
+  assert.match(summarize({}, { head: 'h', exit: 2 }), /^gate:e2e ENV-FAIL /);
+  assert.deepEqual(harnessContainers('[E2E-HARNESS] Disposable PostgreSQL 17 ready: container websuli-e2e-fa4ec8eba0b8, 127.0.0.1:1 (loopback only).\nother'), ['websuli-e2e-fa4ec8eba0b8']);
 });
