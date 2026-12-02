@@ -10,11 +10,14 @@ const INTERNAL_PATTERNS: readonly RegExp[] = [
   /Failed query:/i, /does not exist/i, /violates/i, /duplicate key/i, /syntax error at/i, /\bcolumn "/i, /\brelation "/i,
   /password authentication failed/i, /terminating connection/i, /\bneon(db)?\b/i, /\bpostgres/i, /\bdeadlock\b/i,
   /statement timeout|canceling statement/i,
+  // review #774: ambiguous column reference, pg_hba (host / user / database names)
+  /\bcolumn reference\b/i, /\bpg_hba\.conf\b/i,
   // network / system
   /\bE(CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|AI_AGAIN|HOSTUNREACH|NETUNREACH|PIPE|NOENT|ACCES|PERM)\b/, /\bgetaddrinfo\b/i,
   /\bconnect\s+\S+\s+\d{1,3}(\.\d{1,3}){3}/i, /\b\d{1,3}(\.\d{1,3}){3}:\d{2,5}\b/,
   // JS internals
-  /Cannot read propert(y|ies) of/i, /is not a function/i, /is not defined/i, /Unexpected token/i, /Maximum call stack/i,
+  /Cannot (read|set) propert(y|ies) of/i, /Cannot destructure property/i, /Cannot convert undefined or null to object/i,
+  /is not a function/i, /is not defined/i, /Unexpected token/i, /Maximum call stack/i,
   // paths / stack traces
   /\n\s+at\s/, /[A-Za-z]:\\/, /\/(opt|home|usr|var|tmp|app)\//, /node_modules/,
 ];
