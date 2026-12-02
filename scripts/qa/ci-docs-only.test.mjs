@@ -15,7 +15,9 @@ test('globToRegExp follows the Actions path-filter semantics', () => {
   assert.ok(globToRegExp('**.md').test('README.md'));
   assert.ok(globToRegExp('docs/**').test('docs/specs/x.json'));
   assert.ok(!globToRegExp('docs/**').test('source/docs/x.ts'));
-  assert.ok(!globToRegExp('TRAPS.md').test('x/TRAPS.md') || true);
+  assert.ok(globToRegExp('TRAPS.md').test('TRAPS.md'));
+  assert.ok(!globToRegExp('TRAPS.md').test('x/TRAPS.md'), 'a gyökér-minta nem illik alkönyvtárra');
+  assert.ok(globToRegExp('a/**/b.md').test('a/b.md') && globToRegExp('a/**/b.md').test('a/x/y/b.md'));
   assert.ok(!globToRegExp('*.md').test('a/b.md'));
 });
 
