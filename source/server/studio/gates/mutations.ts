@@ -20,9 +20,13 @@ export type GateMutationTable<I> = {
 /** Gates that are not `GateFn`s (different input), so they are not in the `GATE_REGISTRY` — the guard requires their tables too. */
 export const NON_REGISTRY_GATES = ["runBudget"] as const;
 
-export const GATE_MUTATION_TABLES: ReadonlyArray<GateMutationTable<never>> = [
-  releaseMutations, sourceCoverageMutations, varietyMutations, runBudgetMutations,
-] as ReadonlyArray<GateMutationTable<never>>;
+/** A table with its input type erased: the gate name, the mutation count and a ready-to-run report. */
+export type RegisteredMutationTable = { gate: string; mutations: number; report(): MutationReport };
+const erase = <I>(t: GateMutationTable<I>): RegisteredMutationTable => ({ gate: t.gate, mutations: t.mutations.length, report: () => runMutationTable(t) });
+
+export const GATE_MUTATION_TABLES: ReadonlyArray<RegisteredMutationTable> = [
+  erase(releaseMutations), erase(sourceCoverageMutations), erase(varietyMutations), erase(runBudgetMutations),
+];
 
 export type MutationReport = { gate: string; passOk: boolean; passProblems: string[]; mutations: Array<{ name: string; killed: boolean; ok: boolean; problems: string[] }> };
 
