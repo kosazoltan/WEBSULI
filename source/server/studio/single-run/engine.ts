@@ -1347,7 +1347,13 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           return { ok: false, problems: mismatches.map((m) => `${m.task}: a saját megoldásod (${m.own}) eltér a leckétől (${m.lesson}), de nincs hozzá blokkoló jegyzet — adj blokkoló jegyzetet a hibás blokk útvonalával, vagy helyesbítsd a match értékét, ha mégis egyezik.`) };
         return { ok: true, value: r.report };
       }, { fresh: true });
-    if (instruction && report.ownerRequest) ownerCheck = { ...report.ownerRequest, round: round + 1 };
+    if (instruction && report.ownerRequest) {
+      // Review #787: recorded at once — a later blocking stop must not discard the verdict (the next save carries it).
+      ownerCheck = { ...report.ownerRequest, round: round + 1 };
+      log(`[EGYFUTÁS] Kérés-ellenőrzés (lektor, ${ownerCheck.round}. kör): ${ownerCheck.met ? "teljesült" : `NEM teljesült — ${ownerCheck.unmet.join("; ") || "részletezés nélkül"}`}`);
+      output = { ...output, ownerRequestCheck: ownerCheck };
+      await save("lektor", output);
+    }
     const blocking = classifyNotes(report.notes).filter((n) => n.blocking);
     // Spec 2026-10-21-ciklus4: analitikai archívum — a lektor blokkoló jegyzetei körönként (a kivételek és javítókörök OKA eddig nem maradt
     // meg; a lektori kivétel 2,25 tétel / anyag volt, ok nélkül nem csökkenthető célzottan).
@@ -1395,12 +1401,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   }
 
   // GYARTAS-KEZDO-KERES: the reviewer's verdict on the owner request is saved (the step card shows it); an unmet point is a warning.
-  if (ownerCheck) {
-    log(`[EGYFUTÁS] Kérés-ellenőrzés (lektor, ${ownerCheck.round}. kör): ${ownerCheck.met ? "teljesült" : `NEM teljesült — ${ownerCheck.unmet.join("; ") || "részletezés nélkül"}`}`);
-    if (!ownerCheck.met) warnings.push(`A megrendelő kérése a lektor szerint nem teljesült teljesen: ${ownerCheck.unmet.join("; ")}`);
-    output = { ...output, ownerRequestCheck: ownerCheck };
-    await save("lektor", output);
-  }
+  if (ownerCheck && !ownerCheck.met) warnings.push(`A megrendelő kérése a lektor szerint nem teljesült teljesen: ${ownerCheck.unmet.join("; ")}`);
 
   // 7. Végellenőrzés (ugyanazok a determinisztikus kapuk, mint a régi végkapun) és közzététel.
   await workflowPhase("gate");

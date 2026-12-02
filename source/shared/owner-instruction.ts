@@ -59,9 +59,11 @@ export function ownerBriefOf(text: string | undefined): OwnerBrief {
   const ordinal = ORDINAL_GRADES.findIndex((word) => new RegExp(`(^|[^a-záéíóöőúüű])${word}\\s+osztály`, "i").test(source));
   const grade = numeric ? Number(numeric[1]) : ordinal >= 0 ? ordinal + 1 : undefined;
   if (grade !== undefined && grade >= 1 && grade <= 12) brief.grade = grade;
-  for (const [label, re] of STYLE_MARKERS) if (re.test(source)) brief.style.push(label);
   // No lookbehind (older Safari): the sentence end is kept by re-inserting it before the split.
   const sentences = source.replace(/([.!?;])\s+/g, "$1\n").split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  // Review #787: style labels only from non-negated sentences ("Ne legyen rövid" must not yield "rövid").
+  const positive = sentences.filter((sentence) => !AVOID_RE.test(sentence)).join("\n");
+  for (const [label, re] of STYLE_MARKERS) if (re.test(positive)) brief.style.push(label);
   for (const sentence of sentences) {
     const item = sentence.slice(0, ITEM_MAX);
     const list = AVOID_RE.test(sentence) ? brief.avoid : EMPHASIS_RE.test(sentence) ? brief.emphasis : brief.goals;

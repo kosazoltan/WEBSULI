@@ -14,13 +14,14 @@ import { FINGERPRINT_FILES, FINGERPRINT_TABLE, productionPromptRun, type Fingerp
    az előállítás lépései a `tests/helpers/production-prompt-fingerprint.ts` fejlécében (git archive origin/main:source … → parancssori mód).
    Ha a főágon a gyártó promptjai SZÁNDÉKOSAN változnak, a három érték ugyanazzal a paranccsal frissítendő.
    Utolsó szándékos változás: GYARTAS-KEZDO-KERES (a megrendelő kérésének kötelező blokkja minden kéréses állomáson + a lektor
-   kérés-ellenőrző naplósora: a kéréses forgatókönyvek kérés- és napló-lenyomatai változtak; a kérések száma, a lecke-lenyomatok és
-   a térképes (kérés nélküli) értékek a főágéval azonosak). Előtte: P-029 S4b (a szókeret-mondat „rövidítő fordulót kér” — csak a kérés-lenyomatok változtak; a napló- és
+   kérés-ellenőrző naplósora: a kéréses forgatókönyvek kérés- és napló-lenyomatai változtak; a kérések száma és a térképes (kérés
+   nélküli) értékek a főágéval azonosak; review #787 óta a kéréses bankcsomag azonossága a kérést is tartalmazza, ezért a kéréses
+   forgatókönyvek lecke-lenyomatai is változtak). Előtte: P-029 S4b (a szókeret-mondat „rövidítő fordulót kér” — csak a kérés-lenyomatok változtak; a napló- és
    lecke-lenyomatok a főágéval azonosak). Előtte: S7a (open-answer-2: a tömör, teljes válasz fél pontja a bank szabályszövegében és skilljében; a
    szabályverzió a csomag-hash része) — a kérés-lenyomatok és a csomag-hash miatt a lecke-lenyomatok változtak; a kérések száma, a
    napló- és séma-lenyomatok a főágéval azonosak. */
 const MAIN = {
-  source: "8253cd219776ab62147374e1c83e628f9342295b1c33073bc4c9f97c5470fdcc",
+  source: "3a56b062b6e21f51bb880cbc84703088b0a789b119d3fc0e5a654a456228a020",
   map: "a6908e973e7a1759fece9bf828fe1d2113e95b5c912ef6ef0b7ed726c46761e5",
   mapHash: "c7d260ebb64bc71781e1243a6fef0870474499fe82ba20cc34fca4daf3d45789",
 } as const;
@@ -111,9 +112,9 @@ test("BE: a tárolt leltár a promptokba és a kapuhoz jut (ellenpróba), a kapu
 /* S2a (a lánc 4. ága) — vak ellenőr B1: a séma OLVASÁSRA ismeri a `table` / `ruleBox` / `compareCards` fajtát, de a GYÁRTÁS a modell
    kimenetének határán (szerzői lecke, ábrafolt) csak BE állapotban fogadja el. A főág értékei ugyanabból a parancsból, mint fent. */
 const MAIN_NEW_KINDS = {
-  prompts: "3fcbccd7c9a30cf989d91b9324fbd36c7ba05f2214647e18465b8ac38f54ccc9",
+  prompts: "564e8bd7bbd5af62c3ac01fe765bad01c718fcbc1bd63830806a5ce1134e7571",
   logs: "7c6d3b4133b733d4ea13bbf13ef773a59834068d5f16ced7b97c35619340670a",
-  lesson: "93454556686a1c46e6500d6c18b051ddb521cf7d50399acbe7c3809846826ca1",
+  lesson: "d8f980d44317f520f6ae4bc5bc04b61fcac30ac64ad1215841bd78846d822b21",
 } as const;
 const animKindsOf = (lesson: unknown) => (lesson as { sections: Array<{ blocks: Array<{ kind: string; animKind?: string }> }> }).sections.flatMap((s) => s.blocks.filter((b) => b.kind === "animate").map((b) => b.animKind));
 const fixRequests = (r: { prompts: string[] }) => r.prompts.filter((p) => p.includes("A PROGRAM ELLENŐRZÉSE (tananyag)"));
@@ -185,9 +186,9 @@ test("az ábrafolt határa a motoron KÍVÜLI hívóknál is a kapcsolót követ
    A főág értékei ugyanabból a parancsból (origin/main dc76ba52), mint fent. A lecke lenyomata a közzétételre mentett TELJES lecke-JSON-é:
    benne a tanítás, a fejezet-lenyomatból képzett gyakorlóbank és annak minden feladat- / módszer-azonosítója. */
 const MAIN_STRAY = {
-  strayId: { prompts: "a04848627f6c3c7e70ce1ae9a7e651c89dd1c5bf9191f135544b349cd3b3add0", logs: "de3f3fb7340b96b769099006443c1d4387450136888e6b2848ba56144dc6e009", lesson: "adee0aa56382acf5b6796517992c09ec47257abfa4549446596f84cd350a2ebd" },
+  strayId: { prompts: "7b68cf8072f7bece1ea35f4855d2011a6e94d93f092a48cff3832b34ca96ff21", logs: "de3f3fb7340b96b769099006443c1d4387450136888e6b2848ba56144dc6e009", lesson: "1ccf5f6f1d73e0342395eb44da5362810f90cdd48232614fbd217ef43453af89" },
   strayIdMap: { prompts: "5900bfe554c1861e15f8027069ba275c235507f34e283846cd14be96a90b2241", logs: "8255249f175e6fb3a69e98ff5577900c55c4f4c00158ed7822b596373569ffc2", lesson: "2ad364015189c28eb65746db4eda6d1042f0e8f14bc6ea08ce842a506b5b0853" },
-  mixed: { prompts: "cce543f46b1bd18d06b255c708d53f58d3ea3f371103be5feb89aa2078b2a9dd", logs: "f1e599bbd99ce80359c6cc38e54d993ebc9d0aeecb7200119747221ac66ebe8b", lesson: "93454556686a1c46e6500d6c18b051ddb521cf7d50399acbe7c3809846826ca1" },
+  mixed: { prompts: "c3013ce5d986880f8ac46ab5b08b37337ac3e51b9215c6ad3844f3df5d050664", logs: "f1e599bbd99ce80359c6cc38e54d993ebc9d0aeecb7200119747221ac66ebe8b", lesson: "d8f980d44317f520f6ae4bc5bc04b61fcac30ac64ad1215841bd78846d822b21" },
   schema: { stray: "9d6a4544e9f399b5aa82a85744ef3402cd8e99f57520723d0f5340660780e22f", mixed: "323283f910e7e7c81c7f0ba29a3d8f6111efde5d622ac73cf42a6e1c03efd78e" },
 } as const;
 

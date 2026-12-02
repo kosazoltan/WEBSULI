@@ -120,7 +120,7 @@ test("review #787: every successful run-view branch carries the owner-request vi
   const src = readFileSync(new URL("../server/studio/lesson-pipeline-routes.ts", import.meta.url), "utf8");
   const start = src.indexOf("const run = await getRun(runId);");
   const body = src.slice(start, src.indexOf("\n}\n", start) > 0 ? src.indexOf("\n}\n", start) : src.indexOf("\r\n}\r\n", start));
-  const returns = body.match(/return \{ phase:[^\n]*/g) ?? [];
+  const returns = body.match(/return \{ phase:[\s\S]*?\};/g) ?? [];
   assert.ok(returns.length >= 3, `three success branches (got ${returns.length})`);
   for (const r of returns) assert.ok(r.includes("...ownerView"), `branch carries the view: ${r.slice(0, 120)}`);
 });

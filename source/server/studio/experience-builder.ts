@@ -476,6 +476,12 @@ function withoutFigures<S extends { blocks: Array<{ kind: string }> }>(section: 
  * Spec 2026-11-03-javitas-bank-megorzes: a korábbi bank azonos fejezetű, azonos fogalmú egysége, ha a fejezet ábra nélküli tanítása
  * változatlan — különben undefined (újragyártás). A csomag elfogadásáról a hívó a mostani kapukkal dönt.
  */
+/** Review #787 (GYARTAS-KEZDO-KERES): the owner request's part of the bank packet identity (block version + request hash). */
+export const OWNER_REQUEST_BLOCK_VERSION = "owner-request-1";
+export function ownerRequestIdentity(text?: string): { ownerRequest?: { version: string; hash: string } } {
+  return text ? { ownerRequest: { version: OWNER_REQUEST_BLOCK_VERSION, hash: createHash("sha256").update(text).digest("hex") } } : {};
+}
+
 function unchangedPreviousUnit(previous: LessonExperience | undefined, deps: Pick<ExperienceBuildDeps, "previousSections" | "reuseExcludedConceptIds">, lesson: Lesson, unit: { sectionIndex: number; conceptIds: string[] }) {
   const before = deps.previousSections?.[unit.sectionIndex];
   if (!previous?.bankPlan || !before || unit.conceptIds.some(id => deps.reuseExcludedConceptIds?.has(id))) return undefined;
@@ -555,6 +561,8 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       ...(catalogOf(unitIndex) ? { catalog: { version: unitCatalogVersion(catalogOf(unitIndex)!) } } : {}),
       ...(deps.memory ? { memory: { version: memoryBlockVersion(deps.memory) } } : {}),
       ...(deps.scoringRules ? { scoringRules: deps.scoringRules } : {}),
+      // Review #787: a packet built without (or with another) owner request is not reused; empty request → old hash.
+      ...ownerRequestIdentity(deps.ownerRequest),
       // Review #403 (P2): bekapcsolt nyitómesénél a szerződés verziója a csomag azonosságának része (KI ágon a hash változatlan).
       ...(lessonOpenerEnabled() ? { opener: lessonOpenerVersion(effectiveLessonVariety()) } : {}) };
     return { taskCount, quizCount, taskTarget, quizTarget, methodKinds, teaching, baseHash: createHash("sha256").update(canonicalJson(teaching)).digest("hex") };
@@ -585,7 +593,8 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // Review #403: bekapcsolt nyitómesénél a csomag a szerződés verzióját is hordozza (kikapcsolva a mező nem jön létre — a kimenet változatlan).
     if (lessonOpenerEnabled()) unit.opener = lessonOpenerVersion(effectiveLessonVariety());
     // Spec 2026-11-03-javitas-bank-megorzes: a tanításában változatlan fejezet korábbi csomagja tartalom szerint (nem a konfigfüggő hash szerint).
-    const contentKept = reviewFeedback.length ? undefined : unchangedPreviousUnit(deps.previous, deps, lesson, unit);
+    // Review #787: with an owner request the content-based reuse is off (the previous packet's request is unknown).
+    const contentKept = reviewFeedback.length || deps.ownerRequest ? undefined : unchangedPreviousUnit(deps.previous, deps, lesson, unit);
     // Review #403 (P2): bekapcsolt nyitómesénél a korábbi csomag csak akkor vehető át, ha ugyanazzal a szerződés-verzióval készült (a
     // bankterv egységének `opener` jelölője — a lektorált csomag hash-e nem a tanítás hash-e, ezért nem a hash-egyezés dönt). A kapcsoló
     // előtt gyártott bank így nem kerül át az IQ-kérdezési szabályok nélkül (C döntés: a javított lecke is megkapja).
