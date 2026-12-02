@@ -11,7 +11,8 @@ const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').re
 test('ci.yml has a top-level concurrency group keyed by PR number or ref', () => {
   const block = ci.match(/^concurrency:\n((?:  .*\n)+)/m);
   assert.ok(block, 'top-level concurrency block missing');
-  assert.match(block[1], /group: .*github\.event\.pull_request\.number \|\| github\.ref/);
+  // #842 (ACTIONS-KOLTSEG-ELSZALADAS) keys non-PR runs by run_id (main/schedule never share a group).\r
+  assert.match(block[1], /group: .*github\.event\.pull_request\.number \|\| github\.(ref|run_id)/);
 });
 
 test('cancel-in-progress only for pull_request events (main pushes are never cut)', () => {

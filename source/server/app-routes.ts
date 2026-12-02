@@ -6,6 +6,8 @@
 import type { Express } from "express";
 import type { Server } from "http";
 import { setupAuth } from "./auth";
+import { isAdminUser } from "./lib/admin-access";
+import { createBodyParsers } from "./lib/body-limits";
 import { designAssetsRouter } from "./design-assets";
 import { sourceImagesRouter } from "./source-images";
 import errorReportRouter from "./routes/error-report";
@@ -13,9 +15,14 @@ import clientErrorRouter from "./routes/client-error";
 import staticAuditRouter from "./routes/static-audit";
 import { registerRoutes } from "./routes";
 
+/** SEC-02: the two body-parsing stages (index.ts: `early`, here after setupAuth: `afterAuth`). */
+export const bodyParsers = createBodyParsers((req) => typeof req.isAuthenticated === "function" && req.isAuthenticated() && isAdminUser(req.user));
+
 export async function mountAppRoutes(app: Express): Promise<Server> {
   // Setup Authentication (Passport, Sessions)
   setupAuth(app);
+  // SEC-02: the deferred upload/AI bodies — the 150 MB parser only for an authenticated admin (the session is known here).
+  app.use(bodyParsers.afterAuth);
 
   // Universal Error Logger routes
   app.use("/api/error-report", errorReportRouter);

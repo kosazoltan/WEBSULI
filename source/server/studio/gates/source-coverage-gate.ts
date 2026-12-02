@@ -1,4 +1,4 @@
-import { renderedVisualTexts, visualParamProblems } from "../../../shared/lesson-visual-params";
+import { renderedVisualTexts, sourceVisualProblems, visualParamProblems } from "../../../shared/lesson-visual-params";
 import { SOURCE_VISUAL_SKIP_REASONS, SOURCE_VISUAL_TABLE, type SkippedSourceVisual, type SourceDecisionNode, type SourceVisual, type SourceVisualKind, type SourceVisualSkipReason } from "../../../shared/source-visuals";
 import { compareCardsAsTable, normalizeVisualText, readCompareCardsParams, readDecisionTreeParams, readPictureCardsParams, readRuleBoxParams, readTableParams,
   SOURCE_RENDER_KINDS, type DecisionTreeVisualNode, type TableVisualParams } from "../../../shared/source-visual-render";
@@ -314,7 +314,12 @@ function whyNotShown(visual: SourceVisual, referencing: RawBlock[]): string | nu
     const wanted = target ? [...(target.animKinds === "any" ? ["animate"] : target.animKinds.map((k) => `animate/${k}`)), ...target.blockKinds].join(" | ") : "—";
     return `a hivatkozó blokk fajtája (${[...new Set(referencing.map(kindLabel))].join(", ")}) nem illik a tételhez (${visual.kind} → ${wanted})`;
   }
-  const fit = fitOf(visual, fitting);
+  // P-028 SK1c: the lesson player hides a source-kind figure whose params fail the schema (`LessonRuntime` → `sourceVisualProblems`),
+  // so the gate must not count it as shown either (21 rows, an unknown key, a 4-level tree …).
+  const undrawable = fitting.map((b) => sourceVisualProblems(b)).filter((p): p is string[] => !!p);
+  const drawable = fitting.filter((b) => !sourceVisualProblems(b));
+  if (!drawable.length) return `a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (${(undrawable[0]?.[0] ?? "ismeretlen ok").slice(0, 120)})`;
+  const fit = fitOf(visual, drawable);
   const share = fit.total ? fit.matched / fit.total : 1;
   if (share + 1e-9 < SOURCE_COVERAGE_THRESHOLDS.fidelity) {
     return `a tartalom hűsége ${Math.round(share * 100)}% (${fit.matched}/${fit.total} egység), a minimum ${Math.round(SOURCE_COVERAGE_THRESHOLDS.fidelity * 100)}%${fit.blocker ? ` — ${fit.blocker}` : ""}`;

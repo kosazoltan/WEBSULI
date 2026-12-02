@@ -1,6 +1,10 @@
 # CI-áteresztés (A): a csak dokumentumot módosító PR-ok kihagyják a nehéz köröket
 
 Feladat: `CI-SAJAT-FUTTATO` (A) rész (2026-12-02). Függés: #826 (`fix/ci-konkurencia`, CI-KONKURENCIA) — erre az ágra épül.
+Frissítés (2026-12-02 este): a #842 (`fix/ci-koltseg-csokkentes`, ACTIONS-KOLTSEG-ELSZALADAS) beolvasztva; a #826
+concurrency-blokkját a #842 sajátja váltja ki (PR: PR-szám, más esemény: `run_id`) → a #826 fölösleges, a
+`ci-concurrency.test.mjs` mindkét alakot elfogadja. A drága jobok (E2E-szeletek, natív) feltétele: docs-only kihagyás ÉS a
+#842 éjszakai / kézi / `cloud-ci` köre.
 
 ## Mért helyzet (2026-12-02 14:52)
 - Egyszerre ~4 PR CI-köre fut; az ingyenes csomag ~20 párhuzamos jobot ad, egy PR-kör ~12 job (three-phase, lint, unit,

@@ -5,6 +5,19 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
+    # `labeled`: adding the `cloud-ci` label re-runs the PR with the full (browser + Windows) round.
+    types: [opened, synchronize, reopened, labeled]
+  # Owner decision 2026-12-02 (ACTIONS-KOLTSEG-ELSZALADAS): the expensive jobs (6 browser shards + Windows x2 price)
+  # cost ~200 billed minutes per run; 280 runs in two days used the monthly quota in ~4 hours. PRs and main pushes run
+  # only the cheap jobs; the browser round and the Windows job run once a night on main (and on demand / `cloud-ci`).
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+# Superseded PR rounds are cancelled (a new push makes the old round worthless); main/schedule runs are never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # A böngészős kör szeleteinek száma (docs/specs/2026-11-18-ci-e2e-szeleteles.md). Az `e2e-parts` mátrix számozott részei
@@ -13,11 +26,6 @@ env:
 
 permissions:
   contents: read
-
-# Superseded PR runs are cancelled; main pushes are never cut (docs/specs/2026-12-02-ci-konkurencia.md).
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # docs/specs/2026-12-02-ci-docs-only.md: doc-only PRs (docs/, memory/, kanban/, vault/, .hermes/, root *.md) skip the
@@ -166,7 +174,7 @@ jobs:
     name: Natív futás (Windows x64)
     runs-on: windows-latest
     needs: [changes, lint-typecheck]
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'cloud-ci')) }}
     defaults:
       run:
         working-directory: source
@@ -206,7 +214,7 @@ jobs:
     # (`playwright install --with-deps` elbukik). A rögzítés a Playwright frissítéséig marad.
     runs-on: ubuntu-24.04
     needs: [changes, lint-typecheck]
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'cloud-ci')) }}
     timeout-minutes: 60
     strategy:
       # Egy rész bukása nem állítja le a többit: egy körben minden bukás látszik.
@@ -379,7 +387,8 @@ jobs:
     name: Playwright E2E
     runs-on: ubuntu-24.04
     needs: [changes, lint-typecheck, e2e-parts, native-arch]
-    if: ${{ always() }}
+    # Skipped (= passing required check) unless the expensive round was requested; see the `on:` comment.
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'cloud-ci')) }}
     timeout-minutes: 15
     env:
       CODE: ${{ needs.changes.outputs.code }}
