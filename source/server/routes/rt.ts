@@ -22,7 +22,7 @@ import { RT_MAX_GRADE, RT_MIN_GRADE, RT_PATH, ticketRequestSchema } from "../../
 import { isAdminUser } from "../lib/admin-access";
 import { clientIpKeyGenerator } from "../lib/client-ip";
 import type { RealtimeService } from "../realtime";
-import { canCreateRoom, canUseRealtime, ticketSecret, type TicketClaims, type TicketKind } from "../realtime/ticket";
+import { canCreateRoom, ticketSecret, type TicketClaims, type TicketKind } from "../realtime/ticket";
 
 export type RtRouterDeps = {
   /** Tanulói profil a tokenből (név a válaszban van, de MI csak az azonosítót és az évfolyamot használjuk). */
