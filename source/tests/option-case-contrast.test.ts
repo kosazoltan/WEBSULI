@@ -60,3 +60,17 @@ test("NAGYBETU-DUP: a tanítási check-blokk egyválasztós hibája a szerző-é
   const validate = engine.slice(engine.indexOf("const validateLesson = "), engine.indexOf("async function shortenLesson"));
   assert.match(validate, /teachingChoiceProblems\(parsed\.data\)/);
 });
+
+test("NAGYBETU-DUP review #800: a játszhatósági szerződés ugyanazt a kulcsot használja — a betűméretet magyarázó kvíztétel játszható, a bank nem ürül", async () => {
+  const { isPlayableQuestion, evaluatePlayable } = await import("../shared/game-quiz-contract");
+  const item = { prompt: tuesday.question, options: [...tuesday.options], correctIndex: 0, feedbackPerOption: [...tuesday.feedbackPerOption] };
+  assert.ok(evaluatePlayable(item), "cache-free path");
+  assert.ok(isPlayableQuestion(item), "cached path");
+  // Without a case explanation the old rule stays (not playable), and the cache notices a replaced feedback array.
+  item.feedbackPerOption = ["Helyes.", "Rossz.", "Rossz."];
+  assert.equal(isPlayableQuestion(item), false);
+  assert.equal(isPlayableQuestion({ prompt: tuesday.question, options: [...tuesday.options], correctIndex: 0 }), false);
+  // The published-bank path hands the quiz item (with its feedback) to the contract.
+  const bank = readFileSync(new URL("../server/studio/canonical-quiz-bank.ts", import.meta.url), "utf8");
+  assert.match(bank, /isPlayableQuestion\(\{ \.\.\.q, prompt: q\.question \}\)/);
+});
