@@ -73,7 +73,7 @@ test("kötelező tartalék: a minimum-darabszámú (45/75) csomag elutasított k
   assert.equal(calls, 2, "a tartalék nélküli első válasz nem fogadható el");
   // Tételgyár T1 (tulajdonosi döntés D1, dokumentált szerződésváltozás): a tartalék 130% — az érték a konstansból.
   const taskTarget = LESSON_BANK_SIZES.tasks + LESSON_BANK_RESERVE.tasks, quizTarget = LESSON_BANK_SIZES.quiz + LESSON_BANK_RESERVE.quiz;
-  assert.ok(failures[0].includes(`tasks: Array must contain at least ${taskTarget} element(s); quiz: Array must contain at least ${quizTarget} element(s)`), failures[0]);
+  assert.ok(failures[0].includes(`tasks: Too small: expected array to have >=${taskTarget} items; quiz: Too small: expected array to have >=${quizTarget} items`), failures[0]);
   assert.equal(built.tasks.length, taskTarget);
   assert.equal(built.quiz.length, quizTarget);
 });

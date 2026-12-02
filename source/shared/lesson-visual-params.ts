@@ -57,7 +57,7 @@ const region = z.union([z.number().int().min(0), label(20)]);
 export const vennParamsSchema = z.object({
   sets: z.array(label(30)).min(2).max(3),
   /** Tartomány-feliratok: A, B, C, AB, AC, BC, ABC, none (egyik sem). */
-  regions: z.record(z.enum(["A", "B", "C", "AB", "AC", "BC", "ABC", "none"]), region).optional(),
+  regions: z.partialRecord(z.enum(["A", "B", "C", "AB", "AC", "BC", "ABC", "none"]), region).optional(),
   universe: label(40).optional(),
 });
 
@@ -166,7 +166,10 @@ type TreeNode = { text: string; branches?: Array<{ label: string; node: TreeNode
  */
 const TREE_TEXT_MAX = 160, TREE_BRANCH_LABEL_MAX = 60;
 function treeLevelSchema(levels: number): z.ZodType<TreeNode> {
-  if (levels <= 1) return z.object({ text: label(TREE_TEXT_MAX) }).strict(`legfeljebb ${DECISION_TREE_MAX_DEPTH} szint`);
+  if (levels <= 1) {
+    const tooDeep = `legfeljebb ${DECISION_TREE_MAX_DEPTH} szint`;
+    return z.strictObject({ text: label(TREE_TEXT_MAX) }, { error: (iss) => (iss.code === "unrecognized_keys" ? tooDeep : undefined) });
+  }
   return z.object({
     text: label(TREE_TEXT_MAX),
     branches: z.array(z.object({ label: label(TREE_BRANCH_LABEL_MAX), node: treeLevelSchema(levels - 1) }).strict()).min(2).max(4).optional(),

@@ -42,7 +42,7 @@ const filled = (max: number) => z.string().trim().min(1).max(max);
 const tone = z.enum(["a", "b", "c", "neutral"]);
 
 export type SourceDecisionNode = { text: string; branches?: Array<{ label: string; node: SourceDecisionNode }> };
-const nodeSchema: z.ZodType<SourceDecisionNode, z.ZodTypeDef, unknown> = z.lazy(() =>
+const nodeSchema: z.ZodType<SourceDecisionNode, unknown> = z.lazy(() =>
   z.object({ text: filled(160), branches: z.array(z.object({ label: filled(60), node: nodeSchema })).max(4).optional() }));
 const depthOf = (node: SourceDecisionNode): number => 1 + Math.max(0, ...(node.branches ?? []).map((b) => depthOf(b.node)));
 

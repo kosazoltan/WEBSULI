@@ -180,7 +180,8 @@ export const bankPlanSchema = z.object({
    */
   limitRelaxed: z.boolean().optional(),
 });
-export const experiencePacketSchema = z.object({
+/** The packet shape without the cross-field refinement (zod 4 has no `.innerType()` on a refined object). */
+export const experiencePacketShapeSchema = z.object({
   version: z.enum([LEGACY_LESSON_METHOD_VERSION, PREVIOUS_LESSON_METHOD_VERSION, COMPACT_LESSON_METHOD_VERSION, LESSON_METHOD_VERSION]), theme: z.enum(EXPERIENCE_THEMES),
   // Spec 2026-09-24: lecke-szintű különlegességek (kód választja, a modell nem írja).
   flair: z.array(z.enum(LESSON_FLAIRS)).max(4).optional(),
@@ -193,7 +194,8 @@ export const experiencePacketSchema = z.object({
   glossary: z.array(glossaryEntrySchema).max(LESSON_GLOSSARY_MAX).default([]),
   /** Spec 2026-09-30 (U1, B0): a pontozási szerződés verziója; hiányzik = 1 (régi kulcsszó-pontozó). */
   scoringVersion: z.number().int().min(1).max(LESSON_SCORING_VERSION).optional(),
-}).superRefine((e, ctx) => {
+});
+export const experiencePacketSchema = experiencePacketShapeSchema.superRefine((e, ctx) => {
   // Típusos mező csak a 2-es pontozási szerződéssel; a referenciaérték értelmezhető legyen (a pontozó nem találgat).
   const typed = e.tasks.filter((t) => t.typedAnswers?.length || t.requiredDistinct?.length);
   if (typed.length && (e.scoringVersion ?? 1) < TYPED_SCORING_VERSION) ctx.addIssue({ code: "custom", path: ["scoringVersion"], message: `Típusos feladathoz scoringVersion=${TYPED_SCORING_VERSION} kell (${typed[0].id}).` });

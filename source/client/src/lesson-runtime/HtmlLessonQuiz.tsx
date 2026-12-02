@@ -7,7 +7,7 @@ import { sampleQuizIds } from "@shared/practice-sampling";
 import { FinishPracticeButton } from "./FinishPracticeButton";
 import { VerdictFeedback } from "./VerdictFeedback";
 
-const savedSchema = z.object({ ids: z.array(z.string()), picks: z.record(z.number().int().nonnegative()), started: z.number().nonnegative(), finished: z.number().nonnegative().nullable() });
+const savedSchema = z.object({ ids: z.array(z.string()), picks: z.record(z.string(), z.number().int().nonnegative()), started: z.number().nonnegative(), finished: z.number().nonnegative().nullable() });
 type Round = z.infer<typeof savedSchema>;
 
 /** Local practice only. The exact bank is included in the key, so changed answers cannot reuse old scores. */

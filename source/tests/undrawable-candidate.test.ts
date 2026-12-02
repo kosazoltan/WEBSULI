@@ -106,7 +106,7 @@ test("fogalomjavítás (BE): ha a kiesés miatt a jelölt érvénytelen, a MEGL�
   const off = fixClient(beforeRecap(teaching, BROKEN_TABLE));
   const offResult = await runFix(off, false);
   assert.equal(offResult.ok, true);
-  assert.match(off.requests[1], /animKind: Invalid enum value\. Expected 'numberLine' \| /);
+  assert.match(off.requests[1], /animKind: Invalid option: expected one of "numberLine"\|/);
   assert.ok(!off.requests[1].includes("KIVETTE"));
 });
 
@@ -157,7 +157,7 @@ test("leckejavítás (KI — a főág viselkedése): az új fajtájú blokk a s�
     const a = repairCall((original) => beforeRecap(original, BROKEN_TABLE));
     const result = await buildStructuredImprovement(a.original, repairSource, a.call);
     assert.equal(a.authorRequests.length, 2, "sémahiba → a meglévő újrapróba");
-    assert.match(a.authorRequests[1], /Invalid enum value/);
+    assert.match(a.authorRequests[1], /Invalid option: expected one of/);
     assert.ok(!a.authorRequests[1].includes("KIVETTE"));
     assert.equal(hasKind(result.candidate, "table"), false);
   });

@@ -202,7 +202,7 @@ const exampleBlock = z.object({
 const animateBlock = z.object({
   kind: z.literal("animate"),
   animKind: z.enum(ANIM_KINDS),
-  params: z.record(z.unknown()),
+  params: z.record(z.string(), z.unknown()),
   caption: filled(LESSON_TEXT_LIMITS.caption),
   coversConceptIds,
   sourceVisualId,
@@ -230,7 +230,7 @@ const checkBlock = z.object({
 const tryBlock = z.object({
   kind: z.literal("try"),
   tryKind: z.enum(TRY_KINDS),
-  spec: z.record(z.unknown()),
+  spec: z.record(z.string(), z.unknown()),
   coversConceptIds,
   sourceVisualId,
 });
@@ -451,10 +451,10 @@ const legacyLessonSchema = lessonSchema.extend({ sections: z.array(sectionSchema
  * előtti séma, vagyis a kimenet elfogadása, a levágott mezők és a hibaüzenetek (tartalom ÉS sorrend) a kapcsoló előttivel azonosak.
  * A tárolt leckét OLVASNI mindig a teljes `lessonSchema`-val kell.
  */
-export function modelLessonSchema(sourceVisuals: boolean): z.ZodType<z.infer<typeof lessonSchema>, z.ZodTypeDef, unknown> {
+export function modelLessonSchema(sourceVisuals: boolean): z.ZodType<z.infer<typeof lessonSchema>, unknown> {
   return sourceVisuals ? lessonSchema : legacyLessonSchema;
 }
-export function modelBlockSchema(sourceVisuals: boolean): z.ZodType<z.infer<typeof blockSchema>, z.ZodTypeDef, unknown> {
+export function modelBlockSchema(sourceVisuals: boolean): z.ZodType<z.infer<typeof blockSchema>, unknown> {
   return sourceVisuals ? blockSchema : legacyBlockSchema;
 }
 
