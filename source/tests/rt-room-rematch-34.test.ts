@@ -96,3 +96,25 @@ describe("2 fős szoba: változatlan", () => {
     assert.equal(s.rematch?.status, "left");
   });
 });
+
+describe("3 fős szoba: lejárt kérés a türelmi idő végén (#73, review)", () => {
+  it("C kapcsolata t=0-kor megszakad, a kérés lejár; a t=60 s-os kiesés nem indít a lejárt kérésből", () => {
+    let { s, t } = finished([B, C]);
+    s = ok(s, { type: "disconnect", playerId: C }, t);
+    s = ok(s, { type: "rematch", playerId: A }, t + 15_000);
+    s = ok(s, { type: "ready", playerId: B, ready: true }, t + 16_000);
+    assert.equal(s.phase, "lobby", "C még nem fogadott el");
+    s = ok(s, { type: "tick" }, t + DEFAULT_ROOM_TIMING.reconnectGraceMs);
+    assert.equal(s.phase, "lobby", "lejárt kérésből nem indulhat visszaszámlálás");
+    assert.equal(s.rematch?.status, "expired");
+  });
+
+  it("C a határidőn belül esik ki → a maradók elfogadott kérése indul", () => {
+    let { s, t } = finished([B, C]);
+    s = ok(s, { type: "disconnect", playerId: C }, t);
+    s = ok(s, { type: "rematch", playerId: A }, t + 30_000);
+    s = ok(s, { type: "ready", playerId: B, ready: true }, t + 31_000);
+    s = ok(s, { type: "tick" }, t + DEFAULT_ROOM_TIMING.reconnectGraceMs);
+    assert.equal(s.phase, "countdown", "a még élő kérés indul");
+  });
+});
