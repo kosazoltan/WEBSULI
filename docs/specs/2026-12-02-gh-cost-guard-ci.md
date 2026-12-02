@@ -100,3 +100,31 @@ csökkenti. A > 300 perc / hó (R5.15) miatt a változás EMBERI jóváhagyást 
 - S2.2: a `gate:workflows` új `S2.2 E2E sehol` ellenőrzése az A13 (lépés / service) mellett a TELJES workflow-szöveget nézi
   (megjegyzések és `name:` sorok nélkül): böngészős teszteszköz, E2E-szkript, böngésző-gyorsítótár vagy szelet-tervező hivatkozása
   env-ben, `with:`-ben, mátrixban is FAIL.
+
+## Kiegészítés 2 — független audit + tulajdonosi döntések (2026-12-02 este)
+
+Forrás: `D:/tmp/gh-spec-audit/JELENTES.md` (független audit) és a tulajdonos 12-02-i űrlapja.
+
+1. **Spec-frissítés:** `GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md` 2.1.0 (új R7.1: Copilot code review kérése TILOS) és
+   `E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md` 1.1.0 a repó gyökerében; az R12 / S12 blokk a 2.1.0 / 1.1.0 szövegére cserélve
+   (AGENTS.md + `.hermes.md`, 12 288 B-on belül: a Codex-protokoll mutatója a `docs/agent-szabalyok.md`-be került, két
+   markdown-link sima útvonallá vált). `.github/copilot-instructions.md`: R7.1. Helyesbítés: a korábbi „a Copilot review a
+   tulajdonos személyes beállítása” feltevés nem igazolt — a spec 2.1.0 szerint a review-kéréseket ügynökök indították
+   (`review_requested` a #843 / #844 idővonalán is).
+2. **PR-CI tovább szűkül (tulajdonosi döntés):** a CI-ben csak háromfázis-ellenőrzés + lint + típusellenőrzés + két
+   bizonyíték-ellenőrző fut. Az egységteszt, a DB-integráció és a kapuk saját tesztjei CSAK helyben (gate:push); a kötelező
+   „Unit Tests” checket az új `unit-evidence` job adja: `verify-evidence.mjs --check unit` — a PR-leírás `## Helyi kapu eredmény`
+   szakaszában head_sha == PR fej, result PASS és a `unit` sor PASS. Mindig fut (mint a „Playwright E2E”). Main-push: ugyanez.
+   A helyi lánc forrása ezentúl `scripts/qa/local-suite.json` (qa-tesztek, unit, integráció, a 6 kiegészítő E2E-konfig) — NEM a
+   `ci.yml` (audit 9. pont: a G1G2-ág `ci-local.mjs` / `gate-e2e.mjs --extra` a ci.yml-ből olvasta őket; ezt a G1G2-nek a
+   `local-suite.json`-ra kell átállítania, különben a kiegészítő konfigok csendben kimaradnak).
+3. **Becslés (R8.2):** ~5–6 számlázott perc / futás (háromfázis 1 + lint/typecheck ~3 + 2 × 1) × ~200–250 futás / hó a G2.8 /
+   G3.6 korlátokkal ≈ **1 000–1 500 perc / hó — tulajdonosi jóváhagyás 2026-12-02**. (A 12-01..02-i korlát nélküli
+   futásszámmal ~25 000 perc / hó lenne.)
+4. **auto-review.yml least privilege:** workflow-szinten `contents: read`, a jobon `pull-requests: write` + `issues: read` (a PR-komment
+   a GITHUB_TOKEN-nel `pull-requests: write`-ot kér; az `issues: write` PR-en nem elég és nem is kell). Copilot nem szerepel.
+5. **R7.1 kikényszerítés:** `gate:workflows` „R7.1 nincs Copilot-review” ellenőrzés (gh reviewer / `@copilot review` /
+   `requested_reviewers` / `copilot_code_review` a workflow-kódban → FAIL); `scripts/qa/repo-rules.json` DENY-szabály a
+   `gh … --reviewer|--add-reviewer copilot`, `@copilot review`, `requested_reviewers … copilot`, `requestReviews … copilot` parancsokra.
+6. **Merge-sorrend (jóváhagyva):** G1/G2 PR → #843 → #844 → CI vissza. A #844 saját „## Helyi kapu eredmény” szakaszát a #843
+   `gate:pr`-je írja a main-re rebase-elt ágon (kézzel írt evidence tilos, R9).

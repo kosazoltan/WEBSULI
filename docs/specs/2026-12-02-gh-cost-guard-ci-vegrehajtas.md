@@ -30,3 +30,6 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 - A `ci-docs.yml` jobneve dinamikus (vegyes PR-on `docs-noop: …`), workflow-neve „CI (docs)” (közös concurrency-csoport elkerülése).
 - AGENTS.md: a terv szerinti „Lezárt csatornák / Git-higiénia” szakasz nem létezik; helyette a „Repó-szabályok” tömörítése.
 - Kiegészítés (E2E-LOCAL-MODEL-USE): S12 blokk az AGENTS.md-be + `.hermes.md`; `gate:workflows` S2.2 ellenőrzés RED → kód.
+- Kiegészítés 2 (audit + tulajdonosi döntés): spec 2.1.0 / 1.1.0 másolat + R12/S12 blokk; ci.yml: unit-tests → unit-evidence
+  (`--check unit`), a háromfázis-job tesztjei → `scripts/qa/local-suite.json`; auto-review least privilege; gate:workflows R7.1 +
+  job-szintű írás = PASS; repo-rules R7.1 DENY; őr-tesztek igazítva. Sorrend: docs → RED (új tesztek a régi kódon) → kód.

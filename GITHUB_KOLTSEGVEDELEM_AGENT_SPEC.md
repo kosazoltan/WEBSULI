@@ -1,6 +1,6 @@
 ---
 spec_id: GH-COST-GUARD
-version: 2.0.0
+version: 2.1.0
 date: 2026-12-02
 audience: ai_agents_only
 normative_language: RFC2119   # MUST / MUST NOT / SHOULD / MAY
@@ -335,6 +335,19 @@ copilot_coding_agent_allowed_for: [tasks_not_doable_locally]
 copilot_coding_agent_forbidden_for: [e2e, test_runs, ci_debug_loops, bulk_refactors]
 ```
 
+### R7.1 — COPILOT CODE REVIEW: FORBIDDEN TO REQUEST
+```
+Fact 2026-12-01..02: 100% of Copilot spend = "Code Review model", 659.71 USD, 29 reviews (~22 USD/review). No ruleset requested them → requested by agents.
+R7.1.1  Agent MUST NOT request Copilot code review by any means:
+          gh pr create --reviewer copilot | gh pr edit --add-reviewer copilot | --add-reviewer @copilot | copilot-pull-request-reviewer
+          REST/GraphQL requested_reviewers / requestReviews with Copilot bot
+          PR body/comment "@copilot review" | re-request review button via browser automation
+R7.1.2  Agent MUST NOT create/modify rulesets with rule type copilot_code_review.
+R7.1.3  Agent MUST NOT change repo Copilot code review settings (effort level, maximum effort, MCP, scans). Current: Lite/Lite, human-set.
+R7.1.4  Code review substitute: local review by agent model on git diff (0 GitHub cost) + human review.
+R7.1.5  Copilot review only if human explicitly requests it in chat for a named PR; report it as cost item.
+```
+
 ---
 
 ## R8 — WORKFLOW CHANGE CONTROL
@@ -394,6 +407,7 @@ R0: változtatás KIZÁRÓLAG ebben a repóban; FOREIGN repó / fiók / szerveze
 R2: minden teszt, E2E is, HELYBEN fut commit/push/PR/merge előtt; E2E tilos Actionsben/Copilotban/Codespacesben.
 Kapuk: G1 pre-commit, G2 pre-push (teljes helyi suite + E2E + evidence), G3 pre-PR (evidence == HEAD_SHA), G4 pre-merge (merge-eredményen újra G2).
 R9: --no-verify, hook-kikapcsolás, tesztgyengítés, kézzel írt evidence = kritikus hiba.
-CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
+CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E.
+R7.1: Copilot code review kérése TILOS (reviewer copilot, @copilot review, ruleset); helyi diff-review helyette. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
 <!-- GH_COST_GUARD_END v2 -->
 ```
