@@ -9,6 +9,7 @@ import {
   ARBITER_SYSTEM, arbiterCacheKey, buildArbiterUserMessage, combineVerdicts, parseArbiterVerdict,
   type ArbiterVerdict, type JudgedScore,
 } from "./arbiter";
+import { filteredVerdict, NEUTRAL_REASON } from "./reason-filter";
 
 export type ArbiterDeps = {
   cacheGet(key: string): Promise<ArbiterVerdict | null>;
@@ -41,8 +42,10 @@ async function verdictFor(key: string, input: { task: OpenTask; teaching: string
     const parsed = parseArbiterVerdict(answered.json);
     const verdict = parsed && answered.model ? { ...parsed, model: answered.model } : parsed;
     if (!verdict) { logger.warn("[DÖNTŐBÍRÓ] A modell válasza nem értelmezhető — a determinisztikus ítélet marad."); return null; }
-    await deps.cachePut(key, verdict).catch((e) => logger.warn(`[DÖNTŐBÍRÓ] A gyorsítótár írása nem sikerült: ${e instanceof Error ? e.message.slice(0, 120) : "ismeretlen"}`));
-    return verdict;
+    // P-054 J9: only the filtered reason is cached (it is shown to other children with the same answer).
+    const clean = filteredVerdict(verdict, input.task.sample);
+    await deps.cachePut(key, clean).catch((e) => logger.warn(`[DÖNTŐBÍRÓ] A gyorsítótár írása nem sikerült: ${e instanceof Error ? e.message.slice(0, 120) : "ismeretlen"}`));
+    return clean;
   })();
   inflight.set(key, call);
   try { return { verdict: await call, cached: false }; } finally { inflight.delete(key); }
@@ -54,8 +57,11 @@ export async function judgeOpenAnswer(input: { task: OpenTask; teaching: string;
   if (det.state === "ok" || !input.answer.trim()) return { ...det, source: "pontozó" };
   const key = arbiterCacheKey(input.task, input.answer);
   try {
-    const { verdict, cached } = await verdictFor(key, input, deps);
-    if (!verdict) return { ...det, source: "pontozó" };
+    const { verdict: raw, cached } = await verdictFor(key, input, deps);
+    if (!raw) return { ...det, source: "pontozó" };
+    // P-054 J9: an old (unfiltered) cache entry is filtered on read too; a rejected reason becomes the neutral text of its state.
+    const filtered = filteredVerdict(raw, input.task.sample);
+    const verdict = { ...filtered, reason: filtered.reason || NEUTRAL_REASON[filtered.state] };
     if (cached) return combineVerdicts(det, verdict, "gyorsítótár");
     const judged = combineVerdicts(det, verdict, "döntőbíró");
     logger.info(`[DÖNTŐBÍRÓ] ítélet: pontozó=${det.state}, döntőbíró=${verdict.state}, végső=${judged.state}`);
