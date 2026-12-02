@@ -1286,10 +1286,26 @@ function ResultView(props: {
         ))}
       </div>
       <div className="dm-actions dm-result-actions">
-        {canRematch && !ui ? (
-          <button type="button" className="game-btn game-btn-primary" data-testid="duel-rematch" disabled={busy} onClick={() => void rematch()}>
+        {/* Kanban #111: the button stays in place after the tap (disabled, "sent") while the rival's answer is pending — the row
+            must not jump under the finger. During the request the room is back in the lobby phase, so `canRematch` is false here. */}
+        {(canRematch && !ui) || (!closed && ui?.mode === "waiting" && ui.byMe) ? (
+          <button
+            type="button"
+            className="game-btn game-btn-primary"
+            data-testid="duel-rematch"
+            data-state={ui ? "sent" : "idle"}
+            disabled={busy || !!ui}
+            onClick={() => void rematch()}
+          >
             <Swords className="h-5 w-5" aria-hidden="true" />
-            Visszavágó
+            {/* Review #758: both labels share one grid cell, so the button is as wide as the longer one in both states and
+                the label swap never reflows the row; the inactive label is invisible and hidden from assistive tech. */}
+            <span className="dm-rematch-label">
+              <span data-testid="duel-rematch-label">{ui ? "Kérés elküldve…" : "Visszavágó"}</span>
+              <span className="dm-rematch-sizer" aria-hidden="true">
+                {ui ? "Visszavágó" : "Kérés elküldve…"}
+              </span>
+            </span>
           </button>
         ) : null}
         {props.onNewSetup ? (
@@ -1352,6 +1368,9 @@ const PAGE_CSS = `
 .dm-error-text { max-width: 36ch; font-size: 18px; font-weight: 800; line-height: 1.35; color: #fff7ed; }
 .dm-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .dm-actions .game-btn { min-height: 52px; }
+.dm-rematch-label { display: inline-grid; }
+.dm-rematch-label > span { grid-area: 1 / 1; text-align: center; }
+.dm-rematch-sizer { visibility: hidden; }
 .dm-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; font-size: 14px; font-weight: 800; color: #0b1020;
   background: #fcd34d; z-index: 7; }
 .dm-code-card { text-align: center; }
