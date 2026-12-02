@@ -104,6 +104,9 @@ const MUTANTS = [
   ['S2.2', 'Playwright böngésző-env (A13 nem látja)', (w) => w.replace('    timeout-minutes: 10\n', '    timeout-minutes: 10\n    env:\n      PLAYWRIGHT_BROWSERS_PATH: /tmp/ms-playwright\n')],
   ['S2.2', 'e2e-szkript with-ben', (w) => w.replace("        with: { fetch-depth: 1 }", "        with: { fetch-depth: 1, script: 'npm run test:e2e' }")],
   ['R5.4', 'draft-őr hiányzik', (w) => w.replace("    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'\n", '')],
+  ['R7.1', 'Copilot reviewer gh-val', (w) => w.replace('      - run: npm test --if-present -- --run', '      - run: gh pr edit 1 --add-reviewer copilot')],
+  ['R7.1', '@copilot review komment', (w) => w.replace('      - run: npm test --if-present -- --run', "      - run: gh pr comment 1 --body '@copilot review'")],
+  ['R7.1', 'requested_reviewers API', (w) => w.replace('      - run: npm test --if-present -- --run', "      - run: gh api repos/o/r/pulls/1/requested_reviewers -f 'reviewers[]=copilot-pull-request-reviewer'")],
   ['R5.13', 'contents write', (w) => w.replace('permissions:\n  contents: read', 'permissions:\n  contents: write')],
 ];
 
@@ -127,12 +130,17 @@ test('A13 / S2.2 inspect what a job runs, not its name: the required "Playwright
   assert.equal(status(rows, 'S2.2'), 'PASS');
 });
 
-test('cross-file: ci.yml and ci-docs.yml must both be able to report the four required check names', () => {
-  const ci = GOOD.replace('  check:\n', '  verify-evidence:\n    name: Playwright E2E\n').replace(/\n {4}if: github\.event[^\n]*/, '')
-    + '      - run: node scripts/qa/verify-evidence.mjs --event x\n';
+test('cross-file: ci.yml and ci-docs.yml must both report the four required names; the evidence jobs always run with their mode', () => {
+  const ev = (id, name, mode) => `  ${id}:\n    name: ${name}\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: node scripts/qa/verify-evidence.mjs --check ${mode} --event x\n`;
+  const ci = GOOD + ev('verify-evidence', 'Playwright E2E', 'e2e') + ev('unit-evidence', 'Unit Tests', 'unit');
   const rows = auditRequired([['ci.yml', ci], ['ci-docs.yml', GOOD]]);
-  assert.equal(rows.find((r) => r.file === 'ci.yml' && r.check === 'KÖTELEZŐ checkek').status, 'FAIL');
-  assert.equal(rows.find((r) => r.check === 'R5.17 verify-evidence').status, 'PASS');
+  assert.equal(rows.find((r) => r.file === 'ci.yml' && r.check === 'KÖTELEZŐ checkek').status, 'FAIL', 'Háromfázisú / Lint hiányzik');
+  assert.equal(rows.find((r) => r.check === 'R5.17 Playwright E2E').status, 'PASS');
+  assert.equal(rows.find((r) => r.check === 'R5.17 Unit Tests').status, 'PASS');
+  const wrongMode = auditRequired([['ci.yml', GOOD + ev('verify-evidence', 'Playwright E2E', 'e2e') + ev('unit-evidence', 'Unit Tests', 'e2e')]]);
+  assert.equal(wrongMode.find((r) => r.check === 'R5.17 Unit Tests').status, 'FAIL', 'a Unit Tests a unit-sort ellenőrizze');
+  const guarded = auditRequired([['ci.yml', GOOD + ev('verify-evidence', 'Playwright E2E', 'e2e').replace('    runs-on', "    if: github.event.pull_request.draft != true\n    runs-on")]]);
+  assert.equal(guarded.find((r) => r.check === 'R5.17 Playwright E2E').status, 'FAIL', 'if-fel kimaradhatna (skipped = hiba a merge-kapuban)');
   assert.equal(REQUIRED_CHECKS.length, 4);
 });
 
@@ -156,4 +164,15 @@ test('the repository workflows pass the audit (GH-COST-GUARD R5/R6)', () => {
   const out = [];
   const code = main(['--no-actionlint', '--dir', join(root, '.github', 'workflows')], (l) => out.push(l));
   assert.equal(code, 0, out.join('\n'));
+});
+
+test('R5.13: job-level writes with a read-only top level pass; a top-level write warns', () => {
+  const job = GOOD.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      pull-requests: write\n');
+  assert.equal(status(auditWorkflow('w.yml', job), 'R5.13'), 'PASS');
+  const top = GOOD.replace('permissions:\n  contents: read', 'permissions:\n  contents: read\n  pull-requests: write');
+  assert.equal(status(auditWorkflow('w.yml', top), 'R5.13'), 'WARN');
+});
+
+test('R7.1: a comment mentioning Copilot is not a request', () => {
+  assert.equal(status(auditWorkflow('w.yml', GOOD.replace('# FELELOS', '# Copilot review kérése (@copilot review) tilos.\n# FELELOS')), 'R7.1'), 'PASS');
 });

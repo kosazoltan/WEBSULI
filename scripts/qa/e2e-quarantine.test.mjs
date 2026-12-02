@@ -135,10 +135,12 @@ test('a valódi karanténlista minden bejegyzésének van NYITOTT feladat-DB té
   }
 });
 
-test('a CI nem futtat E2E-t (GH-COST-GUARD R2.3); a karantén-őr tesztje a CI-ben és a preflightban fut', () => {
+test('a CI nem futtat E2E-t (GH-COST-GUARD R2.3); a karantén-őr tesztje helyben (local-suite) és a preflightban fut', () => {
   const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');
   assert.doesNotMatch(ci, /playwright (?:test|install)|e2e-shards\.mjs (?:plan|check|quarantine)/);
-  assert.match(ci, /node --test .*scripts\/qa\/e2e-quarantine\.test\.mjs/);
+  const suite = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'local-suite.json'), 'utf8'));
+  assert.ok(suite.qaTests.includes('scripts/qa/*.test.mjs'), 'a karantén-őr teszt a helyi qa-tesztek között');
+  assert.doesNotMatch(ci, /node --test/);
   const cfg = JSON.parse(readFileSync(join(here, 'gates', 'gates.config.json'), 'utf8'));
   assert.ok(cfg.preflightTests.includes('../scripts/qa/e2e-quarantine.test.mjs'));
 });

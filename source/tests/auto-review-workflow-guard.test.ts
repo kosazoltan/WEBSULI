@@ -195,7 +195,13 @@ test("auto-review: esemény, jogosultság és draft-feltétel változatlan", () 
     const [k, v] = line.split(":").map((x) => x.trim());
     perms[k] = v;
   }
-  assert.deepEqual(perms, { "pull-requests": "write", issues: "write", contents: "read" });
+  // GH-COST-GUARD R5.13 (least privilege): workflow-szinten csak olvasás; az írás a jobé, és csak `pull-requests: write`
+  // (a PR-komment ezt kéri a GITHUB_TOKEN-nel; az `issues: write` PR-en nem elég és nem is kell).
+  assert.deepEqual(perms, { contents: "read" });
+  const jobPerms = /\n {4}permissions:\n((?: {6}[\w-]+: \w+\n)+)/.exec(WORKFLOW.replace(/\r\n/g, "\n"))?.[1] ?? "";
+  assert.deepEqual(Object.fromEntries(jobPerms.trim().split("\n").map((l) => l.split(":").map((x) => x.trim()))), { contents: "read", "pull-requests": "write", issues: "read" });
+  const code = LINES.filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.doesNotMatch(code, /copilot/i, "Copilot reviewer-kérés tilos (R7.1) — a kódsorokban Copilot nem szerepelhet");
 
   const jobIf = /^ {4}if:\s*(.+?)\s*$/m.exec(WORKFLOW)?.[1]?.replace(/^(["'])(.*)\1$/, "$2");
   // GH-COST-GUARD R5.4 + tulajdonosi döntés 2026-12-02: draft PR-en és botra nem fut; felhős review csak a `cloud-review` címkével.

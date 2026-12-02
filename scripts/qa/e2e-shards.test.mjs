@@ -340,7 +340,10 @@ test('ci.yml: nincs böngészős szelet-mátrix, nincs E2E_SHARDS, nincs Playwri
   assert.equal(ci.match(/^\s+name: Playwright E2E\s*$/gm)?.length, 1);
   assert.match(ci, /\n  verify-evidence:\n    name: Playwright E2E\n/);
   assert.match(ci, /node scripts\/qa\/verify-evidence\.mjs/);
-  assert.match(ci, /node --test .*scripts\/qa\/e2e-shards\.test\.mjs/);
+  // Owner decision 2026-12-02: the gate / guard self-tests run only locally (scripts/qa/local-suite.json), not in the CI.
+  const suite = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'local-suite.json'), 'utf8'));
+  assert.ok(suite.qaTests.includes('scripts/qa/*.test.mjs'));
+  assert.doesNotMatch(ci, /node --test/);
 });
 
 test('a valódi súlyfájl érvényes, és a bontható fájlok súlya ismert', () => {

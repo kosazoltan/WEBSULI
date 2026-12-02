@@ -8,6 +8,8 @@ const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 const body = (lines) => `Summary text.\n\n## Helyi kapu eredmény\n${lines}\n\n## Futtatott ellenőrzések\n- result: FAIL (unrelated section)\n`;
 const GOOD = body(`- head_sha: \`${SHA}\`\n- lint PASS 12s; typecheck PASS 40s; unit PASS 9m\n- e2e: 57/57 (flaky 0)\n- result: **PASS**`);
+// The section rendered by the G3 gate (#843): table rows per check.
+const TABLE = body(`- head_sha: \`${SHA}\`\n- e2e: 57/57 passed\n- result: PASS\n\n| Ellenőrzés | Eredmény | Idő |\n|---|---|---|\n| lint | PASS | 3.0 s |\n| unit | PASS | 540.2 s |\n| e2e | PASS | 900.0 s |`);
 const run = (b, headSha = SHA, event = 'pull_request') => verifyEvidence({ event, body: b, headSha });
 
 test('a complete section bound to the PR head passes', () => {
@@ -52,4 +54,40 @@ test('main: exit 1 with an instruction when the section is missing', () => {
   assert.equal(main(['--event', 'pull_request', '--head', SHA], (l) => out.push(l)), 1);
   assert.match(out.join('\n'), /## Helyi kapu eredmény/);
   assert.equal(main(['--event', 'push'], () => {}), 0);
+});
+
+// Owner decision 2026-12-02: unit tests run only locally; the required "Unit Tests" check verifies the `unit` evidence row.
+const unit = (b, headSha = SHA, event = 'pull_request') => verifyEvidence({ event, body: b, headSha, check: 'unit' });
+
+test('unit: inline and table forms pass; push passes without a body', () => {
+  assert.equal(unit(GOOD).ok, true, unit(GOOD).reasons.join('; '));
+  assert.equal(unit(TABLE).ok, true, unit(TABLE).reasons.join('; '));
+  assert.equal(run(TABLE).ok, true, 'e2e mode reads the G3 table section too');
+  assert.equal(unit('', '', 'push').ok, true);
+});
+
+const UNIT_BAD = [
+  ['unit FAIL', TABLE.replace('| unit | PASS |', '| unit | FAIL |')],
+  ['unit SKIP', GOOD.replace('unit PASS 9m', 'unit SKIP')],
+  ['no unit row', TABLE.replace('| unit | PASS | 540.2 s |\n', '')],
+  ['stale head_sha', TABLE.replace(SHA, OTHER)],
+  ['result FAIL', TABLE.replace('- result: PASS', '- result: FAIL')],
+  ['missing section', 'nothing'],
+];
+for (const [label, b] of UNIT_BAD) {
+  test(`unit FAIL: ${label}`, () => {
+    assert.notEqual(b, TABLE);
+    assert.equal(unit(b).ok, false, label);
+  });
+}
+
+test('unit: a failing e2e count does not affect the unit check (separate required checks)', () => {
+  assert.equal(unit(GOOD.replace('57/57', '1/57')).ok, true);
+});
+
+test('main: --check unit / unknown check', () => {
+  const out = [];
+  assert.equal(main(['--event', 'pull_request', '--head', SHA, '--check', 'unit'], (l) => out.push(l)), 1);
+  assert.match(out.join('\n'), /verify-evidence unit/);
+  assert.equal(main(['--event', 'pull_request', '--head', SHA, '--check', 'lint'], () => {}), 1);
 });
