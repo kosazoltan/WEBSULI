@@ -80,7 +80,7 @@ export function buildPlan(o) {
     ] },
     // E2E-LOCAL-MODEL-USE S8: the deterministic runner (host lock, free port, 30 min limit, retries 1, flaky = FAIL).
     { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló (gate:e2e)', needs: ['build'], after: ['learning-db', 'unit-tests'], steps: [
-      n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 6)]),
+      n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 4)]),
     ] },
     { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito) (gate:e2e --extra)', needs: ['e2e'], steps: [n(['scripts/qa/gate-e2e.mjs', '--extra'])] },
   ];
@@ -311,7 +311,7 @@ async function main(argv) {
   const work = join(outDir, sha);
   mkdirSync(join(work, 'reports'), { recursive: true });
   const mode = 'full'; // G2: always the full local suite (no docs-only shortcut)
-  let plan = buildPlan({ mode, workers: Number(arg(argv, '--workers', 6)), base, work });
+  let plan = buildPlan({ mode, workers: Number(arg(argv, '--workers', 4)), base, work });
   const only = arg(argv, '--only');
   if (only) {
     const keep = new Set(only.split(','));

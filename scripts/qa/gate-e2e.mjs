@@ -6,7 +6,7 @@
 //    the whole process tree is killed on exit / failure / timeout, retries 1, forbidOnly (config).
 //  - .gate/e2e-results.json (json reporter), .gate/e2e-summary.txt (≤ 200 lines), .gate/e2e-stats.json (for E1 "e2e").
 //  - exit 0 = PASS, 1 = test FAIL (flaky too), 2 = environment FAIL (port, browser, docker, OOM, no report).
-//   node scripts/qa/gate-e2e.mjs [--workers 8] [--parts 2]   the full non-quarantined list (weighted parts) + counter
+//   node scripts/qa/gate-e2e.mjs [--workers 4] [--parts 3]   the full non-quarantined list (weighted parts) + counter
 //   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
@@ -278,9 +278,9 @@ async function main(argv) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     const wi = argv.indexOf('--workers');
-    const workers = wi >= 0 ? argv[wi + 1] : (process.env.E2E_WORKERS || '8');
+    const workers = wi >= 0 ? argv[wi + 1] : (process.env.E2E_WORKERS || '4');
     const pi = argv.indexOf('--parts');
-    const parts = Number(pi >= 0 ? argv[pi + 1] : (process.env.E2E_PARTS || 2));
+    const parts = Number(pi >= 0 ? argv[pi + 1] : (process.env.E2E_PARTS || 3));
     // The suite runs in `parts` sequential pieces (weighted, like the old CI shards), each under its own 30 min hard limit (S6.6).
     const r = { code: 0, timedOut: false, out: '' };
     const reports = [];
