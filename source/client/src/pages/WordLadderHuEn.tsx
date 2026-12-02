@@ -52,6 +52,7 @@ import { GAME_TEST_HOOKS_ENABLED, correctDataAttrs, installGameTestApi, readGame
 import { LADDER_ZONES, xpForCorrect } from "@/lib/wordLadderLogic";
 import {
   createLadderStepSession,
+  ladderGradeWindow,
   ladderStepBuckets,
   windowLadderSteps,
 } from "@/lib/wordLadderGrading";
@@ -97,7 +98,7 @@ import {
 import { generateVocabQuestion, type VocabQuestionType } from "@/game-engine/vocab/questionGenerator";
 import { ladderFocusFor, manualFocusIndex } from "@/lib/wordLadder/focus";
 import type { VocabEntry } from "@/data/vocabBank/types";
-import { createRunWordGuard, ownsReviewKey } from "@/lib/wordLadder/review";
+import { createRunWordGuard, ladderReviewStepMap, ownsReviewKey, reviewKeyFitsBand } from "@/lib/wordLadder/review";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import { loadUnlockedLevel, unlockNextLevel } from "@/game-engine/gradeLevels";
 import { detectLookTier } from "@/game-engine/three-look/tier";
@@ -511,6 +512,18 @@ export default function WordLadderHuEn() {
   const stepBuckets = useMemo(() => ladderStepBuckets(allTiers, lang), [allTiers, lang]);
   const stepBucketsRef = useRef(stepBuckets);
   stepBucketsRef.current = stepBuckets;
+  /** Review #768: the ladder step of every graded item by its review key — restored reviews obey the grade band too. */
+  const reviewStepByKey = useMemo(
+    () =>
+      ladderReviewStepMap(stepBuckets, (item) => {
+        const vocabId = vocabIdOfLadderItem(String(item.id ?? ""));
+        if (vocabId) return `vocab:${lang}:${vocabId}`;
+        return item.id === undefined ? null : `bank:${WORD_LADDER_GAME_ID}:${String(item.id)}`;
+      }),
+    [stepBuckets, lang],
+  );
+  const reviewStepByKeyRef = useRef(reviewStepByKey);
+  reviewStepByKeyRef.current = reviewStepByKey;
 
   /** A játszott évfolyam (3–12): a menüben választható, alapértéke az osztály. */
   const [pickedGrade, setPickedGrade] = useState<number | null>(null);
@@ -688,6 +701,9 @@ export default function WordLadderHuEn() {
         // tananyag); a más játék / más nyelv tételét a director a menetre átugorja.
         // Az évfolyamot a közös szabály (`reviewFitsGrade`, a director) már szűrte; itt a játék + NYELV.
         if (!ownsReviewKey(it.key, ownCtx())) return null;
+        // Review #768: the grade band by the computed step applies to restored manual / word-bank items too (an item
+        // missed under the old, unbanded rules must not return above the band); out of band = skipped, not deleted.
+        if (!reviewKeyFitsBand(it.key, reviewStepByKeyRef.current, ladderGradeWindow(runRef.current.grade))) return null;
         // Menet közbeni ismétlés: pontosan a már látott kérdés (ugyanaz az irány), nem újragenerált fordított változat.
         const again = wordGuardRef.current.sameAsShown(it.key);
         if (again) return again;
