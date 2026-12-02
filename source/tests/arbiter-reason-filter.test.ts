@@ -70,3 +70,29 @@ test("judgeOpenAnswer: a régi (szűretlen) gyorsítótár-bejegyzés is szűrve
   assert.equal(r.source, "gyorsítótár");
   assert.equal(r.reason, "Lásd itt a megoldást.");
 });
+
+test("#789 review: egyenlőtlenség (a < b > c, 2<4) nem HTML-címke — marad; valódi címke, komment ki", () => {
+  const ctx = { state: "partial" as const, sample };
+  assert.equal(sanitizeArbiterReason("A 2 < 4 > 1 is igaz.", ctx), "A 2 < 4 > 1 is igaz.");
+  assert.equal(sanitizeArbiterReason("Ha a<b és b>c, akkor a<c.", ctx), "Ha a<b és b>c, akkor a<c.");
+  assert.equal(sanitizeArbiterReason("x<5 és x>2 esetén jó.", ctx), "x<5 és x>2 esetén jó.");
+  assert.equal(sanitizeArbiterReason("Jó <span class=\"x\">irány</span><br/> és <!-- rejtett --> kész.", ctx), "Jó irány és kész.");
+  assert.equal(sanitizeArbiterReason("Jó<script>alert(1)</script> irány.", ctx), "Jóalert(1) irány.");
+});
+
+test("#789 review: formázott prompt-visszhang (HTML / markdown a szavak közt) is elutasítva", () => {
+  const ctx = { state: "ok" as const, sample };
+  for (const r of ["A <b>system</b> prompt szerint jó.", "A **system** prompt szerint jó.", "A `system prompt` szerint jó.", "A sys<i></i>tem prompt szerint jó."]) {
+    assert.equal(sanitizeArbiterReason(r, ctx), "", r);
+  }
+});
+
+test("#789 review: régi gyorsítótár-bejegyzés formázott prompt-visszhanggal → semleges szöveg a gyereknek", async () => {
+  const legacy: ArbiterVerdict = { state: "partial", reason: "A <b>system</b> prompt szerint részben jó.", score: 0.5 } as unknown as ArbiterVerdict;
+  const deps = {
+    cacheGet: async () => legacy, cachePut: async () => undefined, reserveDailyCall: async () => true,
+    callModel: async () => { throw new Error("no model call expected"); },
+  } as unknown as ArbiterDeps;
+  const judged = await judgeOpenAnswer({ task, teaching: "", answer: "Az osztó az, amivel osztunk." }, deps);
+  assert.ok(!/system/i.test(String((judged as { reason?: string }).reason ?? "")), String((judged as { reason?: string }).reason));
+});
