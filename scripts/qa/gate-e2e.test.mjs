@@ -1,0 +1,56 @@
+// E2E-LOCAL-MODEL-USE S8 runner guard (docs/specs/2026-12-02-gh-g1g2-kapuk.md).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { lockState, summarize, classifyExit, e2eStats, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
+
+test('S6: host lock in the OS temp dir; dead pid or > 45 min is stale', () => {
+  assert.match(LOCK, /e2e-host\.lock$/);
+  assert.equal(STALE_MS, 45 * 60e3);
+  assert.equal(HARD_LIMIT_MS, 30 * 60e3);
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  const c = (pid, min) => JSON.stringify({ repo: 'r', agent: 'a', pid, started_utc: new Date(now - min * 60e3).toISOString() });
+  assert.equal(lockState('', now), 'free');
+  assert.equal(lockState(c(1, 5), now, () => true), 'held');
+  assert.equal(lockState(c(1, 5), now, () => false), 'stale');
+  assert.equal(lockState(c(1, 46), now, () => true), 'stale');
+  assert.equal(lockState('{broken', now, () => true), 'stale');
+});
+
+const failing = (n) => ({ file: 'a.spec.ts', line: 10 + n, title: `t${n}`, tests: [{ status: 'unexpected', results: [{ error: { message: Array.from({ length: 50 }, (_, i) => `err ${i}`).join('\n') }, attachments: [{ name: 'trace', path: `C:/x/trace${n}.zip` }] }] }] });
+
+test('S4.2: summary — ≤ 5 failed tests, ≤ 30 error lines each, artefact paths, flaky list, ≤ 200 lines', () => {
+  const report = { stats: { expected: 1, unexpected: 7, flaky: 1 }, suites: [{ title: 'a.spec.ts', specs: [...Array.from({ length: 7 }, (_, i) => failing(i)), { file: 'a.spec.ts', line: 99, title: 'fl', tests: [{ status: 'flaky' }] }] }] };
+  const s = summarize(report, { head: 'abc' });
+  const lines = s.trimEnd().split('\n');
+  assert.ok(lines.length <= 200);
+  assert.match(lines[0], /^gate:e2e FAIL head=abc passed=1 failed=7 flaky=1/);
+  assert.equal((s.match(/^FAILED /gm) || []).length, 5);
+  assert.ok(s.includes('a.spec.ts:10 › t0'));
+  assert.ok(!s.includes('err 30'), 'at most 30 error lines per test');
+  assert.ok(s.includes('artefact: trace C:/x/trace0.zip'));
+  assert.ok(s.includes('a.spec.ts:99 › fl'));
+  const huge = summarize({ stats: {}, suites: [] }, { extra: Array.from({ length: 500 }, (_, i) => `x${i}`) });
+  assert.equal(huge.trimEnd().split('\n').length, 200);
+});
+
+test('S8 exit codes: 0 PASS, 1 test FAIL (flaky too, timeout too), 2 environment', () => {
+  const ok = { stats: { expected: 3, unexpected: 0, flaky: 0 } };
+  assert.equal(classifyExit({ code: 0, timedOut: false, out: '', report: ok }), 0);
+  assert.equal(classifyExit({ code: 0, timedOut: false, out: '', report: { stats: { expected: 3, flaky: 1 } } }), 1);
+  assert.equal(classifyExit({ code: 1, timedOut: false, out: '', report: { stats: { expected: 2, unexpected: 1 } } }), 1);
+  assert.equal(classifyExit({ code: 1, timedOut: true, out: '', report: null }), 1);
+  assert.equal(classifyExit({ code: 1, timedOut: false, out: 'Error: listen EADDRINUSE', report: null }), 2);
+  assert.equal(classifyExit({ code: 1, timedOut: false, out: "browserType.launch: Executable doesn't exist", report: { stats: { expected: 0, unexpected: 0 } } }), 2);
+  assert.deepEqual(e2eStats(ok), { passed: 3, failed: 0, flaky: 0, skipped: 0, block: false });
+});
+
+test('S4.5: playwright html reporter never opens; the spec copy is in the repo root', () => {
+  const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
+  assert.match(cfg, /\['html', \{ open: 'never' \}\]/);
+  assert.match(readFileSync(join(root, 'E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md'), 'utf8'), /E2E-LOCAL-MODEL-USE v1\.0\.0/);
+});
