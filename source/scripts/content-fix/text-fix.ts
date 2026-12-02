@@ -10,7 +10,9 @@ import { repairHash } from "../../server/lib/canonical-hash";
 export type TextFix = { path: string; from: unknown; to: unknown } | { path: string; find: string; replace: string };
 
 const fixSchema = z.union([
-  z.object({ path: z.string().min(1), find: z.string().min(1), replace: z.string() }).strict(),
+  // Review #769: no empty substring replacement — a deletion is not recognisable as applied (not idempotent); delete with
+  // whole `from` / `to` values instead.
+  z.object({ path: z.string().min(1), find: z.string().min(1), replace: z.string().min(1) }).strict(),
   z.object({ path: z.string().min(1), from: z.unknown(), to: z.unknown() }).strict()
     .refine(f => "from" in f && "to" in f, "from + to kell"),
 ]);
@@ -47,12 +49,21 @@ export function valueAt(root: unknown, path: string): unknown {
 
 const countOf = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
+/** Review #769: occurrences of the old text OUTSIDE the new text (an appending fix's new text contains the old one). */
+const oldOutsideNew = (value: string, find: string, replace: string) =>
+  replace.includes(find) ? value.split(replace).reduce((n, part) => n + countOf(part, find), 0) : countOf(value, find);
+
 /** "old": the expected old value is present; "new": already replaced; "other": neither (never written). */
 function stateOf(value: unknown, fix: TextFix): "old" | "new" | "other" {
   if ("find" in fix) {
     if (typeof value !== "string") return "other";
     // Appending fix (the new text contains the old one): the new text decides, or the old text would match again.
-    if (fix.replace.includes(fix.find) && value.includes(fix.replace)) return "new";
+    if (fix.replace.includes(fix.find) && value.includes(fix.replace)) {
+      // Review #769: the new text is there, but an untouched old sentence beside it means a partial fix — never "already".
+      const left = oldOutsideNew(value, fix.find, fix.replace);
+      if (left > 0) throw new Error(`Az új szöveg mellett a régi is megmaradt (${left}×): ${fix.path}; kézi ellenőrzés kell.`);
+      return "new";
+    }
     const olds = countOf(value, fix.find);
     if (olds === 1) return "old";
     if (olds > 1) throw new Error(`A keresett szöveg nem pontosan egyszer szerepel (${olds}×): ${fix.path}`);
@@ -81,6 +92,10 @@ export function applyTextFixes<T>(lesson: T, fixes: readonly TextFix[]): { lesso
     const target = parent as Record<string | number, unknown>;
     target[key] = "find" in f ? (target[key] as string).replace(f.find, () => f.replace) : structuredClone(f.to);
   }
+  // Review #769: an earlier fix on the same field may consume a later one's old text — check every target before the
+  // candidate is returned (the CLI only reads back after the write transaction).
+  const missed = textFixMismatches(copy, fixes);
+  if (missed.length) throw new Error(`A csere visszaolvasása eltér (${missed.join(", ")}); kézi ellenőrzés kell.`);
   return { lesson: copy, status: "apply" };
 }
 
@@ -90,7 +105,7 @@ export function textFixMismatches(lesson: unknown, fixes: readonly TextFix[]): s
     try {
       const value = valueAt(lesson, f.path);
       if (!("find" in f)) return !isDeepStrictEqual(value, f.to);
-      return typeof value !== "string" || !value.includes(f.replace) || (!f.replace.includes(f.find) && countOf(value, f.find) > 0);
+      return typeof value !== "string" || !value.includes(f.replace) || oldOutsideNew(value, f.find, f.replace) > 0;
     } catch { return true; }
   }).map(f => f.path);
 }
