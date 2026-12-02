@@ -9,6 +9,7 @@ rövid szabálysorát is igazítsd.
 - Tananyaggyártás vagy -javítás előtt olvasd el a `docs/lesson-improvement.md` folyamatot. Az évfolyamot a program a forrásból állapítja meg. A javításnál forrásellenőrzés, mentés, séma/fedettség, valódi böngészős próba és alkalmazás utáni visszaolvasás szükséges.
 
 - A felhasználó konkrét feladatából és az érintett forrásfájlokból indulj ki.
+- **ChatGPT/Codex programozási protokoll:** [`docs/agent-szabalyok-codex-protokoll.md`](agent-szabalyok-codex-protokoll.md).
 - **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); az `AGENTS.md` méretkorlátjának őre: `source/tests/context-diet-guard.test.ts`.
 - **GH-COST-GUARD v2** (`GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md`, az `AGENTS.md` beágyazott blokkja): minden teszt, E2E is, helyben; a CI
   csak olcsó megerősítés (`.github/workflows/`, audit: `npm run gate:workflows`, `docs/specs/2026-12-02-gh-cost-guard-ci.md`).

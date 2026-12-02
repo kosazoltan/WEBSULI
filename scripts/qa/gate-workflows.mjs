@@ -12,8 +12,12 @@ import { headerComment, parseWorkflowYaml, stripComment } from './workflow-yaml.
 /** Branch-protection required check names (human-owned, R0.6) — both ci.yml and ci-docs.yml must be able to report them. */
 export const REQUIRED_CHECKS = ['Háromfázisú rend', 'Lint & Typecheck', 'Unit Tests', 'Playwright E2E'];
 export const CONCURRENCY_GROUP = '${{ github.workflow }}-${{ github.ref }}';
-/** The R5.17 evidence job: it must ALWAYS run (a skipped required check is treated as a failure by the local merge gate). */
-export const ALWAYS_RUN_JOBS = ['verify-evidence'];
+/** The R5.17 evidence jobs: they must ALWAYS run (a skipped required check is treated as a failure by the local merge gate). */
+export const ALWAYS_RUN_JOBS = ['verify-evidence', 'unit-evidence'];
+/** Required name → evidence job id + `verify-evidence.mjs --check` mode (owner decision 2026-12-02: unit and E2E only locally). */
+export const EVIDENCE_JOBS = { 'Playwright E2E': ['verify-evidence', 'e2e'], 'Unit Tests': ['unit-evidence', 'unit'] };
+/** R7.1 (spec v2.1.0): requesting a Copilot code review by any means is forbidden. */
+const COPILOT_REVIEW_PATTERN = /--(?:add-)?reviewer[=\s]+['"]?@?copilot|copilot-pull-request-reviewer|requested_reviewers|requestReviewers|requestReviews|@copilot\s+review|copilot_code_review/gi;
 const E2E_PATTERN = /playwright|cypress|selenium|puppeteer|test:e2e|webdriver/i;
 const S22_PATTERN = /playwright|cypress|selenium|puppeteer|webdriver|test:e2e|run-e2e-tests|e2e-shards\.mjs\s+(?:plan|check|quarantine)|ms-playwright/gi;
 const INSTALL_PATTERN = /\b(?:npm ci|npm install|npm i\s|pnpm i(?:nstall)?\b|yarn install)\b/;
@@ -230,6 +234,10 @@ export function auditWorkflow(file, text) {
     add('R5.4 draft/bot', bad.length ? 'FAIL' : 'PASS', bad.join('; '));
   }
 
+  // R7.1 — no Copilot code review request anywhere in a workflow (comments excluded).
+  const r71 = [...new Set([...flat.split('\n').map((l) => stripComment(l)).join('\n').matchAll(COPILOT_REVIEW_PATTERN)].map((m) => m[0]))];
+  add('R7.1 nincs Copilot-review', r71.length ? 'FAIL' : 'PASS', r71.length ? `Copilot reviewer-kérés: ${r71.join(', ')}` : '');
+
   // R5.13 — least privilege.
   const perms = wf.permissions;
   if (perms == null) add('R5.13 permissions', 'FAIL', 'nincs workflow-szintű permissions');
@@ -239,7 +247,12 @@ export function auditWorkflow(file, text) {
       .flatMap((p) => Object.entries(p).filter(([, v]) => v === 'write').map(([k]) => k));
     const jobContentsWrite = jobIds.some((id) => jobs[id]?.permissions?.contents === 'write' || jobs[id]?.permissions === 'write-all');
     if (jobContentsWrite) add('R5.13 permissions', 'FAIL', 'job-szintű contents: write');
-    else add('R5.13 permissions', writes.length ? 'WARN' : 'PASS', writes.length ? `írás: ${[...new Set(writes)].join(', ')}` : '');
+    else {
+      // Writes granted only at job level (top level read-only) are least privilege; a top-level write is a warning.
+      const topWrites = typeof perms === 'object' ? Object.entries(perms).filter(([, v]) => v === 'write').map(([k]) => k) : [];
+      add('R5.13 permissions', topWrites.length ? 'WARN' : 'PASS', topWrites.length ? `workflow-szintű írás: ${topWrites.join(', ')}`
+        : writes.length ? `csak job-szintű írás: ${[...new Set(writes)].join(', ')}` : '');
+    }
   }
 
   return rows;
@@ -259,10 +272,13 @@ export function auditRequired(files) {
     rows.push({ file: name, check: 'KÖTELEZŐ checkek', status: missing.length || dup.length ? 'FAIL' : 'PASS', note: [missing.length ? `hiányzik: ${missing.join(', ')}` : '', dup.length ? `többször: ${dup.join(', ')}` : ''].filter(Boolean).join('; ') });
   }
   const ci = parsed.get('ci.yml');
-  const ev = ci?.jobs?.['verify-evidence'];
   if (ci) {
-    const ok = ev && str(ev.name) === 'Playwright E2E' && ev.if == null && /verify-evidence\.mjs/.test(asArray(ev.steps).map((s) => str(s?.run)).join('\n'));
-    rows.push({ file: 'ci.yml', check: 'R5.17 verify-evidence', status: ok ? 'PASS' : 'FAIL', note: ok ? 'mindig fut (nincs if)' : 'a „Playwright E2E” job a verify-evidence.mjs-t futtassa, if nélkül' });
+    for (const [name, [id, mode]] of Object.entries(EVIDENCE_JOBS)) {
+      const job = ci.jobs?.[id];
+      const runs = asArray(job?.steps).map((st) => str(st?.run)).join('\n');
+      const ok = job && str(job.name) === name && job.if == null && new RegExp(`verify-evidence\\.mjs --check ${mode}\\b`).test(runs);
+      rows.push({ file: 'ci.yml', check: `R5.17 ${name}`, status: ok ? 'PASS' : 'FAIL', note: ok ? `${id} mindig fut (nincs if), --check ${mode}` : `a „${name}” job (${id}) a verify-evidence.mjs --check ${mode}-ot futtassa, if nélkül` });
+    }
   }
   return rows;
 }

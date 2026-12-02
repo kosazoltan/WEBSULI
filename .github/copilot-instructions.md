@@ -24,3 +24,13 @@ A Copilot coding agent és a Copilot review Actions-percet és prémium kérést
   futtatják, a CI csak megerősít;
 - **NEM végez CI-debug-kört** (push → CI-várás → javítás → push); CI-bukásra csak a naplóból fájl:sor hivatkozással jelez;
 - **NEM végez tömeges refaktort**; egyszerre legfeljebb 1 Copilot-agent munkamenet a repóban, és csak helyben nem elvégezhető feladatra.
+
+## Copilot code review kérése TILOS — GH-COST-GUARD v2.1.0 R7.1 (kötelező)
+
+Mért (2026-12-01..02): a Copilot-költség 100%-a „Code Review model”, 659,71 USD / 29 review (~22 USD / review). Ezért:
+- Ügynök (és bármely automatizmus) SEMMILYEN módon nem kér Copilot code review-t: `gh pr create --reviewer copilot`,
+  `gh pr edit --add-reviewer copilot` / `@copilot`, `copilot-pull-request-reviewer`, REST/GraphQL `requested_reviewers` /
+  `requestReviews` a Copilot-bottal, „@copilot review” PR-leírásban vagy kommentben, újrakérés böngésző-automatizálással — mind tilos.
+- `copilot_code_review` típusú ruleset létrehozása / módosítása és a repó Copilot code review beállításainak módosítása tilos (R7.1.2–3).
+- Helyette: helyi review az ügynök modelljével a `git diff`-en (0 GitHub-költség) + emberi review (R7.1.4). Copilot review csak akkor,
+  ha a tulajdonos a chatben egy megnevezett PR-ra kifejezetten kéri — költségtételként jelentve (R7.1.5).

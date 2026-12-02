@@ -3,7 +3,8 @@
 #      (docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/troubleshooting-required-status-checks).
 #      Vegyes PR-on (dokumentum + kód) a ci.yml fut, itt a jobok neve „docs-noop …” és kimaradnak — a no-op nem takarhat el valódi bukást.
 # TRIGGER: PR a main felé, ha dokumentum / memória / kanban útvonal változott (a ci.yml paths-ignore listája); draft és bot nem fut.
-# BECSULT_KOLTSEG: dokumentum-PR-on ~5 számlázott perc (detect 1 + 4 × 1); vegyes PR-on ~1 perc (csak detect) × ~1 000 / hó ≈ 1 000–2 000 perc / hó
+# BECSULT_KOLTSEG: dokumentum-PR-on ~5 számlázott perc (detect 1 + 4 × 1), vegyes PR-on ~1 perc (csak detect); ~50–100 érintett
+#                  PR-esemény / hó ≈ 100–300 perc / hó (a CI ~1 000–1 500 perc / hó keretén belül, tulajdonosi jóváhagyás 2026-12-02)
 # FELELOS: Kósa Zoltán
 # A workflow NEVE szándékosan eltér a CI-tól: a concurrency-csoport `github.workflow`-ból képzett, azonos névvel vegyes PR-on a
 # két workflow kölcsönösen megszakítaná egymást. A kötelező check a JOB nevéhez kötött, nem a workflow-éhoz.

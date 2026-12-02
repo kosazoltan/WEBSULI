@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// GH-COST-GUARD R5.17 / R0.6 (docs/specs/2026-12-02-gh-cost-guard-ci.md): the required "Playwright E2E" check is NOT a browser run.
-// It verifies that the PR body carries the local gate result ("## Helyi kapu eredmény") bound to the PR head SHA, with a full
-// green local E2E count and result PASS. E2E itself runs only locally (R2.2, R2.3). Non-PR events (push to main) pass.
+// GH-COST-GUARD R5.17 / R0.6 (docs/specs/2026-12-02-gh-cost-guard-ci.md): the required "Playwright E2E" and "Unit Tests" checks
+// are NOT test runs. They verify that the PR body carries the local gate result ("## Helyi kapu eredmény") bound to the PR head
+// SHA with result PASS, plus — per check — a full green local E2E count (`--check e2e`) or a PASS `unit` row (`--check unit`).
+// E2E and unit tests run only locally (R2.2, R2.3; owner decision 2026-12-02). Non-PR events (push to main) pass.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -22,11 +23,14 @@ export function extractSection(body) {
 
 const strip = (s) => s.replace(/[`*]/g, '');
 
+export const CHECKS = ['e2e', 'unit'];
+
 /**
- * @param {{ event: string, body: string, headSha: string }} input
+ * @param {{ event: string, body: string, headSha: string, check?: 'e2e' | 'unit' }} input
  * @returns {{ ok: boolean, reasons: string[], summary: string }}
  */
-export function verifyEvidence({ event, body, headSha }) {
+export function verifyEvidence({ event, body, headSha, check = 'e2e' }) {
+  if (!CHECKS.includes(check)) return { ok: false, reasons: [`ismeretlen --check: ${check}`], summary: 'FAIL' };
   if (event !== 'pull_request') return { ok: true, reasons: [], summary: `nem PR-esemény (${event || 'ismeretlen'}) — nincs mit ellenőrizni` };
   const reasons = [];
   const head = String(headSha ?? '').trim().toLowerCase();
@@ -43,17 +47,27 @@ export function verifyEvidence({ event, body, headSha }) {
   const results = [...text.matchAll(/\bresult\s*[:=]\s*([A-Za-z]+)/g)].map((m) => m[1].toUpperCase());
   if (results.length === 0) reasons.push('nincs result: PASS sor');
   else if (results.some((r) => r !== 'PASS')) reasons.push(`result ≠ PASS (${results.join(', ')})`);
-  const e2e = /\be2e\b[^\n\d]*?(\d+)\s*\/\s*(\d+)/i.exec(text);
-  if (!e2e) reasons.push('nincs e2e: <passed>/<total> sor');
-  else {
-    const [passed, total] = [Number(e2e[1]), Number(e2e[2])];
-    if (total === 0) reasons.push('e2e total = 0 (nem futott helyi E2E)');
-    else if (passed !== total) reasons.push(`e2e ${passed}/${total} — nem minden teszt ment át`);
+  let detail = '';
+  if (check === 'e2e') {
+    const e2e = /\be2e\b[^\n\d]*?(\d+)\s*\/\s*(\d+)/i.exec(text);
+    if (!e2e) reasons.push('nincs e2e: <passed>/<total> sor');
+    else {
+      const [passed, total] = [Number(e2e[1]), Number(e2e[2])];
+      if (total === 0) reasons.push('e2e total = 0 (nem futott helyi E2E)');
+      else if (passed !== total) reasons.push(`e2e ${passed}/${total} — nem minden teszt ment át`);
+      detail = `e2e ${passed}/${total}`;
+    }
+    const flaky = /\bflaky\s*[:=]?\s*(\d+)/i.exec(text);
+    if (flaky && Number(flaky[1]) !== 0) reasons.push(`flaky = ${flaky[1]} (E1.1: 0 kell)`);
+  } else {
+    // `unit` row of the local evidence: table row (`| unit | PASS | … |`), list item (`- unit: PASS`) or inline (`unit PASS 9m`).
+    const states = [...text.matchAll(/\bunit\b[^\S\n]*[|:]?[^\S\n]*(PASS|FAIL|SKIP|WARN|NOT RUN|N\/A|n\/a)\b/g)].map((m) => m[1].toUpperCase());
+    if (states.length === 0) reasons.push('nincs unit-sor (unit: PASS) a helyi kapu eredményében');
+    else if (states.some((st) => st !== 'PASS')) reasons.push(`unit ≠ PASS (${states.join(', ')})`);
+    detail = 'unit PASS';
   }
-  const flaky = /\bflaky\s*[:=]?\s*(\d+)/i.exec(text);
-  if (flaky && Number(flaky[1]) !== 0) reasons.push(`flaky = ${flaky[1]} (E1.1: 0 kell)`);
   const ok = reasons.length === 0;
-  return { ok, reasons, summary: ok ? `PASS: head_sha ${head.slice(0, 12)}, e2e ${e2e?.[1]}/${e2e?.[2]}` : 'FAIL' };
+  return { ok, reasons, summary: ok ? `PASS: head_sha ${head.slice(0, 12)}, ${detail}` : 'FAIL' };
 }
 
 function arg(argv, name) {
@@ -65,11 +79,12 @@ export function main(argv = process.argv.slice(2), log = console.log) {
   const event = arg(argv, '--event') ?? '';
   const bodyFile = arg(argv, '--body-file');
   const body = bodyFile ? readFileSync(bodyFile, 'utf8') : '';
-  const r = verifyEvidence({ event, body, headSha: arg(argv, '--head') ?? '' });
-  log(`[verify-evidence] ${r.summary}`);
+  const check = arg(argv, '--check') ?? 'e2e';
+  const r = verifyEvidence({ event, body, headSha: arg(argv, '--head') ?? '', check });
+  log(`[verify-evidence ${check}] ${r.summary}`);
   for (const reason of r.reasons) log(`::error::verify-evidence: ${reason}`);
   if (!r.ok) {
-    log(`A PR-leírásba a helyi kapu eredménye kell (GH-COST-GUARD G3.4 / R5.17), pl.:\n${SECTION_TITLE}\n- head_sha: <a PR fej-SHA-ja>\n- e2e: 42/42 (flaky 0)\n- result: PASS\nA leírás frissítése után: gh run rerun <run-id> --failed (új push nem kell).`);
+    log(`A PR-leírásba a helyi kapu eredménye kell (GH-COST-GUARD G3.4 / R5.17), pl.:\n${SECTION_TITLE}\n- head_sha: <a PR fej-SHA-ja>\n- e2e: 42/42 (flaky 0)\n- unit: PASS\n- result: PASS\nA leírás frissítése után: gh run rerun <run-id> --failed (új push nem kell).`);
   }
   return r.ok ? 0 : 1;
 }

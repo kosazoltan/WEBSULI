@@ -37,8 +37,6 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  pull-requests: write
-  issues: write
   contents: read
 
 jobs:
@@ -46,6 +44,12 @@ jobs:
     name: Trigger Sourcery + Codex review
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Least privilege (GH-COST-GUARD R5.13): a PR-komment a GITHUB_TOKEN-nel `pull-requests: write`-ot kér (az `issues: write`
+    # PR-en nem elég és nem is kell); az issues csak olvasás. Copilot reviewer-kérés sehol (R7.1).
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
     # Draft PR-en és botra nem futunk; felhős review csak a `cloud-review` címkével (2026-12-02)
     if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]' && contains(github.event.pull_request.labels.*.name, 'cloud-review')
     steps:

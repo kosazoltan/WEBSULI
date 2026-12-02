@@ -1,12 +1,12 @@
 # WEBSULI — Agent operating rules
 
-Magyarul dolgozunk; a kód-azonosítók angolok. Csak hatályos szabály és mutató; részletek: [`docs/agent-szabalyok.md`](docs/agent-szabalyok.md).
+Magyarul dolgozunk; a kód-azonosítók angolok. Csak hatályos szabály és mutató; részletek: `docs/agent-szabalyok.md`.
 
 ## Alapelvek
 
 - Tananyag gyártása / javítása előtt: `docs/lesson-improvement.md`.
 - **Háromfázisú munka:** terv (`docs/specs/`) → `*-vegrehajtas.md` → kód; az 1–2. fázis nem ugorható, kért munkánál a 2. után
-  azonnal a 3. jön ([`docs/agent-haromfazisu-munka.md`](docs/agent-haromfazisu-munka.md)).
+  azonnal a 3. jön (`docs/agent-haromfazisu-munka.md`).
 
 <!-- GH_COST_GUARD_START v2 -->
 ## GH-COST-GUARD v2 (kötelező)
@@ -14,7 +14,8 @@ R0: változtatás KIZÁRÓLAG ebben a repóban; FOREIGN repó / fiók / szerveze
 R2: minden teszt, E2E is, HELYBEN fut commit/push/PR/merge előtt; E2E tilos Actionsben/Copilotban/Codespacesben.
 Kapuk: G1 pre-commit, G2 pre-push (teljes helyi suite + E2E + evidence), G3 pre-PR (evidence == HEAD_SHA), G4 pre-merge (merge-eredményen újra G2).
 R9: --no-verify, hook-kikapcsolás, tesztgyengítés, kézzel írt evidence = kritikus hiba.
-CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
+CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E.
+R7.1: Copilot code review kérése TILOS (reviewer copilot, @copilot review, ruleset); helyi diff-review helyette. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
 <!-- GH_COST_GUARD_END v2 -->
 
 <!-- E2E_LOCAL_MODEL_USE_START v1 -->
@@ -23,6 +24,7 @@ S0: módosítás KIZÁRÓLAG ebben a repóban; más repó / közös fájl / fió
 E2E csak helyben, szkript/hook futtatja (0 token). PASS/FAIL = szkript exit kódja, nem a modell állítása.
 Olcsó modell (low effort): csak indít, exit kódot olvas, dönt, jelent; kódot/tesztet nem módosít.
 Bukásnál: max 200 soros összefoglaló → erős modell javít; teljes napló tilos a modellnek.
+Copilot code review kérése tilos; helyi diff-review helyette.
 Gépenként max 1 E2E egyszerre (zárolás), dinamikus port, 30 perc limit. 3 azonos bukás → HALT.
 Teljes spec: E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md
 <!-- E2E_LOCAL_MODEL_USE_END v1 -->
@@ -110,17 +112,15 @@ módosítása nélkül — így minden repo a saját AGENTS.md-tiltásait kódol
 ## Repó-szabályok (teljes szöveg: `docs/agent-szabalyok.md`)
 
 - **Befejezési mandátum:** félbehagyás tilos; tételes teljességellenőrzés; blokkolónál NOT DONE + ok + kockázat; hibából csapda-sor.
-- **Minőségkapuk** ([`docs/minosegkapuk.md`](docs/minosegkapuk.md)): `gate:stage` → `gate:push` → `local-review.mjs` → `gate:pr`
+- **Minőségkapuk** (`docs/minosegkapuk.md`): `gate:stage` → `gate:push` → `local-review.mjs` → `gate:pr`
   → zöld CI → `gate:merge`. Megkerülés tilos; előbb az olcsó helyi ellenőrzés.
 - **Git:** feature branch → PR → zöld CI → merge; push / merge csak kifejezett kérésre.
-- Windows x64, verifikáció, aktív követés, csapdák, folytonosság: a fenti dokumentumban.
+- Windows x64, verifikáció, aktív követés, csapdák, folytonosság, Codex-protokoll: a fenti dokumentumban.
 
 ## Review guidelines (AI-reviewerek: Codex, Copilot, Vercel Agent)
 
-- Kör: a TELJES PR + érintett hívók, hívottak, közös adatszerkezetek; szeletes funkciónál a terv és az összevont szeletek is.
+- Kör: a TELJES PR + érintett hívók, hívottak, közös adatszerkezetek; szeletes funkciónál a terv és a szeletek is.
 - Finding csak fájl:sor + hibaforgatókönyv. Kötelező szempontok: `docs/agent-szabalyok.md` azonos nevű fejezete.
-
-Codex-protokoll: `docs/agent-szabalyok-codex-protokoll.md`.
 
 <!-- CODEX_SHARED_QUALITY_RULES_START v1 -->
 ## Kikényszerített közös Codex minőségkapu
