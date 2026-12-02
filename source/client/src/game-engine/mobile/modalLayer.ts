@@ -164,13 +164,42 @@ const framesHeld = () => couponExpired || pauseOpenCount > 0;
 const parkedFrames = new Map<number, FrameRequestCallback>();
 let nextParkedId = -1;
 
+/*
+ * Review G-7: the game loops compute their frame step from the frame timestamp, so a held stretch (pause / expired
+ * coupon) would count as play time on the first resumed frame (measured: Brain Rot clock 16 → 266 ms after a 5 s pause).
+ * The timestamps handed to the games therefore exclude every held stretch: game time is continuous across a pause.
+ */
+let heldSinceMs: number | null = null;
+let heldTotalMs = 0;
+const frameClockNow = () => (typeof performance === "undefined" ? 0 : performance.now());
+
+/** Work (e.g. a canvas resize, which clears the frozen frame) postponed until the frames flow again. */
+const deferredUntilFlow = new Set<() => void>();
+
+/**
+ * Runs `fn` now, or — while the game frames are held — once, right before the frames flow again (deduplicated per
+ * function). Review G-7: `renderer.setSize` during the pause cleared the blurred still frame until "Folytatás".
+ */
+export function runWhenFramesFlow(fn: () => void): void {
+  if (!framesHeld()) {
+    fn();
+    return;
+  }
+  deferredUntilFlow.add(fn);
+}
+
+/** Drops a postponed `runWhenFramesFlow` call (unmount: the renderer it would resize is already disposed). */
+export function cancelWhenFramesFlow(fn: () => void): void {
+  deferredUntilFlow.delete(fn);
+}
+
 /**
  * Mint a `requestAnimationFrame`, de a lejárt kupon alatt a kérést félreteszi (nincs képkocka, nincs GPU-munka); ha a
  * kupon újra érvényes lenne, a félretett kérések a következő képkockában futnak. A hívó a visszakapott azonosítót a
  * `cancelGameFrame`-mel törli (a félretett kérésé negatív).
  */
 export function requestGameFrame(cb: FrameRequestCallback): number {
-  if (!framesHeld()) return requestAnimationFrame(cb);
+  if (!framesHeld()) return requestAnimationFrame((t) => cb(t - heldTotalMs));
   const id = nextParkedId--;
   parkedFrames.set(id, cb);
   return id;
@@ -182,7 +211,20 @@ export function cancelGameFrame(id: number): void {
 }
 
 subscribe(() => {
-  if (framesHeld() || parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
+  if (framesHeld()) {
+    if (heldSinceMs === null) heldSinceMs = frameClockNow();
+    return;
+  }
+  if (heldSinceMs !== null) {
+    heldTotalMs += Math.max(0, frameClockNow() - heldSinceMs);
+    heldSinceMs = null;
+  }
+  if (deferredUntilFlow.size > 0) {
+    const pending = Array.from(deferredUntilFlow);
+    deferredUntilFlow.clear();
+    for (const fn of pending) fn();
+  }
+  if (parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
   for (const [id, cb] of Array.from(parkedFrames)) {
     requestAnimationFrame((t) => {
       // A közben lecsatolt hívó (`cancelGameFrame`) kérése nem fut le.
@@ -190,7 +232,7 @@ subscribe(() => {
       // Ha közben újra szünet / lejárt kupon lett, a kérés félretéve marad.
       if (framesHeld()) return;
       parkedFrames.delete(id);
-      cb(t);
+      cb(t - heldTotalMs);
     });
   }
 });
