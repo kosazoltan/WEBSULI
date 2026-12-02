@@ -50,7 +50,7 @@ test("küldéskori őr: nem engedélylistás, http vagy hibás kulcsú sor → n
   ];
   const r = await deliverPush(subs, "{}", deps);
   assert.deepEqual(sent, ["https://fcm.googleapis.com/fcm/send/jo"]);
-  assert.deepEqual(r, { sent: 1, failed: 0, skipped: 3, removed: 0, total: 4 });
+  assert.deepEqual(r, { sent: 1, failed: 0, skipped: 3, removed: 3, total: 4 });
   assert.deepEqual(removed.sort(), [subs[1].endpoint, subs[2].endpoint, subs[3].endpoint].sort());
 });
 
@@ -78,4 +78,32 @@ test("a párhuzamos küldések száma nem lépi túl a korlátot", async () => {
   const r = await deliverPush(subs, "{}", deps, { concurrency: 3 });
   assert.equal(r.sent, 20);
   assert.ok(peak <= 3, `csúcs: ${peak}`);
+});
+
+test("#791 review: a sikertelen törlés nem számít törlésnek, a napló nem állít törlést, és nincs benne végpont-token", async () => {
+  const logs: string[] = [];
+  const err = (statusCode: number) => Object.assign(new Error(`HTTP ${statusCode}`), { statusCode });
+  const deps: PushSendDeps = {
+    send: async () => { throw err(410); },
+    remove: async () => { throw new Error("db down"); },
+    log: (m) => { logs.push(m); },
+  };
+  const secret = "titkos-vegpont-token-123";
+  const subs: StoredPushSubscription[] = [
+    { endpoint: `https://fcm.googleapis.com/fcm/send/${secret}`, keys: okKeys() },
+    { endpoint: `https://updates.push.services.mozilla.com/wpush/v2/${secret}`, keys: { p256dh: "AA", auth: "AA" } },
+  ];
+  const r = await deliverPush(subs, "{}", deps);
+  assert.deepEqual(r, { sent: 0, failed: 1, skipped: 1, removed: 0, total: 2 });
+  assert.ok(logs.every(m => !m.includes(secret)), logs.join(" | "));
+  assert.ok(logs.some(m => /törlés sikertelen/.test(m)), logs.join(" | "));
+  assert.ok(!logs.some(m => /— nincs küldés, törölve/.test(m)), logs.join(" | "));
+});
+
+test("#791 review: érvénytelen tárolt sor sikeres törlése a removed-ben is látszik", async () => {
+  const removed: string[] = [];
+  const deps: PushSendDeps = { send: async () => {}, remove: async (e) => { removed.push(e); }, log: () => {} };
+  const r = await deliverPush([{ endpoint: "https://169.254.169.254/x", keys: okKeys() }], "{}", deps);
+  assert.deepEqual(r, { sent: 0, failed: 0, skipped: 1, removed: 1, total: 1 });
+  assert.equal(removed.length, 1);
 });
