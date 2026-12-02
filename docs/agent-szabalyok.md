@@ -86,9 +86,9 @@ blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 6. **API-költség elve:** előbb az olcsó helyi ellenőrzés; a független ellenőr (és a CI) csak zöld helyi kapuk után indul — ne a
    drága kör fogja meg az olcsó hibát.
 
-Kockázatos fájloknál (migráció, auth, fizetés, e-mail, CI) második véleményként a külső (Gemini) ellenőr is futtatható
-(`scripts/qa/gates/external-review.mjs`, kulcs csak `GEMINI_API_KEY`-ből); a jelentését az orkesztrátor a kódból visszaellenőrzi, a
-hiánya nem bukás.
+A külső (Gemini) „második vélemény” KIKAPCSOLVA (tulajdonosi döntés 2026-12-02, FELADAT#273): `gates.config.json`
+`externalReview: false` — a kapuk nem futtatják és nem mutatják, az `external-review.mjs` nem hív fizetős API-t. Ne futtasd, ne
+ajánld; visszakapcsolni csak új tulajdonosi döntéssel lehet.
 
 Skillek (`.agents/skills/` forrás, `.claude/skills/` tükör): `websuli-lint-ellenor`, `websuli-fejlesztesi-ellenor`,
 `websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](minosegkapuk.md).
