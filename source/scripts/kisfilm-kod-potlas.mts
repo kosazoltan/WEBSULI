@@ -78,7 +78,7 @@ async function main(): Promise<void> {
         outcome = await dbClipStore.exclusive(async () => {
           const fresh = clipTodo(lesson, await dbClipStore.rows(id), true).find((s) => s.sectionIndex === section.sectionIndex);
           if (!fresh) return "kesz" as const;
-          return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL });
+          return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL, producer: "backfill" });
         });
         if (!outcome) await new Promise((r) => setTimeout(r, 30_000));
       }

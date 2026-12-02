@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { knowledgeMaps, lessons } from "../shared/schema";
+import type { ClipProducer } from "../server/lesson-clips";
 
 // 2. vak kör L6 (docs/specs/2026-11-10-kisfilm-memoria-vegrehajtas.md): a megszakított / sikertelen fejezet árva médiája a türelmi idő
 // után törlődik, a hivatkozott és a friss (esetleg épp készülő fejezethez tartozó) média marad. Eldobható Postgres
@@ -24,7 +25,7 @@ test("árva kisfilm-média: előbb árvának jelölődik, és csak az árvaság 
   const orphanBytes = Buffer.from("megszakított fejezet hangja");
   const orphan = await dbClipStore.putMedia("audio", "audio/mpeg", orphanBytes);
   const fresh = await dbClipStore.putMedia("video", "video/mp4", Buffer.from("épp készülő fejezet mozgóképe"));
-  const row = (clip: unknown, sectionIndex = 0) => dbClipStore.upsert({ lessonId: "clipgc-lesson", sectionIndex, heading: "Első", sourceHash: "a".repeat(64), status: "ready", clip, attempts: 1, model: "teszt" });
+  const row = (clip: unknown, sectionIndex = 0) => dbClipStore.upsert({ lessonId: "clipgc-lesson", sectionIndex, heading: "Első", sourceHash: "a".repeat(64), status: "ready", clip, attempts: 1, model: "teszt", producer: "server" });
   await row({ v: 2, shots: [{ image: referenced }, { image: replaced }] });
   // Minden média régen készült: a régi (created_at-alapú) türelmi idő mindet törölhetőnek látná.
   await db.execute(sql`UPDATE lesson_clip_media SET created_at = now() - interval '3 days' WHERE id IN (${referenced}, ${replaced}, ${orphan}, ${fresh})`);
@@ -49,7 +50,7 @@ test("árva kisfilm-média: előbb árvának jelölődik, és csak az árvaság 
 
 test("árva kisfilm-média: sok árva sor korlátos adagokban, egyetlen söprésben törlődik; a hivatkozott marad (Copilot 4655721897)", async () => {
   const keep = await dbClipStore.putMedia("image", "image/webp", Buffer.from("adagos próba: hivatkozott"));
-  await dbClipStore.upsert({ lessonId: "clipgc-lesson", sectionIndex: 1, heading: "Második", sourceHash: "b".repeat(64), status: "ready", clip: { v: 2, shots: [{ image: keep }] }, attempts: 1, model: "teszt" });
+  await dbClipStore.upsert({ lessonId: "clipgc-lesson", sectionIndex: 1, heading: "Második", sourceHash: "b".repeat(64), status: "ready", clip: { v: 2, shots: [{ image: keep }] }, attempts: 1, model: "teszt", producer: "server" });
   const ids: string[] = [];
   for (let i = 0; i < 450; i++) ids.push(await dbClipStore.putMedia("audio", "audio/mpeg", Buffer.from(`adagos árva ${i}`)));
   await db.execute(sql`UPDATE lesson_clip_media SET orphaned_at = now() - interval '2 days' WHERE id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
@@ -68,7 +69,7 @@ test("KISFILM-NAPI-KERET-EHEZES: a napi keret csak a szerver saját mai gyártá
   await db.insert(knowledgeMaps).values({ id: "clipday-map", title: "Napi keret", subject: "matematika", classroom: 7, sourceFiles: [], inputHash: "clipday-integration-only" });
   const ids = ["clipday-server", "clipday-backfill", "clipday-revoice", "clipday-legacy"];
   for (const id of ids) await db.insert(lessons).values({ id, mapId: "clipday-map", json: fusionFixture(), version: 1, publishedAt: new Date() });
-  const write = (lessonId: string, producer: string) => dbClipStore.upsert({ lessonId, sectionIndex: 0, heading: "Első", sourceHash: "c".repeat(64), status: "ready", clip: null, attempts: 1, model: "teszt", producer } as Parameters<typeof dbClipStore.upsert>[0]);
+  const write = (lessonId: string, producer: ClipProducer) => dbClipStore.upsert({ lessonId, sectionIndex: 0, heading: "Első", sourceHash: "c".repeat(64), status: "ready", clip: null, attempts: 1, model: "teszt", producer });
   await write("clipday-server", "server");
   await write("clipday-backfill", "backfill");
   await write("clipday-revoice", "revoice");
