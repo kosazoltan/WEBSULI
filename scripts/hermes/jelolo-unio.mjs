@@ -7,7 +7,7 @@
 // Anything else (a side changed the common part, or appended other lines) → the file is left untouched and the exit code is 2 ("NEM-JELOLO").
 // Usage (inside a repo with a conflicted merge): node scripts/hermes/jelolo-unio.mjs <file…>
 // The caller (merge-main2.sh) runs `git add` on success and `git merge --abort` on failure.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const MARKER = /^\s*(?:#|<!--)\s*zaro-hurok:\s*(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)\s+nincs-uj\b.*$/;
@@ -42,7 +42,8 @@ function cardBlocks(tail) {
     if (CARD_START.test(l)) { cur = [l]; cards.push(cur); continue; }
     if (cur && CARD_FIELD.test(l)) { cur.push(l); continue; }
     if (MARKER.test(l)) { markers.push(l); cur = null; continue; }
-    if (l.trim() === '') continue;
+    // Review #761: a blank line inside a card (multi-line `|` value) belongs to the card — dropping it would change the value.
+    if (l.trim() === '') { if (cur) cur.push(l); continue; }
     return null;
   }
   return { cards, markers };
@@ -51,7 +52,9 @@ function cardBlocks(tail) {
 function resolveFile(path) {
   const [b, o, t] = [1, 2, 3].map((n) => stage(n, path));
   if (o === null || t === null) return { ok: false, why: 'nincs ütköző index-állapot (:2:/:3:)' };
-  const raw = o;
+  // Review #761: the line ending comes from the WORKING file (with core.autocrlf=true the index blob is LF while the checkout is CRLF).
+  let raw = o;
+  try { raw = readFileSync(path, 'utf8'); } catch { /* no working file: the index side decides */ }
   const eol = (raw.match(/\r\n/g) || []).length * 2 > (raw.match(/\n/g) || []).length ? '\r\n' : '\n';
   const base = splitLines(b ?? ''); const ours = appended(base, splitLines(o)); const theirs = appended(base, splitLines(t));
   if (!ours || !theirs) return { ok: false, why: 'NEM-JELOLO: valamelyik oldal a közös részt is módosította (nem csak a végére fűzött)' };
