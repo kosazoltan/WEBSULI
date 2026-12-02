@@ -56,6 +56,11 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
   friss `practice-audit --db` alacsony − már bankjavított (`improved_html_files`) − kizárt/rejtett; csak `ok=true` (lektoron
   átment) jelöltet alkalmazz, utána élő visszaolvasás leckénként. Bukás főleg a régi TANÍTÁS tényhibája (a csak-bank mód nem
   javíthatja → kézi `P7C-<id8>` feladat); ~20% a `magas` sávba lő túl. Futtató-minta: `D:/tmp/p7c115/run115.sh` (plafon-őrrel).
+- Kézzel írt `requiredPhrases` (pl. párosítás „felcserélt ne kapjon 1-et”): a kifejezés szavai EGYMÁS UTÁN, PONTOSAN illeszkednek
+  (ékezet nélkül; a `:` és `-` műveleti token marad) — a szabad magyar szórendű helyes válasz így 0,5-öt kap. Élesítés ELŐTT a valódi
+  `evaluateOpenAnswer`-rel mérj ≥4 helyes (más szórend/ragozás, ≥ minWords szó) + ≥2 felcserélt + 1 hiányos válaszon; párosításnál
+  „ok + 0–3 kötőszó + következmény” generált alternatívák, fordított szórend csak egyértelmű (okozza / pedig) formában.
+  Minta: `D:/tmp/p7c-buszok4/{gen.py,probe.mts,answers.json}`; élesítés `apply-text-fix.mts` (feltételes, mentéssel).
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
