@@ -27,8 +27,9 @@ const C = (await import(specC)) as Instance;
 
 const DELAY = 1500;
 const sent: Array<{ subject: string; to: string; via: string }> = [];
+const failing = new Set<string>();
 for (const [via, inst] of [["A", A], ["B", B], ["C", C]] as const) {
-  inst.setResultSender(async (subject, _html, to) => { sent.push({ subject, to, via }); });
+  inst.setResultSender(async (subject, _html, to) => { if (failing.has(via)) throw new Error("provider down"); sent.push({ subject, to, via }); });
   inst.setPartialDelay(DELAY);
   inst.setRetryDelay(60_000);
 }
@@ -63,7 +64,7 @@ const partialMails = () => sent.filter(m => /félbehagyva/.test(m.subject));
 const ADMINS = ["admin-a@example.test", "admin-b@example.test"];
 const recipientsOf = (mails: Array<{ to: string }>) => mails.map(m => m.to).sort();
 const finalMails = () => sent.filter(m => !/félbehagyva/.test(m.subject));
-const reset = () => { sent.length = 0; A.resetResultShutdownForTests(); };
+const reset = () => { sent.length = 0; failing.clear(); A.resetResultShutdownForTests(); };
 const handoffRows = async (roundId: string) => (await db.execute(sql`SELECT status, payload IS NULL AS scrubbed FROM lesson_result_partial_handoff
   WHERE lesson_id = 'handoff-lesson' AND round_id = ${roundId}`)).rows as Array<{ status: string; scrubbed: boolean }>;
 
@@ -146,4 +147,35 @@ test("a failed handoff write falls back to the immediate send (the real abandonm
   try { await A.flushLessonResults(5000); } finally { A.setHandoffFault(null); }
   assert.equal(partialMails().length, 2);
   assert.deepEqual(await handoffRows("h6-fault"), []);
+});
+
+test("review #811 T0: a failed first send's retry still honours a final of the learner on ANOTHER instance", async () => {
+  reset();
+  A.setPartialDelay(50);
+  try {
+    failing.add("A");
+    const now = Date.now();
+    await post(A, "fp-retry", "h7-retry", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
+    await sleep(400);
+    failing.delete("A");
+    // the learner finishes a newer round on the new instance before the 60 s retry
+    await post(B, "fp-retry", "h7-newer", { picks: picksOf(20), startedAt: now });
+    await waitFor(() => finalMails().length === 2);
+    await sleep(200);
+    await A.flushLessonResults(5000); // runs the deferred retry at once
+    assert.equal(partialMails().length, 0);
+  } finally { A.setPartialDelay(DELAY); }
+});
+
+test("review #811 T1: an adopted snapshot with MORE answers replaces the instance's local one for the same round (R7)", async () => {
+  reset();
+  const now = Date.now();
+  // the new instance (B) holds 4 answers of the round, the old one (A) 9 — then A shuts down
+  await post(B, "fp-merge", "h8-merge", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 30_000 });
+  await post(A, "fp-merge", "h8-merge", { picks: picksOf(9), partial: true, lastAnsweredAt: now, startedAt: now - 30_000 });
+  await A.flushLessonResults(5000);
+  await B.adoptHandedOffPartials();
+  await sleep(DELAY + 900);
+  assert.deepEqual(recipientsOf(partialMails()), ADMINS);
+  assert.ok(partialMails().every(m => /félbehagyva: 9 \//.test(m.subject)), partialMails().map(m => m.subject).join(" | "));
 });

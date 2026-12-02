@@ -114,7 +114,10 @@ test("B6 / R41: a küldés alatt álló kísérletet az ürítés megvárja", as
 
 test("B6: a határidőn túl függő küldésnél az ürítés a határidő után visszatér, a függők számával", async () => {
   holdMs = 3000;
-  await post("s-slow", { picks: picksOf(25) });
+  // review #811 T5: an in-flight ABANDONED mail (already due — the 20 ms delay elapsed), not a handed-off one
+  setPartialDelay(20);
+  await post("s-slow", { picks: picksOf(5), partial: true });
+  await waitFor(() => attempts >= 1);
   const t0 = Date.now();
   const result = await flushLessonResults(300);
   assert.ok(Date.now() - t0 < 1500, `határidő: ${Date.now() - t0} ms`);
