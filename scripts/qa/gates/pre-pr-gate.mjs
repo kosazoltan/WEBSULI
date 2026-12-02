@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  STATUS, argValue, cmdResult, createGate, externalResult, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog, parseNumstatZ, prodLineStats,
+  STATUS, argValue, cmdResult, createGate, externalResult, externalReviewEnabled, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog, parseNumstatZ, prodLineStats,
 } from './lib.mjs';
 import { evidenceRecord, freshMainStep, runPrePushSteps } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
@@ -154,6 +154,12 @@ export async function prePushOrReuse({ gate, ctx, head, slice = false }) {
   return { changed: git.changedFiles(ctx.base, ctx.root) };
 }
 
+/** FELADAT#273: the Gemini second opinion runs only when gates.config.json switches it on (off by owner decision 2026-12-02). */
+export async function externalSecondOpinion({ gate, ctx, head }) {
+  if (!externalReviewEnabled(ctx.cfg)) return;
+  await gate.step('külső (Gemini) ellenőr — második vélemény', () => externalResult(readEvidence(ctx.evDir, `external-${head}`), head));
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const strict = args.includes('--strict');
@@ -196,7 +202,7 @@ async function main() {
   await gate.step('független ellenőr ítélete a fejre', () => verdictResult(
     prVerdict({ head, evidence: readEvidence(ctx.evDir, `review-${head}`) }), head, small));
 
-  await gate.step('külső (Gemini) ellenőr — második vélemény', () => externalResult(readEvidence(ctx.evDir, `external-${head}`), head));
+  await externalSecondOpinion({ gate, ctx, head });
 
   // 2) A push előtti kapu lépései — A5: ha ugyanerre a fejre zöld push-bizonyíték van, nem ismételjük (csak fetch + C-61).
   const { changed } = await prePushOrReuse({ gate, ctx, head, slice: args.includes('--slice') });
