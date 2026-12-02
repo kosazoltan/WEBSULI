@@ -1,7 +1,7 @@
 // P-054 J10 step 1 (docs/specs/2026-12-02-or-j10-megorzesi-leltar.md): retention inventory classifier — synthetic contract test.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyRetention, RETENTION_RULES, type TableStat } from "../scripts/measure/retention-lib";
@@ -41,4 +41,45 @@ test("a szabálytábla minden forrásfájlja létezik (a szabály a kódban igaz
     assert.ok(existsSync(resolve(root, r.source)), `${table}: ${r.source}`);
   }
   assert.ok(Object.keys(RETENTION_RULES).length >= 5);
+});
+
+test("#792 review: mért időoszlop nélküli (null) növekedés nem „álló”, hanem „növekedés-ismeretlen”; nagy tábla továbbra is lelet", () => {
+  const r = classifyRetention([
+    stat("material_views", { new7d: null, new30d: null, oldestDays: null, bytes: 2 * MB }),
+    stat("huge_unknown", { new7d: null, new30d: null, oldestDays: null, bytes: 80 * MB }),
+    stat("tags", { new30d: 0, bytes: MB }),
+  ], {});
+  const by = Object.fromEntries(r.map(x => [x.table, x.verdict]));
+  assert.deepEqual(by, { material_views: "növekedés-ismeretlen", huge_unknown: "nagy-szabály-nélkül", tags: "álló" });
+});
+
+test("#792 review: csak mezőürítő szabály (sorkorlát nélkül) nem zárja ki a növekedési leletet", () => {
+  const rules = {
+    lesson_result_pending: { rule: "mezőürítés", source: "server/lesson-result-sweeper.ts", kind: "mezőürítés" as const },
+    improved_html_files: { rule: "7 nap", source: "server/cleanupImprovedFiles.ts", kind: "sortörlés" as const },
+  };
+  const r = classifyRetention([
+    stat("lesson_result_pending", { new30d: 20 }),
+    stat("improved_html_files", { new30d: 50 }),
+  ], rules);
+  const by = Object.fromEntries(r.map(x => [x.table, x.verdict]));
+  assert.deepEqual(by, { lesson_result_pending: "nő-csak-mezőürítés", improved_html_files: "szabály" });
+  assert.equal(RETENTION_RULES.lesson_result_pending.kind, "mezőürítés");
+  assert.ok(!/törlődik/.test(RETENTION_RULES.lesson_result_pending.rule), RETENTION_RULES.lesson_result_pending.rule);
+});
+
+test("#792 review: a három hiányzó, kódban igazolt sortörlő szabály szerepel (learner_activity, advent_announcements, player_ban_fingerprints)", () => {
+  for (const t of ["learner_activity", "advent_announcements", "player_ban_fingerprints"]) {
+    assert.ok(RETENTION_RULES[t], t);
+    assert.equal(RETENTION_RULES[t].kind, "sortörlés", t);
+  }
+  assert.ok(Object.values(RETENTION_RULES).every(r => r.kind === "sortörlés" || r.kind === "mezőürítés"));
+});
+
+test("#792 review: a mentett élő jelentés az új besorolással készült (nincs mért időoszlop nélküli „álló”)", () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const saved = JSON.parse(readFileSync(resolve(root, "docs/measurements/2026-12-02-db-retention.json"), "utf8")) as { tables: Array<TableStat & { verdict: string }> };
+  assert.ok(saved.tables.length > 0);
+  assert.deepEqual(saved.tables.filter(t => t.verdict === "álló" && t.new30d === null).map(t => t.table), []);
+  assert.equal(saved.tables.find(t => t.table === "learner_activity")?.verdict, "szabály");
 });
