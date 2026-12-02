@@ -73,7 +73,7 @@ class Vezerlo(unittest.TestCase):
         self.assertEqual(szk["scripts/ops/takarit.sh"], "Munkafa-higiénia: árva junctionök törlése.")
         self.assertEqual(szk["scripts/kovetelmeny/seged.py"], "Feladat-nyilvántartás segéd: lista exportja.")
         hook = self.rows("hook")[0]
-        self.assertEqual(hook["nev"], "PreToolUse:Bash")
+        self.assertTrue(hook["nev"].startswith("PreToolUse:Bash"), hook["nev"])
         self.assertIn("check-destructive.mjs", hook["leiras"])
         self.assertIn("Befejezési mandátum", [x["nev"] for x in self.rows("leiras")])
         again = self.index()
@@ -107,6 +107,69 @@ class Vezerlo(unittest.TestCase):
         szk = {s["ut"]: s["leiras"] for s in self.rows("szkript")}
         self.assertNotIn("pelda-ertek-123", szk["scripts/qa/titok.mjs"])
 
+
+    # --- review #764 ---
+    def test_azonos_matcher_minden_hookja_megmarad(self):
+        hooks = {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "node scripts/qa/hooks/check-destructive.mjs"}]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "node scripts/qa/hooks/check-audit-ok.mjs"},
+                                          {"type": "command", "command": "node scripts/qa/hooks/check-quality-gates.mjs"}]},
+        ]}
+        (self.repo / ".claude/settings.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+        self.index()
+        leirasok = " ".join(h["leiras"] for h in self.rows("hook"))
+        for script in ("check-destructive.mjs", "check-audit-ok.mjs", "check-quality-gates.mjs"):
+            self.assertIn(script, leirasok)
+        self.assertEqual(len(self.rows("hook")), 3)
+
+    def test_rossz_repo_nem_torli_a_regisztert(self):
+        self.index()
+        before = len(self.rows())
+        c = V.connect(self.db)
+        try:
+            with self.assertRaises(ValueError):
+                V.index_repo(c, str(self.dir / "nincs-ilyen-repo"))
+        finally:
+            c.close()
+        self.assertEqual(len(self.rows()), before)
+
+    def test_hibas_settings_megorzi_a_hookokat(self):
+        self.index()
+        (self.repo / ".claude/settings.json").write_text("{ hibás json", encoding="utf-8")
+        r = self.index()
+        self.assertEqual(r["torolt"], 0)
+        self.assertEqual(len(self.rows("hook")), 1)
+
+    def test_shebang_utani_docstring(self):
+        (self.repo / "scripts/kovetelmeny/sheb.py").write_text('#!/usr/bin/env python3\n"""Shebang utáni modulleírás."""\n', encoding="utf-8")
+        self.index()
+        szk = {s["ut"]: s["leiras"] for s in self.rows("szkript")}
+        self.assertEqual(szk["scripts/kovetelmeny/sheb.py"], "Shebang utáni modulleírás.")
+
+    def test_erzekeny_nev_nem_kerul_a_db_be(self):
+        (self.repo / "AGENTS.md").write_text("# Szabályok\n\n## Belépés password=pelda-ertek-123\n", encoding="utf-8")
+        self.index()
+        self.assertFalse(any("pelda-ertek-123" in (x["nev"] + x["ut"] + x["leiras"]) for x in self.rows()))
+
+    def test_kovetelmeny_db_kornyezeti_valtozo(self):
+        import os
+        env_db = str(self.dir / "env.db")
+        old = os.environ.get("KOVETELMENY_DB")
+        os.environ["KOVETELMENY_DB"] = env_db
+        try:
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                V.main(["index", "--repo", str(self.repo)])
+        finally:
+            if old is None:
+                os.environ.pop("KOVETELMENY_DB", None)
+            else:
+                os.environ["KOVETELMENY_DB"] = old
+        c = V.connect(env_db)
+        try:
+            self.assertGreater(len(V.listing(c)), 0)
+        finally:
+            c.close()
 
 if __name__ == "__main__":
     unittest.main()
