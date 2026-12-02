@@ -52,7 +52,7 @@ test('scheduler: `after` orders without requiring success; learning-db never ove
   assert.ok(order.indexOf('+unit') > order.indexOf('-db'));
   const by = Object.fromEntries(buildPlan({ mode: 'full' }).map((j) => [j.id, j]));
   assert.deepEqual(by['unit-tests'].after, ['learning-db']);
-  assert.deepEqual(by.e2e.after, ['learning-db']);
+  assert.deepEqual(by.e2e.after, ['learning-db', 'unit-tests']); // owner 2026-12-02: nothing heavy next to E2E
 });
 
 test('evidence binds the result to the commit SHA and the tree hash', () => {

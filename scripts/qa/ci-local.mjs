@@ -79,7 +79,7 @@ export function buildPlan(o) {
       { shell: 'npm run build', cwd: 'source', env: { NODE_ENV: 'production' } },
     ] },
     // E2E-LOCAL-MODEL-USE S8: the deterministic runner (host lock, free port, 30 min limit, retries 1, flaky = FAIL).
-    { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló (gate:e2e)', needs: ['build'], after: ['learning-db'], steps: [
+    { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló (gate:e2e)', needs: ['build'], after: ['learning-db', 'unit-tests'], steps: [
       n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 6)]),
     ] },
     { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito) (gate:e2e --extra)', needs: ['e2e'], steps: [n(['scripts/qa/gate-e2e.mjs', '--extra'])] },

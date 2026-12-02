@@ -37,6 +37,43 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
+// Owner decision 2026-12-02: while E2E runs nothing else heavy may run on the host → the machine-wide nehez.sh lock is held
+// EXCLUSIVELY (NEHEZ_KIZAR=1) for the whole gate:e2e. Order: nehez (outer) → e2e-host.lock (inner). gate:e2e must NOT be
+// wrapped in nehez.sh itself (it would wait for its own slot); GATE_E2E_NO_NEHEZ=1 skips this (e.g. on a host without it).
+export const NEHEZ_SH = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
+
+async function holdNehez(log = console.log) {
+  if (process.env.GATE_E2E_NO_NEHEZ === '1' || !existsSync(NEHEZ_SH)) {
+    log(`gate:e2e: nehez.sh exclusive lock skipped (${existsSync(NEHEZ_SH) ? 'GATE_E2E_NO_NEHEZ=1' : `${NEHEZ_SH} missing`})`);
+    return () => {};
+  }
+  const flag = join(gate, 'nehez-held.flag');
+  rmSync(flag, { force: true });
+  // Git for Windows bash explicitly: a bare `bash` from node may resolve to WSL's System32\\bash.exe.
+  const gitBash = 'C:/Program Files/Git/bin/bash.exe';
+  const holder = spawn(process.platform === 'win32' && existsSync(gitBash) ? gitBash : 'bash', [NEHEZ_SH, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)],
+    { cwd: root, env: { ...process.env, NEHEZ_KIZAR: '1' }, stdio: 'ignore', windowsHide: true });
+  const t0 = Date.now();
+  const waitMs = Number(process.env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3;
+  let logged = 0;
+  while (!(existsSync(flag) && readFileSync(flag, 'utf8').startsWith('held'))) {
+    if (holder.exitCode !== null) throw Object.assign(new Error(`nehez.sh holder exited (${holder.exitCode})`), { env: true });
+    if (Date.now() - t0 > waitMs) { killTree(holder.pid); throw Object.assign(new Error('nehez.sh exclusive lock not granted in time'), { env: true }); }
+    if (Date.now() - logged > 300e3) { log('gate:e2e: waiting for the exclusive nehez.sh lock (other heavy steps must finish)'); logged = Date.now(); }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  log(`gate:e2e: nehez.sh exclusive lock held after ${Math.round((Date.now() - t0) / 1000)} s`);
+  return () => { rmSync(flag, { force: true }); setTimeout(() => killTree(holder.pid), 5000).unref(); };
+}
+
+/** `--hold <flag> <parent pid>`: runs inside nehez.sh; holds the slots until the flag is removed or the parent dies. */
+async function hold(flag, parent) {
+  writeFileSync(flag, `held ${process.pid}`);
+  while (existsSync(flag) && pidAlive(Number(parent))) await new Promise((r) => setTimeout(r, 2000));
+  rmSync(flag, { force: true });
+  return 0;
+}
+
 export async function acquireLock({ agent = process.env.GATE_AGENT || 'hermes', waitMs = Number(process.env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 15e3, log = console.log } = {}) {
   const t0 = Date.now();
   for (;;) {
@@ -174,6 +211,7 @@ function node(args, opts = {}) {
 }
 
 async function main(argv) {
+  if (argv[0] === '--hold') return hold(argv[1], argv[2]);
   const t0 = Date.now();
   mkdirSync(gate, { recursive: true });
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -182,7 +220,11 @@ async function main(argv) {
   const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
   writeFileSync(logFile, '');
   let release;
-  try { release = await acquireLock(); } catch (e) { console.log(`gate:e2e ENV: ${e.message}`); return 2; }
+  let releaseNehez = () => {};
+  try {
+    releaseNehez = await holdNehez();
+    release = await acquireLock();
+  } catch (e) { releaseNehez(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
   try {
     const list = join(gate, 'e2e-list.json');
     const qList = join(gate, 'e2e-quarantine.txt');
@@ -308,6 +350,7 @@ async function main(argv) {
     return code;
   } finally {
     release();
+    releaseNehez();
   }
 }
 

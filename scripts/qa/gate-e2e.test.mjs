@@ -84,3 +84,9 @@ test('part reports merge into one report', () => {
   assert.deepEqual(m.stats, { expected: 5, unexpected: 1, flaky: 1, skipped: 0 });
   assert.deepEqual(m.suites, [1, 2]);
 });
+
+test('owner 2026-12-02: gate:e2e holds the nehez.sh lock exclusively (outer), then the host E2E lock', () => {
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  assert.match(src, /NEHEZ_KIZAR: '1'/);
+  assert.ok(src.indexOf('releaseNehez = await holdNehez()') < src.indexOf('release = await acquireLock()'));
+});
