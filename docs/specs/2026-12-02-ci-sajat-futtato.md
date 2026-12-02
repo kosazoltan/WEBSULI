@@ -8,8 +8,9 @@ Feladat: `CI-SAJAT-FUTTATO` (B) rész (2026-12-02). Függés: #826 (CI-KONKURENC
 
 ## Tulajdonosi döntés (2026-12-02)
 - Űrlap: „saját futtató ezen a gépen (csak a saját ágakra, idegen PR-re soha) + docs-only kihagyás”.
-- Fő session (12-02): a teljes ellenőrzés HELYBEN fusson, a GitHub-hosztolt futtató csak tartalék / kivétel; ha a saját
-  futtatón egy teljes kör zöld, a `CI_RUNNER` repó-változó értéke `websuli-local` (fork-PR továbbra is soha).
+- Új tulajdonosi specifikáció (12-02, később): a fő út a helyi `npm run qa:ci-local` lánc (külön PR); ez a Docker-futtató
+  TARTALÉK, dokumentálva, de **kikapcsolva** — a `CI_RUNNER` változó nincs `websuli-local`-ra állítva, így a workflow
+  változatlanul a GitHub-hosztolt futtatót választja.
 
 ## Megoldás
 - Futtató: ezen a Windows-gépen Docker Desktopban Linux-konténerek (hivatalos `ghcr.io/actions/actions-runner` image +

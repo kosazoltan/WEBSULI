@@ -9,4 +9,8 @@ Terv: docs/specs/2026-12-02-ci-sajat-futtato.md
    saját futtatón (`CI_RUNNER=websuli-local`) mért idővel.
 
 ## Mérés
-(a futtatás után kitöltve)
+- 2026-12-02: image `websuli-runner` 2,62 GB (hivatalos actions-runner + DinD + Playwright-deps); 2 ephemeral slot
+  regisztrálva (`online`, `self-hosted,Linux,X64,websuli-local`); a futtatón belüli docker `postgres:17`-et
+  `127.0.0.1:32768`-ra publikálta (a learning-db harness útja működik). Utána leállítva + regisztráció törölve (tartalék).
+- Teljes CI-kör a saját futtatón: NEM futott — a tulajdonosi irány közben a helyi `qa:ci-local` lánc lett.
+- Repó Actions: `fork-pr-contributor-approval` `first_time_contributors` → `all_external_contributors` (API).
