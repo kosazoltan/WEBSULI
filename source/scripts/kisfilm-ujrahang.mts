@@ -3,8 +3,8 @@
  * újra Gemini/Aoede-del — a forgatókönyv marad (`revoiceCodeClip`, szöveghívás nincs). Soros, a kisfilm-zár alatt, folytatható
  * (<out>/kesz.json), az első hibánál megáll (nincs csendes tartalékhang). A régi hang árva lesz; a meglévő árva-takarítás viszi el.
  * KISFILM-HANG-NAPI-KVOTA: a Gemini napi kvótájának kimerülésekor `megállt: Gemini napi kvóta` (nem hiba; a fejezet holnap jön),
- * OpenAI-ra NEM vált. Közös kvóta-állapot a helyi folyamatok közt: `LESSON_CLIP_TTS_QUOTA_FILE=<fájl>`. Foglalt kisfilm-zárnál
- * (a pótló fut) 20 × 30 s-ig vár.
+ * OpenAI-ra NEM vált. Közös kvóta-állapot a helyi folyamatok közt: `LESSON_CLIP_TTS_QUOTA_FILE=<fájl>`. A kisfilm-zárra
+ * sorban áll (`wait`): a pótló fejezetenként azonnal újra veszi, egyszeri próbával sosem jutna hozzá (mérve 2026-12-02, 20/20).
  *
  * Használat (élő DB, kulcsok környezetből):
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-ujrahang.mts --since 2026-11-30T23:00:00Z
@@ -64,13 +64,9 @@ async function main(): Promise<void> {
     // KISFILM-HANG-NAPI-KVOTA: no Aoede left today (this or another local process saw the daily 429) → stop, no OpenAI voice
     const spent = geminiDayQuota.exhausted();
     if (spent) { summary.stoppedBy = `Gemini napi kvóta (${spent.quotaId}, ${spent.day} Pacific)`; break; }
-    // the clip backfill holds the same lock chapter by chapter: wait for a gap like it does (20 × 30 s)
-    let outcome: Awaited<ReturnType<typeof revoiceOne>> = null;
-    for (let wait = 0; wait < 20 && !outcome; wait++) {
-      outcome = await revoiceOne(id, idx);
-      if (!outcome) await new Promise((r) => setTimeout(r, 30_000));
-    }
-    if (!outcome) { summary.stoppedBy = "a kisfilm-zár 10 percig foglalt"; break; }
+    // the clip backfill re-takes the same lock right after each chapter: queue for it (the backfill's own try-lock then waits)
+    const outcome = await revoiceOne(id, idx);
+    if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
     n++;
     summary.totalUsd = Math.round((summary.totalUsd + (outcome.usd ?? 0)) * 10000) / 10000;
     if ("problem" in outcome && outcome.problem) {
@@ -116,7 +112,7 @@ async function main(): Promise<void> {
       if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
       await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
       return { usd, ms: result.stats.ms };
-    });
+    }, { wait: true });
   }
 }
 

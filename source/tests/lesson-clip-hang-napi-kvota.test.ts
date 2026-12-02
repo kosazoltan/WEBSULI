@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CLIP_BAND_STYLE } from "../shared/clip-style";
@@ -173,4 +173,14 @@ test("KISFILM-HANG-NAPI-KVOTA: quota used up mid-film → the whole film is Open
     assert.deepEqual(scenes.map((s) => s.tts), ["openai", "openai", "openai"]);
     assert.equal(calls.gemini, 2, "one good + one daily-429 request, none during the re-record");
   }, 1);
+});
+
+test("KISFILM-HANG-NAPI-KVOTA: the Aoede re-voicer queues for the clip lock and stops on the daily quota", () => {
+  // measured 2026-12-02: with the backfill running, 20/20 try-once attempts found the lock taken (it is re-taken per chapter)
+  const script = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
+  assert.match(script, /\}, \{ wait: true \}\);/);
+  assert.match(script, /geminiDayQuota\.exhausted\(\)/);
+  assert.match(script, /Gemini napi kvóta/);
+  const store = readFileSync(new URL("../server/lesson-clips-db.ts", import.meta.url), "utf8");
+  assert.match(store, /withSessionLock\(CLIP_LOCK_KEY, \(signal\) => work\(signal\), \{ wait: opts\?\.wait === true \}\)/);
 });

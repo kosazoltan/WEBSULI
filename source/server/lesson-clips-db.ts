@@ -105,8 +105,8 @@ export const dbClipStore: ClipStore = {
       return { rows: total, bytes };
     });
   },
-  async exclusive(work) {
+  async exclusive(work, opts) {
     // K5c/K5d: session-level lock on its own direct (non-pooler) connection; a broken lock connection aborts the work.
-    return withSessionLock(CLIP_LOCK_KEY, (signal) => work(signal));
+    return withSessionLock(CLIP_LOCK_KEY, (signal) => work(signal), { wait: opts?.wait === true });
   },
 };
