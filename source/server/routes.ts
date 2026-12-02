@@ -8,6 +8,7 @@ import express from "express";
 import { csrfSync } from "csrf-sync";
 import { storage } from "./storage";
 import { registerAdminUserRoutes } from "./admin-users";
+import { buildDatabaseInfo } from "./admin-db-info";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
@@ -3773,8 +3774,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   adminRouter.get("/database/info", async (req, res) => {
     try {
 
-      const materialsCount = await storage.getAllHtmlFiles();
-      const usersCount = await db.select().from(users);
+      // P-053-A: count(*) instead of loading the whole users table / lesson list.
+      const countOf = async (table: typeof htmlFiles | typeof users) =>
+        (await db.select({ n: sql<number>`count(*)::int` }).from(table))[0]?.n ?? 0;
 
       // AUDIT 2026-09-01: az adatbázis Postgres (Drizzle pgTable), nem SQLite; a kliens
       // databaseUrl-t is vár — jelszó nélkül, csak host + adatbázisnév.
@@ -3789,13 +3791,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         databaseUrl = undefined;
       }
 
-      res.json({
-        materials: materialsCount.length,
-        users: usersCount.length,
-        tables: ['html_files', 'users', 'extra_email_addresses', 'material_views', 'email_subscriptions', 'tags', 'system_prompts', 'email_logs'],
-        databaseType: 'PostgreSQL',
+      res.json(await buildDatabaseInfo({
+        countMaterials: () => countOf(htmlFiles),
+        countUsers: () => countOf(users),
         databaseUrl,
-      });
+      }));
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
       res.status(500).json({ message: err.message });
