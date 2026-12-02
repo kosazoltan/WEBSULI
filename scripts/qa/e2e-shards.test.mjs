@@ -382,6 +382,7 @@ test('Q-8 (P-050): minden követett e2e-spec súlyozva (új spec súly nélkül 
   const tracked = execFileSync('git', ['ls-files', 'source/tests/*.spec.ts'], { cwd: join(here, '..', '..'), encoding: 'utf8' })
     .split('\n').map((s) => s.trim()).filter(Boolean).map((p) => p.replace(/^source\/tests\//, ''));
   assert.ok(tracked.length > 0, 'a git ls-files nem adott spec-et');
-  const missing = tracked.filter((f) => !(w.files[f] > 0));
+  // A Playwright a support-modulban definiált tesztet a support-fájlhoz rendeli (pl. support/game-mobile-quality.ts) — az is súly.
+  const missing = tracked.filter((f) => !(w.files[f] > 0) && !(w.files[`support/${f.replace(/\.spec\.ts$/, '.ts')}`] > 0));
   assert.deepEqual(missing, [], `súly nélküli e2e-spec(ek) — vegyél fel becsült súlyt (mp / teszt) a scripts/qa/e2e-shard-weights.json files mezőjébe, vagy vedd át a legutóbbi main CI e2e-shard-weights-measured artefaktumát: ${missing.join(', ')}`);
 });

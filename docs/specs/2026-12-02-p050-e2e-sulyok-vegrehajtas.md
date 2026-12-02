@@ -10,8 +10,12 @@ Terv: docs/specs/2026-12-02-p050-e2e-sulyok.md
 
 ## Mérések
 
-- (kitöltve a RED / kód commit után)
+- RED (`25790002`): `node --test --test-name-pattern Q-8 scripts/qa/e2e-shards.test.mjs` → 0 pass / 1 fail (35 súly nélküli spec).
+- Súlyfájl csere után: 1 maradt (`game-mobile-quality.spec.ts`) — a tesztjei a `support/game-mobile-quality.ts` modulban vannak
+  definiálva, a Playwright oda rendeli őket, és a súlyfájl ezen a néven (bontható) súlyozza → a teszt a support-modul súlyát is
+  elfogadja.
+- Kód után: `node --test scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs` → 35/35 pass.
 
 ## Eltérés a tervtől
 
-- Nincs.
+- A support-modulban definiált tesztek (Playwright-fájlhozzárendelés) súlya is elfogadott — mérve, lásd fent.
