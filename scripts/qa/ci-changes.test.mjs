@@ -13,9 +13,12 @@ const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').re
 const { isDocsOnlyPath, classify, guardTests } = await import('./ci-changes.mjs');
 
 function jobBlock(id) {
-  const m = ci.match(new RegExp(`^  ${id}:\\n((?:(?:    .*)?\\n)+?)(?=^  [a-z0-9-]+:\\n|(?![\\s\\S]))`, 'm'));
-  assert.ok(m, `job ${id} missing`);
-  return m[1];
+  const lines = ci.split('\n');
+  const start = lines.indexOf(`  ${id}:`);
+  assert.ok(start >= 0, `job ${id} missing`);
+  let end = start + 1;
+  while (end < lines.length && !/^ {0,2}\S/.test(lines[end])) end += 1;
+  return lines.slice(start + 1, end).join('\n') + '\n';
 }
 
 test('docs-only paths are the repo doc/metadata folders and root markdown', () => {

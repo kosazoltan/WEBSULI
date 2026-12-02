@@ -20,6 +20,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # docs/specs/2026-12-02-ci-docs-only.md: doc-only PRs (docs/, memory/, kanban/, vault/, .hermes/, root *.md) skip the
+  # heavy jobs; pushes and anything unclear run the full round (fail-open).
+  changes:
+    name: Változás-osztályozó
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Classify the change (code=true|false)
+        id: classify
+        run: node scripts/qa/ci-changes.mjs --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA"
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
   # Tulajdonosi döntés 2026-10-15 (docs/specs/2026-10-15-haromfazis-ci-ellenorzes.md): terv → végrehajtási utasítás → kód, kikényszerítve.
   three-phase:
     name: Háromfázisú rend
@@ -34,7 +57,7 @@ jobs:
         with:
           node-version: '24'
       - name: Unit test (az ellenőrző saját tesztje)
-        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs
+        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs scripts/qa/ci-changes.test.mjs scripts/qa/ci-concurrency.test.mjs
       # Minőségkapuk (docs/minosegkapuk.md, tulajdonosi utasítás 2026-11-17): a kapuk és a kapu-bizonyíték hook saját tesztjei,
       # valamint a .agents ↔ .claude skill-tükör ellenőrzése (a tartalom nem csúszhat szét).
       - name: Minőségkapuk saját tesztjei
@@ -46,6 +69,8 @@ jobs:
 
   lint-typecheck:
     name: Lint & Typecheck
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -76,7 +101,9 @@ jobs:
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest
-    needs: lint-typecheck
+    needs: [changes, lint-typecheck]
+    # Docs-only: lint is skipped, the docs guard tests still run (required check stays meaningful).
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.lint-typecheck.result == 'success' || needs.changes.outputs.code == 'false') }}
     defaults:
       run:
         working-directory: source
@@ -95,7 +122,15 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
+        if: needs.changes.outputs.code == 'true'
         run: node --import tsx --test "tests/*.test.ts"
+
+      - name: Run the docs guard tests (docs-only change)
+        if: needs.changes.outputs.code == 'false'
+        run: |
+          mapfile -t guard < <(node ../scripts/qa/ci-changes.mjs guard-tests)
+          echo "docs-only: ${#guard[@]} guard test file(s)"
+          node --import tsx --test "${guard[@]}"
 
   # docs/specs/2026-11-05-ci-learning-db.md: az adatbázisos integrációs tesztek (npm run test:learning-db) eddig csak helyben
   # futottak, ezért egy bukó teszt észrevétlen maradt (#397). A harness saját, eldobható postgres:17 konténert indít
@@ -103,7 +138,8 @@ jobs:
   learning-db:
     name: DB integrációs tesztek
     runs-on: ubuntu-latest
-    needs: lint-typecheck
+    needs: [changes, lint-typecheck]
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 15
     defaults:
       run:
@@ -129,7 +165,8 @@ jobs:
   native-arch:
     name: Natív futás (Windows x64)
     runs-on: windows-latest
-    needs: lint-typecheck
+    needs: [changes, lint-typecheck]
+    if: needs.changes.outputs.code == 'true'
     defaults:
       run:
         working-directory: source
@@ -168,7 +205,8 @@ jobs:
     # Rögzített futtatókép: az ubuntu-latest már Ubuntu 26.04, amit a Playwright 1.57 nem támogat
     # (`playwright install --with-deps` elbukik). A rögzítés a Playwright frissítéséig marad.
     runs-on: ubuntu-24.04
-    needs: lint-typecheck
+    needs: [changes, lint-typecheck]
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 60
     strategy:
       # Egy rész bukása nem állítja le a többit: egy körben minden bukás látszik.
@@ -340,9 +378,11 @@ jobs:
   e2e-tests:
     name: Playwright E2E
     runs-on: ubuntu-24.04
-    needs: [lint-typecheck, e2e-parts, native-arch]
+    needs: [changes, lint-typecheck, e2e-parts, native-arch]
     if: ${{ always() }}
     timeout-minutes: 15
+    env:
+      CODE: ${{ needs.changes.outputs.code }}
     defaults:
       run:
         working-directory: source
@@ -350,7 +390,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Változás-osztályozó lefutott?
+        run: |
+          echo "changes: $CHANGES_RESULT, code=$CODE"
+          test "$CHANGES_RESULT" = "success"
+          if [ "$CODE" != "true" ]; then echo "docs-only change: browser parts skipped by design (docs/specs/2026-12-02-ci-docs-only.md)"; fi
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+
       - name: Minden rész zöld?
+        if: env.CODE == 'true'
         run: |
           echo "e2e-parts: $PARTS_RESULT"
           test "$PARTS_RESULT" = "success"
@@ -360,6 +409,7 @@ jobs:
           NATIVE_RESULT: ${{ needs.native-arch.result }}
 
       - name: Setup Node.js
+        if: env.CODE == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
@@ -367,9 +417,11 @@ jobs:
           cache-dependency-path: source/package-lock.json
 
       - name: Install dependencies
+        if: env.CODE == 'true'
         run: npm ci
 
       - name: Download the parts' JSON reports
+        if: env.CODE == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: e2e-json-*
@@ -377,6 +429,7 @@ jobs:
           merge-multiple: true
 
       - name: Számláló-ellenőr (a részekben lefutott tesztek összege = a teljes lista)
+        if: env.CODE == 'true'
         run: |
           npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
           node ../scripts/qa/e2e-shards.mjs check --list "$RUNNER_TEMP/e2e-list.json" --reports "$RUNNER_TEMP/e2e-reports" --total "$E2E_SHARDS" --weights ../scripts/qa/e2e-shard-weights.json --weights-out "$RUNNER_TEMP/e2e-shard-weights.measured.json" --quarantine tests/e2e-karanten.json
@@ -384,7 +437,7 @@ jobs:
           CI: "true"
 
       - name: Upload the measured shard weights
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.CODE == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-shard-weights-measured
