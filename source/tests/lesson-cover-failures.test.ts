@@ -120,3 +120,16 @@ test("#795 review: ugyanazon a napon (azonos WorkerState) egy bukás után a kul
   assert.equal(f.calls.image, 2);
   assert.equal(m.failures.get(coverId), 1);
 });
+
+test("#795 review 2: ha a tartós rögzítés elbukik, a hiányzó sor NEM számít kézi visszaállításnak — a napi tiltás marad", async () => {
+  const m = store(true);
+  const f = deps(() => TEXTY);
+  const s: CoverStore = { ...m.s, recordFailure: async () => { throw new Error("db write failed"); } };
+  const state = fresh();
+  await runCoverRound(s, f.d, 5, state, day(1), () => {});
+  const after1 = f.calls.image;
+  await runCoverRound(s, f.d, 5, state, day(1), () => {});
+  await runCoverRound(s, f.d, 5, state, day(1), () => {});
+  assert.equal(f.calls.image, after1, "rögzítetlen bukás után ugyanazon a napon nincs újabb fizetős képhívás");
+  assert.ok(state.failed.has(coverId));
+});
