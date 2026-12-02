@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -389,16 +390,24 @@ describe("owner decision 2026-12-02: Gemini second opinion disabled (FELADAT#273
     const saved = process.env.GEMINI_API_KEY; process.env.GEMINI_API_KEY = FAKE_KEY;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ke-off-")); const ki = path.join(dir, "o.md");
     const lista = path.join(dir, "l.md"); fs.writeFileSync(lista, "- pont\n");
-    const origFetch = globalThis.fetch; let called = 0; globalThis.fetch = async () => { called++; throw new Error("must not be called"); };
+    // The client talks to Gemini through node:https (request), so spy there — and on fetch for good measure.
+    const orig = { request: https.request, get: https.get, fetch: globalThis.fetch }; let called = 0;
+    const deny = () => { called++; throw new Error("must not be called"); };
+    https.request = deny; https.get = deny; globalThis.fetch = async () => deny();
     const origErr = process.stderr.write; let err = "";
     process.stderr.write = (c, ...r) => { err += String(c); return true; };
+    let onCalls = 0;
     try {
       assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki, "--strict"]), 0);
+      assert.equal(called, 0, "no network call while disabled");
+      // Control: switched on with a key the same run does reach the network spy — the spy really watches the client path.
+      await main(["--no-diff", "--extra", lista, "--ki", path.join(dir, "on.md")], ON).catch(() => {});
+      onCalls = called;
     } finally {
-      process.stderr.write = origErr; globalThis.fetch = origFetch;
+      process.stderr.write = origErr; https.request = orig.request; https.get = orig.get; globalThis.fetch = orig.fetch;
       if (saved !== undefined) process.env.GEMINI_API_KEY = saved; else delete process.env.GEMINI_API_KEY;
     }
-    assert.equal(called, 0);
+    assert.ok(onCalls > 0, "control run must hit the https spy");
     assert.equal(fs.existsSync(ki), false, "no report when disabled");
     assert.match(err, /kikapcsolva \(tulajdonosi döntés 2026-12-02\)/);
   });
