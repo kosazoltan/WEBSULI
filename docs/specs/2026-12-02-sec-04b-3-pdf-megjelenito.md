@@ -37,11 +37,21 @@ Kiesik (követő tétel **SEC-04b-3c**): szövegkeresés a PDF-ben, bélyegkép-
 teljes képernyő gomb, sötét téma-váltó a megjelenítőben.
 
 ## Biztonság
-- `isEvalSupported: false` és `enableXfa: false` marad a kliensen és a szerveren is (mélységi védelem a javított verzió mellett).
-- A worker a saját originről (`/pdfjs/pdf.worker.min.mjs`) jön, nem CDN-ről.
+- A pdfjs-dist 6.x-ből az `eval`-os betű-útvonal (a CVE nyelője) teljesen kikerült, az `isEvalSupported` opció sem létezik
+  többé (mérve: a `build/pdf.worker.mjs`-ben nincs `new Function`). `enableXfa: false` a kliensen és a szerveren; a
+  megjelenítő nem kap scripting-managert, és a PDF-be ágyazott JS-t futtató `quickjs` fájlokat nem szolgáljuk ki.
+- A worker a saját originről (`/pdfjs/pdf.worker.min.mjs`) jön, nem CDN-ről (e2e P1 ellenőrzi).
+
+## Legacy build a kliensen is (mért eltérés)
+Az első e2e-futás 5/5 bukás volt: a pdfjs 6 modern buildje a legújabb JS-beépítetteket használja
+(`Map.prototype.getOrInsertComputed` 22×, `Math.sumPrecise`, `Uint8Array.fromBase64`), a Playwright Chromiumja (és a régebbi
+iskolai tabletek / telefonok) ezeket nem ismerik → üres megjelenítő. A kliens ezért a `pdfjs-dist/legacy/...` buildet
+használja (polyfillekkel), a worker is a `legacy/build/pdf.worker.min.mjs`; utána 5/5 zöld.
 
 ## Szerver
-- `pdfjs-dist/legacy/build/pdf.js` → `pdfjs-dist/legacy/build/pdf.mjs` (a 4.x óta csak ESM). Node 24 (`engines`) ≥ a pdfjs 6
+- `pdfjs-dist/legacy/build/pdf.js` → `pdfjs-dist/legacy/build/pdf.mjs` (a 4.x óta csak ESM); a dokumentumot a betöltő
+  feladat (`task.destroy()`) zárja (a `PDFDocumentProxy.destroy` megszűnt); a betű- és wasm-útvonal `/`-re végződik (a pdfjs 5+
+  ezt követeli, Windows-on a `path.sep` hibát adott). Node 24 (`engines`) ≥ a pdfjs 6
   igénye (`>=22.13`). A raszterizálás a meglévő `@napi-rs/canvas`-szal megy.
 
 ## Elfogadás
