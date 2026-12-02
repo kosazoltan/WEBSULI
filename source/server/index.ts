@@ -11,7 +11,7 @@ import helmet from "helmet";
 import cors, { type CorsOptionsDelegate } from "cors";
 import { flushPendingMaterialResults } from "./routes";
 import { runShutdownFlushes } from "./shutdown-flush";
-import { mountAppRoutes } from "./app-routes";
+import { bodyParsers, mountAppRoutes } from "./app-routes";
 import { beginRealtimeShutdown, drainWindowMsFromEnv, getRealtime } from "./realtime";
 import { mpMode } from "./realtime/config";
 import { ticketSecret } from "./realtime/ticket";
@@ -43,7 +43,6 @@ import { requestIdMiddleware } from "./middleware/request-id";
 import { getAllowedOrigins, isOriginAllowed, isSameOriginRequest } from "./lib/allowed-origins";
 import { logger } from "./lib/logger";
 import { isLessonRoute, lessonCspDirectives } from "./lib/csp-profiles";
-import { needsLargeBody } from "./lib/body-limits";
 import { describeE2eDatabase, isE2eMode } from "./lib/e2e-mode";
 
 // Hibavadászat B1: végső védőháló — egy kezeletlen elutasított ígéret ne állítsa le a szervert (naplóz, nem lép ki).
@@ -301,35 +300,10 @@ app.use(
 // This ensures req.protocol is 'https' when accessed via HTTPS
 app.set("trust proxy", 1);
 
-// SECURITY: Body size limits are scoped by route.
-// Only the admin upload / AI paths need the huge limit (100MB PDFs are sent base64-encoded,
-// ~133MB). Applying 150MB to every endpoint let any anonymous client exhaust server memory
-// by POSTing giant bodies to cheap public routes (likes, comments, push subscribe, ...).
-// #162: the route list + cookie precheck live in lib/body-limits.ts (unit-tested).
-const LARGE_BODY_LIMIT = "150mb";
-const STANDARD_BODY_LIMIT = "1mb";
-
-const largeJsonParser = express.json({ limit: LARGE_BODY_LIMIT });
-const standardJsonParser = express.json({ limit: STANDARD_BODY_LIMIT });
-const largeUrlencodedParser = express.urlencoded({ extended: false, limit: LARGE_BODY_LIMIT });
-const standardUrlencodedParser = express.urlencoded({ extended: false, limit: STANDARD_BODY_LIMIT });
-
-// AUDIT 2026-09-01: a body-parser a session/auth és a rate-limiterek ELŐTT fut, ezért egy
-// bejelentkezés nélküli kliens is 150 MB-os JSON-t parseoltathatott (memória-DoS), mielőtt a
-// 401/403 megszületett volna. A session-middleware itt még nem elérhető, ezért olcsó
-// előszűrő: nagy body csak akkor, ha a kérés egyáltalán hordoz session-sütit — anélkül a
-// nagy-limitű útvonalak úgyis 401-et adnának. (needsLargeBody: lib/body-limits.ts)
-
-app.use((req, res, next) =>
-  needsLargeBody(req)
-    ? largeJsonParser(req, res, next)
-    : standardJsonParser(req, res, next),
-);
-app.use((req, res, next) =>
-  needsLargeBody(req)
-    ? largeUrlencodedParser(req, res, next)
-    : standardUrlencodedParser(req, res, next),
-);
+// SECURITY: Body size limits are scoped by route (#162, lib/body-limits.ts). SEC-02 (docs/specs/2026-12-02-sec-02-nagy-body-auth.md):
+// this EARLY stage runs before the session, so it never picks the 150 MB parser — upload/AI candidates stay unparsed here and
+// get their parser after setupAuth (app-routes.ts `bodyParsers.afterAuth`): large only for an authenticated admin.
+app.use(bodyParsers.early);
 
 // Smart caching strategy: Cache static assets, allow conditional GET for API
 app.use((req, res, next) => {
