@@ -59,6 +59,7 @@ import {
   blockCraftDirectorConfig,
   createRuneMine,
   genCfgFor,
+  levelClockSeconds,
   levelClockTick,
   mineTimeMs,
   nearestRune,
@@ -1450,18 +1451,39 @@ export default function BlockCraftQuiz() {
   useEffect(() => {
     if (coupon.expired || why || expanded || glLost) return;
     if (phase !== "play" || paused) return;
+    // Review #772 (#114): the level clock steps with the capped game clock (`mine.clockMs()`), not the wall clock — at 4 fps
+    // 3 real seconds are 1 s of game time for the questions AND the level. The baseline restarts with the effect (as the
+    // old 1 s interval did), so time while the clock was stopped (pause, "Miért?", lost GL, expired coupon) never counts.
+    let clockMine: RuneMine | null = mineRef.current;
+    let baseMs = clockMine?.clockMs() ?? 0;
     const id = setInterval(() => {
+      const mine = mineRef.current;
+      if (!mine) return;
+      if (mine !== clockMine) {
+        clockMine = mine;
+        baseMs = mine.clockMs();
+      }
       // Review #484: a pálya-cél teljesülése után (a megoldás-kijelzés még fut) az óra áll — a határidő előtt teljesített
       // pálya nem járhat le (`levelClockTick`, szabály a magban). L3: a fázis és az óra ugyanabban a pillanatban olvasva.
-      const minePhase = mineRef.current?.state().phase ?? "play";
-      if (minePhase !== "play") return;
-      const s = timeLeftRef.current;
-      const next = levelClockTick(s, minePhase);
-      timeLeftRef.current = next.timeLeft;
-      setRunSeconds((r) => r + 1);
-      setTimeLeft(next.timeLeft);
-      if (next.expired) setPhase("over");
-    }, 1000);
+      const minePhase = mine.state().phase ?? "play";
+      const nowMs = mine.clockMs();
+      if (minePhase !== "play") {
+        baseMs = nowMs;
+        return;
+      }
+      const adv = levelClockSeconds(baseMs, nowMs);
+      baseMs = adv.baseMs;
+      for (let i = 0; i < adv.ticks; i++) {
+        const next = levelClockTick(timeLeftRef.current, minePhase);
+        timeLeftRef.current = next.timeLeft;
+        setRunSeconds((r) => r + 1);
+        setTimeLeft(next.timeLeft);
+        if (next.expired) {
+          setPhase("over");
+          break;
+        }
+      }
+    }, 200);
     return () => clearInterval(id);
   }, [phase, paused, coupon.expired, why, expanded, glLost]);
 

@@ -65,7 +65,8 @@ test("szünet: a render-ciklus, a játékóra és a vezérlés szünetben áll",
   // „quiz” fázis megszűnt — a kérdés a „play” al-állapota (Rúna-zár). A szigor marad: a render-ciklus feltételében a
   // szünet (és a „Miért?” kártya) is benne van.
   has(code, /const shouldRun = phase === "play" && !paused && !why\b[^;]*;/, "a shouldRun feltételből hiányzik a paused / a „Miért?”");
-  has(code, /if \(phase !== "play" \|\| paused\) return;\s*const id = setInterval/, "a játékóra szünetben is jár");
+  // SPEC-VÁLTOZÁS 2026-12-02 (review #772): a setInterval előtt a játékóra-alap felvétele áll (levelClockSeconds).
+  has(code, /if \(phase !== "play" \|\| paused\) return;\s*(?:\/\/[^\n]*\n\s*)*let clockMine[^;]*;\s*let baseMs[^;]*;\s*const id = setInterval/, "a játékóra szünetben is jár");
   // Review #484: a WebGL-helyreállító réteg idejére a menü rejtve (a játék ettől még szünetben áll) — különben eltakarná a gombot.
   has(code, /<PauseMenu\b[\s\S]{0,80}open=\{paused && inRun && !glLost\}/, "nincs PauseMenu a szünethez");
   has(code, /<GameShell\b[\s\S]{0,120}onAutoPause=\{pauseGame\}/, "nincs automatikus szünet (GameShell onAutoPause)");

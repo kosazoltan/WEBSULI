@@ -727,6 +727,11 @@ export default function WordLadderHuEn() {
   const endedRef = useRef(false);
   const directorConfig = useMemo(() => wordLadderDirectorConfig(ladderGrade, tempo), [ladderGrade, tempo]);
 
+  /**
+   * #114 + review #772: the fixed loop's own clock — capped real time, kept in a ref so an effect restart (e.g. a reduced-motion
+   * toggle) continues from the loop's last timestamp instead of a new wall-clock base; reset together with `loop.reset()`.
+   */
+  const loopClockRef = useRef<{ base: number | null; realMs: number }>({ base: null, realMs: 0 });
   const loop = useMemo(
     () =>
       createFixedLoop((dt) => {
@@ -979,6 +984,7 @@ export default function WordLadderHuEn() {
     sessionXpRef.current = 0;
     pickedHoldRef.current = null;
     loop.reset();
+    loopClockRef.current = { base: null, realMs: 0 };
     resetDirectorRef.current(seedFrom(seed, n), 0.4);
     qRef.current?.reset();
     setVocabTiers(LADDER_LEVELS.map(() => []));
@@ -1006,19 +1012,18 @@ export default function WordLadderHuEn() {
     if (phase !== "play") return;
     let raf = 0;
     let last: number | null = null;
-    // #114: the fixed loop's own clock — real time with the same per-frame cap as the question clock (monotonic across re-runs).
-    let loopBase: number | null = null;
-    let loopRealMs = 0;
     let fpsAcc = 0;
     let fpsFrames = 0;
     const shake: ShakeOffset = { x: 0, y: 0, rot: 0 };
     let shaking = false;
     const tick = (now: number) => {
       // #114: the question clock and the fixed loop step with the same cap (MAX_FRAME_REAL_MS).
-      const dt = last === null ? 0 : capFrameMs(now - last);
-      loopRealMs += dt;
+      const rawDt = last === null ? 0 : Math.max(0, now - last);
+      const dt = capFrameMs(rawDt);
+      loopClockRef.current.realMs += dt;
+      // Review #772: the FPS probe measures the raw frame time (the capped dt would report 12 fps at a real 4 fps).
+      fpsAcc += rawDt;
       last = now;
-      fpsAcc += dt;
       fpsFrames += 1;
       if (fpsAcc >= 500) {
         fpsRef.current = Math.round((fpsFrames * 1000) / fpsAcc);
@@ -1057,8 +1062,9 @@ export default function WordLadderHuEn() {
       // a menet tempójának `slowMo`-jával (Gyors: 1, a régi viselkedés). Nyitott kérdés vagy kijelzés: `!canAsk()`.
       const runSlowMo = tempoParams(runRef.current.tempo).slowMo;
       loop.setTimeScale(isPaused ? 0 : ctl.canAsk() || ctl.finished() ? 1 : runSlowMo);
-      if (loopBase === null) loopBase = now;
-      loop.frame(loopBase + loopRealMs);
+      const lc = loopClockRef.current;
+      if (lc.base === null) lc.base = now;
+      loop.frame(lc.base + lc.realMs);
       feelRef.current.update(isPaused ? 0 : dt);
       // A rivális lépései (és a vég) a mag eseményeiből.
       const evs = drainEvents(st);

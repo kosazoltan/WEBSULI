@@ -364,6 +364,15 @@ export function mineFingerprint(st: RuneMineState): string {
 }
 
 /**
+ * Review #772 (#114): the level countdown follows the capped game clock (`RuneMine.clockMs()`), not the wall clock —
+ * below ~12 fps the whole game slows evenly, the level time too. Whole seconds elapsed since `baseMs` (never negative).
+ */
+export function levelClockSeconds(baseMs: number, clockMs: number): { ticks: number; baseMs: number } {
+  const ticks = Math.max(0, Math.floor((clockMs - baseMs) / 1000));
+  return { ticks, baseMs: baseMs + ticks * 1000 };
+}
+
+/**
  * A pálya másodperces visszaszámlálásának egy lépése (review #484, Codex): ha a pálya-cél már teljesült (`won` — az utolsó
  * rúnazár kinyílt, a megoldás-kijelzés még fut), az óra ÁLL, és nem jár le — a határidő előtt teljesített pálya győzelem.
  * Szabály a fordított esetre: ha a lejárat előbb jön, mint a célt teljesítő válasz (a zár még nyitott, vagy hiányzik még

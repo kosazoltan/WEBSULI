@@ -321,10 +321,12 @@ export default function PlayLab() {
     let fpsFrames = 0;
     const tick = (now: number) => {
       // #114: the question clock and the fixed loop step with the same cap (MAX_FRAME_REAL_MS).
-      const dt = last === null ? 0 : capFrameMs(now - last);
+      const rawDt = last === null ? 0 : Math.max(0, now - last);
+      const dt = capFrameMs(rawDt);
       loopRealMs += dt;
+      // Review #772: the FPS probe measures the raw frame time (the capped dt would report 12 fps at a real 4 fps).
+      fpsAcc += rawDt;
       last = now;
-      fpsAcc += dt;
       fpsFrames += 1;
       if (fpsAcc >= 500) {
         fpsRef.current = Math.round((fpsFrames * 1000) / fpsAcc);

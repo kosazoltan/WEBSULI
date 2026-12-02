@@ -406,8 +406,10 @@ test("review #484: az utolsó rúnazár az időkeret utolsó másodpercében →
 
 test("a lap: a pálya visszaszámlálása a mag fázisán át (`levelClockTick`) — a cél után nem léptet vereségbe", () => {
   const src = readFileSync(fileURLToPath(new URL("../client/src/pages/BlockCraftQuiz.tsx", import.meta.url)), "utf8");
-  assert.ok(/const minePhase = mineRef\.current\?\.state\(\)\.phase[^;]*;\s*if \(minePhase !== "play"\) return;/.test(src), "az óra a cél után is jár");
-  assert.ok(/levelClockTick\(s, minePhase\)/.test(src), "a lap nem a közös óra-szabályt használja");
+  // SPEC-VÁLTOZÁS 2026-12-02 (review #772, #114): az óra a plafonozott játékórából lép (`levelClockSeconds`); a cél után
+  // (nem „play” fázis) az alap a mostani játékidőre ugrik, így nem léptet.
+  assert.ok(/const minePhase = mine\.state\(\)\.phase[^;]*;\s*const nowMs = mine\.clockMs\(\);\s*if \(minePhase !== "play"\) \{\s*baseMs = nowMs;\s*return;/.test(src), "az óra a cél után is jár");
+  assert.ok(/levelClockTick\(timeLeftRef\.current, minePhase\)/.test(src), "a lap nem a közös óra-szabályt használja");
 });
 
 test("a lap: a pálya ideje nem függ a válaszoktól (a régi időcsökkentés megszűnt), és nincs kvíz-fázis", () => {
