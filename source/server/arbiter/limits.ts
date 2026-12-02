@@ -21,9 +21,9 @@ type Overrides = { daily?: { windowMs: number; max: number }; keyGenerator?: Opt
 /** [burst, daily] — mount both on `/api/lessons/arbiter`. `overrides` is for tests only. */
 export function createArbiterLimiters(overrides: Overrides = {}): RequestHandler[] {
   const keyGenerator = overrides.keyGenerator ?? clientIpKeyGenerator;
-  const common = { keyGenerator, message: MESSAGE, standardHeaders: true, legacyHeaders: false } as const;
+  const common = { message: MESSAGE, standardHeaders: true, legacyHeaders: false } as const;
   return [
-    rateLimit({ ...common, ...ARBITER_IP_LIMITS.burst }),
-    rateLimit({ ...common, ...(overrides.daily ?? ARBITER_IP_LIMITS.daily) }),
+    rateLimit({ ...common, keyGenerator, ...ARBITER_IP_LIMITS.burst }),
+    rateLimit({ ...common, keyGenerator, ...(overrides.daily ?? ARBITER_IP_LIMITS.daily) }),
   ];
 }
