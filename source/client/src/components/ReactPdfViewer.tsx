@@ -105,7 +105,7 @@ export default function ReactPdfViewer({ pdfUrl, title }: ReactPdfViewerProps) {
       resizeObserver?.disconnect();
       const viewer = viewerRef.current;
       viewerRef.current = null;
-      viewer?.setDocument(null as never);
+      viewer?.setDocument(null);
       void loadingTask?.destroy();
       eventBus = null;
     };

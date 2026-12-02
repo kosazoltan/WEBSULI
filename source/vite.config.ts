@@ -33,6 +33,9 @@ export default defineConfig({
           // Separate vendor chunks for better caching
           'react-vendor': ['react', 'react-dom', 'wouter'],
           'ui-vendor': ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', '@radix-ui/react-select'],
+          // SEC-04b-3: only the pdf.js core (legacy build). The dynamically imported legacy/web/pdf_viewer.mjs must stay in its
+          // own chunk: it reads globalThis.pdfjsLib when evaluated, so merging it here would run it before the viewer sets the
+          // global. tests/sec-04b-3-pdf-viewer.test.ts (V5) fails if this path stops resolving after a pdfjs-dist upgrade.
           'pdf-vendor': ['pdfjs-dist/legacy/build/pdf.mjs'],
           'mammoth': ['mammoth'],
           // E4: 'ai-vendor' removed — openai/@anthropic-ai/sdk are server-only, not imported by client
