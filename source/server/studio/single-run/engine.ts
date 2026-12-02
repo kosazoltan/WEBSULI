@@ -148,6 +148,8 @@ export type SingleRunDeps = {
   quoteGateMode?: QuoteGateMode;
   /** SK4: a kiadás előtti kapu — csak a teszt cseréli; alapból a `releaseGate`. */
   releaseGate?: typeof releaseGate;
+  /** P-030-SK2-ENFORCE: a változatossági kapu — csak a teszt cseréli (a tiltó ág így mérhető); alapból a `varietyGate`. */
+  varietyGate?: typeof varietyGate;
   /** SK4: a TTS-tár meglévő kulcsai (az élő futás a `ttsAudioStore().has`-t adja; nélküle a hangmeglét nem mérhető, kimarad). */
   ttsHas?: (ids: string[]) => Promise<Set<string>>;
   /** A forrás vizuális leltárának érvényesítője — csak a teszt cseréli (a hibaág így mérhető, P-066); alapból a `sanitizeSourceVisuals`. */
@@ -1006,6 +1008,23 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const authorKnowledge = resumed?.lesson ? "" : await knowledgeBlock("author");
   const authorRequest = (notes: Parameters<typeof buildAuthorPrompt>[2]) =>
     withRoleRunbook([text(`3. ÁLLOMÁS — TANANYAG.\n${withKnowledge(buildAuthorPrompt(outline.sections, promptMap, notes, undefined, owner, { seed: seedFrom(mapId) }), authorKnowledge)}${assignedPlanLines}${kindPlanText}\nVálaszolj kizárólag a teljes lecke JSON-jával (gyakorlóbank nélkül).`)], "author");
+  // P-030-SK2-ENFORCE: a változatossági kapu (SK2b) mérése egy helyen — a szerzői érvényesítő (tiltó módban javító forduló) és a
+  // közzététel előtti mérés ugyanazt hívja. A „jelzés:” sorok (try-arány, ábrafajta-arány) sosem tiltanak.
+  const plannedShapes = () => outline.sections.map((s) => (s.plannedBlocks?.length ? { blocks: s.plannedBlocks, ...(typeof (s as { tryKind?: unknown }).tryKind === "string" ? { tryKind: (s as { tryKind: string }).tryKind } : {}) } : undefined));
+  const varietyVerdict = (lesson: Lesson) => (deps.varietyGate ?? varietyGate)({ lesson, visuals, planned: plannedShapes(), openerBlocks: lessonOpenerEnabled() ? 2 : 0 });
+  const blockingVariety = (problems: readonly string[]) => problems.filter((p) => !p.startsWith("jelzés:"));
+  const varietyEnforced = varietyOn && programAssigned && gateMode("variety", deps.gateModes) === "enforce";
+  /** Tiltó módban a kiosztott mintától eltérés a szerzői állomás javítókörébe megy (a tiltás ELŐTT); a kapu hibája nem állít meg. */
+  const varietyRepairProblems = (lesson: Lesson): string[] => {
+    if (!varietyEnforced) return [];
+    try {
+      const verdict = varietyVerdict(lesson);
+      return verdict.ok ? [] : blockingVariety(verdict.problems).map((p) => `Változatossági kapu: ${p}`);
+    } catch (error) {
+      log(`[EGYFUTÁS] Változatossági kapu (szerzői ellenőrzés): a kapu hibázott — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+      return [];
+    }
+  };
   const validateLesson = (json: unknown): { ok: true; value: Lesson } | { ok: false; problems: string[] } => {
     // Funkciókapcsoló (vak ellenőr B1): KI állapotban a modell kimenetét a bővítés ELŐTTI séma méri (`modelLessonSchema(false)`) — az új
     // ábrafajta ugyanazzal a sémahibával, ugyanabban a sorrendben megy javító fordulóra, a kéretlen `sourceVisualId` mező pedig
@@ -1035,7 +1054,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
     // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
     const fractionOps = lessonFractionOperationProblems(parsed.data);
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps];
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps, ...varietyRepairProblems(parsed.data)];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
@@ -1535,6 +1554,26 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       }
     }
   }
+  // SK2b / P-030-SK2-ENFORCE — leckeszintű változatossági kapu a közzététel ELŐTT (csak a program kiosztásánál van mihez mérni).
+  // `report`: mér, telemetria. `enforce`: bukásnál a lecke mentve marad (fent), közzététel NINCS, `gateStop` — a javítás a szerzői
+  // állomás javítókörében már lefutott (`varietyRepairProblems`). A kapu hibája egyik módban sem állít meg.
+  const varietyMode = gateMode("variety", deps.gateModes);
+  if (varietyOn && varietyMode !== "off" && programAssigned) {
+    let varietyStop: string[] | null = null;
+    try {
+      const verdict = varietyVerdict(publishable);
+      telemetry.recordGate({ gate: verdict.gate, mode: varietyMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
+      if (!verdict.ok && varietyMode === "enforce") varietyStop = blockingVariety(verdict.problems);
+    } catch (error) {
+      telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
+      log(`[EGYFUTÁS] Változatossági kapu: a kapu hibázott — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+    }
+    if (varietyStop) {
+      log(`[EGYFUTÁS] Változatossági kapu (enforce): ${varietyStop.length} eltérés — ${varietyStop.slice(0, 3).join(" | ").slice(0, 300)}`);
+      output = { ...output, gateStop: { gate: "variety", problems: varietyStop.slice(0, 20) } };
+      throw new SingleRunError("változatossági kapu", varietyStop);
+    }
+  }
   const published = await store.publishLesson({
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
@@ -1552,19 +1591,6 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const notes = withKindShareNotes(withTryShareNote(Array.isArray(output.qualityNotes) ? output.qualityNotes as Array<{ reason?: unknown }> : [], publishable), publishable, sourceIds);
     const { qualityNotes: _notes, ...withoutNotes } = output;
     output = notes.length ? { ...withoutNotes, qualityNotes: notes } : withoutNotes;
-    // SK2b — leckeszintű változatossági kapu, `report` módban (a közzétett leckén mér; `enforce`-hoz a közzététel ELÉ kell kerülnie
-    // a célzott javító fordulóval együtt — az S10 záró mérése után). Csak a program kiosztásánál van mihez mérni.
-    const varietyMode = gateMode("variety", deps.gateModes);
-    if (varietyMode !== "off" && programAssigned) {
-      try {
-        const planned = outline.sections.map((s) => (s.plannedBlocks?.length ? { blocks: s.plannedBlocks, ...(typeof (s as { tryKind?: unknown }).tryKind === "string" ? { tryKind: (s as { tryKind: string }).tryKind } : {}) } : undefined));
-        const verdict = varietyGate({ lesson: publishable, visuals, planned, openerBlocks: lessonOpenerEnabled() ? 2 : 0 });
-        telemetry.recordGate({ gate: verdict.gate, mode: varietyMode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
-      } catch (error) {
-        telemetry.gates.gateErrors = (telemetry.gates.gateErrors ?? 0) + 1;
-        log(`[EGYFUTÁS] Változatossági kapu: a kapu hibázott — ${cleanModelText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
-      }
-    }
   }
   // TG-P4c: a KIADOTT bank gyakorlati mérése (bankonként) a jobon; a sávon kívüli arány (kapcsolóval) látható jelzés, nem állít meg.
   const practice = finalPracticeReport(publishable.experience);
