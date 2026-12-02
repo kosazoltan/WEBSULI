@@ -78,7 +78,10 @@ Minden lelet külön feladat-DB tétel (`python scripts/kovetelmeny/feladat.py t
   szivárgás), `lodash`, `dompurify` (közepes).
 - Nem kihasználható nálunk (indoklással): `proxy-addr` kritikus (IPv4-mapped IPv6 *alhálózat*-bizalom; nálunk
   `trust proxy = 1` hop-szám + saját `client-ip.ts`), `cross-spawn` kritikus (Windows batch-fájl indítás, csak fejlesztői eszköz).
-- Törő frissítést igénylő (`pdfjs-dist` 4→6 kliensoldali, `vite` 6→8, `drizzle-kit`, `madge`): külön tétel, nem e PR része.
+- Törő frissítést igénylő (`zod` 3→4, `nodemailer` 9→10+, `pdfjs-dist` 3.11→6, `vite` 6→8, `socket.io-client`, `drizzle-kit`,
+  `madge`): külön tétel **SEC-04b**. A `pdfjs-dist` JS-futtatási CVE-je (rosszindulatú PDF) ellen minden hívás
+  `isEvalSupported: false`-szal fut (`client/src/components/ReactPdfViewer.tsx:60`, `server/studio/pdf-page-render.ts:42`,
+  `server/studio/document-source.ts:123`) — enyhítve.
 - Javítás: `npm audit fix` (force nélkül) + teljes tesztkör. PR: SEC-04.
 
 ### SEC-05 — A websuli.vip SPA-HTML biztonsági fejlécek nélkül (KÖZEPES)
@@ -99,7 +102,7 @@ Minden lelet külön feladat-DB tétel (`python scripts/kovetelmeny/feladat.py t
   felsorolása. CSRF-token + IP-korlát van, de a token nyilvánosan lekérhető.
 - Javítás (1. lépés, későbbi SEC-06 javító-PR — ez az audit-PR csak dokumentál, a `routes.ts:1677-1678` ma is eltérő 400-as
   választ ad): egységes válasz duplikátumra (felsorolás megszüntetése). A megerősítő levél (double opt-in) adatséma-
-  és levélfolyamat-változás → külön szelet (SEC-06 következő lépés).
+  és levélfolyamat-változás → külön szelet **SEC-06b** (a SEC-06 javító-PR-ra épül).
 
 ### SEC-09 — Régi HTML-anyag a websuli.vip eredetén is fut (`/dev` rewrite) (KÖZEPES)
 - Kód: `source/vercel.json:31-34` a `/dev/:path*` útvonalat rewrite-tal (nem átirányítással) proxyzza a Renderre, így a
