@@ -1432,3 +1432,94 @@ test("S4b review #737: számeltérésű idézet NEM kerül áthelyezésre (900 �
   const reasons = s4bTelemetry(mem).fixReasons ?? [];
   assert.ok(reasons.some((r) => r.station === "forrás és tudásbank" && /quote nem szó szerint/.test(r.reason)), JSON.stringify(reasons));
 });
+/* TGM S3a-2b (tt J8, docs/specs/2026-12-01-tgm-s3a2b-tesztek-visszakapcsolas.md): visszakapcsolás BE → KI — a BE alatt jóváhagyott /
+   mentett terv és lecke forrástétel-mezői KI futásban lekerülnek; a kérések és a közzétett lecke a mezők nélküli futáséval azonos. */
+const offDeps = (...args: Parameters<typeof deps>): SingleRunDeps => ({ ...deps(...args), sourceVisuals: false });
+const offResumeDeps = (...args: Parameters<typeof resumeDeps>): SingleRunDeps => ({ ...resumeDeps(...args), sourceVisuals: false });
+
+test("TGM S3a-2b (tt J8): KI futásban a jóváhagyott terv BE alatt írt forrástétel-mezői lekerülnek — a kérések a mezők nélküli tervéi", async () => {
+  const clean = { sections: [{ heading: "A tanár sorrendje", conceptIds: ["area"], plannedBlocks: ["explain", "example", "animate", "recap"], animationSuggestions: [] }], misconceptions: [] };
+  const dirty = { ...structuredClone(clean), sections: [{ ...structuredClone(clean.sections[0]), sourceVisualIds: ["v1", "v2"] }], skippedVisuals: [{ id: "v3", reason: "decorative" }] };
+  const runWith = async (approvedOutline: unknown) => {
+    const { client, requests } = captureRequests();
+    const mem = memoryStore();
+    const published = capturePublish(mem);
+    await runSingleLesson({ files: [], mapId: "m1", approvedOutline, ownerId: "u1" }, offDeps(client, mem));
+    return { requests, published };
+  };
+  const a = await runWith(clean);
+  const b = await runWith(dirty);
+  assert.ok(Object.keys(a.requests).length > 0);
+  for (const [station, text] of Object.entries(b.requests)) assert.doesNotMatch(text, /sourceVisualIds|skippedVisuals/, `${station}: a KI kérésben nincs forrástétel-mező`);
+  assert.deepEqual(b.requests, a.requests, "a kérések betűre a mezők nélküli tervéi");
+  assert.deepEqual(b.published, a.published);
+});
+
+test("TGM S3a-2b (tt J8): KI futásban a folytatott job terve, leckéje és mentett beszélgetése forrástétel-mezők nélkül megy tovább", async () => {
+  const failing = withOverride(scriptedClient(), (station) => (station === "5" ? "nem JSON" : null));
+  const mem = memoryStore();
+  await assert.rejects(runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, offDeps(failing, mem)));
+  const saved = mem.steps.at(-1)!.output as SavedOutput & { outline: { sections: Array<Record<string, unknown>>; skippedVisuals?: unknown }; lesson: { sections: Array<{ blocks: Array<Record<string, unknown>> }> } };
+  assert.ok(["animator", "bank"].includes(resumePointOf(saved).stage), resumePointOf(saved).stage);
+  const dirty = structuredClone(saved);
+  dirty.outline.sections[0].sourceVisualIds = ["v1"];
+  dirty.outline.skippedVisuals = [{ id: "v2", reason: "decorative, \"quoted\" ] }" }];
+  const tagged = dirty.lesson.sections.flatMap((s) => s.blocks).filter((b) => ["example", "check", "try", "animate"].includes(String(b.kind)));
+  assert.ok(tagged.length > 0, "van forrástétel-mezőt hordozható blokk");
+  for (const b of tagged) b.sourceVisualId = "v1";
+  // Review #756: a BE alatt mentett beszélgetés JSON-fordulói is hordozzák a mezőket (terv: sourceVisualIds / skippedVisuals, lecke: sourceVisualId).
+  let injected = 0;
+  for (const turn of dirty.singleRun.conversation.turns) for (const block of turn.blocks) {
+    if (block.type !== "text" || turn.role !== "assistant") continue;
+    const before = block.text;
+    block.text = block.text.replace(/"conceptIds"\s*:/, (m) => `"sourceVisualIds":["v1","v2"],${m}`)
+      .replace(/"sections"\s*:/, (m) => `"skippedVisuals":[{"id":"v3","reason":"decorative, \\"quoted\\" ] }"}],${m}`)
+      .replace(/"kind"\s*:\s*"example"/, (m) => `${m},"sourceVisualId":"v1"`);
+    if (block.text !== before) injected++;
+  }
+  assert.ok(injected >= 2, `a beszélgetés legalább két fordulója hordozza a mezőket (${injected})`);
+  assert.equal(resumePointOf(dirty).stage, resumePointOf(saved).stage, "a mezők a mentett részt nem teszik érvénytelenné");
+  const resumeWith = async (output: SavedOutput) => {
+    const sent: string[] = [];
+    const base = scriptedClient();
+    const client = { ...base, async complete(system: string, turns: Turn[]) { sent.push(JSON.stringify({ system, turns })); return base.complete(system, turns); } };
+    const mem2 = memoryStore();
+    const published = capturePublish(mem2);
+    await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output } }, { ...offResumeDeps(client, mem2, output), conversation: new LessonConversation(singleRunSystemPrompt(), client, null, { state: output.singleRun.conversation }) });
+    return { sent, published, stored: mem2.lessons.get("lesson1") };
+  };
+  const a = await resumeWith(structuredClone(saved));
+  const b = await resumeWith(dirty);
+  assert.ok(b.sent.length > 0);
+  for (const request of b.sent) assert.doesNotMatch(request, /"(?:sourceVisualIds?|skippedVisuals)\\?"\s*:/, "a teljes modellkérésben (előzmény is) nincs forrástétel-mező");
+  assert.deepEqual(b.sent, a.sent, "a teljes modellkérések (rendszerprompt + minden forduló) a mezők nélküli mentéssel folytatott futáséi");
+  assert.equal(b.published.length, 1);
+  assert.deepEqual(b.published, a.published);
+  assert.ok(b.stored, "a lecke mentve");
+  assert.doesNotMatch(JSON.stringify(b.stored), /sourceVisualId/, "a tárolt lecke blokkjai nem hordoznak forrástétel-mezőt");
+  assert.deepEqual(b.stored, a.stored, "a tárolt lecke a tiszta futáséval azonos");
+});
+
+test("TGM S3a-2b (tt J8): BE futásban a jóváhagyott terv forrástétel-mezői megmaradnak (a leltár szerint tisztítva)", async () => {
+  const approved = { sections: [{ heading: "A tanár sorrendje", conceptIds: ["area"], plannedBlocks: ["explain", "example", "animate", "recap"], animationSuggestions: [], sourceVisualIds: ["v2"] }], misconceptions: [] };
+  const { client, requests } = captureRequests();
+  const mem = memoryStore();
+  mem.saveVisuals([STORED_STEPS]);
+  await runSingleLesson({ files: [], mapId: "m1", approvedOutline: approved, ownerId: "u1" }, visualDeps(client, mem));
+  assert.ok(Object.values(requests).some((text) => text.includes("sourceVisualIds")), "BE állapotban a terv mezője a kérésben marad");
+});
+
+test("TGM S3a-2b (review #756): a beszélgetés-szöveg tisztítása kulcsonként, érvényes JSON marad (tömör és tagolt alak, idézőjeles ok)", async () => {
+  const { textWithoutSourceVisualRefs } = await import("../server/studio/single-run/engine");
+  const clean = { skippedVisuals: undefined, sections: [{ heading: "A", conceptIds: ["c1"] }, { heading: "B", blocks: [{ kind: "example", steps: ["x"] }] }] };
+  const dirty = { skippedVisuals: [{ id: "v3", reason: "díszítő, \"idézett\" ] } szöveg", duplicateOf: "v1" }], sections: [{ heading: "A", sourceVisualIds: ["v1", "v2"], conceptIds: ["c1"] }, { heading: "B", blocks: [{ kind: "example", sourceVisualId: "v1", steps: ["x"] }] }] };
+  for (const indent of [0, 2]) {
+    const out = textWithoutSourceVisualRefs(`Válasz:\n${JSON.stringify(dirty, null, indent)}`);
+    assert.doesNotMatch(out, /sourceVisualIds?|skippedVisuals/);
+    assert.deepEqual(JSON.parse(out.slice(out.indexOf("{"))), JSON.parse(JSON.stringify(clean)), `indent ${indent}`);
+  }
+  const only = textWithoutSourceVisualRefs('{"sourceVisualIds":[]}');
+  assert.deepEqual(JSON.parse(only), {}, "egyetlen kulcs is törölhető");
+  const untouched = "A sourceVisualIds mezőbe írd a tétel id-jét: \"sourceVisualIds\": string[]";
+  assert.equal(textWithoutSourceVisualRefs(untouched), untouched, "nem tömb értékű (séma-leíró) szöveg változatlan");
+});
