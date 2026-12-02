@@ -147,3 +147,9 @@ cards:
     observed: "Fizetos hang-szolgaltato (Gemini) a szamlazas-valtas utan eloszor 402-t, majd ingyenes-szintu 429-et adott; mindketto csendben Nova-tartalekot eredmenyezett"
     fix: "PR 734 (402) + PR 738 (429 FreeTier/PerDay quotaId) = FIZETESI HIBA riasztas, a potlas billingAbort-tal megall"
     rule: "Fizetos tomeges hanggyartas elott 1 kis proba + a naplo 'hang: <szolgaltato>' sorainak szamlalasa; tartalekhang a probaban = STOP, a 429-torzs quotaId-jat merd"
+  - id: 25
+    status: rule
+    date: "2026-12-01"
+    observed: "E2E-bukás okát a CI-napló failed/flaky vegyes listájából olvasták (blockcraft:715 merge-akadálynak tűnt)"
+    fix: "297 futás e2e-json artefaktjának status-mérése (unexpected vs flaky); a 715 0 végleges bukás"
+    rule: "Karantén / FLAKE-prioritás csak az artefakt status-mezője alapján; karantén: unexpected ≥2 független futásban"
