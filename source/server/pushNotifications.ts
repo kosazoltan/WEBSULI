@@ -5,6 +5,7 @@ import webPush from 'web-push';
 import { storage } from './storage';
 import { logger } from "./lib/logger";
 import { vapidSubject } from "./lib/vapid-subject";
+import { deliverPush, type PushSendDeps } from "./push-delivery";
 
 // Initialize VAPID configuration
 const vapidPublicKey = process.env.PUBLIC_VAPID_KEY;
@@ -26,6 +27,11 @@ if (vapidPublicKey && vapidPrivateKey) {
 } else {
   logger.warn('[PUSH] VAPID keys not found - push notifications disabled');
 }
+
+const pushDeps: PushSendDeps = {
+  send: async (sub, payload) => { await webPush.sendNotification(sub, payload); },
+  remove: (endpoint) => storage.deletePushSubscription(endpoint).then(() => undefined),
+};
 
 export interface PushNotificationPayload {
   title: string;
@@ -77,41 +83,10 @@ export async function sendPushToAll(payload: PushNotificationPayload): Promise<{
       }
     });
 
-    let sentCount = 0;
-    let failedCount = 0;
-
-    const sendPromises = subscriptions.map(async (sub) => {
-      try {
-        const pushSubscription = {
-          endpoint: sub.endpoint,
-          keys: sub.keys as { p256dh: string; auth: string }
-        };
-
-        await webPush.sendNotification(pushSubscription, notificationPayload);
-        sentCount++;
-        logger.info(`[PUSH] Sent to ${sub.endpoint.substring(0, 50)}...`);
-      } catch (error: unknown) {
-        failedCount++;
-        const errMsg = error instanceof Error ? error.message : String(error);
-        logger.error('[PUSH] Failed to send to endpoint:', sub.endpoint.substring(0, 50), 'error:', errMsg);
-        
-        // Remove invalid/expired subscriptions (410 = Gone, endpoint no longer valid)
-        if (error instanceof Error && 'statusCode' in error && ((error as { statusCode: number }).statusCode === 410 || (error as { statusCode: number }).statusCode === 404)) {
-          logger.info(`[PUSH] Removing expired subscription: ${sub.endpoint.substring(0, 50)}...`);
-          await storage.deletePushSubscription(sub.endpoint);
-        }
-      }
-    });
-
-    await Promise.all(sendPromises);
-
-    logger.info(`[PUSH] Notification sent: ${sentCount} success, ${failedCount} failed, ${subscriptions.length} total`);
-    
-    return {
-      sent: sentCount,
-      failed: failedCount,
-      total: subscriptions.length
-    };
+    // P-054 J8: send-time guard (endpoint + keys re-validated, invalid rows removed), 404/410 cleanup, bounded concurrency.
+    const r = await deliverPush(subscriptions, notificationPayload, pushDeps);
+    logger.info(`[PUSH] Notification sent: ${r.sent} success, ${r.failed} failed, ${r.skipped} invalid, ${r.total} total`);
+    return { sent: r.sent, failed: r.failed + r.skipped, total: r.total };
   } catch (error: unknown) {
     logger.error('[PUSH] Error sending notifications:', error);
     throw error;
@@ -153,33 +128,9 @@ export async function sendPushToUser(userId: string, payload: PushNotificationPa
       }
     });
 
-    let sentCount = 0;
-    let failedCount = 0;
-
-    for (const sub of subscriptions) {
-      try {
-        const pushSubscription = {
-          endpoint: sub.endpoint,
-          keys: sub.keys as { p256dh: string; auth: string }
-        };
-
-        await webPush.sendNotification(pushSubscription, notificationPayload);
-        sentCount++;
-      } catch (error: unknown) {
-        failedCount++;
-        logger.error('[PUSH] Failed to send notification:', error);
-        
-        if (error instanceof Error && 'statusCode' in error && ((error as { statusCode: number }).statusCode === 410 || (error as { statusCode: number }).statusCode === 404)) {
-          await storage.deletePushSubscription(sub.endpoint);
-        }
-      }
-    }
-
-    return {
-      sent: sentCount,
-      failed: failedCount,
-      total: subscriptions.length
-    };
+    // P-054 J8: the same guarded delivery as sendPushToAll.
+    const r = await deliverPush(subscriptions, notificationPayload, pushDeps);
+    return { sent: r.sent, failed: r.failed + r.skipped, total: r.total };
   } catch (error: unknown) {
     logger.error('[PUSH] Error sending user notification:', error);
     throw error;
