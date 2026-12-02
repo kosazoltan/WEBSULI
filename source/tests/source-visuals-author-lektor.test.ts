@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildAuthorPrompt, buildLektorPrompt, type PromptMap } from "../server/studio/step-io";
 import { lektorLessonView } from "../server/studio/lektor-view";
+import { authorSourceBoundIds } from "../server/studio/single-run/engine";
 import type { MapConcept } from "../server/studio/coverage";
 import { standardFusionFixture } from "../shared/fixtures/lesson-fusion";
 import { sourceVisualSchema, type SourceVisual } from "../shared/source-visuals";
@@ -61,4 +62,12 @@ test("S3b-2 E4: the lektor lesson view marks a sourceVisualId block with its ite
   assert.match(markedView, /animate\/table: caption: Mértékegységek\.[^\n]*\| forrástétel: v1/);
   assert.equal(markedView.replace(" | forrástétel: v1", ""), plainView, "only the marker differs");
   assert.ok(!lektorLessonView(lesson).includes("forrástétel:"));
+});
+
+test("S3b-2 review #815: only drawable author blocks with an inventory id are protected from the label cleanup", () => {
+  const withBlocks = structuredClone(lesson) as Lesson;
+  const ok = { kind: "animate", animKind: "table", params: { headers: ["a", "b"], rows: [["1", "2"]] }, caption: "T.", coversConceptIds: ["area"], sourceVisualId: "v1" };
+  (withBlocks.sections[0].blocks as unknown[]).push(ok, { ...ok, sourceVisualId: "kitalalt" }, { ...ok, params: { headers: [], rows: "x" } }, { ...ok, animKind: "process", params: { steps: ["a", "b"] } });
+  assert.deepEqual(authorSourceBoundIds(withBlocks, [table]), ["v1"]);
+  assert.deepEqual(authorSourceBoundIds(withBlocks, []), [], "no inventory → nothing protected");
 });
