@@ -23,4 +23,3 @@ Terv: docs/specs/2026-12-02-p018-mp-admin-pilot.md
 ## Eltérés a tervtől
 
 - A pilot két ADMIN-fiókkal játszható (egy fiók két böngészőben `ALREADY_IN_ROOM`) — élő kétgépes próbához két admin-fiók kell.
-
