@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 // tsconfig `jsx: "preserve"`: the tsx loader compiles .tsx components to classic `React.createElement` — React must be global.
 (globalThis as { React?: typeof React }).React = React;
 
-import { lessonSplitOf, MAX_SPLIT_LESSONS, splitCostEstimate } from "../shared/lesson-split";
+import { lessonSplitOf, MAX_SPLIT_LESSONS, planProductionStart, splitCostEstimate } from "../shared/lesson-split";
 import { parseOneStepSplitRequest } from "../server/studio/one-step";
 import { LessonSplitCard } from "../client/src/components/studio/LessonSplitCard";
 
@@ -101,9 +101,19 @@ test("step card: proposal, per-lesson sub-request, cost, approve / reject button
 
 test("wiring: the start button goes through the split check; the server exposes the split start route", () => {
   const form = readFileSync(new URL("../client/src/components/studio/SourceUploadForm.tsx", import.meta.url), "utf8");
-  assert.match(form, /lessonSplitOf\(/);
+  assert.match(form, /planProductionStart\(instructions/);
   assert.match(form, /\/api\/studio\/lessons\/one-step\/split/);
   assert.match(form, /<LessonSplitCard/);
   const routes = readFileSync(new URL("../server/studio/lesson-pipeline-routes.ts", import.meta.url), "utf8");
   assert.match(routes, /lessonPipelineRouter\.post\("\/lessons\/one-step\/split"/);
+});
+
+test("start button: a multi-lesson request only proposes (no production); a single-lesson request starts at once", () => {
+  const calls: string[] = [];
+  const start = { single: () => calls.push("single"), propose: (p: { items: unknown[] }) => calls.push(`propose:${p.items.length}`) };
+  planProductionStart(REAL_55B27786, start);
+  assert.deepEqual(calls, ["propose:2"], "nothing starts before the owner decides");
+  calls.length = 0;
+  planProductionStart("Készíts hatodik osztályos tananyagot a mellékelt anyagból.", start);
+  assert.deepEqual(calls, ["single"]);
 });
