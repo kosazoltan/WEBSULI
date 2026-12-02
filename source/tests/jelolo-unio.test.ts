@@ -27,10 +27,10 @@ function write(repo: string, rel: string, body: string) {
 }
 
 /** base commit → branch "pr" appends `ours`, main appends `theirs`; then `git merge main` on pr (= merge-main2.sh). */
-function conflicted(files: Record<string, { base: string; ours: string; theirs: string }>): string {
+function conflicted(files: Record<string, { base: string; ours: string; theirs: string }>, autocrlf = "false"): string {
   const repo = mkdtempSync(join(tmpdir(), "jelolo-unio-"));
   git(repo, "init", "-q", "-b", "main");
-  git(repo, "config", "core.autocrlf", "false");
+  git(repo, "config", "core.autocrlf", autocrlf);
   for (const [rel, f] of Object.entries(files)) write(repo, rel, f.base);
   git(repo, "add", "-A"); git(repo, "commit", "-qm", "base");
   git(repo, "checkout", "-q", "-b", "pr");
@@ -94,6 +94,27 @@ test("CRLF files keep their line endings", () => {
   const repo = conflicted({
     "memory/manifest.yaml": { base, ours: "# zaro-hurok: 2026-12-01T09:00:00.000Z nincs-uj\r\n", theirs: "# zaro-hurok: 2026-12-01T08:00:00.000Z nincs-uj\r\n" },
   });
+  const r = unio(repo, "memory/manifest.yaml");
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const y = readFileSync(join(repo, "memory/manifest.yaml"), "utf8");
+  assert.equal(y, base + "# zaro-hurok: 2026-12-01T08:00:00.000Z nincs-uj\r\n# zaro-hurok: 2026-12-01T09:00:00.000Z nincs-uj\r\n");
+});
+
+test("review #761: a blank line inside a multi-line card value is kept", () => {
+  const base = "# board\ncards:\n" + card(1, "alap");
+  const multi = "  - id: 2\n    status: observed\n    observed: |\n      detail: first\n\n      detail: second\n    fix: \"\"\n";
+  const repo = conflicted({ "kanban/experience.yaml": { base, ours: multi, theirs: card(2, "main kartya") } });
+  const r = unio(repo, "kanban/experience.yaml");
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const y = readFileSync(join(repo, "kanban/experience.yaml"), "utf8");
+  assert.match(y, /- id: 3\n {4}status: observed\n {4}observed: \|\n {6}detail: first\n\n {6}detail: second\n/);
+});
+
+test("review #761: with core.autocrlf=true the CRLF working file stays CRLF (the LF index blob does not decide)", () => {
+  const base = "project: websuli\r\n";
+  const repo = conflicted({
+    "memory/manifest.yaml": { base, ours: "# zaro-hurok: 2026-12-01T09:00:00.000Z nincs-uj\r\n", theirs: "# zaro-hurok: 2026-12-01T08:00:00.000Z nincs-uj\r\n" },
+  }, "true");
   const r = unio(repo, "memory/manifest.yaml");
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const y = readFileSync(join(repo, "memory/manifest.yaml"), "utf8");
