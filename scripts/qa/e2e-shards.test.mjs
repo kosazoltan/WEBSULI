@@ -1,5 +1,6 @@
 // A CI böngészős körének felosztója és számláló-ellenőre (docs/specs/2026-11-18-ci-e2e-szeleteles.md).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -374,4 +375,13 @@ test('ci.yml: a részek a szeletet a felosztóval jelölik ki, és ennek a teszt
 test('a valódi súlyfájl érvényes, és a bontható fájlok súlya ismert', () => {
   const w = validateWeights(JSON.parse(readFileSync(join(here, 'e2e-shard-weights.json'), 'utf8')));
   for (const f of w.splittable ?? []) assert.ok(w.files[f] > 0, `${f}: nincs súlya`);
+});
+
+test('Q-8 (P-050): minden követett e2e-spec súlyozva (új spec súly nélkül → bukás)', () => {
+  const w = validateWeights(JSON.parse(readFileSync(join(here, 'e2e-shard-weights.json'), 'utf8')));
+  const tracked = execFileSync('git', ['ls-files', 'source/tests/*.spec.ts'], { cwd: join(here, '..', '..'), encoding: 'utf8' })
+    .split('\n').map((s) => s.trim()).filter(Boolean).map((p) => p.replace(/^source\/tests\//, ''));
+  assert.ok(tracked.length > 0, 'a git ls-files nem adott spec-et');
+  const missing = tracked.filter((f) => !(w.files[f] > 0));
+  assert.deepEqual(missing, [], `súly nélküli e2e-spec(ek) — vegyél fel becsült súlyt (mp / teszt) a scripts/qa/e2e-shard-weights.json files mezőjébe, vagy vedd át a legutóbbi main CI e2e-shard-weights-measured artefaktumát: ${missing.join(', ')}`);
 });
