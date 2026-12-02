@@ -174,6 +174,9 @@ function runDeps(c: ModelClient, mem: ReturnType<typeof memory>, extra: Partial<
     fresh: (system) => new LessonConversation(system, c, null),
     store: mem.store,
     async saveMap(map) { mem.saveConcepts(map.concepts.map((x) => ({ localId: x.id, examWeight: x.examWeight, term: x.term, definition: x.definition, quote: x.quote }))); return "m1"; },
+    // P-030-SK2-ENFORCE: a kapu alapból tiltó; ezek a tesztek a változatossági UTAKAT mérik egy mintától eltérő mintaleckével, ezért a
+    // kapu itt mérő (`report`) módban fut — a tiltó ágat a `tests/variety-gate-enforce.test.ts` méri.
+    gateModes: { variety: "report" },
     ...extra,
   };
 }
