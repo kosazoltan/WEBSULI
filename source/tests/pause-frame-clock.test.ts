@@ -50,6 +50,28 @@ describe("pause-held game frames (G-7 review)", () => {
     assert.equal(dts[dts.length - 1], 16, "later frames keep the normal cadence");
   });
 
+  it("a frame queued before the pause that fires during it (background tab) never makes game time run backwards", () => {
+    const times: number[] = [];
+    const loop = (t: number) => {
+      times.push(t);
+      layer.requestGameFrame(loop);
+    };
+    queue = [];
+    layer.requestGameFrame(loop);
+    flush(20_000);
+    clock = 20_010;
+    layer.setPauseMenuOpen(true);
+    flush(29_000); // the tab comes back while still paused: the frame queued before the pause fires now
+    clock = 30_000;
+    layer.setPauseMenuOpen(false);
+    flush(30_016);
+    flush(30_032);
+    for (let i = 1; i < times.length; i++) {
+      assert.ok(times[i]! >= times[i - 1]!, `game time went backwards: ${times.join(", ")}`);
+    }
+    assert.ok(times[times.length - 1]! - times[times.length - 2]! <= 50, `normal cadence after resume: ${times.join(", ")}`);
+  });
+
   it("a resize during the pause is deferred until the frames flow again, once", () => {
     let resized = 0;
     const onResize = () => {
