@@ -33,4 +33,3 @@ gzip-es 253 KB megy át, tehát a valós Slow 4G-s idő ennél rövidebb. A hoss
 ## Ellenőrzés
 - `node --import tsx --test tests/quiz-bank-url.test.ts` → 3 pass (RED: ERR_MODULE_NOT_FOUND).
 - `npx tsc --noEmit -p .` → 0; preflight (check:test, eslint) → a PR-leírásban.
-
