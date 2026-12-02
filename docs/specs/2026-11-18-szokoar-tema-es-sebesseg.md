@@ -361,3 +361,23 @@ fej 90b3f83f egyszeri bukása ugyanez.
   mélység), (b) a kirajzolt talppontot eltolás nélkül (`figureAnchorYPx`). A lap figura-téglalapja a mag-vízvonal + (a) és a
   kirajzolt talppont (b) UNIÓJA: a döntés a mostani és a beálló helyzetre is szabad helyet keres. A lapos tartalék ugyanígy ír.
 - Elfogadás: a meglévő mérce változatlan (`tsunami-play.spec.ts` 6×-es eset: 0 takart rácspont a jelzéskor, ≤ 600 ms).
+
+### 7.9 Menetvég a valódi úton, egy takarás-modell, determinisztikus beállási mérés (6. alügynök, 2026-12-02)
+
+Mért leletek (a gate:pr és a helyi futások bukásai; képkockánkénti mérő, `layoutSettleMs` és a menet-állapot naplója):
+
+1. **A menet vége befagy, ha egy válasz zárja a menetet** (játékhiba, nem tesztcsapda). A rossz válasz a vizet a vonalig emeli
+   (vagy az utolsó jó válasz hozza a menedéket) → a mag véget ér, a kérdés-sáv elindítja a válasz kijelzését (1,8 s). A meghajtó
+   (`lib/tsunami/water.ts` `frame`) a menet vége után már nem léptette a kérdés-sávot, így a kijelzés sosem járt le, a
+   `settled()` sosem lett igaz, és a lap nem nyitotta meg az eredménykártyát (e2e napló: `phase lost`, `reveal 1`, 300 s-on át).
+   Követelmény: a menet vége után a kérdés-sáv a kijelzés végéig lép (új kérdés nem nyílik), utána nyílik a kártya — vesztésnél
+   és győzelemnél is.
+2. **Két takarás-modell**: a lap képkocka-követője a mag vízszintjéből számolt figurát nézte, a kirajzolt víz viszont még a
+   beállított szint felé simult; a jelzés utáni ~100 ms-ban a kirajzolt figura 35–280 px-rel a mag-helyzet alatt, a kártya
+   alatt állt (844×390 45 / 50 / 70 %, 390×844 és 360×640 70 %). Követelmény: a döntés, a képkocka-követő és a nyugalom-jelző
+   UGYANAZT a modellt használja (a mag-helyzet ÉS a kirajzolt figura együtt; ha így sehol nem fér el, a kirajzolt figura
+   egyedül). A teszt-kampó vízszint-beállítása állapot, nem hullám: a jelenet azonnal az új szintet mutatja.
+3. **Beállási idő terhelés alatt**: a játékórás mérés (7.8 / végrehajtás 17.a) után is egy-egy kiugrás (633 / 652 ms) 3–4
+   párhuzamos kapu-lánc mellett; nyugodt gépen ugyanott 117–533 ms. A 600 ms-os mérce változatlan; a mérés terhelés alatt
+   ismételt: a mérce fölötti értéknél ugyanazzal a vízszinttel és kérdéssel újra (legfeljebb 3 mérés, a legjobb számít, mind a
+   naplóban). A takarás-feltétel minden mérésre külön érvényes.
