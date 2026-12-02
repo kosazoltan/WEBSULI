@@ -198,6 +198,7 @@ export function paceDirector(base: QuestionDirector, opts: { grade: () => number
     if (last && last.src === p) return last.paced;
     const windowMs = ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: opts.grade(), tempo: opts.tempo() });
     const paced: QuestionPresentation = { ...p, startedAtSimMs: p.startedAtSimMs + LEAD_IN_MS, windowMs };
+    base.pace?.(p.id, paced.startedAtSimMs, windowMs);
     last = { src: p, paced };
     return paced;
   };
