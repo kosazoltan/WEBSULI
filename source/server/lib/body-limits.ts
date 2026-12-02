@@ -34,8 +34,8 @@ export function isLargeBodyRoute(req: Request): boolean {
 }
 
 /** The large parser only for an upload/AI route AND an authenticated admin (decided after the session layer). */
-export function needsLargeBody(req: Request, isAdmin: (req: Request) => boolean): boolean {
-  return isLargeBodyRoute(req) && isAdmin(req);
+export function needsLargeBody(req: Request, isAdminRequest: (req: Request) => boolean): boolean {
+  return isLargeBodyRoute(req) && isAdminRequest(req);
 }
 
 /** JSON first, then urlencoded — both skip an already parsed body (`req._body`), like the separate global parsers did. */
@@ -50,14 +50,14 @@ function bothParsers(limit: string): RequestHandler {
  * gives every other request the standard parser. `afterAuth` runs right after `setupAuth` (app-routes.ts): the deferred
  * request gets the large parser only for an authenticated admin, everyone else the standard one (413 above 1 MB).
  */
-export function createBodyParsers(isAdmin: (req: Request) => boolean): { early: RequestHandler; afterAuth: RequestHandler } {
+export function createBodyParsers(isAdminRequest: (req: Request) => boolean): { early: RequestHandler; afterAuth: RequestHandler } {
   const large = bothParsers(LARGE_BODY_LIMIT);
   const standard = bothParsers(STANDARD_BODY_LIMIT);
   return {
     early: (req, res, next) => (isLargeBodyRoute(req) ? next() : standard(req, res, next)),
     afterAuth: (req, res, next) => {
       if (!isLargeBodyRoute(req)) return next();
-      return needsLargeBody(req, isAdmin) ? large(req, res, next) : standard(req, res, next);
+      return needsLargeBody(req, isAdminRequest) ? large(req, res, next) : standard(req, res, next);
     },
   };
 }
