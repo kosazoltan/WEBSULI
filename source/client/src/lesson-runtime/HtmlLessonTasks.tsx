@@ -5,7 +5,7 @@ import { evaluateOpenAnswer, sampleTaskIds, scoreSummary } from "@shared/lesson-
 import { FinishPracticeButton } from "./FinishPracticeButton";
 import { bestVerdict, htmlArbiterSource, useArbiterVerdicts } from "./arbiter";
 
-const schema = z.object({ ids: z.array(z.string()), answers: z.record(z.string().max(10000)), seenSampleIds: z.array(z.string()).default([]), started: z.number().nonnegative(), finished: z.number().nonnegative().nullable() });
+const schema = z.object({ ids: z.array(z.string()), answers: z.record(z.string(), z.string().max(10000)), seenSampleIds: z.array(z.string()).default([]), started: z.number().nonnegative(), finished: z.number().nonnegative().nullable() });
 type Round = z.infer<typeof schema>;
 export function HtmlLessonTasks({ experience, material }: { experience: LessonExperience; material: string }) {
   const bank = experience.tasks, count = experienceRoundSizes(experience).taskRound;

@@ -4,7 +4,7 @@ import { sampleQuizIds } from "@shared/practice-sampling";
 import { newRoundNonce, recoverRoundNonce, rememberRoundNonce, ROUND_NONCE } from "@shared/round-id";
 
 const roundSchema = z.object({
-  ids: z.array(z.string()), answers: z.record(z.string()).default({}), picks: z.record(z.number().int().min(0).max(3)).default({}),
+  ids: z.array(z.string()), answers: z.record(z.string(), z.string()).default({}), picks: z.record(z.string(), z.number().int().min(0).max(3)).default({}),
   sampleViewed: z.array(z.string()).default([]), startedAt: z.number().nonnegative(), finishedAt: z.number().positive().optional(),
   // Eredmény-e-mail B1b (R2): az utolsó kvízválasz ideje — a beküldés 7 napos korhatára ehhez mér (régebbi tárolt körben nincs: ott a kezdés számít).
   lastAnsweredAt: z.number().positive().optional(),
