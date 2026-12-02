@@ -12,5 +12,16 @@ Terv: docs/specs/2026-12-02-gyartas-kezdo-keres.md
 4. Lenyomatok frissítése (`tests/source-visuals-flag.test.ts`), célzott tesztek, tsc, check:test, eslint, preflight, lánc
    `LANC_NO_MERGE=1`.
 
+## Mérés (RED, 4a94fe4c)
+- `node --import tsx --test tests/owner-request-injection.test.ts` → 0 pass / 5 fail (a fej nem létezett).
+- Szonda a régi kódon (mintafutás, kérés: „Rövid, áttekinthető tananyag legyen.”): a kérés szövege az állomás saját kérésében
+  1: igen, 2: igen, 3: igen, 4 (ábrák): NEM, 5 (gyakorlóbank): NEM, 6 (lektor): igen; ellenőrző hívások („?”): nem (helyes).
+
+## Eredmény (zöld)
+- Új teszt 6/6; `source-visuals-flag` 16/16 (a kéréses forgatókönyvek kérés- és napló-lenyomatai frissítve, a kérések száma
+  23/24 a főágéval azonos, a lecke-lenyomatok és a térképes értékek változatlanok); `single-run-engine` 79/79;
+  `owner-instructions-repair` 8/8 (a fejléc-minta az új címre igazítva).
+- A lektor kérés-ellenőrzése csak kéréses futásnál rögzül (térképes, kérés nélküli futás naplója változatlan).
+
 ## Eltérés a tervtől
-(kitöltendő, ha lesz)
+- Nincs. Az előfeldolgozás determinisztikus lett (0 USD), modellhívás nélkül.

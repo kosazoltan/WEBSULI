@@ -37,7 +37,7 @@ import {
 import { ORPHAN_JOB_ERROR, sweepDecision, type SweepRow } from "./orphan-jobs";
 import { executeWorkflow, workflowFence, workflowPhase, WorkflowWaiting, WorkflowConflict } from "../workflows/engine";
 import { workflowStore } from "../workflows/store";
-import { normalizeOwnerInstruction } from "../../shared/owner-instruction";
+import { normalizeOwnerInstruction, ownerRequestViewOf, type OwnerRequestView } from "../../shared/owner-instruction";
 import type { RunTiming } from "../../shared/studio-ui";
 import { telemetryOf } from "./single-run/telemetry";
 import { resumePointOf, singleRunResumable, SINGLE_RUN_VERSION } from "./single-run/engine";
@@ -280,6 +280,8 @@ export type OneStepRunView = {
   draftRunId?: string;
   /** Review #250 (P1): a megállt job eredeti tanári kérése — oldalfrissítés után az újragyártás ezzel indul (nem kérés nélkül). */
   ownerInstruction?: string;
+  /** GYARTAS-KEZDO-KERES: the received owner request (deterministic brief) and the reviewer's verdict — shown on the step card. */
+  ownerRequest?: OwnerRequestView;
 } & RunTiming;
 
 /**
@@ -356,8 +358,11 @@ export async function oneStepRunView(runId: string): Promise<OneStepRunView | nu
     const alive = (lease.rows[0] as { alive?: boolean | null } | undefined)?.alive;
     timing = { elapsedSec: Math.max(0, Math.round((now - run.startedAt) / 1000)), sinceUpdateSec: Math.max(0, Math.round((now - run.updatedAt) / 1000)), ...(typeof alive === "boolean" ? { alive } : {}) };
   }
+  // GYARTAS-KEZDO-KERES: the step card shows that the owner request was received (and, after review, whether it was fulfilled).
+  const ownerRow = run.jobId ? await db.execute(sql`SELECT output->>'ownerInstruction' AS instruction, output->'ownerRequestCheck' AS checked FROM studio_jobs WHERE id = ${run.jobId} LIMIT 1`).catch(() => ({ rows: [] })) : { rows: [] };
+  const ownerRequest = ownerRequestViewOf(ownerRow.rows[0] as { instruction?: unknown; checked?: unknown } | undefined);
   return { phase: run.phase, detail: run.detail, error: run.error, mapId: run.mapId, jobId: run.jobId, lessonId, htmlFileId, ...timing, ...(draft ? { draft } : {}),
-    ...(draftRunId ? { draftRunId } : {}), ...(ownerInstruction ? { ownerInstruction } : {}),
+    ...(draftRunId ? { draftRunId } : {}), ...(ownerInstruction ? { ownerInstruction } : {}), ...(ownerRequest ? { ownerRequest } : {}),
     ...(stop ? { resumable: stop.resumable, ...(stop.stoppedAt ? { stoppedAt: stop.stoppedAt } : {}), ...(stop.resumeKind ? { resumeKind: stop.resumeKind } : {}),
       ...(stop.nextRecovery ? { nextRecovery: stop.nextRecovery } : {}) } : {}) };
 }

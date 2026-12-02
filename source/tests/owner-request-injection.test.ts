@@ -59,8 +59,9 @@ test("every production station (1–6) receives the owner request block with the
 test("the reviewer must report request fulfilment (ownerRequest); the verdict is logged and an unmet point is visible", async () => {
   let lektorCalls = 0;
   const run = await productionPromptRun(engine as never, LessonConversation as never, "source", {}, {
-    reply(station) {
-      if (station !== "6") return undefined;
+    reply(station, _fallback, request) {
+      // The format fix turn is a "program check" message (station "lektorálás") in the same reviewer conversation.
+      if (station !== "6" && !(station === "lektorálás" && request.includes("ownerRequest mező"))) return undefined;
       lektorCalls++;
       // First answer omits the verdict: a format fix turn must follow; the second reports one unmet point.
       return lektorCalls === 1 ? { solutions: [], notes: [], reviewedAll: true } : { solutions: [], notes: [], reviewedAll: true, ownerRequest: { met: false, unmet: ["nem elég rövid"] } };
@@ -75,4 +76,13 @@ test("resume keeps the request: the saved output's ownerInstruction is used when
   assert.equal(runInstructionOf({ instruction: "Új kérés", resume: { jobId: "j", output: { ownerInstruction: "Régi" } } }), "Új kérés");
   assert.equal(runInstructionOf({ resume: { jobId: "j", output: { ownerInstruction: "  " } } }), undefined);
   assert.equal(runInstructionOf({}), undefined);
+});
+
+test("step-card view: the received request's brief and the reviewer verdict; no request → nothing", () => {
+  const view = ownerInstruction.ownerRequestViewOf({ instruction: "Emeld ki a törteket.", checked: { met: false, unmet: ["a törtek nincsenek kiemelve", 3] } });
+  assert.deepEqual(view?.brief.emphasis, ["Emeld ki a törteket."]);
+  assert.deepEqual(view?.check, { met: false, unmet: ["a törtek nincsenek kiemelve"] });
+  assert.equal(ownerInstruction.ownerRequestViewOf({ instruction: "Emeld ki a törteket.", checked: null })?.check, undefined);
+  assert.equal(ownerInstruction.ownerRequestViewOf({ instruction: "  " }), undefined);
+  assert.equal(ownerInstruction.ownerRequestViewOf(undefined), undefined);
 });
