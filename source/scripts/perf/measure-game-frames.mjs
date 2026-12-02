@@ -6,7 +6,7 @@
 // Használat (a source mappából):
 //   node scripts/perf/measure-game-frames.mjs --out <mappa> --gpu real|swiftshader --view phone|phone360|phoneL|fold|foldL|laptop
 //     --cpu 1|4|6 --rep 1 [--game block-craft-quiz|tsunami-english|word-ladder-hu-en|brain-rot-steal] [--local <dist/public>]
-//     [--label before|after] [--hold] [--profile] [--look low|medium|high] [--emptybank] [--net fast4g|slow4g] [--mem]
+//     [--label before|after] [--hold] [--profile] [--look low|medium|high] [--emptybank] [--net fast4g|slow4g] [--mem] [--grade 0-12]
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -139,6 +139,8 @@ async function main() {
   const browser = await chromium.launch({ channel: "chrome", headless: false, args: flags });
   const ctx = await browser.newContext({ ...VIEWS[VIEW], serviceWorkers: "block", locale: "hu-HU" });
   await ctx.addInitScript(INIT);
+  // Question bank S2: `--grade <0-12>` stores the classroom grade before the page loads (the page then asks for the variant).
+  if (args.grade !== undefined && args.grade !== true) await ctx.addInitScript((g) => localStorage.setItem("websuli.classroomGrade", g), String(args.grade));
   if (LOCAL) {
     await ctx.route(/^https:\/\/websuli\.vip\/(assets\/.*|games\/.*|$)/, async (route) => {
       const u = new URL(route.request().url());
