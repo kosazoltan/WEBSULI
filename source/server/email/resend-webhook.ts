@@ -57,6 +57,13 @@ export function classifyResendEvent(payload: unknown): ResendAction {
   return { action: "ignore" };
 }
 
+/** Log-safe error label: class name and SQLSTATE code only — never the message (it may contain SQL parameters / addresses). */
+export function errorLabel(error: unknown): string {
+  if (!(error instanceof Error)) return "ismeretlen hiba";
+  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code ?? (error as { cause?: { code?: unknown } }).cause?.code;
+  return typeof code === "string" ? `${error.name} (${code})` : error.name;
+}
+
 export function maskEmail(email: string): string {
   const at = email.indexOf("@");
   return at > 0 ? `${email[0]}***${email.slice(at)}` : "***";
@@ -98,6 +105,8 @@ export const dbResendWebhookStore: ResendWebhookStore = {
     const { db } = await import("../db");
     const { sql } = await import("drizzle-orm");
     return db.transaction(async tx => {
+      // Review #783: two parallel deliveries of the same event are serialised (no unique key on email_logs), across instances too.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`resend-webhook|${email}|${kind}|${resendId ?? ""}`}))`);
       const { rows } = await tx.execute(sql`SELECT 1 FROM email_logs WHERE lower(recipient_email) = ${email} AND status = ${kind}
         AND resend_id IS NOT DISTINCT FROM ${resendId} LIMIT 1`);
       if (rows.length) return false;
@@ -117,7 +126,8 @@ export function mountResendWebhook(app: Express, store: ResendWebhookStore = dbR
       const r = await handleResendWebhook({ headers: req.headers, body }, { secret: process.env.RESEND_WEBHOOK_SECRET, store });
       res.status(r.status).json(r.body);
     } catch (error) {
-      logger.error("[RESEND-WEBHOOK] feldolgozási hiba:", error instanceof Error ? error.message : String(error));
+      // Review #783: a DB error message carries the SQL parameters (the address) — only the error class is logged.
+      logger.error(`[RESEND-WEBHOOK] feldolgozási hiba: ${errorLabel(error)}`);
       res.status(500).json({ ok: false, reason: "internal" });
     }
   });

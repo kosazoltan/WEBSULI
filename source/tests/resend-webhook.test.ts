@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { classifyResendEvent, handleResendWebhook, maskEmail, verifySvixSignature, type ResendWebhookStore } from "../server/email/resend-webhook";
+import { readFileSync } from "node:fs";
+import { classifyResendEvent, errorLabel, handleResendWebhook, maskEmail, verifySvixSignature, type ResendWebhookStore } from "../server/email/resend-webhook";
 
 const KEY = Buffer.from("websuli-test-signing-key-32bytes!");
 const SECRET = `whsec_${KEY.toString("base64")}`;
@@ -107,4 +108,17 @@ test("handleResendWebhook: átmeneti visszapattanás és ismeretlen esemény nem
   const d = JSON.stringify({ type: "email.delivered", data: { email_id: "em_3", to: ["a@pelda.hu"] } });
   assert.deepEqual((await handleResendWebhook({ headers: sign(d), body: d }, { secret: SECRET, store, now: () => NOW * 1000, log: () => {} })).body, { ok: true, action: "ignored", recipients: 0 });
   assert.equal(calls.length, 0);
+});
+
+test("review #783: a hibanapló csak az osztályt és a kódot írja, az üzenetet (SQL-paraméterek, cím) nem", () => {
+  const dbError = Object.assign(new Error("Failed query: ... params: tanulo@pelda.hu,bounced"), { name: "DrizzleQueryError", cause: { code: "23505" } });
+  assert.equal(errorLabel(dbError), "DrizzleQueryError (23505)");
+  assert.ok(!errorLabel(dbError).includes("@"));
+  assert.equal(errorLabel("x"), "ismeretlen hiba");
+});
+
+test("review #783: a tiltás tranzakciója az ellenőrzés ELŐTT eseménykulcsos advisory zárat vesz (párhuzamos kézbesítés)", () => {
+  const src = readFileSync(new URL("../server/email/resend-webhook.ts", import.meta.url), "utf8");
+  const lock = src.indexOf("pg_advisory_xact_lock"), check = src.indexOf("SELECT 1 FROM email_logs");
+  assert.ok(lock > 0 && check > lock);
 });
