@@ -44,3 +44,11 @@ test("V3: the server imports the ESM legacy build (pdf.mjs), never the removed p
     assert.match(source, /pdfjs-dist\/legacy\/build\/pdf\.mjs/, file);
   }
 });
+
+test("V4: a PDF that fails to open still releases its pdf.js loading task (worker / transport)", () => {
+  // Local review (PR #813): the old code destroyed the document only after a successful open; a rejected task stayed alive.
+  for (const file of ["document-source.ts", "web-document.ts", "pdf-page-render.ts"]) {
+    const source = read("server", "studio", file);
+    assert.match(source, /releasePdfTask\(task\)/, `${file}: the failure path calls releasePdfTask(task)`);
+  }
+});
