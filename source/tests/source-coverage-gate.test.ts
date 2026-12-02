@@ -37,6 +37,8 @@ function probe(visual: SourceVisual, blocks: object[], skipped: SkippedSourceVis
   return { shown: result.metrics.shown === 1, why: result.items[0].reason ?? "" };
 }
 const NBSP = String.fromCharCode(160);
+/** P-028 SK1c: a kapu csak a lejátszó által kirajzolt (tisztítón átmenő, feliratos) rajzot fogadja el. */
+const OK_SVG = '<svg viewBox="0 0 100 60"><circle cx="30" cy="30" r="20"/><text x="55" y="35">kép</text></svg>';
 
 test("a küszöbök, a megfeleltetés és a kihagyási okok rögzített értékei", () => {
   assert.deepEqual(SOURCE_COVERAGE_THRESHOLDS, { must: ["table", "process", "decisionTree", "ruleBox"], mustShare: 1, should: ["pictureCard", "exercise", "diagram"], shouldShare: 0.8, fidelity: 0.8, maxSkipShare: 0.3, minSkips: 1 });
@@ -110,7 +112,7 @@ test("a 6 adminisztratív / kulcs-tétel érvényes okkal kihagyva, a többi meg
 test("F1 — kijátszás: a forrás szövege a blokk BÁRMELY szövegében (felirat, rejtett paraméter, más cella) nem megjelenés", () => {
   const numTable = V({ id: "n1", kind: "table", data: { headers: ["x", "y"], rows: [["1", "2"], ["3", "4"], ["5", "6"], ["7", "8"]] } });
   // 1a: számtábla ↔ ÜRES tábla, a számok a feliratban.
-  assert.deepEqual(probe(numTable, [A("table", { headers: [], rows: [] }, "n1", "Az 1234 és az 5678 xy")]), { shown: false, why: "a tartalom hűsége 0% (0/10 egység), a minimum 80%" });
+  assert.deepEqual(probe(numTable, [A("table", { headers: [], rows: [] }, "n1", "Az 1234 és az 5678 xy")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (table.headers: Array must contain at least 1 element(s))" }, "P-028 SK1c: fejléc nélküli tábla nem rajzolható");
   // 1b: névelő-tábla ↔ egyetlen mondat a feliratban.
   const wordTable = V({ id: "w1", kind: "table", data: { headers: ["a", "an"], rows: [["apple", "an"], ["a", "is"], ["egg", "an"], ["a", "on"]] } });
   assert.equal(probe(wordTable, [A("table", { rows: [] }, "w1", "An apple is on an egg.")]).shown, false);
@@ -151,7 +153,7 @@ test("F1 — a szabálydoboz címe is egység: 4-ből 3 (75%) hiány, a címmel 
 test("F2 — normalizálás: idézőjel, gondolatjel, hárompont, mondatvégi írásjel, szóköz, kis- / nagybetű nem buktat; az ékezet számít", () => {
   // 3a: tipográfiai ↔ egyenes idézőjel, nagykötőjel ↔ kötőjel, hárompont ↔ három pont.
   const rule = V({ id: "r1", kind: "ruleBox", data: { tone: "rule", items: ["A „how many” után többes szám áll.", "A „how much” után egyes szám áll – mindig!", "Figyelj: a pénz (money) megszámlálhatatlan…"] } });
-  assert.equal(probe(rule, [A("ruleBox", { items: ['A "how many" után többes szám áll.', 'A "how much" után egyes szám áll - mindig!', "Figyelj: a pénz (money) megszámlálhatatlan..."] }, "r1")]).shown, true);
+  assert.equal(probe(rule, [A("ruleBox", { tone: "rule", items: ['A "how many" után többes szám áll.', 'A "how much" után egyes szám áll - mindig!', "Figyelj: a pénz (money) megszámlálhatatlan..."] }, "r1")]).shown, true);
   // 3b: mondatvégi írásjel nélkül; 3c: kis- / nagybetű, sortörés, nem törő szóköz.
   const proc = V({ id: "p1", kind: "process", data: { steps: ["Olvasd el.", "Húzd alá.", "Írd le."] } });
   assert.equal(probe(proc, [A("process", { steps: ["Olvasd el", "Húzd alá", "Írd le"] }, "p1")]).shown, true);
@@ -172,12 +174,14 @@ test("F2 — az U1 szerint csonkolt cella nem buktat: a csonkolt forrás a megje
   const long = "h".repeat(140);
   const one = sanitizeSourceVisuals([{ id: "c1", kind: "table", page: 1, role: "r", data: { headers: ["a", "b"], rows: [[long, "x"], ["y", "z"]] } }], ctx).visuals;
   // 3e: a lecke a csonkolt cellát „...”-tal írja; a teljes eredeti cellával; a „…” jel nélkül.
-  for (const cell of [`${long.slice(0, 99)}...`, long, long.slice(0, 99)]) assert.equal(probe(one[0], [A("table", { headers: ["a", "b"], rows: [[cell, "x"], ["y", "z"]] }, "c1")]).shown, true, cell.slice(-5));
+  // P-028 SK1c: a 120 karakternél hosszabb cellájú táblát a lejátszó nem rajzolja ki — a teljes (140) cella már nem „megjelent”.
+  assert.equal(probe(one[0], [A("table", { headers: ["a", "b"], rows: [[long, "x"], ["y", "z"]] }, "c1")]).shown, false);
+  for (const cell of [`${long.slice(0, 99)}...`, long.slice(0, 120), long.slice(0, 99)]) assert.equal(probe(one[0], [A("table", { headers: ["a", "b"], rows: [[cell, "x"], ["y", "z"]] }, "c1")]).shown, true, cell.slice(-5));
   // 3f: négy hosszú cella, a lecke mindenhol elhagyja a „…” jelet.
   const [wide] = sanitizeSourceVisuals([{ id: "c2", kind: "table", page: 1, role: "r", data: { headers: ["Szabály", "Példa"], rows: [["A".repeat(130), "B".repeat(130)], ["C".repeat(130), "D".repeat(130)]] } }], ctx).visuals as Array<Extract<SourceVisual, { kind: "table" }>>;
   assert.equal(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: wide.data.rows.map((r) => r.map((c) => c.replace("…", ""))) }, "c2")]).shown, true);
   // Mutáció: a csonkolt cella helyén MÁS szöveg (más kezdet) továbbra is hiány; a rövid, nem csonkolt cellánál nincs előtag-egyezés.
-  assert.match(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: [["X".repeat(130), "Y".repeat(130)], ["Z".repeat(130), "W".repeat(130)]] }, "c2")]).why, /a tartalom hűsége 33% \(2\/6 egység\)/);
+  assert.match(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: [["X".repeat(130), "Y".repeat(130)], ["Z".repeat(130), "W".repeat(130)]] }, "c2")]).why, /a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki \(table\.rows\.0\.0: String must contain at most 120/);
   const short = V({ id: "s1", kind: "table", data: { headers: ["a"], rows: [["alma…"]] } });
   assert.equal(probe(short, [A("table", { headers: ["a"], rows: [["almafa"]] }, "s1")]).shown, false);
 });
@@ -232,7 +236,7 @@ test("mutációk a teljes leckén: hiányzó táblázat, hiányzó folyamat, át
   assert.match(problemOf(relabeled, "d1"), /a tartalom hűsége 33% \(3\/9 egység\)/, "az átírt ág alatt minden hiányzik");
   const asChildren = (n: { text: string; branches?: Array<{ label: string; node: unknown }> }): unknown => ({ text: n.text, children: (n.branches ?? []).map((b) => ({ label: b.label, ...(asChildren(b.node as never) as object) })) });
   const otherShape = mutated((l) => { const b = blockFor(l, "d1"); b.params = { root: asChildren((b.params as Tree).root) }; });
-  assert.match(problemOf(otherShape, "d1"), /a döntési fa levelei: 1 a leckében, 3 a forrásban/, "F5: a szerződés a root.branches[].node alak");
+  assert.match(problemOf(otherShape, "d1"), /a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki/, "F5 + P-028 SK1c: a szerződésen kívüli alakot a lejátszó nem rajzolja ki");
   // Ellenpróba: az ágak sorrendje nem számít.
   const reordered = mutated((l) => { (blockFor(l, "d1").params as Tree).root.branches.reverse(); });
   assert.equal(reordered.ok, true);
@@ -324,14 +328,15 @@ test("F5 / F6 — a megjelenítők szerződése: összehasonlító kártya, üre
   const pictured = V({ id: "x0", kind: "exercise", data: { instruction: "Kérdezz!", items: [], pictures: ["alma", "víz", "rizs"] } });
   const textOnly = { kind: "check", question: "Kérdezz! Mi ez?", options: ["a", "b"], correctIndex: 0, feedbackPerOption: ["x", "y"], coversConceptIds: ["c"], sourceVisualId: "x0" };
   assert.deepEqual(probe(pictured, [textOnly]), { shown: false, why: "a tartalom hűsége 25% (1/4 egység), a minimum 80% — a feladat 3 képéből 0 jelenik meg" });
-  const withPictures = A("pictureCards", { cards: ["alma", "víz", "rizs"].map((label) => ({ label, svg: "<svg/>" })) }, "x0");
+  const withPictures = A("pictureCards", { cards: ["alma", "víz", "rizs"].map((label) => ({ label, svg: OK_SVG })) }, "x0");
   assert.equal(probe(pictured, [textOnly, withPictures]).shown, true);
-  assert.match(probe(pictured, [textOnly, A("pictureCards", { cards: [{ label: "alma", svg: "<svg/>" }, { label: "víz", svg: "" }, { label: "rizs" }] }, "x0")]).why, /a feladat 3 képéből 1 jelenik meg/);
+  assert.match(probe(pictured, [textOnly, A("pictureCards", { cards: [{ label: "alma", svg: OK_SVG }, { label: "víz", svg: "" }, { label: "rizs" }] }, "x0")]).why, /a feladat 3 képéből 0 jelenik meg/, "P-028 SK1c: a hibás kártyás blokkot a lejátszó egészében elrejti");
+  assert.match(probe(pictured, [textOnly, A("pictureCards", { cards: [{ label: "alma", svg: OK_SVG }] }, "x0")]).why, /a feladat 3 képéből 1 jelenik meg/);
   // 2g: képes kártya kép (svg) nélkül, csak felirattal — nem képes kártya.
   const card = V({ id: "k1", kind: "pictureCard", data: { cards: [{ label: "apple", depicts: "piros alma" }, { label: "milk", depicts: "pohár tej" }] } });
-  assert.deepEqual(probe(card, [A("pictureCards", { cards: [{ label: "apple" }, { label: "milk" }] }, "k1")]), { shown: false, why: "a tartalom hűsége 0% (0/2 egység), a minimum 80% — 2 kártya kép (svg) nélkül" });
-  assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "Apple", svg: "<svg/>" }, { label: "milk", svg: "<svg/>" }] }, "k1")]).shown, true);
-  assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "apple milk", svg: "<svg/>" }] }, "k1")]).shown, false, "kártyánként egy felirat, nem ömlesztve");
+  assert.deepEqual(probe(card, [A("pictureCards", { cards: [{ label: "apple" }, { label: "milk" }] }, "k1")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (pictureCards.cards.0.svg: Required)" });
+  assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "Apple", svg: OK_SVG }, { label: "milk", svg: OK_SVG }] }, "k1")]).shown, true);
+  assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "apple milk", svg: OK_SVG }] }, "k1")]).shown, false, "kártyánként egy felirat, nem ömlesztve");
 });
 
 test("a megfeleltetés: feladat example / try / check blokként; a rejtett vagy nem megjelenő mező nem számít", () => {
@@ -362,7 +367,7 @@ test("a „legalább 80%” csoport: 14 tételből 2 hiányozhat, 3 már bukás;
   assert.deepEqual([none.ok, none.metrics.total, none.metrics.coveragePct, none.problems], [true, 0, 100, []]);
   // Két azonos szövegű tétel: az egyikre hivatkozó blokk a másikat nem fedi.
   const dup = (id: string) => V({ id, kind: "ruleBox", data: { tone: "rule", items: ["Közös szabály."] } });
-  assert.deepEqual(sourceCoverageGate({ sections: [{ blocks: [A("ruleBox", { items: ["Közös szabály."] }, "u1")] }] }, [dup("u1"), dup("u2")], []).missingIds, ["u2"]);
+  assert.deepEqual(sourceCoverageGate({ sections: [{ blocks: [A("ruleBox", { tone: "rule", items: ["Közös szabály."] }, "u1")] }] }, [dup("u1"), dup("u2")], []).missingIds, ["u2"]);
 });
 
 test("F12 — hibás alakú lecke, blokk, tétel, kihagyás: a kapu NEM dob, a mérhetetlen tétel hiány", () => {
@@ -381,7 +386,7 @@ test("F12 — hibás alakú lecke, blokk, tétel, kihagyás: a kapu NEM dob, a m
     const result = sourceCoverageGate(lesson as never, visuals as never, skipped as never);
     assert.deepEqual([result.ok, result.missingIds], [false, ["t1"]], `${i}. eset`);
   }
-  assert.match(sourceCoverageGate(cases[2][0] as never, cases[2][1] as never, []).items[0].reason!, /alakja hibás \(nem mérhető\)/);
+  assert.match(sourceCoverageGate(cases[2][0] as never, cases[2][1] as never, []).items[0].reason!, /alakja hibás \(nem mérhető\)|paraméterei hibásak/);
   assert.deepEqual(sourceCoverageGate({ sections: [] }, [null, 5, { kind: "table" }] as never, []).metrics.total, 0, "azonosító nélküli tétel nem számolt");
 });
 
@@ -448,8 +453,8 @@ test("mutációs ellenpróbák élesítése: rövid szöveg, döntő csonkolás,
   const long = "k".repeat(140);
   const [clipped] = sanitizeSourceVisuals([{ id: "c3", kind: "table", page: 1, role: "r", data: { headers: [""], rows: [[long]] } }, { id: "c4", kind: "table", page: 1, role: "r", data: { headers: ["h"], rows: [[long]] } }],
     { fileNames: ["a.pdf"], conceptIds: new Set<string>() }).visuals.slice(-1);
-  assert.equal(probe(clipped, [A("table", { headers: ["h"], rows: [[long]] }, "c4")]).shown, true);
-  assert.match(probe(clipped, [A("table", { headers: ["h"], rows: [[`más ${long}`]] }, "c4")]).why, /a tartalom hűsége 50% \(1\/2 egység\)/, "nem az elején egyezik");
+  assert.equal(probe(clipped, [A("table", { headers: ["h"], rows: [[long.slice(0, 120)]] }, "c4")]).shown, true, "P-028 SK1c: a lejátszó legfeljebb 120 karakteres cellát rajzol");
+  assert.match(probe(clipped, [A("table", { headers: ["h"], rows: [[`más ${long}`.slice(0, 120)]] }, "c4")]).why, /a tartalom hűsége 50% \(1\/2 egység\)/, "nem az elején egyezik");
   // Mondatvégi írásjel a záró idézőjel UTÁN és ELŐTT is lekerül.
   assert.equal(normalizeVisualText("„Igen”!"), "igen");
   assert.equal(normalizeVisualText("„Igen!”"), "igen");
