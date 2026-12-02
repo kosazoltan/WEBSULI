@@ -36,7 +36,8 @@ Feladat-DB: GYARTAS-TOBB-LECKE (szülő: GYARTAS-KEZDO-KERES, #787 a mainen). D�
 - AMIKOR a kérés több leckét kér (55b27786), A RENDSZER gyártás helyett a bontási javaslatot mutatja (2 lecke, a két témával).
 - AMIKOR a tulajdonos jóváhagyja, A RENDSZER N külön gyártást indít ugyanazzal a forrással, leckénként a saját részkéréssel.
 - AMIKOR elutasítja, A RENDSZER egy leckét gyárt az eredeti kéréssel.
-- AMIKOR a kérés egy leckét kér (pl. „két mese alapján”), A RENDSZER nem mutat javaslatot (a mért 59 kérésből 0 hamis).
+- AMIKOR a kérés egy leckét kér (pl. „két mese alapján”), A RENDSZER nem mutat javaslatot. Mérve (élő DB, csak olvasás, utolsó 200
+  kéréses futás = 70 különböző kérés): 1 bontás (55b27786, a két helyes témával), 0 hamis.
 - A kártyán a költségbecslés N × egy lecke.
 
 ## Kockázat
