@@ -109,3 +109,11 @@ Parancsok a `source/` mappából (Windows: `npx.cmd`, `npm.cmd`). Fizetős AI-h�
 - **PR #528 Copilot-észrevételek (PR-1, a b680efb4-re építve):** terv 17. szakasz. C1 (magánhangzó-osztály) és C2 (felülíró tábla
   saját kulcsa) előbb bukott (C1: „á: 3 → 5” stb.), utána zöld: `npx.cmd tsx --test tests/word-ladder-grading.test.ts` → 20/20;
   Szólétra + `no-repeat` 146/146; `tsc` (alkalmazás és tesztek) 0 hiba.
+
+## PR-2 folytatása új alapon (2026-12-02, P-012)
+
+A `feat/szoletra-szintezes-2` ág 240+ committal a főág mögött maradt; a PR-1 (#528) a mércét (`wordLadderGrading.ts` és tesztje —
+blob-egyezéssel ellenőrizve: azonos) már beolvasztotta. Az új ág (`feat/szoletra-szintezes-2b`) a friss főágra csak a játék-
+bekötés saját commitjait veszi át `cherry-pick -x`-szel (S2: 61a47716, vak kör 1 L1: 1120fea2, vak kör 2 L2: 2fd67e6f, terv 15.:
+caea06c9, terv 16.: 12736f0f); a dokumentum-változásaik helyett ez a szakasz rögzíti őket. Ellenőrzés: Szólétra unit + 3D-bekötés
+tesztek, `word-ladder-play.spec.ts` (A9), tsc, check:test, eslint.
