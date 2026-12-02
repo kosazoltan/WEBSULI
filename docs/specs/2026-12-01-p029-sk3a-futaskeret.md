@@ -16,8 +16,8 @@ jelez, vészleállítás KIZÁRÓLAG a fizetős próbafutás kemény keretén).
 ## Cél (SK3a)
 
 1. `shared/run-budget.ts`:
-   - `PRICE_PER_MTOK = { input: 4, cached: 0.4, cacheWrite: 5, output: 20 }` (USD / millió token; a gyorsítótárból olvasott bemenet
-     a bemeneti ár 10%-a, a gyorsítótár-írás 125%-a — a repó `scripts/content-review/lib.ts` `costUsd` ugyanígy számol; review #757:
+   - `PRICE_PER_MTOK = { input: 4, cached: 0.4, cacheWrite: 8, output: 20 }` (USD / millió token; a gyorsítótárból olvasott bemenet
+     a bemeneti ár 10%-a, az 1 órás gyorsítótár-írás 200%-a (a motor `ttl: "1h"`-val ír); review #757:
      a telemetria a gyorsítótár-írást külön `cacheWrite` mezőben őrzi, a régi telemetria alsó becslés, `runCostUsdUpper` a felső); `runCostUsd(telemetry)` az állomások összegéből (a
      friss hívások az állomásokban már benne vannak), régi / hiányzó telemetriánál 0.
    - `RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAttempts: 3, packetRescue: 1 }` — a mai értékek.
