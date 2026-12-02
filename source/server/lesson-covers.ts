@@ -171,7 +171,11 @@ export function coverTarget(l: LessonLite, storedIds: ReadonlySet<string>): stri
 
 export type SweepReport = { missing: number; made: string[]; failed: string[]; linked: number };
 /** Egy söprés: a hiányzó borítók közül legfeljebb `maxImages` gyártása, majd minden érintett lecke összekötése. */
-export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts: { maxImages: number; skip?: ReadonlySet<string>; signal?: AbortSignal }): Promise<SweepReport> {
+/**
+ * `onFailed` / `onMade` run right when an attempt ends (review #795): a later `storedIds()` / `link()` error of the same sweep
+ * cannot swallow the durable failure record.
+ */
+export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts: { maxImages: number; skip?: ReadonlySet<string>; signal?: AbortSignal; onFailed?: (id: string) => Promise<void>; onMade?: (id: string) => Promise<void> }): Promise<SweepReport> {
   let stored = await store.storedIds();
   const groups = new Map<string, LessonLite[]>();
   for (const l of await store.lessons()) {
@@ -190,13 +194,20 @@ export async function sweepLessonCovers(store: CoverStore, deps: CoverDeps, opts
       if (!json || typeof json.subject !== "string" || typeof json.title !== "string" || typeof json.classroom !== "number"
         || lessonCoverId({ subject: json.subject, title: json.title }, designThemeForClassroom(json.classroom)) !== id) continue;
       const made = await makeCover(lessonDigest(json), deps);
-      if (!made) { report.failed.push(id); continue; }
+      if (!made) { report.failed.push(id); await opts.onFailed?.(id); continue; }
       await store.insertCover({ id, band: designThemeForClassroom(lead.classroom), subject: lead.subject, title: lead.title, alt: made.alt, bytes: made.bytes, mime: made.mime, promptHash: createHash("sha256").update(made.prompt).digest("hex").slice(0, 16) });
       report.made.push(id);
+      await opts.onMade?.(id);
       logger.info(`[lesson-covers] kész: ${id} („${lead.title.slice(0, 60)}”, ${made.attempts}. kép)`);
     } catch (error) {
+      if (report.made.includes(id)) {
+        // onMade (clearing the counter) failed after a stored cover — not a cover failure.
+        logger.warn(`[lesson-covers] ${id} számláló-törlés hiba:`, error instanceof Error ? error.message : String(error));
+        continue;
+      }
       report.failed.push(id);
       logger.warn(`[lesson-covers] ${id} nem készült el:`, error instanceof Error ? error.message : String(error));
+      await opts.onFailed?.(id);
     }
   }
   stored = await store.storedIds();
@@ -308,16 +319,22 @@ async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: 
   const counted: CoverDeps = { chat: deps.chat, image: async p => { state.images++; return deps.image(p); } };
   const remaining = Math.max(0, Math.min(dailyLimit - (await store.insertedToday()), Math.floor((2 * dailyLimit - state.images) / 2)));
   // P-054 J5: a key that failed MAX_COVER_FAILURES times (durably) is skipped for good — no paid image call after a restart / new day.
-  const durable = store.failureCounts ? await store.failureCounts() : new Map<string, number>();
-  const skip = new Set([...state.failed, ...[...durable].filter(([, n]) => n >= MAX_COVER_FAILURES).map(([id]) => id)]);
-  const r = await sweepLessonCovers(store, counted, { maxImages: remaining, skip, signal });
-  for (const id of r.failed) {
+  const durable = store.failureCounts ? await store.failureCounts() : null;
+  // Review #795: with a durable store the table is the source of truth — the in-memory daily skip only holds while the key still
+  // has its failure row, so the documented manual reset (deleting the row) takes effect on the very next sweep.
+  if (durable) for (const id of [...state.failed]) if (!durable.has(id)) state.failed.delete(id);
+  const skip = new Set([...state.failed, ...[...(durable ?? [])].filter(([, n]) => n >= MAX_COVER_FAILURES).map(([id]) => id)]);
+  const onFailed = async (id: string) => {
     state.failed.add(id);
-    const n = store.recordFailure ? await store.recordFailure(id, "cover-failed") : 0;
+    // Review #795: recorded right when the attempt ends; a recording error is logged, never thrown into the sweep.
+    const n = store.recordFailure ? await store.recordFailure(id, "cover-failed").catch((e: unknown) => {
+      logger.warn(`[lesson-covers] ${id} bukás-rögzítés hiba:`, e instanceof Error ? e.message : String(e));
+      return 0;
+    }) : 0;
     if (n === MAX_COVER_FAILURES) logger.warn(`[lesson-covers] tartósan kihagyva (${n} sikertelen próba): ${id} — újrapróba: a sor törlése a lesson_cover_failures táblából`);
-  }
-  if (store.clearFailure) for (const id of r.made) if (durable.has(id)) await store.clearFailure(id);
-  return r;
+  };
+  const onMade = async (id: string) => { if (store.clearFailure && durable?.has(id)) await store.clearFailure(id); };
+  return sweepLessonCovers(store, counted, { maxImages: remaining, skip, signal, onFailed, onMade });
 }
 
 const START_DELAY_MS = 2 * 60_000, INTERVAL_MS = 10 * 60_000;
