@@ -82,7 +82,7 @@ import {
   type PlayQuestion,
   type QuestionProvider,
 } from "@/game-engine/play";
-import { createRng, seedFrom, type Rng as SeededRng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng as SeededRng } from "@shared/game-rng";
 import {
   sfxSuccess,
   sfxError,
@@ -1473,7 +1473,7 @@ function PlayScreen(props: {
   phaseRef.current = phase;
   /* ------- J7b: seed (K.4/12–13, KSZ-2/3) ------- */
   /** A menet seedje: `?seed=` (teszt-kampó) vagy a nap + a szint; menetenként `seedFrom(alap, futás)`. */
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(GAME_ID, new Date().toISOString().slice(0, 10), props.level), [props.level]);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(GAME_ID, gameDayKey(), props.level), [props.level]);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string>(seedFrom(seedBase, 0));
   /** A menet játékmenet-RNG-je (kérdés-sorsolás, a tölcsér kezdőszöge, a szél) és a kozmetikai `fxRng` (villám). */
