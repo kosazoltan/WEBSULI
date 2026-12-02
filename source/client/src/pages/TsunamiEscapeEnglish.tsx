@@ -1,5 +1,5 @@
 import { isPlayableQuestion } from "@shared/game-quiz-contract";
-import { createRng, seedFrom, type Rng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng } from "@shared/game-rng";
 import { createAdaptiveSession } from "@/game-engine/adaptiveSession";
 import { tsunamiWaterPace } from "@/game-engine/tsunamiTiming";
 import { HandednessPicker } from "@/game-engine/HandednessPicker";
@@ -874,7 +874,7 @@ export default function TsunamiEscapeEnglish() {
 
   /* ---------------- a menet seedje, a meghajtó (mag + fix lépésű hurok), a kérdés-sáv ---------------- */
 
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(TSUNAMI_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(TSUNAMI_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string | number>(seedFrom(seedBase, 0));
   /** A kérdés-választás seedelt véletlenje (K.6: a lap játékmenet-kódja sem húz Math.random-ot). */
