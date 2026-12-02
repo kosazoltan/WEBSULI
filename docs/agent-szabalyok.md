@@ -62,7 +62,7 @@ Spec, végrehajtási utasítás, javítás, fejlesztés vagy implementáció **f
   `-vegrehajtas.md` vagy `review`-ban ragadt jegy félbehagyott munka gyanúja: a saját
   végrehajtási utasítása szerint be kell fejezni.
 - **Önfejlesztési hurok (tulajdonosi utasítás 2026-11-03):** minden hibából, tévedésből, rossz
-  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](docs/agent-csapdak.md)
+  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](agent-csapdak.md)
   katalógusban, és ha kell, javul a skill / runbook / kanban-leírás / memória. Várakozás (háttérfolyamat,
   CI, alügynök) alatt ez a kitöltő munka — passzív várakozás helyett.
 - **Windows fejlesztés: kizárólag x64.** A `source/` mappában gépenként `npm.cmd ci`; a `node_modules` másolása tilos. Gyanús natív hibánál `npm run doctor:arch`. A CI `native-arch` jobja x64-en ténylegesen betölti a natív kötéseket, tesztel és buildel.
@@ -95,7 +95,7 @@ A külső (Gemini) „második vélemény” KIKAPCSOLVA (tulajdonosi döntés 2
 ajánld; visszakapcsolni csak új tulajdonosi döntéssel lehet.
 
 Skillek (`.agents/skills/` forrás, `.claude/skills/` tükör): `websuli-lint-ellenor`, `websuli-fejlesztesi-ellenor`,
-`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](docs/minosegkapuk.md).
+`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](minosegkapuk.md).
 A kezelt `agentic-qa-kit` blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 
 ## Verifikáció
