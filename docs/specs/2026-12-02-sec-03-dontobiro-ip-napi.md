@@ -10,7 +10,9 @@ válasz mindig fizetős hívás). Hatás: napi ~2000 fizetős hívás költsége
 AI-ellenőrzése leáll.
 
 ## Döntés
-- Új, IP-nkénti NAPI korlát: 200 kérés / 24 óra / IP (a globális keret 10%-a) a meglévő 60 / 15 perc mellé.
+- Új, IP-nkénti NAPI korlát: 100 kérés / 24 óra / IP a meglévő 60 / 15 perc mellé. Review #790: egy kérés legfeljebb 2
+  fizetős hívás (elsődleges + tartalék, mindkettő külön globális foglalással), így a legrosszabb eset 200 fizetős hívás / IP / nap
+  = a globális keret 10%-a (az első változat 200 kérést engedett = 400 hívás = 20%).
   Egy NAT mögötti osztály (≈30 tanuló, néhány nyitott válasz fejenként) belefér; a döntőbíró a kliensben csak javíthat
   (`bestVerdict`), 429-nél a determinisztikus pontozó ítélete marad — a korlát nem rontja a tanuló eredményét.
 - A korlátok egy modulban (`server/arbiter/limits.ts`), az `index.ts` onnan köti be.
