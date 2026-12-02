@@ -83,6 +83,16 @@ Minden lelet külön feladat-DB tétel (`python scripts/kovetelmeny/feladat.py t
   `isEvalSupported: false`-szal fut (`client/src/components/ReactPdfViewer.tsx:60`, `server/studio/pdf-page-render.ts:42`,
   `server/studio/document-source.ts:123`) — enyhítve.
 - Javítás: `npm audit fix` (force nélkül) + teljes tesztkör. PR: SEC-04.
+- SEC-04b állapot (2026-12-02, `npm audit --omit=dev` a SEC-04 lockfájlján: 9 magas, mind főverzió-váltás):
+  - `ws` (socket.io-client → engine.io-client `~8.21.0`): SEC-04b-1, `overrides` (az audit „socket.io-client@4.2.0” javaslata visszalépés). PR #793.
+  - `nodemailer` 9 → 10.6.2: SEC-04b-2. PR #794.
+  - `zod` 3 → 4.6.7 (+ drizzle-zod 0.8, zod-validation-error 5, @hookform/resolvers 5): SEC-04b-4, ~40 sor kód (6 API-törés). PR #797.
+  - `pdfjs-dist` 3.11 → ≥ 4.2: SEC-04b-3 BLOKKOLT — a `@react-pdf-viewer/core` 3.12 (2023 óta nincs kiadás) peer `pdfjs-dist ^2 || ^3`;
+    előbb megjelenítő-csere kell (tulajdonosi döntés: a default-layout eszköztár funkciói). Enyhítve: `isEvalSupported: false`.
+    A `tar` / `@mapbox/node-pre-gyp` magas tétel a pdfjs 3 opcionális `canvas` láncán jön (telepítéskori), a pdfjs-cserével tűnik el.
+  - `nanoid` 2.1.11 (hunspell-asm 4.0.2 alatt): SEC-04b-5 — nem kihasználható (a hívás `nanoid(45)`, fix pozitív méret; a CVE
+    negatív / nem egész méretet kíván); a hunspell-asm 4.0.2 a legfrissebb.
+  - Fejlesztői (nem `--omit=dev`): `vite` 6 → 8, `drizzle-kit`, `madge` — nem futásidejű, külön tétel.
 
 ### SEC-05 — A websuli.vip SPA-HTML biztonsági fejlécek nélkül (KÖZEPES)
 - Passzív élő mérés (`curl -D - https://websuli.vip/`): csak `Strict-Transport-Security: max-age=63072000` és
