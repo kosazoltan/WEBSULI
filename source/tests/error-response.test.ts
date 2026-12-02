@@ -45,3 +45,13 @@ test("SEC-08: az index.ts res.json-szűrője a közös függvényt hívja", () =
   const src = readFileSync(new URL("../server/index.ts", import.meta.url), "utf8");
   assert.match(src, /sanitizeServerErrorMessage\(/);
 });
+
+test("SEC-08 review #774: ambiguous column, pg_hba and common TypeError shapes are hidden too", () => {
+  for (const msg of [
+    'column reference "id" is ambiguous',
+    'no pg_hba.conf entry for host "10.1.2.3", user "app", database "websuli", no encryption',
+    "Cannot destructure property 'endpoint' of 'req.body' as it is undefined.",
+    "Cannot convert undefined or null to object",
+    "Cannot set properties of undefined (setting 'x')",
+  ]) assert.equal(sanitizeServerErrorMessage(msg), GENERIC_SERVER_ERROR, msg);
+});
