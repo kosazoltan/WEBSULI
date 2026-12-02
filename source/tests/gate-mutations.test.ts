@@ -21,12 +21,12 @@ test("SK5a guard: every registered gate and every non-registry gate has a mutati
   const tables = new Map(GATE_MUTATION_TABLES.map((t) => [t.gate, t] as const));
   const missing = required.filter((g) => !tables.has(g));
   assert.deepEqual(missing, [], `gate(s) without a mutation table: ${missing.join(", ")}`);
-  for (const g of required) assert.ok(tables.get(g)!.mutations.length >= 3, `${g}: ${tables.get(g)!.mutations.length} mutation(s), at least 3 required`);
+  for (const g of required) assert.ok(tables.get(g)!.mutations >= 3, `${g}: ${tables.get(g)!.mutations} mutation(s), at least 3 required`);
 });
 
 for (const table of GATE_MUTATION_TABLES) {
   test(`SK5a ${table.gate}: the passing sample passes, every mutation is caught with the expected reason`, () => {
-    const report = runMutationTable(table as GateMutationTable<unknown>);
+    const report = table.report();
     assert.equal(report.passOk, true, `${table.gate} pass sample: ${report.passProblems.join(" | ")}`);
     const survived = report.mutations.filter((m) => !m.killed);
     assert.deepEqual(survived.map((m) => `${m.name}: ok=${m.ok} ${m.problems.join(" | ").slice(0, 200)}`), []);
@@ -38,8 +38,8 @@ test("SK5a self-check: a gate that ignores a mutation makes the runner fail (the
     gate: "inert", pass: () => ({ x: 1 }), run: () => ({ ok: true, problems: [] }),
     mutations: [{ name: "x → 2", mutate: (i) => ({ ...i, x: 2 }), expectProblem: /x/ }],
   };
-  const report = runMutationTable(inert as GateMutationTable<unknown>);
+  const report = runMutationTable(inert);
   assert.equal(report.mutations[0].killed, false);
   const wrongReason: GateMutationTable<{ x: number }> = { ...inert, run: (i) => (i.x === 1 ? { ok: true, problems: [] } : { ok: false, problems: ["something else"] }) };
-  assert.equal(runMutationTable(wrongReason as GateMutationTable<unknown>).mutations[0].killed, false, "caught for the wrong reason = survived");
+  assert.equal(runMutationTable(wrongReason).mutations[0].killed, false, "caught for the wrong reason = survived");
 });
