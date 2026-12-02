@@ -614,6 +614,9 @@ app.use((req, res, next) => {
       // U4c: az összevont eredménylevél söprője (lejárt rész jelölt levele, kézbesítetlen pótlása) — kapcsolótól függetlenül, E2E-ben nem.
       const { startLessonResultSweeper } = await import("./lesson-result-sweeper");
       startLessonResultSweeper();
+      // EMAIL-FELBESZAKADT-DEPLOY: adopt the abandoned-quiz snapshots handed off by a stopping instance (RESULT_PARTIAL_EMAIL=on only).
+      const { resultPartialEmailEnabled, startPartialHandoffPoller } = await import("./lesson-result-email");
+      if (resultPartialEmailEnabled()) startPartialHandoffPoller();
       // Adventi naptár (terv E23, 16.6; végrehajtás S6): a régi névtelen / előnézeti sorok és a korábbi évadok értesítő-foglalásainak
       // takarítása induláskor és 24 óránként — a kapcsolótól függetlenül, E2E-ben nem.
       const adventStore = createAdventStore(dbPool);
