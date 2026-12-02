@@ -1,4 +1,4 @@
-import type { Request } from "express";
+import express, { type Request, type RequestHandler } from "express";
 
 /**
  * Body-size policy per route (#162, split from index.ts so it is unit-testable).
@@ -10,10 +10,13 @@ import type { Request } from "express";
  * ERR_413 on /api/studio/maps/extract). Everything else stays at the standard
  * limit so an anonymous client cannot exhaust memory on cheap public routes.
  *
- * The session-cookie precheck is a cheap filter, not auth: requests without a
- * session cookie would 401 on these routes anyway, so they never deserve the
- * large parser.
+ * SEC-02 (docs/specs/2026-12-02-sec-02-nagy-body-auth.md): the former session-cookie precheck was forgeable — any client
+ * could send `Cookie: connect.sid=x` and make the server parse 150 MB before the 401 (measured: +232 MB RSS for a 40 MB
+ * body). The large parser is now chosen only AFTER the session / Passport layer, for an authenticated admin.
  */
+
+export const LARGE_BODY_LIMIT = "150mb";
+export const STANDARD_BODY_LIMIT = "1mb";
 
 export const LARGE_BODY_PREFIXES = [
   "/api/html-files", // admin material create/update (base64 PDF payloads)
@@ -21,27 +24,40 @@ export const LARGE_BODY_PREFIXES = [
   "/api/studio/", // knowledge-map extraction: image/PDF sources as data URLs (#162)
 ] as const;
 
-const SESSION_COOKIE_NAME = "connect.sid";
-
 /** Methods that carry a request body; GET/DELETE/HEAD never need the 150 MB parser. */
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 
-export function hasSessionCookie(req: Request): boolean {
-  return typeof req.headers.cookie === "string" && req.headers.cookie.includes(`${SESSION_COOKIE_NAME}=`);
+/** A body-carrying request on an upload/AI prefix — a candidate for the large parser (not a permission). */
+export function isLargeBodyRoute(req: Request): boolean {
+  const method = typeof req.method === "string" ? req.method.toUpperCase() : "";
+  return BODY_METHODS.has(method) && LARGE_BODY_PREFIXES.some((prefix) => req.path.startsWith(prefix));
+}
+
+/** The large parser only for an upload/AI route AND an authenticated admin (decided after the session layer). */
+export function needsLargeBody(req: Request, isAdmin: (req: Request) => boolean): boolean {
+  return isLargeBodyRoute(req) && isAdmin(req);
+}
+
+/** JSON first, then urlencoded — both skip an already parsed body (`req._body`), like the separate global parsers did. */
+function bothParsers(limit: string): RequestHandler {
+  const json = express.json({ limit });
+  const urlencoded = express.urlencoded({ extended: false, limit });
+  return (req, res, next) => json(req, res, (err?: unknown) => (err ? next(err) : urlencoded(req, res, next)));
 }
 
 /**
- * Audit 2026-09-05 (D): the cookie precheck is an optimisation, not a guard — any client
- * can send `Cookie: connect.sid=x`. The real bound is the method: only body-carrying
- * methods on the upload/AI prefixes may reach the large parser. A forged cookie on a
- * POST still needs to survive the 401 downstream; that residual surface is accepted and
- * documented in docs/specs/audit-4day-fixes-2026-09-05.md §5.
+ * The two body-parsing stages. `early` runs before the session (index.ts): it defers large-body candidates unparsed and
+ * gives every other request the standard parser. `afterAuth` runs right after `setupAuth` (app-routes.ts): the deferred
+ * request gets the large parser only for an authenticated admin, everyone else the standard one (413 above 1 MB).
  */
-export function needsLargeBody(req: Request): boolean {
-  const method = typeof req.method === "string" ? req.method.toUpperCase() : "";
-  return (
-    BODY_METHODS.has(method) &&
-    LARGE_BODY_PREFIXES.some((prefix) => req.path.startsWith(prefix)) &&
-    hasSessionCookie(req)
-  );
+export function createBodyParsers(isAdmin: (req: Request) => boolean): { early: RequestHandler; afterAuth: RequestHandler } {
+  const large = bothParsers(LARGE_BODY_LIMIT);
+  const standard = bothParsers(STANDARD_BODY_LIMIT);
+  return {
+    early: (req, res, next) => (isLargeBodyRoute(req) ? next() : standard(req, res, next)),
+    afterAuth: (req, res, next) => {
+      if (!isLargeBodyRoute(req)) return next();
+      return needsLargeBody(req, isAdmin) ? large(req, res, next) : standard(req, res, next);
+    },
+  };
 }
