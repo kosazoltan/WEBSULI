@@ -11,7 +11,9 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
-import { ciFailOk, ciFailRecord, counterCheck, counterRecord } from './gh-cost-guard/push-szamlalo.mjs';
+import {
+  ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
+} from './gh-cost-guard/push-szamlalo.mjs';
 
 const H = 'a'.repeat(40);
 const M = 'b'.repeat(40);
@@ -233,4 +235,29 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
     : { code: 0, stderr: '', stdout: JSON.stringify(args[1] === '--paginate' ? [[{ filename: 'a.ts' }]] : []) });
   const s = costGuardMergeSteps({ exec, root: d, n: 5, headSha: head, dir, prerequisitesOk: false, env: { GH_COST_GUARD_MODE: 'transition' } });
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
+});
+
+test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {
+  const dir = tmp(); const permitDir = tmp();
+  const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
+  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord(base).code, 0);
+  const blocked = counterCheck(base);
+  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 10); assert.equal(blocked.permit, 0);
+  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 10\/10 /);
+  assert.equal(readPermit({ permitDir, day: 'd' }), 0, 'no file = no permit');
+  writeFileSync(join(permitDir, 'd.txt'), 'engedély: +2 push, tulajdonos űrlap 2026-12-02 21:10\nmegjegyzés: nem számít\nengedély: +1 push, tulajdonos űrlap 21:30\n');
+  assert.equal(readPermit({ permitDir, day: 'd' }), 3);
+  const allowed = counterCheck(base);
+  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 13);
+  for (let i = 0; i < 3; i += 1) assert.equal(counterRecord(base).code, 0);
+  assert.equal(counterRecord(base).code, 76, 'the permit is used up');
+  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 10, 'a permit is per day');
+  for (let i = 0; i < 5; i += 1) counterRecord({ ...base, kind: 'dispatch' });
+  assert.equal(counterCheck({ ...base, kind: 'dispatch' }).code, 77, 'the permit does not raise the dispatch limit');
+});
+
+test('G2.8 owner decision: the default push agent for WEBSULI is the shared "websuli"', () => {
+  assert.equal(defaultAgent({ repo: 'kosazoltan/WEBSULI', env: {}, branch: () => 'feat/x' }), 'websuli');
+  assert.equal(defaultAgent({ repo: 'kosazoltan/WEBSULI', env: { GH_COST_GUARD_AGENT: 'y' }, branch: () => 'feat/x' }), 'y');
+  assert.equal(defaultAgent({ repo: 'o/other', env: {}, branch: () => 'feat/x' }), 'feat/x');
 });
