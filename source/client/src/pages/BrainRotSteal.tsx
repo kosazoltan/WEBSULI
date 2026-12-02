@@ -1,5 +1,5 @@
 import { isPlayableQuestion } from "@shared/game-quiz-contract";
-import { createRng, seedFrom } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom } from "@shared/game-rng";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useLocation } from "wouter";
 import CollectibleAvatar from "@/components/CollectibleAvatar";
@@ -369,7 +369,7 @@ export default function BrainRotSteal() {
   vocabRef.current = vocab;
 
   /** A menet seedje (K.4/13): a tétel-sorsolás és a világ is ebből — azonos seed, azonos menet. */
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(BRAIN_ROT_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(BRAIN_ROT_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string>(seedFrom(seedBase, 0));
   const pickRngRef = useRef<() => number>(createRng(seedFrom(BRAIN_ROT_GAME_ID, runSeedRef.current, "pick")).next);
