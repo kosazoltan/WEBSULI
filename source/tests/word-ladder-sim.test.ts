@@ -150,7 +150,9 @@ test("arany visszajátszás: fix seed + bot-bemenet → azonos végállapot és 
 
 // SPEC-VÁLTOZÁS 2026-11-17 (szoletra-olvashatosag): a lenyomat változott — a Gyors tempón is van 600 ms-os előjelzés, 3 s-os
 // hibás-kijelzés, és a világot a lap meghajtója (createFixedLoop) lépteti. A régi érték: "won|188700|35|30|30.173479|7|7|29|7".
-const GOLDEN_42 = "won|140717|35|25|25.330800|5|8|26|5";
+// SPEC-VÁLTOZÁS 2026-12-01 (G-5, #134, docs/specs/2026-12-01-jatek-flow-ablak.md): a flow a burkolt (látott) kérdés-órát kapja, így
+// az intenzitás és vele a lenyomat 5. mezője változik. A régi érték: "won|140717|35|25|25.330800|5|8|26|5".
+const GOLDEN_42 = "won|140717|35|25|25.941734|5|8|26|5";
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* SZ-7 — Nyugodt tempó, EMBERI olvasási idővel (valódi tételekkel, docs/specs/2026-11-17-szoletra-olvashatosag.md)     */
