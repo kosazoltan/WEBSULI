@@ -75,6 +75,7 @@ export function paceBrainRotDirector(base: QuestionDirector, opts: { grade: () =
     if (last && last.src === p) return last.paced;
     const windowMs = brainRotWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: opts.grade() });
     const paced: QuestionPresentation = { ...p, startedAtSimMs: p.startedAtSimMs + BR_LEAD_IN_MS, windowMs };
+    base.pace?.(p.id, paced.startedAtSimMs, windowMs);
     baseWindows.set(paced, p.windowMs);
     last = { src: p, paced };
     return paced;
