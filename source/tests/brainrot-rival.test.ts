@@ -12,7 +12,7 @@ import {
   RIVAL_START_MS,
   type RivalPrey,
 } from "../client/src/lib/brainRot/rival";
-import { brainRotWon, CLEAR_CATCHES, createBrainRotCore, PLAYER_SPEED, type BrainRotEvent } from "../client/src/lib/brainRot/core";
+import { brainRotWinTarget, brainRotWon, CLEAR_CATCHES, createBrainRotCore, PLAYER_SPEED, type BrainRotEvent } from "../client/src/lib/brainRot/core";
 
 /**
  * J5b-1 — rivális tolvaj (terv `docs/specs/2026-12-02-j5b1-brainrot-rivalis.md`, R1–R7). A rivális tiszta modul: a
@@ -130,4 +130,13 @@ test("R6: determinisztikus — azonos seed + lépések → azonos hash, és a ha
   assert.equal(a.hash(), b.hash());
   assert.notEqual(a.hash(), run(false).hash());
   assert.ok(a.state().rival!.caught >= 1, `30 s alatt a rivális lop (${a.state().rival!.caught})`);
+});
+
+test("review #802: a pályanyitás célja rivális mellett max(7, rivális + 1) — a hiányzó mennyiség ebből számol", () => {
+  assert.equal(brainRotWinTarget(null), CLEAR_CATCHES);
+  assert.equal(brainRotWinTarget(0), CLEAR_CATCHES);
+  assert.equal(brainRotWinTarget(CLEAR_CATCHES - 1), CLEAR_CATCHES);
+  assert.equal(brainRotWinTarget(CLEAR_CATCHES), CLEAR_CATCHES + 1, "7–7: döntetlen, 8 kell");
+  assert.equal(brainRotWinTarget(9), 10, "9 rivális-zsákmány: 10 kell");
+  for (const rv of [0, 3, 7, 9, 15]) for (let c = 0; c <= 20; c++) assert.equal(brainRotWon(c, rv), c >= brainRotWinTarget(rv), `${c}/${rv}`);
 });
