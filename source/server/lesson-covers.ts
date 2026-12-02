@@ -299,7 +299,11 @@ export function coverWorkerConfig(env: Record<string, string | undefined> = proc
 /** A háttérfolyamat egy köre — a plafonnal; a `state` a folyamat napi számlálója (sikertelen kulcsok, fizetős képhívások). */
 /** P-054 J5: after this many durable failures a cover key gets no further paid image call (manual reset: delete its row). */
 export const MAX_COVER_FAILURES = 3;
-export type WorkerState = { day: string; images: number; failed: Set<string> };
+/**
+ * `recorded` (review #795, 2nd round): the failed keys whose durable failure row was written successfully. Only these may be
+ * released when their row disappears (manual reset); a key whose durable write failed has no row and keeps its daily skip.
+ */
+export type WorkerState = { day: string; images: number; failed: Set<string>; recorded?: Set<string> };
 export async function runCoverRound(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now = new Date(), onLinked: () => void = invalidateHomeList): Promise<SweepReport | null> {
   // Review #384: egyszerre egy példány költhet (a napi keret a táblából számol, a zár alatt pontos).
   return store.exclusive(async (signal) => {
@@ -314,7 +318,7 @@ function invalidateHomeList(): void {
 }
 async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now: Date, signal?: AbortSignal): Promise<SweepReport> {
   const today = now.toISOString().slice(0, 10);
-  if (today !== state.day) { state.day = today; state.images = 0; state.failed.clear(); }
+  if (today !== state.day) { state.day = today; state.images = 0; state.failed.clear(); state.recorded?.clear(); }
   // Képhívás-plafon: naponta legfeljebb a plafon kétszerese (a minőségkapu bukása új képet kér).
   const counted: CoverDeps = { chat: deps.chat, image: async p => { state.images++; return deps.image(p); } };
   const remaining = Math.max(0, Math.min(dailyLimit - (await store.insertedToday()), Math.floor((2 * dailyLimit - state.images) / 2)));
@@ -322,13 +326,15 @@ async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: 
   const durable = store.failureCounts ? await store.failureCounts() : null;
   // Review #795: with a durable store the table is the source of truth — the in-memory daily skip only holds while the key still
   // has its failure row, so the documented manual reset (deleting the row) takes effect on the very next sweep.
-  if (durable) for (const id of [...state.failed]) if (!durable.has(id)) state.failed.delete(id);
+  // A key whose durable write failed (not in `recorded`) has no row either — that absence is NOT a manual reset (review #795, 2nd).
+  const recorded = (state.recorded ??= new Set<string>());
+  if (durable) for (const id of [...recorded]) if (!durable.has(id)) { recorded.delete(id); state.failed.delete(id); }
   const skip = new Set([...state.failed, ...[...(durable ?? [])].filter(([, n]) => n >= MAX_COVER_FAILURES).map(([id]) => id)]);
   const onFailed = async (id: string) => {
     state.failed.add(id);
     // Review #795: recorded right when the attempt ends; a recording error is logged, never thrown into the sweep.
-    const n = store.recordFailure ? await store.recordFailure(id, "cover-failed").catch((e: unknown) => {
-      logger.warn(`[lesson-covers] ${id} bukás-rögzítés hiba:`, e instanceof Error ? e.message : String(e));
+    const n = store.recordFailure ? await store.recordFailure(id, "cover-failed").then((count) => { recorded.add(id); return count; }, (e: unknown) => {
+      logger.warn(`[lesson-covers] ${id} bukás-rögzítés hiba (a napi tiltás marad):`, e instanceof Error ? e.message : String(e));
       return 0;
     }) : 0;
     if (n === MAX_COVER_FAILURES) logger.warn(`[lesson-covers] tartósan kihagyva (${n} sikertelen próba): ${id} — újrapróba: a sor törlése a lesson_cover_failures táblából`);
