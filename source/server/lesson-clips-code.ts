@@ -174,7 +174,8 @@ export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps:
 export const CODE_STEP_OVERHEAD_MS = 1080;
 export const CODE_SPOKEN_MS_PER_CHAR = 78;
 export function estimateNarrationMs(steps: ReadonlyArray<{ say: string }>): number {
-  return steps.reduce((sum, s) => sum + CODE_STEP_OVERHEAD_MS + CODE_SPOKEN_MS_PER_CHAR * spokenHu(s.say).length, 0);
+  // #754 review: digits `spokenHu` leaves as they are (e.g. a 7+ digit number) are read out by the voice — ~8 characters each.
+  return steps.reduce((sum, s) => { const spoken = spokenHu(s.say); return sum + CODE_STEP_OVERHEAD_MS + CODE_SPOKEN_MS_PER_CHAR * (spoken.length + 7 * (spoken.match(/\d/g)?.length ?? 0)); }, 0);
 }
 /** Raw narration above this is shortened before the voice: ×1.18 → 71.2 s, so even the largest measured estimate error stays near 75 s. */
 export const CODE_NARRATION_BUDGET_MS = 84_000;

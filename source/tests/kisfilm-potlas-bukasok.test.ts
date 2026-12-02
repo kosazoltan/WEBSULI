@@ -119,3 +119,9 @@ test("#754 review: a provider error in the optional shortening call keeps the or
 test("#754 review: the code version is bumped — chapters failed with v1 get a new chance under the fixed generation", () => {
   assert.equal(CODE_CLIP_VERSION, 2);
 });
+
+test("#754 review: digits left as digits by spokenHu (7+ digit numbers) still count as spoken length", () => {
+  const big = [{ say: "A szám 12345678." }];
+  assert.ok(/\d/.test(spokenHu(big[0].say)));
+  assert.ok(estimateNarrationMs(big) > 1080 + 78 * spokenHu(big[0].say).length);
+});
