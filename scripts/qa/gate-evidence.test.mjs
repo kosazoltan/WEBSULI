@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { toEvidence, validateEvidence, checkRun, digest, REQUIRED_CHECKS } = await import('./gate-evidence.mjs');
+const { toEvidence, validateEvidence, checkRun, digest, prSection, REQUIRED_CHECKS } = await import('./gate-evidence.mjs');
 
 const sha = 'a'.repeat(40);
 function run(over = {}) {
@@ -21,7 +21,7 @@ function run(over = {}) {
 test('E1: exact schema, required checks first, counts on unit and e2e', () => {
   const ev = toEvidence(run(), { repo: 'kosazoltan/WEBSULI', host: 'h', agent: 'a' });
   assert.deepEqual(Object.keys(ev), ['spec', 'repo', 'gate', 'head_sha', 'merge_result_sha', 'timestamp_utc', 'host', 'agent', 'checks', 'result']);
-  assert.equal(ev.spec, 'GH-COST-GUARD/2.0.0');
+  assert.equal(ev.spec, 'GH-COST-GUARD/2.1.0');
   assert.equal(ev.gate, 'G2');
   assert.equal(ev.head_sha, sha);
   assert.deepEqual(ev.checks.slice(0, REQUIRED_CHECKS.length).map((c) => c.name), REQUIRED_CHECKS);
@@ -52,4 +52,12 @@ test('E1.2: the run must match HEAD and its tree, be fresh, and not be edited', 
   assert.ok(checkRun(r, { head: sha, tree: 'b'.repeat(40), now: now + 25 * 3600e3 }).length);
   const edited = { ...r, jobs: { ...r.jobs, e2e: { ...r.jobs.e2e, status: 'PASS', counts: { passed: 9, failed: 0, flaky: 0 }, ms: 1 } } };
   assert.ok(checkRun(edited, { head: sha, tree: 'b'.repeat(40), now }).some((p) => /digest/.test(p)));
+});
+
+test('G3.4: the PR section has head_sha, e2e passed/total and a result line (#844 verify-evidence format)', () => {
+  const s = prSection(toEvidence(run(), {}));
+  assert.match(s, /^## Helyi kapu eredmény$/m);
+  assert.match(s, new RegExp(`^- head_sha: ${sha}$`, 'm'));
+  assert.match(s, /^- e2e: 9\/9 \(flaky 0\)$/m);
+  assert.match(s, /^- result: PASS$/m);
 });

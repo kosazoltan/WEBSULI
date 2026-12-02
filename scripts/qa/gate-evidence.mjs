@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const SPEC = 'GH-COST-GUARD/2.0.0';
+export const SPEC = 'GH-COST-GUARD/2.1.0';
 export const REQUIRED_CHECKS = ['lint', 'typecheck', 'unit', 'build', 'e2e', 'audit', 'secrets'];
 // local job id -> E1 check name (required first, then the extra local jobs under their own names)
 const MAP = { lint: 'lint', typecheck: 'typecheck', 'unit-tests': 'unit', build: 'build', e2e: 'e2e', audit: 'audit', secrets: 'secrets', 'learning-db': 'integration' };
@@ -52,6 +52,14 @@ export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname()
   return { spec: SPEC, repo, gate: 'G2', head_sha: run.sha, merge_result_sha: null, timestamp_utc: now.toISOString(), host, agent, checks, result: pass ? 'PASS' : 'FAIL' };
 }
 
+/** The PR-body section (G3.4) in the format #844's verify-evidence reads: head_sha, e2e p/t, result. */
+export function prSection(ev) {
+  const e2e = ev.checks.find((c) => c.name === 'e2e');
+  const total = (e2e?.passed ?? 0) + (e2e?.failed ?? 0) + (e2e?.flaky ?? 0);
+  return ['## Helyi kapu eredmény', `- head_sha: ${ev.head_sha}`, `- e2e: ${e2e?.passed ?? 0}/${total} (flaky ${e2e?.flaky ?? 0})`,
+    ...ev.checks.map((c) => `- ${c.name}: ${c.exit === 0 ? 'PASS' : 'FAIL'} (${c.duration_s} s)`), `- result: ${ev.result}`].join('\n');
+}
+
 export function validateEvidence(ev) {
   const p = [];
   const keys = ['spec', 'repo', 'gate', 'head_sha', 'merge_result_sha', 'timestamp_utc', 'host', 'agent', 'checks', 'result'];
@@ -74,6 +82,7 @@ if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(proce
   if (v.length) { console.error(`E1 schema: ${v.join(', ')}`); process.exit(1); }
   mkdirSync(join(root, '.gate'), { recursive: true });
   writeFileSync(join(root, '.gate', 'evidence.json'), `${JSON.stringify(ev, null, 2)}\n`);
-  console.log(`.gate/evidence.json: ${ev.result} head ${ev.head_sha.slice(0, 10)} (${ev.checks.length} checks)`);
+  writeFileSync(join(root, '.gate', 'pr-section.md'), `${prSection(ev)}\n`);
+  console.log(`.gate/evidence.json: ${ev.result} head ${ev.head_sha.slice(0, 10)} (${ev.checks.length} checks); PR section: .gate/pr-section.md`);
   process.exit(ev.result === 'PASS' ? 0 : 1);
 }

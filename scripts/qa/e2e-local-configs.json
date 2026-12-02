@@ -1,0 +1,11 @@
+{
+  "leiras": "Local E2E extra Playwright configs run by `gate:e2e --extra` (the CI no longer runs E2E; GH-COST-GUARD R2).",
+  "configs": [
+    "playwright.html-persistence.config.ts",
+    "playwright.lesson-arbiter.config.ts",
+    "playwright.service-worker.config.ts",
+    "playwright.learning-flow.config.ts",
+    "playwright.lesson-practice.config.ts",
+    "playwright.lesson-variety.config.ts"
+  ]
+}

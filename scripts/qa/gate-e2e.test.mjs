@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { lockState, summarize, classifyExit, e2eStats, harnessContainers, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
+const { lockState, summarize, classifyExit, e2eStats, harnessContainers, expiredExemptions, updateFailHistory, mergeReports, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
 
 test('S6: host lock in the OS temp dir; dead pid or > 45 min is stale', () => {
   assert.match(LOCK, /e2e-host\.lock$/);
@@ -59,4 +59,28 @@ test('a killed run is never summarised as PASS; the harness containers are found
   assert.match(summarize({}, { head: 'h', exit: 1, extra: ['HARD LIMIT'] }), /^gate:e2e FAIL /);
   assert.match(summarize({}, { head: 'h', exit: 2 }), /^gate:e2e ENV-FAIL /);
   assert.deepEqual(harnessContainers('[E2E-HARNESS] Disposable PostgreSQL 17 ready: container websuli-e2e-fa4ec8eba0b8, 127.0.0.1:1 (loopback only).\nother'), ['websuli-e2e-fa4ec8eba0b8']);
+});
+
+test('Windows-only exemptions expire (≤ 30 days, missing date = expired); configs come from the own list', () => {
+  assert.equal(expiredExemptions([{ mert: '2026-12-02', lejarat: '2027-01-01' }], '2026-12-02').length, 0);
+  assert.equal(expiredExemptions([{ mert: '2026-12-02', lejarat: '2027-01-01' }], '2027-01-02').length, 1);
+  assert.equal(expiredExemptions([{ mert: '2026-12-02' }], '2026-12-02').length, 1);
+  assert.equal(expiredExemptions([{ mert: '2026-12-02', lejarat: '2027-03-01' }], '2026-12-02').length, 1);
+  const own = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
+  assert.ok(own.length >= 6 && own.every((c) => /^playwright\.[a-z0-9-]+\.config\.ts$/.test(c)));
+  assert.ok(!readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8').includes("'ci.yml'"));
+});
+
+test('S5 F10: three consecutive failing runs of the same test → HALT counter; a pass resets', () => {
+  const rep = (status) => ({ suites: [{ title: 'a.spec.ts', specs: [{ file: 'a.spec.ts', line: 3, title: 't', tests: [{ status }] }] }] });
+  let h = {};
+  for (let i = 0; i < 3; i += 1) h = updateFailHistory(h, rep(i === 1 ? 'flaky' : 'unexpected'), `h${i}`);
+  assert.equal(h['a.spec.ts:3 › t'].count, 3);
+  assert.deepEqual(updateFailHistory(h, rep('expected'), 'h4'), {});
+});
+
+test('part reports merge into one report', () => {
+  const m = mergeReports([{ stats: { expected: 2, unexpected: 1, flaky: 0, skipped: 0 }, suites: [1] }, { stats: { expected: 3, flaky: 1 }, suites: [2] }]);
+  assert.deepEqual(m.stats, { expected: 5, unexpected: 1, flaky: 1, skipped: 0 });
+  assert.deepEqual(m.suites, [1, 2]);
 });

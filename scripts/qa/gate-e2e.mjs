@@ -6,10 +6,10 @@
 //    the whole process tree is killed on exit / failure / timeout, retries 1, forbidOnly (config).
 //  - .gate/e2e-results.json (json reporter), .gate/e2e-summary.txt (≤ 200 lines), .gate/e2e-stats.json (for E1 "e2e").
 //  - exit 0 = PASS, 1 = test FAIL (flaky too), 2 = environment FAIL (port, browser, docker, OOM, no report).
-//   node scripts/qa/gate-e2e.mjs [--workers 6]          the full non-quarantined list + counter check
+//   node scripts/qa/gate-e2e.mjs [--workers 8] [--parts 2]   the full non-quarantined list (weighted parts) + counter
 //   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +96,34 @@ function runChild(args, env, limitMs, logFile) {
   });
 }
 
+/** Windows-only exemptions must carry `lejarat` (YYYY-MM-DD, ≤ mert + 30 days); expired or missing → blocking. */
+export function expiredExemptions(list, today = new Date().toISOString().slice(0, 10)) {
+  return list.filter((k) => !/^\d{4}-\d{2}-\d{2}$/.test(k.lejarat || '') || k.lejarat < today
+    || Date.parse(k.lejarat) - Date.parse(k.mert) > 30 * 864e5);
+}
+
+/** S5 F10: per test id, consecutive failing runs (failed or flaky); a passing run resets it. */
+export function updateFailHistory(history, report, head) {
+  const next = { ...history };
+  eachTest(report, (spec, t, title) => {
+    const id = `${spec.file}:${spec.line} › ${title}`;
+    if (t.status === 'unexpected' || t.status === 'flaky') next[id] = { count: (next[id]?.count || 0) + 1, last_head: head };
+    else if (t.status === 'expected') delete next[id];
+  });
+  return next;
+}
+
+/** Several part reports → one report (stats summed, suites concatenated). */
+export function mergeReports(reports) {
+  const stats = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
+  const suites = [];
+  for (const r of reports) {
+    for (const k of Object.keys(stats)) stats[k] += r.stats?.[k] ?? 0;
+    suites.push(...(r.suites || []));
+  }
+  return { stats, suites };
+}
+
 export function e2eStats(report) {
   const st = report.stats || {};
   const r = { passed: st.expected ?? 0, failed: st.unexpected ?? 0, flaky: st.flaky ?? 0, skipped: st.skipped ?? 0 };
@@ -159,14 +187,21 @@ async function main(argv) {
     const list = join(gate, 'e2e-list.json');
     const qList = join(gate, 'e2e-quarantine.txt');
     const qInv = join(gate, 'e2e-quarantine-invert.txt');
-    const known = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'ci-local-platform.json'), 'utf8')).tesztek || [];
+    const allKnown = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'ci-local-platform.json'), 'utf8')).tesztek || [];
+    const expired = expiredExemptions(allKnown);
+    if (expired.length) {
+      writeFileSync(join(gate, 'e2e-summary.txt'), `gate:e2e FAIL head=${head} expired Windows-only exemption(s): ${expired.map((k) => `${k.fajl} › ${k.cim} (lejarat ${k.lejarat})`).join('; ')}\n`);
+      console.log('gate:e2e FAIL: expired Windows-only exemption — fix the test or renew it with a fresh measurement');
+      return 1;
+    }
+    const known = process.platform === 'win32' ? allKnown : []; // only Windows hosts are exempt
     const knownLines = known.map((k) => `${k.fajl.replace(/^tests\//, '')} › ${k.cim}`);
     const pKnown = join(gate, 'e2e-platform-known.txt');
     const pInv = join(gate, 'e2e-local-invert.txt');
     const harness = ['--import', 'tsx', 'scripts/run-e2e-tests.ts'];
     if (argv.includes('--extra')) {
-      const yml = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
-      const configs = [...new Set([...yml.matchAll(/--config (playwright\.[a-z0-9-]+\.config\.ts)/g)].map((m) => m[1]))];
+      // Own list (the CI no longer runs E2E, so ci.yml is not a source for it — audit 2026-12-02).
+      const configs = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
       let fail = 0;
       const deadline = t0 + HARD_LIMIT_MS;
       for (const c of configs) {
@@ -197,22 +232,63 @@ async function main(argv) {
     writeFileSync(localList, JSON.stringify(withoutTests(JSON.parse(readFileSync(list, 'utf8')), known)));
     const results = join(gate, 'e2e-results.json');
     rmSync(results, { force: true });
-    const workers = argv[argv.indexOf('--workers') + 1] && argv.includes('--workers') ? argv[argv.indexOf('--workers') + 1] : (process.env.E2E_WORKERS || '6');
-    const r = await runChild([...harness, '--test-list-invert', pInv, '--retries', '1', '--workers', String(workers), '--reporter=list,json'],
-      { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: results }, HARD_LIMIT_MS, logFile);
-    let report = null;
-    try { report = JSON.parse(readFileSync(results, 'utf8')); } catch { report = null; }
+    const dir = join(gate, 'e2e-reports');
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const wi = argv.indexOf('--workers');
+    const workers = wi >= 0 ? argv[wi + 1] : (process.env.E2E_WORKERS || '8');
+    const pi = argv.indexOf('--parts');
+    const parts = Number(pi >= 0 ? argv[pi + 1] : (process.env.E2E_PARTS || 2));
+    // The suite runs in `parts` sequential pieces (weighted, like the old CI shards), each under its own 30 min hard limit (S6.6).
+    const r = { code: 0, timedOut: false, out: '' };
+    const reports = [];
+    let partFailed = false;
+    for (let k = 1; k <= parts; k += 1) {
+      const partFile = join(gate, `e2e-part-${k}.txt`);
+      try {
+        node(['../scripts/qa/e2e-shards.mjs', 'plan', '--list', list, '--weights', '../scripts/qa/e2e-shard-weights.json', '--total', String(parts), '--part', String(k), '--out', partFile, '--quarantine', 'tests/e2e-karanten.json'], { env });
+      } catch (e) {
+        console.log(`gate:e2e ENV: shard plan failed: ${String(e.message).slice(0, 300)}`);
+        return 2;
+      }
+      const keep = readFileSync(partFile, 'utf8').split(/\r?\n/).filter((l) => l && !knownLines.some((kl) => l.endsWith(kl.split(' › ').slice(1).join(' › ')) && l.includes(kl.split(' › ')[0])));
+      writeFileSync(partFile, keep.map((l) => `${l}\n`).join(''));
+      const partJson = join(dir, `e2e-report-${k}.json`);
+      const pr = await runChild([...harness, '--test-list', partFile, '--retries', '1', '--workers', String(workers), '--reporter=list,json'],
+        { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: partJson }, HARD_LIMIT_MS, logFile);
+      r.out += pr.out.slice(-200000);
+      r.timedOut ||= pr.timedOut;
+      if (pr.code !== 0) r.code = pr.code;
+      let rep = null;
+      try { rep = JSON.parse(readFileSync(partJson, 'utf8')); } catch { rep = null; }
+      console.log(`gate:e2e part ${k}/${parts}: exit ${pr.code}${pr.timedOut ? ' (30 min limit)' : ''}${rep ? ` — ${rep.stats?.expected ?? 0} passed, ${rep.stats?.unexpected ?? 0} failed, ${rep.stats?.flaky ?? 0} flaky` : ' — no report'}`);
+      if (!rep) { partFailed = true; break; }
+      reports.push(rep);
+      if (pr.timedOut) break;
+    }
+    let report = reports.length && !partFailed ? mergeReports(reports) : null;
+    if (report) writeFileSync(results, JSON.stringify(report));
     let code = classifyExit({ ...r, report });
     const extra = [];
     if (r.timedOut) extra.push('HARD LIMIT: 30 min exceeded — process tree killed (S6.6)');
     if (report && code !== 2) {
-      const dir = join(gate, 'e2e-reports');
-      mkdirSync(dir, { recursive: true });
-      copyFileSync(results, join(dir, 'e2e-report-1.json'));
       try {
-        node(['../scripts/qa/e2e-shards.mjs', 'check', '--list', localList, '--reports', dir, '--total', '1', '--quarantine', 'tests/e2e-karanten.json'], { env, stdio: 'pipe' });
+        node(['../scripts/qa/e2e-shards.mjs', 'check', '--list', localList, '--reports', dir, '--total', String(parts), '--quarantine', 'tests/e2e-karanten.json'], { env, stdio: 'pipe' });
       } catch (e) {
         extra.push(`counter check FAILED: ${String(e.stdout || e.message).split('\n').filter((l) => /HIBA|ELTÉR|nem ment/.test(l)).slice(0, 5).join(' | ')}`);
+        if (code === 0) code = 1;
+      }
+    }
+    if (report) {
+      const hf = join(gate, 'e2e-fail-history.json');
+      let hist = {};
+      try { hist = JSON.parse(readFileSync(hf, 'utf8')); } catch { hist = {}; }
+      hist = updateFailHistory(hist, report, head);
+      writeFileSync(hf, JSON.stringify(hist, null, 2));
+      const halt = Object.entries(hist).filter(([, v]) => v.count >= 3);
+      if (halt.length) {
+        extra.push(`HALT (S5 F10): ${halt.length} test(s) failed in 3+ consecutive runs — no push, root cause + TRAP: ${halt.slice(0, 5).map(([id]) => id).join(' | ')}`);
+        writeFileSync(join(gate, 'traps-pending.md'), halt.map(([id, v]) => `| ${new Date().toISOString()} | E2E HALT: ${v.count}× failing | ${id} | stop iterating; root cause first |\n`).join(''), { flag: 'a' });
         if (code === 0) code = 1;
       }
     }

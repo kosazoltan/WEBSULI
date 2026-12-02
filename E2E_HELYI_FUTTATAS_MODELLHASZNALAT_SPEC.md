@@ -1,6 +1,6 @@
 ---
 spec_id: E2E-LOCAL-MODEL-USE
-version: 1.0.0
+version: 1.1.0
 date: 2026-12-02
 audience: ai_agents_only
 normative_language: RFC2119   # MUST / MUST NOT / SHOULD / MAY
@@ -158,6 +158,9 @@ fixer:
   forbidden: [weaken_tests, edit_evidence, push_without_gate]
 copilot_coding_agent:
   allowed_for_e2e: false
+copilot_code_review:
+  request_allowed: false        # GH-COST-GUARD R7.1; ~22 USD/review observed
+  substitute: local_diff_review_by_fixer_or_orchestrator
 cloud_runner_for_e2e: false
 ```
 
@@ -188,6 +191,7 @@ cloud_runner_for_e2e: false
 - test weakening (S7)
 - --no-verify, hook disabling
 - >3 iterations on same failing test without HALT
+- requesting Copilot code review (reviewer copilot, @copilot review, ruleset copilot_code_review)
 ```
 
 ---
@@ -200,6 +204,7 @@ S0: módosítás KIZÁRÓLAG ebben a repóban; más repó / közös fájl / fió
 E2E csak helyben, szkript/hook futtatja (0 token). PASS/FAIL = szkript exit kódja, nem a modell állítása.
 Olcsó modell (low effort): csak indít, exit kódot olvas, dönt, jelent; kódot/tesztet nem módosít.
 Bukásnál: max 200 soros összefoglaló → erős modell javít; teljes napló tilos a modellnek.
+Copilot code review kérése tilos; helyi diff-review helyette.
 Gépenként max 1 E2E egyszerre (zárolás), dinamikus port, 30 perc limit. 3 azonos bukás → HALT.
 Teljes spec: E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md
 <!-- E2E_LOCAL_MODEL_USE_END v1 -->
