@@ -682,6 +682,52 @@ test.describe("a kör végén nyomva tartott tűzgomb (közös HoldButton, kanba
   });
 });
 
+test.describe("G-15a kétujjas érintés: mozgás + tűz egyszerre (kanban #85 K.4)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  type Pt = { x: number; y: number; id: number };
+  async function twoFingerRun(page: Page, fireFirst: boolean): Promise<void> {
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").tap();
+    await expect(page.getByTestId("sa-touch-controls")).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    await force(page, { noEnemies: true, shipX: 0 }); // world units: 0 = the middle (120 would clamp to the right wall)
+    const joy = (await page.getByRole("application", { name: "Hajó irányítása" }).boundingBox())!;
+    const fire = (await page.getByRole("button", { name: "Tűz" }).boundingBox())!;
+    const stick: Pt = { x: joy.x + joy.width / 2, y: joy.y + joy.height / 2, id: 1 };
+    const trigger: Pt = { x: fire.x + fire.width / 2, y: fire.y + fire.height / 2, id: 2 };
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Pt[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    if (fireFirst) {
+      await send("touchStart", [trigger]);
+      await send("touchStart", [trigger, stick]);
+    } else {
+      await send("touchStart", [stick]);
+      await send("touchStart", [stick, trigger]);
+    }
+    const x0 = Number((await probe(page)).shipX);
+    // a bal ujj jobbra húzza a joystickot, a jobb ujj közben a Tűz gombon marad
+    for (let i = 1; i <= 6; i++) await send("touchMove", [{ ...stick, x: stick.x + i * 8 }, trigger]);
+    await expect.poll(async () => Number((await probe(page)).shipX), { timeout: 5_000, message: "a hajó jobbra mozog" }).toBeGreaterThan(x0 + 0.5);
+    expect((await probe(page)).firing, "mozgás közben a tűz aktív").toBe(1);
+    // R3: a joystick felengedése a tüzet nem engedi el
+    // CDP: touchEnd must carry no points (it releases all); one finger is lifted by a touchMove that omits it.
+    await send("touchMove", [trigger]);
+    await page.waitForTimeout(200);
+    expect((await probe(page)).firing, "a joystick felengedése után a tűz marad").toBe(1);
+    await send("touchEnd", []);
+    await expect.poll(async () => (await probe(page)).firing, { timeout: 3_000 }).toBe(0);
+  }
+
+  test("előbb joystick, utána tűz: a hajó mozog és közben tüzel; az egyik ujj felengedése a másikat nem engedi el", async ({ page }) => {
+    await twoFingerRun(page, false);
+  });
+
+  test("előbb tűz, utána joystick: ugyanaz", async ({ page }) => {
+    await twoFingerRun(page, true);
+  });
+});
+
 test.describe("review #486 L1 — hármas lövés: a célzott kristály válaszol, nem a szomszéd", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
