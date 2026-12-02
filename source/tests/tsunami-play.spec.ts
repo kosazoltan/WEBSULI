@@ -209,8 +209,13 @@ test.describe("valódi érintés", () => {
     expect(r.end! - r.start!, "a megoldás ≥ 1,8 mp-ig látszik").toBeGreaterThanOrEqual(1_800);
 
     // Innen minden kérdésre rossz válasz: a víz utoléri a figurát (a menet a valódi úton ér véget).
+    // Under machine load the fixed loop runs ≤ 5 steps per (long) frame, so the water reaches the figure later in wall time
+    // (measured on the gate machine: > 180 s with 3–4 parallel chains). The run ends on the real path; the bound is the test's own
+    // time budget, not a fixed iteration count.
+    test.setTimeout(420_000);
     const over = page.getByTestId("ts-over");
-    for (let i = 0; i < 120 && !(await over.isVisible()); i++) {
+    const deadline = Date.now() + 330_000;
+    while (Date.now() < deadline && !(await over.isVisible())) {
       const open = await page.evaluate(() => document.querySelector('[data-testid="ts-quiz"]')?.getAttribute("data-state") === "open");
       if (open) {
         const box = await page.locator('[data-testid="ts-quiz"] .play-question-option[data-correct="false"]').first().boundingBox().catch(() => null);
@@ -218,7 +223,7 @@ test.describe("valódi érintés", () => {
       }
       await page.waitForTimeout(1_500);
     }
-    await expect(over).toBeVisible({ timeout: 120_000 });
+    await expect(over).toBeVisible({ timeout: 30_000 });
     await shot(page, "tsunami-390x844-result.jpg");
     await expect(page.getByTestId("result-review")).toBeVisible();
     expect(await page.getByTestId("result-review-item").count()).toBeGreaterThanOrEqual(1);
