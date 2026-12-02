@@ -172,6 +172,17 @@ let nextParkedId = -1;
 let heldSinceMs: number | null = null;
 let heldTotalMs = 0;
 const frameClockNow = () => (typeof performance === "undefined" ? 0 : performance.now());
+let lastGameTimeMs = -Infinity;
+/**
+ * The game-facing timestamp of a frame. Review G-7 (2): a frame queued before the pause may still fire while held (e.g. a
+ * background tab returning) — game time is frozen at the hold start then, so the next resumed frame never steps backwards.
+ * Monotonic across all game loops.
+ */
+function gameTime(t: number): number {
+  const g = (heldSinceMs !== null ? Math.min(t, heldSinceMs) : t) - heldTotalMs;
+  lastGameTimeMs = Math.max(lastGameTimeMs, g);
+  return lastGameTimeMs;
+}
 
 /** Work (e.g. a canvas resize, which clears the frozen frame) postponed until the frames flow again. */
 const deferredUntilFlow = new Set<() => void>();
@@ -199,7 +210,7 @@ export function cancelWhenFramesFlow(fn: () => void): void {
  * `cancelGameFrame`-mel törli (a félretett kérésé negatív).
  */
 export function requestGameFrame(cb: FrameRequestCallback): number {
-  if (!framesHeld()) return requestAnimationFrame((t) => cb(t - heldTotalMs));
+  if (!framesHeld()) return requestAnimationFrame((t) => cb(gameTime(t)));
   const id = nextParkedId--;
   parkedFrames.set(id, cb);
   return id;
@@ -232,7 +243,7 @@ subscribe(() => {
       // Ha közben újra szünet / lejárt kupon lett, a kérés félretéve marad.
       if (framesHeld()) return;
       parkedFrames.delete(id);
-      cb(t - heldTotalMs);
+      cb(gameTime(t));
     });
   }
 });
