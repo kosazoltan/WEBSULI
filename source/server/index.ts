@@ -5,6 +5,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { mountTtsRateLimits } from "./tts/rate-limits";
 import { clientIpKeyGenerator } from "./lib/client-ip";
+import { createArbiterLimiters } from "./arbiter/limits";
 import compression from "compression";
 import helmet from "helmet";
 import cors, { type CorsOptionsDelegate } from "cors";
@@ -390,16 +391,6 @@ const loginLimiter = rateLimit({
   skipSuccessfulRequests: true, // Only count failed attempts
 });
 
-// Tételgyár T7.1 (tulajdonosi döntés 2026-10-15): a döntőbíró IP-nként 60 kérés / 15 perc (a napi 2000-es fizetett plafon a szolgáltatásban).
-const arbiterLimiter = rateLimit({
-  keyGenerator: clientIpKeyGenerator,
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  message: "Túl sok ellenőrzési kérés. Próbáld újra később!",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 // Rate limiter for public write endpoints (comments, likes, push subscriptions).
 // These are unauthenticated and write to the database — throttle spam/flooding.
 const publicWriteLimiter = rateLimit({
@@ -433,7 +424,8 @@ app.use("/api/push/unsubscribe", publicWriteLimiter);
 // LS-3a: a Próba-beküldés és a kupon-műveletek publikus írások, és valódi jutalmat
 // (képernyőidőt) osztanak — a szórásos újrapróbálkozást itt is fojtjuk. A GET
 // /coupons/active minden HUD-frissítéskor lefut, ezért az kimarad.
-app.use("/api/lessons/arbiter", arbiterLimiter);
+// Tételgyár T7.1 + SEC-03: a döntőbíró IP-nkénti 15 perces és napi korlátja (server/arbiter/limits.ts).
+app.use("/api/lessons/arbiter", ...createArbiterLimiters());
 // Review #268 (ismétlés: saját keret) és eredmény-e-mail B2 / #510 R46 (eredmény-POST: saját két keret) — a kivételek a közös kapuban:
 // server/lesson-result-limits.ts.
 app.use("/api/lessons", lessonsWriteGate(publicWriteLimiter));
