@@ -58,5 +58,8 @@ test('ci-docs.yml: the required names appear only when docs_only, otherwise the 
   }
   assert.deepEqual(noop.map(([, j]) => /'([^']+)' \|\|/.exec(j.name)[1]).sort(), [...required].sort());
   assert.match(JSON.stringify(docs.jobs.detect), /ci-docs-only\.mjs/);
+  // Review #844 (Vercel): renames contribute their previous path too (code moved into docs/ is not docs-only).
+  assert.match(JSON.stringify(docs.jobs.detect), /\.previous_filename \/\/ empty/);
+  assert.equal(docsOnly(['docs/old-server.ts', 'source/server/old-server.ts']), false);
   assert.match(String(docs.jobs.detect.if), /github\.event\.pull_request\.draft != true && github\.actor != 'github-actions\[bot\]'/);
 });

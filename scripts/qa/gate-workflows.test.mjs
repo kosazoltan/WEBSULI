@@ -92,6 +92,7 @@ const MUTANTS = [
   ['A5', 'push feature ágra', (w) => w.replace('  push:\n    branches: [main]', "  push:\n    branches: [main, 'feat/**']")],
   ['A5', 'push szűrő nélkül', (w) => w.replace('  push:\n    branches: [main]\n', '  push:\n')],
   ['A7', 'mátrix 3', (w) => w.replace('    timeout-minutes: 10\n', "    timeout-minutes: 10\n    strategy:\n      max-parallel: 2\n      matrix:\n        node: [20, 22, 24]\n")],
+  ['A7', '2 kombináció + include', (w) => w.replace('    timeout-minutes: 10\n', "    timeout-minutes: 10\n    strategy:\n      max-parallel: 2\n      matrix:\n        node: [22, 24]\n        include:\n          - node: 20\n")],
   ['A7', 'fail-fast false', (w) => w.replace('    timeout-minutes: 10\n', "    timeout-minutes: 10\n    strategy:\n      fail-fast: false\n      matrix:\n        node: [22, 24]\n")],
   ['A8', 'PAT token', (w) => w.replace('        with: { fetch-depth: 1 }', '        with:\n          token: ${{ secrets.MY_PAT }}')],
   ['A9', 'commit skip ci nélkül', (w) => w.replace('      - run: npm test --if-present -- --run', "      - run: git commit -am 'chore: bump'")],

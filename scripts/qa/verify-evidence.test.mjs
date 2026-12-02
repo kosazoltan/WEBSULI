@@ -7,9 +7,9 @@ import { extractSection, main, verifyEvidence } from './verify-evidence.mjs';
 const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 const body = (lines) => `Summary text.\n\n## Helyi kapu eredmény\n${lines}\n\n## Futtatott ellenőrzések\n- result: FAIL (unrelated section)\n`;
-const GOOD = body(`- head_sha: \`${SHA}\`\n- lint PASS 12s; typecheck PASS 40s; unit PASS 9m\n- e2e: 57/57 (flaky 0)\n- result: **PASS**`);
+const GOOD = body(`- head_sha: \`${SHA}\`\n- lint PASS 12s; typecheck PASS 40s; unit PASS 9m; integration PASS 4m\n- e2e: 57/57 (flaky 0)\n- result: **PASS**`);
 // The section rendered by the G3 gate (#843): table rows per check.
-const TABLE = body(`- head_sha: \`${SHA}\`\n- e2e: 57/57 passed\n- result: PASS\n\n| Ellenőrzés | Eredmény | Idő |\n|---|---|---|\n| lint | PASS | 3.0 s |\n| unit | PASS | 540.2 s |\n| e2e | PASS | 900.0 s |`);
+const TABLE = body(`- head_sha: \`${SHA}\`\n- mód: SZIGORÚ (E1 evidence)\n- e2e: 57/57 passed\n- result: PASS\n\n| Ellenőrzés | Eredmény | Idő |\n|---|---|---|\n| lint | PASS | 3.0 s |\n| unit | PASS | 540.2 s |\n| integration | PASS | 250.0 s |\n| e2e | PASS | 900.0 s |`);
 const run = (b, headSha = SHA, event = 'pull_request') => verifyEvidence({ event, body: b, headSha });
 
 test('a complete section bound to the PR head passes', () => {
@@ -73,7 +73,14 @@ const UNIT_BAD = [
   ['stale head_sha', TABLE.replace(SHA, OTHER)],
   ['result FAIL', TABLE.replace('- result: PASS', '- result: FAIL')],
   ['missing section', 'nothing'],
+  ['integration NOT RUN (no Docker)', TABLE.replace('| integration | PASS |', '| integration | NOT RUN |')],
+  ['no integration row', TABLE.replace('| integration | PASS | 250.0 s |\n', '')],
+  ['transition mode', TABLE.replace('- mód: SZIGORÚ (E1 evidence)', '- mód: ÁTMENET (nincs gate:evidence szkript — a gate:push / gate:pr saját rekordja)')],
 ];
+
+test('e2e FAIL: transition-mode section (narrowed gate run, no E1) — review #844 Codex P1', () => {
+  assert.equal(run(TABLE.replace('- mód: SZIGORÚ (E1 evidence)', '- mód: ÁTMENET (nincs E1)')).ok, false);
+});
 for (const [label, b] of UNIT_BAD) {
   test(`unit FAIL: ${label}`, () => {
     assert.notEqual(b, TABLE);
