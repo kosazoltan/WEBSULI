@@ -475,6 +475,12 @@ export function verdictResult(v, head, small = null) {
   return { status: STATUS.PASS, note: `IGEN (${v.source})` };
 }
 
+/** Owner decision 2026-12-02 (FELADAT#273): the Gemini second opinion is OFF unless gates.config.json says `externalReview: true`. */
+export const EXTERNAL_REVIEW_OFF_NOTE = 'kikapcsolva (tulajdonosi döntés 2026-12-02)';
+export function externalReviewEnabled(cfg) {
+  return cfg?.externalReview === true;
+}
+
 /**
  * A külső (Gemini) ellenőr bizonyítéka (`external-<fej>.json`, external-review.mjs --record) — CSAK figyelmeztetés, soha nem bukás
  * (docs/specs/2026-11-17-kulso-ellenor.md K4): a döntő a Claude-alügynökös ellenőr ítélete + az orkesztrátor.
