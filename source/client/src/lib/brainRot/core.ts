@@ -506,7 +506,12 @@ function blankCreature(): Creature {
  * J5a rule is unchanged.
  */
 export function brainRotWon(caught: number, rivalCaught: number | null): boolean {
-  return caught >= CLEAR_CATCHES && (rivalCaught === null || caught > rivalCaught);
+  return caught >= brainRotWinTarget(rivalCaught);
+}
+
+/** The kept-creature count that wins (review #802): `CLEAR_CATCHES`, or with a rival one more than its haul if that is higher. */
+export function brainRotWinTarget(rivalCaught: number | null): number {
+  return rivalCaught === null ? CLEAR_CATCHES : Math.max(CLEAR_CATCHES, rivalCaught + 1);
 }
 
 export function createBrainRotCore(opts: { seed: number | string; arenaW?: number; arenaH?: number; tuning?: BrainRotTuning; directCatch?: boolean; rival?: boolean }): BrainRotCore {

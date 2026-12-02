@@ -37,6 +37,7 @@ import {
   CAGE_DWELL_MS,
   CAGE_LABEL_FONT_LONG,
   CLEAR_CATCHES,
+  brainRotWinTarget,
   brainRotWon,
   cageLabelFont,
   cageLabelsFit,
@@ -688,7 +689,8 @@ export default function BrainRotSteal() {
       } else if (e.type === "rivalSteal") {
         // J5b-1: the float sits at the RIVAL (not at the cage) so it never covers the "Elszökött!" label of a wrong cage.
         const rv = driverRef.current?.core.state().rival;
-        if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "escape");
+        // Review #802: "info" kind — the "escape" kind is merged within 450 ms, which swallowed this float into "2 elszökött!".
+        if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "info");
       } else if (e.type === "dazed") {
         addFloat(x, y - 34, "Elfáradt!", "#67e8f9", "info");
       }
@@ -1210,6 +1212,7 @@ export default function BrainRotSteal() {
   const totalCaught = result?.caught ?? 0;
   const rivalCaught = result?.rivalCaught ?? 0;
   const won = brainRotWon(totalCaught, rivalCaught);
+  const winTarget = brainRotWinTarget(rivalCaught);
   useEffect(() => {
     if (phase === "over" && won && runLevelRef.current != null && !levelClearedRef.current) {
       levelClearedRef.current = true;
@@ -1599,9 +1602,11 @@ export default function BrainRotSteal() {
             <p className="px-1 text-sm font-bold text-amber-100" data-testid="br-next-goal">
               {won
                 ? `Következő cél: tarts meg ${totalCaught + 2} lényt egy vadászat alatt!`
-                : totalCaught >= BRAIN_ROT_CLEAR_CATCHES
-                  ? `A rivális több lényt szerzett (${rivalCaught})! Előzd meg: tarts meg többet, mint ő.`
-                  : `${BRAIN_ROT_CLEAR_CATCHES} megtartott lény nyitja a következő pályát — még ${Math.max(0, BRAIN_ROT_CLEAR_CATCHES - totalCaught)}!`}
+                : rivalCaught === totalCaught && totalCaught >= BRAIN_ROT_CLEAR_CATCHES
+                  ? `Döntetlen a riválissal (${totalCaught}–${rivalCaught})! ${winTarget} megtartott lény kell — még 1!`
+                  : winTarget > BRAIN_ROT_CLEAR_CATCHES
+                    ? `A rivális ${rivalCaught} lényt szerzett: ${winTarget} megtartott lény nyitja a következő pályát — még ${Math.max(0, winTarget - totalCaught)}!`
+                    : `${BRAIN_ROT_CLEAR_CATCHES} megtartott lény nyitja a következő pályát — még ${Math.max(0, BRAIN_ROT_CLEAR_CATCHES - totalCaught)}!`}
             </p>
             <p className="px-1 text-sm font-bold text-fuchsia-200" data-testid="br-rival-result">
               {`A rivális zsákmánya: ${rivalCaught} lény`}
