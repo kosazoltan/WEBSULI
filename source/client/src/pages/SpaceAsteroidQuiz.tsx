@@ -126,7 +126,7 @@ import {
 } from "@/game-engine/play";
 import type { GradeQuizItem } from "@/data/gradeQuizBank/types";
 import { loadedGradeItems } from "@/data/gradeQuizBank/loader";
-import { createRng, seedFrom, type Rng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng } from "@shared/game-rng";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh, useAudioPrewarm } from "@/lib/audioEngine";
 import { recordRun, type Achievement } from "@/lib/achievements";
@@ -1307,7 +1307,7 @@ export default function SpaceAsteroidQuiz() {
 
   /* ============== A menet meghajtója, a kérdés-sáv, a kristályok ============== */
 
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string | number>(seedFrom(seedBase, 0));
   const directorConfig = useMemo(() => asteroidDirectorConfig(grade), [grade]);
