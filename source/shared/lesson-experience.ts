@@ -1,5 +1,5 @@
 import { LESSON_QUALITY_CONTRACT } from "./lesson-quality";
-import { foldCaseUnlessSpelling, isSpellingPrompt } from "./option-key";
+import { foldCaseUnlessSpelling, isCaseContrastItem, isSpellingPrompt } from "./option-key";
 import { isNumericOption } from "./single-choice-check";
 import { z } from "zod";
 import { LESSON_FLAIRS } from "./lesson-visuals";
@@ -107,7 +107,8 @@ export const experienceQuizSchema = z.object({
   if (q.format === "oddOneOut" && q.options.length !== 4) ctx.addIssue({ code: "custom", message: "A kakukktojás-kérdés pontosan 4 opciót kér." });
   if (q.format === "number" && !q.options.every(isNumericOption)) ctx.addIssue({ code: "custom", message: "A számolós kérdés minden opciója szám (mértékegységgel is lehet)." });
   // Spec 2026-10-21-ciklus8 (review #361): helyesírási kérdésnél a csak betűméretben eltérő opciók különbözők (közös kulcs: option-key).
-  const spelling = isSpellingPrompt(q.question);
+  // STUDIO-OPCIO-NAGYBETU-DUP: the per-option feedback can prove the case contrast too (same key as the checker).
+  const spelling = isCaseContrastItem(q.question, q.feedbackPerOption);
   if (new Set(q.options.map(s => foldCaseUnlessSpelling(s.normalize("NFC"), spelling))).size !== q.options.length) ctx.addIssue({ code: "custom", message: "A válaszlehetőségek legyenek különbözők." });
   if (q.correctIndex >= q.options.length || q.feedbackPerOption.length !== q.options.length) ctx.addIssue({ code: "custom", message: "Minden válaszhoz magyarázat és érvényes helyes index szükséges." });
 });
