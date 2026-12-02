@@ -862,6 +862,43 @@ for (const viewport of [
 }
 
 /*
+ * Kanban #197 (2026-12-02): álló nézetben a két szélre kormányzott figura részben kilóg a képből (élőn mérve 390×844: 12 % / 21 %,
+ * 360×640: 16 % / 23 %; fekvőben 0 %). Mérce: valódi billentyű-bemenettel a szélig kormányozva a jelenet által KIRAJZOLT figura-
+ * doboz (`figureBoxPx`) teljes egészében a játéktéren belül van (bal ≥ 0, jobb ≤ a játéktér szélessége).
+ */
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 360, height: 640 },
+  { width: 844, height: 390 },
+]) {
+  test.describe(`${viewport.width}x${viewport.height}: a szélre kormányzott figura teljes teste a képen (#197)`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+
+    test("bal és jobb szél: a kirajzolt figura-doboz nem lóg ki a játéktérből", async ({ page }) => {
+      await page.goto("/games/tsunami-english?seed=29&difficulty=easy");
+      await page.getByTestId("button-tsunami-start").tap();
+      await expect(page.getByTestId("tsunami-touch-controls")).toBeVisible();
+      await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: { forceState?: unknown } }).__websuliGame?.forceState === "function");
+      for (const key of ["ArrowLeft", "ArrowRight"] as const) {
+        await page.evaluate(() => (window as unknown as { __websuliGame: { forceState: (p: Record<string, unknown>) => void } }).__websuliGame.forceState({ water: 12 }));
+        await page.keyboard.down(key);
+        await page.waitForTimeout(3_000); // 50 % → szél: 38 %/s, bőven
+        const m = await page.evaluate(() => {
+          const pr = (window as unknown as { __websuliGame: { probe: () => Record<string, number | null> } }).__websuliGame.probe();
+          const stage = document.querySelector('[data-testid="tsunami-stage"]')!.getBoundingClientRect();
+          return { left: pr.figureBoxLeft, right: pr.figureBoxRight, x: pr.figureX, width: stage.width };
+        });
+        await page.keyboard.up(key);
+        expect(m.left, "a jelenet visszaírja a figura dobozát").not.toBeNull();
+        const out = Math.max(0, -(m.left as number)) + Math.max(0, (m.right as number) - m.width);
+        const share = out / ((m.right as number) - (m.left as number));
+        expect(share, `${key}: a figura ${(share * 100).toFixed(1)} %-a lóg ki (${JSON.stringify(m)})`).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+}
+
+/*
  * Élesítés lap-szinten, léptetett órával (Playwright-óra). Minden lépés EGY képkocka 500 ms-mal. Elvárás: a válaszgombok
  * látható élessége (`data-armed`) és a meghajtó elfogadása (`probe().armed`) minden lépésben egyezik.
  */
