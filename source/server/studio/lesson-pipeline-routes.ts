@@ -37,7 +37,7 @@ import {
 import { ORPHAN_JOB_ERROR, sweepDecision, type SweepRow } from "./orphan-jobs";
 import { executeWorkflow, workflowFence, workflowPhase, WorkflowWaiting, WorkflowConflict } from "../workflows/engine";
 import { workflowStore } from "../workflows/store";
-import { normalizeOwnerInstruction } from "../../shared/owner-instruction";
+import { normalizeOwnerInstruction, ownerRequestViewOf, type OwnerRequestView } from "../../shared/owner-instruction";
 import type { RunTiming } from "../../shared/studio-ui";
 import { telemetryOf } from "./single-run/telemetry";
 import { resumePointOf, singleRunResumable, SINGLE_RUN_VERSION } from "./single-run/engine";
@@ -280,6 +280,8 @@ export type OneStepRunView = {
   draftRunId?: string;
   /** Review #250 (P1): a megállt job eredeti tanári kérése — oldalfrissítés után az újragyártás ezzel indul (nem kérés nélkül). */
   ownerInstruction?: string;
+  /** GYARTAS-KEZDO-KERES: the received owner request (deterministic brief) and the reviewer's verdict — shown on the step card. */
+  ownerRequest?: OwnerRequestView;
 } & RunTiming;
 
 /**
@@ -297,6 +299,11 @@ export function draftSummaryOf(output: unknown, lessonPublished = false): OneSte
 export async function oneStepRunView(runId: string): Promise<OneStepRunView | null> {
   const run = await getRun(runId);
   if (!run) return null;
+  // GYARTAS-KEZDO-KERES: the step card shows that the owner request was received (and, after review, whether it was fulfilled) —
+  // review #787: computed before the early returns, so every successful branch carries it.
+  const ownerRow = run.jobId ? await db.execute(sql`SELECT output->>'ownerInstruction' AS instruction, output->'ownerRequestCheck' AS checked FROM studio_jobs WHERE id = ${run.jobId} LIMIT 1`).catch(() => ({ rows: [] })) : { rows: [] };
+  const ownerRequest = ownerRequestViewOf(ownerRow.rows[0] as { instruction?: unknown; checked?: unknown } | undefined);
+  const ownerView = ownerRequest ? { ownerRequest } : {};
   // Audit 2026-09-05 (A): a finished run points at the published material so the teacher
   // (and the child) can open it — the html_files id lives on the lessons row.
   let htmlFileId: string | null = null;
@@ -309,7 +316,7 @@ export async function oneStepRunView(runId: string): Promise<OneStepRunView | nu
     const recovered = await resolveRunLessonId({ ...run, lessonId: null }, loadRunJob);
     const [lesson] = recovered ? await db.select({ htmlFileId: lessons.htmlFileId, publishedAt: lessons.publishedAt }).from(lessons).where(eq(lessons.id, recovered)).limit(1) : [];
     if (recovered && lesson?.publishedAt && lesson.htmlFileId) {
-      return { phase: "done", detail: "A tananyag elkészült és közzétéve.", error: null, mapId: run.mapId, jobId: run.jobId, lessonId: recovered, htmlFileId: lesson.htmlFileId };
+      return { phase: "done", detail: "A tananyag elkészült és közzétéve.", error: null, mapId: run.mapId, jobId: run.jobId, lessonId: recovered, htmlFileId: lesson.htmlFileId, ...ownerView };
     }
   }
   if (run.phase === "done" && lessonId) {
@@ -339,7 +346,7 @@ export async function oneStepRunView(runId: string): Promise<OneStepRunView | nu
       const lessonId = job.step === "done" ? job.lessonId : null;
       const [published] = lessonId ? await db.select({ htmlFileId: lessons.htmlFileId }).from(lessons).where(eq(lessons.id, lessonId)).limit(1) : [];
       return { phase: (job.step === "done" ? "done" : job.step) as OneStepPhase, detail: "Folytatás a mentett részeredményekből.", error: null, mapId: run.mapId, jobId: run.jobId,
-        lessonId, htmlFileId: published?.htmlFileId ?? null, ...(draftRunId ? { draftRunId } : {}) };
+        lessonId, htmlFileId: published?.htmlFileId ?? null, ...(draftRunId ? { draftRunId } : {}), ...ownerView };
     }
     draft = draftSummaryOf(job?.output, !!job?.publishedAt);
     const instructionOfJob = (job?.output as { ownerInstruction?: unknown } | null)?.ownerInstruction;
@@ -357,7 +364,7 @@ export async function oneStepRunView(runId: string): Promise<OneStepRunView | nu
     timing = { elapsedSec: Math.max(0, Math.round((now - run.startedAt) / 1000)), sinceUpdateSec: Math.max(0, Math.round((now - run.updatedAt) / 1000)), ...(typeof alive === "boolean" ? { alive } : {}) };
   }
   return { phase: run.phase, detail: run.detail, error: run.error, mapId: run.mapId, jobId: run.jobId, lessonId, htmlFileId, ...timing, ...(draft ? { draft } : {}),
-    ...(draftRunId ? { draftRunId } : {}), ...(ownerInstruction ? { ownerInstruction } : {}),
+    ...(draftRunId ? { draftRunId } : {}), ...(ownerInstruction ? { ownerInstruction } : {}), ...ownerView,
     ...(stop ? { resumable: stop.resumable, ...(stop.stoppedAt ? { stoppedAt: stop.stoppedAt } : {}), ...(stop.resumeKind ? { resumeKind: stop.resumeKind } : {}),
       ...(stop.nextRecovery ? { nextRecovery: stop.nextRecovery } : {}) } : {}) };
 }
