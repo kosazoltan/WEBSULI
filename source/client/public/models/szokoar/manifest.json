@@ -1,0 +1,31 @@
+{
+  "props": "szokoar-props.81eff3f8ad.glb",
+  "kid": "szokoar-kid.cb41381046.glb",
+  "files": {
+    "szokoar-props.81eff3f8ad.glb": 186136,
+    "szokoar-kid.cb41381046.glb": 51996
+  },
+  "bytes": 238132,
+  "triangles": 9774,
+  "models": [
+    "bush",
+    "cliff",
+    "debris_barrel",
+    "debris_crate",
+    "debris_log",
+    "debris_plank",
+    "hill",
+    "hut_a",
+    "hut_b",
+    "kid_arm",
+    "kid_board",
+    "kid_head",
+    "kid_leg",
+    "kid_torso",
+    "lighthouse",
+    "palm_a",
+    "palm_b",
+    "rock_a",
+    "rock_b"
+  ]
+}
