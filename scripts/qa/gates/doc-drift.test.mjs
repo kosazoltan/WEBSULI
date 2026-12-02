@@ -18,7 +18,7 @@ function repo(files) {
 
 test('broken relative links in a living doc are reported with file:line and target; good / anchor / external links are not', () => {
   const root = repo({
-    'docs/a.md': '# A\n[jó](b.md) [horgony](b.md#cim) [csak horgony](#x) [külső](https://websuli.vip) [levél](mailto:x@y.hu)\n[törött](docs/b.md)\n[mappa](design/)\n',
+    'docs/a.md': '# A\n[jó](b.md) [horgony](b.md#cim) [csak horgony](#x) [külső](https://websuli.vip) [levél](mailto:tanar@example.com)\n[törött](docs/b.md)\n[mappa](design/)\n',
     'docs/b.md': '# B\n', 'docs/design/c.md': '# C\n',
   });
   assert.deepEqual(brokenLinks(root), [{ file: 'docs/a.md', line: 3, target: 'docs/b.md' }]);
