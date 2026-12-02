@@ -72,6 +72,14 @@ test('G3.4: the section is written once, before the reviewer line, with the agen
   assert.ok(!/[^\r]\n/.test(body), 'CRLF kept');
 });
 
+test('G3.4: the title quoted inside a checklist line is not the section (only a heading line is replaced)', () => {
+  const body = '## Elfogadás\n- [x] writes the "## Helyi kapu eredmény" section once\n- [x] other\n\nFüggetlen ellenőr: X\n';
+  const twice = upsertGateSection(upsertGateSection(body, '## Helyi kapu eredmény\n\n- head_sha: `1`'), '## Helyi kapu eredmény\n\n- head_sha: `2`');
+  assert.match(twice, /writes the "## Helyi kapu eredmény" section once\n- \[x\] other\n/);
+  assert.equal(twice.split('\n## Helyi kapu eredmény\n').length, 2);
+  assert.match(twice, /head_sha: `2`/); assert.doesNotMatch(twice, /head_sha: `1`/);
+});
+
 test('G3.4 transition: rows from the gate records, e2e n/a', () => {
   const s = upsertGateSection('x\n', '## Helyi kapu eredmény\n\n- head_sha: `1`');
   assert.match(s, /## Helyi kapu eredmény/);
