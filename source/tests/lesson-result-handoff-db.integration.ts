@@ -180,3 +180,34 @@ test("review #811 T1: an adopted snapshot with MORE answers replaces the instanc
   assert.deepEqual(recipientsOf(partialMails()), ADMINS);
   assert.ok(partialMails().every(m => /félbehagyva: 9 \//.test(m.subject)), partialMails().map(m => m.subject).join(" | "));
 });
+
+test("review #811 V1: a handed-off snapshot of a round finalized elsewhere is dropped in the DB (not re-adopted, never sent later)", async () => {
+  await reset();
+  const now = Date.now();
+  await post(A, "fp-fin", "h9-final", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
+  // the SAME round is finalized on the new instance
+  await post(B, "fp-fin", "h9-final", { picks: picksOf(20), startedAt: now - 20_000 });
+  await waitFor(() => finalMails().length === 2);
+  await A.flushLessonResults(5000);
+  await B.adoptHandedOffPartials();
+  await sleep(DELAY + 700);
+  assert.equal(partialMails().length, 0);
+  assert.deepEqual((await handoffRows("h9-final")).map(r => r.status), ["dropped"]);
+});
+
+test("review #811 V2: an adopted snapshot is refreshed when a later handoff upserts MORE answers into the same row", async () => {
+  await reset();
+  const now = Date.now();
+  await post(A, "fp-refresh", "h10-refresh", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 30_000 });
+  await A.flushLessonResults(5000);
+  assert.equal(await B.adoptHandedOffPartials(), 1);
+  // another stopping instance hands off the same round with 9 answers (same pending row, upserted)
+  A.resetResultShutdownForTests();
+  await post(A, "fp-refresh", "h10-refresh", { picks: picksOf(9), partial: true, lastAnsweredAt: Date.now(), startedAt: now - 30_000 });
+  await A.flushLessonResults(5000);
+  assert.equal(await B.adoptHandedOffPartials(), 1, "re-adopted with the richer payload");
+  await waitFor(() => partialMails().length >= 2);
+  await sleep(300);
+  assert.deepEqual(recipientsOf(partialMails()), ADMINS);
+  assert.ok(partialMails().every(m => /félbehagyva: 9 \//.test(m.subject)), partialMails().map(m => m.subject).join(" | "));
+});
