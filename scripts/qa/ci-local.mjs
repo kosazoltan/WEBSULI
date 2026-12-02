@@ -6,7 +6,7 @@
 //   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b]
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +32,15 @@ function kiegeszitoConfigs(yml) {
 /**
  * @param {{ mode: 'full'|'docs-only', guardTests?: string[], workers?: number, base?: string, work?: string }} o
  */
+const NEHEZ_SH = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
+const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe';
+
+/** A step that holds the machine-wide nehez.sh lock exclusively (NEHEZ_KIZAR=1); plain run where nehez.sh is absent. */
+export function heavyExclusive(cmdArgs, cwd) {
+  if (process.env.GATE_E2E_NO_NEHEZ === '1' || !existsSync(NEHEZ_SH)) return { cmd: cmdArgs[0], args: cmdArgs.slice(1), cwd };
+  return { cmd: process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash', args: [NEHEZ_SH, ...cmdArgs], cwd, env: { NEHEZ_KIZAR: '1' } };
+}
+
 export function buildPlan(o) {
   const yml = ciYml();
   const base = o.base || 'origin/main';
@@ -67,10 +76,11 @@ export function buildPlan(o) {
     // learning-db has a fixed 480 s budget in its harness (measured: 310 s alone, timed out at 494 s next to unit + e2e):
     // the heavy unit and E2E jobs start only `after` it finished (ordering, not success).
     { id: 'g1-full-tree', ci: 'G2.1: G1 checks on the PR range', needs: [], steps: [n(['scripts/qa/gate-commit.mjs', '--range', `${base}..HEAD`, '--no-tsc', '--no-lint'])] },
-    { id: 'audit', ci: 'G2.6: npm audit --omit=dev --audit-level=high', needs: [], steps: [{ shell: 'npm audit --omit=dev --audit-level=high', cwd: 'source' }] },
+    { id: 'audit', ci: 'G2.6: npm audit --omit=dev high/critical (named, expiring exceptions only)', needs: [], steps: [n(['scripts/qa/audit-gate.mjs'])] },
     { id: 'secrets', ci: 'secret scan (gitleaks) on the PR commits', needs: [], steps: [{ cmd: 'gitleaks', args: ['git', '--log-opts', `${base}..HEAD`, '--redact', '--no-banner'], cwd: 'root' }] },
     { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
-    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [n(['--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
+    // Owner decision 2026-12-02: 600 s budget, under the EXCLUSIVE nehez.sh lock (measured 483.8 s timeout on a loaded host).
+    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [heavyExclusive([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
     { id: 'native-arch', ci: 'Natív futás (Windows x64)', needs: [], steps: [
       n(['-e', "if (process.platform !== 'win32' || process.arch !== 'x64') process.exit(1); console.log(process.platform, process.arch)"], 'source'),
       n(['scripts/check-native-arch.mjs'], 'source'),

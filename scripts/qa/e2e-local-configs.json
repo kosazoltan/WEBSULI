@@ -7,5 +7,15 @@
     "playwright.learning-flow.config.ts",
     "playwright.lesson-practice.config.ts",
     "playwright.lesson-variety.config.ts"
-  ]
+  ],
+  "normal": {
+    "parts": 1,
+    "workers": 4
+  },
+  "heavy": {
+    "pattern": "^(tests/)?(support/game-mobile|blockcraft|game-|brainrot|space-|tornado|tsunami|duel|word-ladder|joystick|szokoar|matek|home-mascot)",
+    "parts": 2,
+    "workers": 2,
+    "why": "measured 2026-12-02: WebGL context loss ('A grafika megakadt' pause dialog, game-handedness:147) and timer misses (brainrot-play:889) with 4+ parallel browsers"
+  }
 }

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { lockState, summarize, classifyExit, e2eStats, harnessContainers, expiredExemptions, updateFailHistory, mergeReports, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
+const { lockState, summarize, classifyExit, e2eStats, harnessContainers, expiredExemptions, updateFailHistory, mergeReports, keepTests, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
 
 test('S6: host lock in the OS temp dir; dead pid or > 45 min is stale', () => {
   assert.match(LOCK, /e2e-host\.lock$/);
@@ -89,4 +89,23 @@ test('owner 2026-12-02: gate:e2e holds the nehez.sh lock exclusively (outer), th
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
   assert.match(src, /NEHEZ_KIZAR: '1'/);
   assert.ok(src.indexOf('releaseNehez = await holdNehez()') < src.indexOf('release = await acquireLock()'));
+});
+
+test('measured E2E fix: WebGL / timing-sensitive specs run in the heavy group with ≤ 2 workers', () => {
+  const cfg = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8'));
+  const re = new RegExp(cfg.heavy.pattern);
+  for (const f of ['game-handedness.spec.ts', 'brainrot-play.spec.ts', 'blockcraft-play.spec.ts', 'support/game-mobile-quality.ts', 'workflow-x.spec.ts'.replace('workflow-x', 'space-asteroid-play')]) assert.ok(re.test(f), f);
+  assert.ok(!re.test('admin-dizajn.spec.ts'));
+  assert.ok(cfg.heavy.workers <= 2 && cfg.heavy.parts >= 2);
+  const list = { suites: [{ specs: [{ file: 'a.spec.ts' }, { file: 'game-x.spec.ts' }], suites: [{ specs: [{ file: 'game-y.spec.ts' }] }] }] };
+  const kept = keepTests(list, (s) => re.test(s.file));
+  assert.deepEqual(kept.suites[0].specs.map((s) => s.file), ['game-x.spec.ts']);
+  assert.deepEqual(kept.suites[0].suites[0].specs.map((s) => s.file), ['game-y.spec.ts']);
+});
+
+test('owner 2026-12-02: learning-db budget 600 s, run under the exclusive heavy lock in gate:full', async () => {
+  assert.match(readFileSync(join(root, 'source', 'scripts', 'run-learning-db-tests.ts'), 'utf8'), /\}, 600_000\);/);
+  const { buildPlan } = await import('./ci-local.mjs');
+  const ld = buildPlan({ mode: 'full' }).find((j) => j.id === 'learning-db');
+  assert.ok(JSON.stringify(ld).includes('nehez.sh') || process.env.GATE_E2E_NO_NEHEZ === '1');
 });

@@ -17,9 +17,14 @@ const hooks = {
   'commit-msg': 'node scripts/qa/gate-commit.mjs msg "$1"',
   'pre-push': 'node scripts/qa/ci-local.mjs --no-fix && node scripts/qa/gate-evidence.mjs',
 };
+// Owner decision 2026-12-02: the shared hooks dir gets only G1 (`--only g1`: pre-commit + commit-msg); the full G2 runs from
+// the chain scripts before PR / merge. A branch that does not have the gate yet (older worktree) is not blocked by it.
+const onlyG1 = process.argv.includes('--only') && process.argv[process.argv.indexOf('--only') + 1] === 'g1';
 for (const [name, cmd] of Object.entries(hooks)) {
+  if (onlyG1 && name === 'pre-push') continue;
   const file = join(dir, name);
-  writeFileSync(file, `#!/bin/sh\n# GH-COST-GUARD (scripts/qa/gate-hooks-install.mjs)\ncd "$(git rev-parse --show-toplevel)" || exit 1\n${cmd}\n`);
+  const script = cmd.includes('gate-commit') ? 'scripts/qa/gate-commit.mjs' : 'scripts/qa/ci-local.mjs';
+  writeFileSync(file, `#!/bin/sh\n# GH-COST-GUARD (scripts/qa/gate-hooks-install.mjs)\ncd "$(git rev-parse --show-toplevel)" || exit 1\n[ -f ${script} ] || { echo "GH-COST-GUARD: ${script} missing on this branch — hook skipped"; exit 0; }\n${cmd}\n`);
   chmodSync(file, 0o755);
   console.log(`installed ${file}`);
 }

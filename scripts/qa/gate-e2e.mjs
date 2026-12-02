@@ -6,7 +6,7 @@
 //    the whole process tree is killed on exit / failure / timeout, retries 1, forbidOnly (config).
 //  - .gate/e2e-results.json (json reporter), .gate/e2e-summary.txt (≤ 200 lines), .gate/e2e-stats.json (for E1 "e2e").
 //  - exit 0 = PASS, 1 = test FAIL (flaky too), 2 = environment FAIL (port, browser, docker, OOM, no report).
-//   node scripts/qa/gate-e2e.mjs [--workers 4] [--parts 3]   the full non-quarantined list (weighted parts) + counter
+//   node scripts/qa/gate-e2e.mjs [--workers N]   the full non-quarantined list (normal + heavy groups, weighted parts) + counter
 //   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
@@ -150,6 +150,14 @@ export function updateFailHistory(history, report, head) {
   return next;
 }
 
+/** Copy of a Playwright `--list` JSON keeping only the specs for which `keep(spec)` is true. */
+export function keepTests(list, keep) {
+  const copy = JSON.parse(JSON.stringify(list));
+  const walk = (suite) => { suite.specs = (suite.specs || []).filter(keep); for (const s of suite.suites || []) walk(s); };
+  for (const s of copy.suites || []) walk(s);
+  return copy;
+}
+
 /** Several part reports → one report (stats summed, suites concatenated). */
 export function mergeReports(reports) {
   const stats = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
@@ -279,35 +287,48 @@ async function main(argv) {
     mkdirSync(dir, { recursive: true });
     const wi = argv.indexOf('--workers');
     const workers = wi >= 0 ? argv[wi + 1] : (process.env.E2E_WORKERS || '4');
-    const pi = argv.indexOf('--parts');
-    const parts = Number(pi >= 0 ? argv[pi + 1] : (process.env.E2E_PARTS || 3));
-    // The suite runs in `parts` sequential pieces (weighted, like the old CI shards), each under its own 30 min hard limit (S6.6).
+    // Measured 2026-12-02: the WebGL games and the timing-sensitive specs lose their GPU context ("A grafika megakadt" →
+    // pause dialog) or miss timers with 4+ parallel browsers on this host; the rest is stable with 4. Two groups, each in
+    // weighted parts under its own 30 min hard limit (S6.6): `heavy` (scripts/qa/e2e-local-configs.json) with fewer workers.
+    const cfg = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8'));
+    const heavyRe = new RegExp(cfg.heavy.pattern);
+    const groups = [
+      { name: 'normal', keep: (f) => !heavyRe.test(f), parts: cfg.normal.parts, workers: wi >= 0 ? Number(workers) : cfg.normal.workers },
+      { name: 'heavy', keep: (f) => heavyRe.test(f), parts: cfg.heavy.parts, workers: cfg.heavy.workers },
+    ];
     const r = { code: 0, timedOut: false, out: '' };
     const reports = [];
     let partFailed = false;
-    for (let k = 1; k <= parts; k += 1) {
-      const partFile = join(gate, `e2e-part-${k}.txt`);
-      try {
-        node(['../scripts/qa/e2e-shards.mjs', 'plan', '--list', list, '--weights', '../scripts/qa/e2e-shard-weights.json', '--total', String(parts), '--part', String(k), '--out', partFile, '--quarantine', 'tests/e2e-karanten.json'], { env });
-      } catch (e) {
-        console.log(`gate:e2e ENV: shard plan failed: ${String(e.message).slice(0, 300)}`);
-        return 2;
+    let idx = 0;
+    const fullList = JSON.parse(readFileSync(list, 'utf8'));
+    for (const g of groups) {
+      const gList = join(gate, `e2e-list.${g.name}.json`);
+      writeFileSync(gList, JSON.stringify(keepTests(fullList, (spec) => g.keep(String(spec.file).replace(/\\/g, '/')))));
+      for (let k = 1; k <= g.parts && !partFailed && !r.timedOut; k += 1) {
+        idx += 1;
+        const partFile = join(gate, `e2e-part-${idx}.txt`);
+        try {
+          node(['../scripts/qa/e2e-shards.mjs', 'plan', '--list', gList, '--weights', '../scripts/qa/e2e-shard-weights.json', '--total', String(g.parts), '--part', String(k), '--out', partFile, '--quarantine', 'tests/e2e-karanten.json'], { env });
+        } catch (e) {
+          console.log(`gate:e2e ENV: shard plan failed: ${String(e.message).slice(0, 300)}`);
+          return 2;
+        }
+        const keep = readFileSync(partFile, 'utf8').split(/\r?\n/).filter((l) => l && !knownLines.some((kl) => l.endsWith(kl.split(' › ').slice(1).join(' › ')) && l.includes(kl.split(' › ')[0])));
+        writeFileSync(partFile, keep.map((l) => `${l}\n`).join(''));
+        const partJson = join(dir, `e2e-report-${idx}.json`);
+        const pr = await runChild([...harness, '--test-list', partFile, '--retries', '1', '--workers', String(g.workers), '--reporter=list,json'],
+          { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: partJson }, HARD_LIMIT_MS, logFile);
+        r.out += pr.out.slice(-200000);
+        r.timedOut ||= pr.timedOut;
+        if (pr.code !== 0) r.code = pr.code;
+        let rep = null;
+        try { rep = JSON.parse(readFileSync(partJson, 'utf8')); } catch { rep = null; }
+        console.log(`gate:e2e ${g.name} part ${k}/${g.parts} (${g.workers} workers): exit ${pr.code}${pr.timedOut ? ' (30 min limit)' : ''}${rep ? ` — ${rep.stats?.expected ?? 0} passed, ${rep.stats?.unexpected ?? 0} failed, ${rep.stats?.flaky ?? 0} flaky, ${Math.round((rep.stats?.duration ?? 0) / 1000)} s` : ' — no report'}`);
+        if (!rep) { partFailed = true; break; }
+        reports.push(rep);
       }
-      const keep = readFileSync(partFile, 'utf8').split(/\r?\n/).filter((l) => l && !knownLines.some((kl) => l.endsWith(kl.split(' › ').slice(1).join(' › ')) && l.includes(kl.split(' › ')[0])));
-      writeFileSync(partFile, keep.map((l) => `${l}\n`).join(''));
-      const partJson = join(dir, `e2e-report-${k}.json`);
-      const pr = await runChild([...harness, '--test-list', partFile, '--retries', '1', '--workers', String(workers), '--reporter=list,json'],
-        { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: partJson }, HARD_LIMIT_MS, logFile);
-      r.out += pr.out.slice(-200000);
-      r.timedOut ||= pr.timedOut;
-      if (pr.code !== 0) r.code = pr.code;
-      let rep = null;
-      try { rep = JSON.parse(readFileSync(partJson, 'utf8')); } catch { rep = null; }
-      console.log(`gate:e2e part ${k}/${parts}: exit ${pr.code}${pr.timedOut ? ' (30 min limit)' : ''}${rep ? ` — ${rep.stats?.expected ?? 0} passed, ${rep.stats?.unexpected ?? 0} failed, ${rep.stats?.flaky ?? 0} flaky` : ' — no report'}`);
-      if (!rep) { partFailed = true; break; }
-      reports.push(rep);
-      if (pr.timedOut) break;
     }
+    const parts = idx;
     let report = reports.length && !partFailed ? mergeReports(reports) : null;
     if (report) writeFileSync(results, JSON.stringify(report));
     let code = classifyExit({ ...r, report });
