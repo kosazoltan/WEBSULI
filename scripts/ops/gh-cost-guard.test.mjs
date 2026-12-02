@@ -135,6 +135,8 @@ test('G4.5: workflow / migration / auth / money / deploy need the owner label', 
   ]);
   assert.deepEqual(r.map((x) => x.split(':')[0]), ['workflow-fájl', 'migráció', 'auth-kód', 'pénz / költségplafon (futáskeret)', 'deploy-konfig']);
   assert.deepEqual(approvalReasons([{ path: 'source/server/lesson-clips.ts', patch: '@@\n+const maxUsd = 3;\n' }]), ['pénz / költségplafon: source/server/lesson-clips.ts']);
+  assert.deepEqual(approvalReasons([{ path: 'source/server/studio/lesson-metrics.ts', patch: '@@\n+const budgetWords = 1;\n+  // costs 3 USD\n' }]), [], 'word budget / comment is no money');
+  assert.equal(approvalReasons([{ path: 'source/server/lesson-clips-providers.ts', patch: '@@\n+  if (billingAbort) stop();\n' }]).length, 1);
   assert.deepEqual(approvalReasons([{ path: 'source/tests/x.test.ts', patch: '+maxUsd' }, { path: 'docs/a.md' }, { path: 'source/client/src/hooks/useAuth.ts' }]), []);
   const no = decideApproval({ n: 5, reasons: r, labels: ['cloud-review'] });
   assert.equal(no.ok, false); assert.match(no.note, /^JOVAHAGYAS-KELL #5: workflow-fájl: \.github\/workflows\/ci\.yml/);

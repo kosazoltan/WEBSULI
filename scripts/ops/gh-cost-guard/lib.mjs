@@ -116,7 +116,10 @@ export const APPROVAL_RULES = [
   { re: /^source\/shared\/run-budget\.ts$|^source\/server\/studio\/gates\/run-budget/, why: 'pénz / költségplafon (futáskeret)' },
   { re: /(?:^|\/)render\.yaml$|(?:^|\/)vercel\.json$/, why: 'deploy-konfig' },
 ];
-const MONEY_LINE = /\b(?:[A-Za-z]*Usd[A-Za-z]*|USD|costCeiling|costCap|budget(?:Usd|Verdict)?|billing)\b/;
+// Money lines (measured on the 51 open PRs, 2026-12-02): a bare `budget` hit length / word budgets (#805, #815) — only USD amounts,
+// cost ceilings, billing and the run-budget API count; comment-only lines do not.
+const MONEY_LINE = /\b(?:[A-Za-z]*Usd[A-Za-z]*|USD|costCeiling|costCap|billing[A-Za-z]*|runBudget|budgetAlerts?|budgetVerdict|trialBudget[A-Za-z]*)\b/;
+const COMMENT_LINE = /^[+-]\s*(?:\/\/|\/?\*)/;
 const MONEY_SCOPE = /^source\/(?:server|shared)\/(?!.*(?:\.test\.|\/tests?\/|fixtures?\/)).*\.(?:ts|mts|js|mjs)$/;
 
 /** @param files [{ path, patch? }] → distinct reasons (`<ok>: <fájl>`), first file per reason. */
@@ -125,7 +128,7 @@ export function approvalReasons(files) {
   for (const f of files) {
     for (const r of APPROVAL_RULES) if (r.re.test(f.path) && !out.has(r.why)) out.set(r.why, f.path);
     if (!out.has('pénz / költségplafon') && MONEY_SCOPE.test(f.path) && typeof f.patch === 'string'
-      && f.patch.split('\n').some((l) => /^[+-](?![+-])/.test(l) && MONEY_LINE.test(l))) out.set('pénz / költségplafon', f.path);
+      && f.patch.split('\n').some((l) => /^[+-](?![+-])/.test(l) && !COMMENT_LINE.test(l) && MONEY_LINE.test(l))) out.set('pénz / költségplafon', f.path);
   }
   return [...out].map(([why, path]) => `${why}: ${path}`);
 }
