@@ -636,6 +636,9 @@ app.use((req, res, next) => {
       // U4c: az összevont eredménylevél söprője (lejárt rész jelölt levele, kézbesítetlen pótlása) — kapcsolótól függetlenül, E2E-ben nem.
       const { startLessonResultSweeper } = await import("./lesson-result-sweeper");
       startLessonResultSweeper();
+      // P-054 J10B: nightly retention sweep — off unless RETENTION_SWEEP=dry-run|apply; apply writes only owner-approved policies.
+      const { startRetentionSweeper, poolRetentionDb } = await import("./retention-sweep");
+      void startRetentionSweeper({ db: poolRetentionDb(dbPool) })?.();
       // Adventi naptár (terv E23, 16.6; végrehajtás S6): a régi névtelen / előnézeti sorok és a korábbi évadok értesítő-foglalásainak
       // takarítása induláskor és 24 óránként — a kapcsolótól függetlenül, E2E-ben nem.
       const adventStore = createAdventStore(dbPool);
