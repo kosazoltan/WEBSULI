@@ -28,6 +28,8 @@ test("SEC-07: meglévő hash esetén a valódi összevetés dönt", async () => 
 test("SEC-07: a LocalStrategy a verifyPassword-öt hívja (nincs bcrypt nélküli korai kilépés)", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../server/auth.ts", import.meta.url), "utf8");
-  assert.match(src, /await verifyPassword\(password, user\?\.password\)/);
-  assert.doesNotMatch(src, /if \(!user \|\| !user\.password\) \{/);
+  const check = src.indexOf("await verifyPassword(password, user?.password)");
+  const earlyExit = src.indexOf("if (!user || !user.password) {");
+  assert.ok(check > 0, "a LocalStrategy nem hívja a verifyPassword-öt");
+  assert.ok(earlyExit < 0 || check < earlyExit, "a hiányzó fiók korai kilépése a bcrypt-munka ELŐTT van");
 });
