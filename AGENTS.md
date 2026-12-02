@@ -4,11 +4,9 @@ Magyarul dolgozunk; a kód-azonosítók angolok. Csak hatályos szabály és mut
 
 ## Alapelvek
 
-- A konkrét feladatból és az érintett forrásfájlokból indulj ki; kód, teszt, célzott ellenőrzés előbb, mint széles audit.
 - Tananyag gyártása / javítása előtt: `docs/lesson-improvement.md`.
 - **Háromfázisú munka:** terv (`docs/specs/`) → `*-vegrehajtas.md` → kód; az 1–2. fázis nem ugorható, kért munkánál a 2. után
   azonnal a 3. jön ([`docs/agent-haromfazisu-munka.md`](docs/agent-haromfazisu-munka.md)).
-- Titok soha chatbe, kódba, commitba — csak környezeti változó / secret-store hivatkozás.
 
 <!-- GH_COST_GUARD_START v2 -->
 ## GH-COST-GUARD v2 (kötelező)
@@ -18,6 +16,16 @@ Kapuk: G1 pre-commit, G2 pre-push (teljes helyi suite + E2E + evidence), G3 pre-
 R9: --no-verify, hook-kikapcsolás, tesztgyengítés, kézzel írt evidence = kritikus hiba.
 CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
 <!-- GH_COST_GUARD_END v2 -->
+
+<!-- E2E_LOCAL_MODEL_USE_START v1 -->
+## E2E-LOCAL-MODEL-USE v1 (kötelező)
+S0: módosítás KIZÁRÓLAG ebben a repóban; más repó / közös fájl / fiókbeállítás: csak jelentés.
+E2E csak helyben, szkript/hook futtatja (0 token). PASS/FAIL = szkript exit kódja, nem a modell állítása.
+Olcsó modell (low effort): csak indít, exit kódot olvas, dönt, jelent; kódot/tesztet nem módosít.
+Bukásnál: max 200 soros összefoglaló → erős modell javít; teljes napló tilos a modellnek.
+Gépenként max 1 E2E egyszerre (zárolás), dinamikus port, 30 perc limit. 3 azonos bukás → HALT.
+Teljes spec: E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md
+<!-- E2E_LOCAL_MODEL_USE_END v1 -->
 
 <!-- agentic-qa-kit:begin v1.2 — NE szerkeszd kézzel a blokkon belül; frissítés: update-all.mjs -->
 ## Agentic QA szabályok (agentic-qa-kit v1.2)
@@ -109,13 +117,10 @@ módosítása nélkül — így minden repo a saját AGENTS.md-tiltásait kódol
 
 ## Review guidelines (AI-reviewerek: Codex, Copilot, Vercel Agent)
 
-- Kör: a TELJES PR + érintett hívók, hívottak, közös adatszerkezetek; szeletes funkciónál („S1–Sn”) a terv és az összevont
-  szeletek is, végponttól végpontig.
-- Szempontok: adatszerződés; titok / személyes adat URL-ben, naplóban; CSRF / origin; mellékhatás GET-en; regresszió (névtelen,
-  bejelentkezett, régi anyag, Stúdió-lecke); Europe/Budapest; migráció ↔ Drizzle; indítás / cron / leállítás, e2e-mód.
-- Finding csak fájl:sor + hibaforgatókönyv; utolsó szelet előtt átfogó review PR-kommentben (`docs/specs/2026-10-18-atfogo-review.md`).
+- Kör: a TELJES PR + érintett hívók, hívottak, közös adatszerkezetek; szeletes funkciónál a terv és az összevont szeletek is.
+- Finding csak fájl:sor + hibaforgatókönyv. Kötelező szempontok: `docs/agent-szabalyok.md` azonos nevű fejezete.
 
-ChatGPT/Codex programozási protokoll: [`docs/agent-szabalyok-codex-protokoll.md`](docs/agent-szabalyok-codex-protokoll.md).
+Codex-protokoll: `docs/agent-szabalyok-codex-protokoll.md`.
 
 <!-- CODEX_SHARED_QUALITY_RULES_START v1 -->
 ## Kikényszerített közös Codex minőségkapu

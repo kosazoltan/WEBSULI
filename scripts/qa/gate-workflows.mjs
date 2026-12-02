@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // GH-COST-GUARD R6 static workflow audit (docs/specs/2026-12-02-gh-cost-guard-ci.md, GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md).
 // Usage: node scripts/qa/gate-workflows.mjs [--no-actionlint] [--dir .github/workflows] [file.yml …]   (npm run gate:workflows)
-// Output: table {file, check, PASS|FAIL|WARN}; any FAIL ⇒ exit 1. Called by the G1.9 pre-commit hook when .github/workflows/** changes.
+// Also E2E-LOCAL-MODEL-USE S2.2 (no E2E anywhere in a workflow). Output: table {file, check, PASS|FAIL|WARN}; any FAIL ⇒ exit 1. Called by the G1.9 pre-commit hook when .github/workflows/** changes.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DOCS_PATHS } from './ci-docs-only.mjs';
-import { headerComment, parseWorkflowYaml } from './workflow-yaml.mjs';
+import { headerComment, parseWorkflowYaml, stripComment } from './workflow-yaml.mjs';
 
 /** Branch-protection required check names (human-owned, R0.6) — both ci.yml and ci-docs.yml must be able to report them. */
 export const REQUIRED_CHECKS = ['Háromfázisú rend', 'Lint & Typecheck', 'Unit Tests', 'Playwright E2E'];
@@ -15,6 +15,7 @@ export const CONCURRENCY_GROUP = '${{ github.workflow }}-${{ github.ref }}';
 /** The R5.17 evidence job: it must ALWAYS run (a skipped required check is treated as a failure by the local merge gate). */
 export const ALWAYS_RUN_JOBS = ['verify-evidence'];
 const E2E_PATTERN = /playwright|cypress|selenium|puppeteer|test:e2e|webdriver/i;
+const S22_PATTERN = /playwright|cypress|selenium|puppeteer|webdriver|test:e2e|run-e2e-tests|e2e-shards\.mjs\s+(?:plan|check|quarantine)|ms-playwright/gi;
 const INSTALL_PATTERN = /\b(?:npm ci|npm install|npm i\s|pnpm i(?:nstall)?\b|yarn install)\b/;
 
 const asArray = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -205,6 +206,13 @@ export function auditWorkflow(file, text) {
     for (const svc of Object.values(jobs[id]?.services ?? {})) if (E2E_PATTERN.test(str(svc?.image))) bad13.push(`${id}: service ${svc.image}`);
   }
   add('A13 nincs E2E', bad13.length ? 'FAIL' : 'PASS', bad13.join('; '));
+
+  // E2E-LOCAL-MODEL-USE S2.2 — E2E MUST NOT execute in GitHub Actions / Copilot / cloud runners: besides A13 (steps / services),
+  // the whole workflow text (comments and `name:` lines excluded — the required "Playwright E2E" check is only a name) must not
+  // reference a browser-test tool, an E2E script, a browser cache or the shard planner (env, with:, matrix, inline scripts).
+  const code = flat.split('\n').map((l) => stripComment(l)).filter((l) => !/^\s*-?\s*name:/.test(l)).join('\n');
+  const s22 = [...new Set([...code.matchAll(S22_PATTERN)].map((m) => m[0]))];
+  add('S2.2 E2E sehol', s22.length ? 'FAIL' : 'PASS', s22.length ? `E2E-hivatkozás: ${s22.join(', ')}` : '');
 
   // R5.4 — no run on draft PRs / for the Actions bot (directly or through `needs`); the evidence verifier always runs.
   if (hasPR) {
