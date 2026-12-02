@@ -100,7 +100,7 @@ test("c7f6626f: the old instance shuts down before the learner finishes on the n
 test("a real abandonment is not lost: handed off on shutdown, adopted, sent once with the REMAINING delay", async () => {
   reset();
   const now = Date.now();
-  await post(A, "fp-real", "h3", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
+  await post(A, "fp-real", "h3-real", { picks: picksOf(4), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
   await A.flushLessonResults(5000);
   assert.equal(partialMails().length, 0);
   assert.equal(await B.adoptHandedOffPartials(), 1);
@@ -110,13 +110,13 @@ test("a real abandonment is not lost: handed off on shutdown, adopted, sent once
   await sleep(300);
   assert.equal(partialMails().length, 2, "one abandoned mail (two admins)");
   assert.ok(partialMails().every(m => m.via === "B"));
-  assert.deepEqual(await handoffRows("h3"), [{ status: "sent", scrubbed: true }]);
+  assert.deepEqual(await handoffRows("h3-real"), [{ status: "sent", scrubbed: true }]);
 });
 
 test("two instances adopting the same handed-off snapshot send exactly one mail (atomic claim)", async () => {
   reset();
   const now = Date.now();
-  await post(A, "fp-dup", "h4", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
+  await post(A, "fp-dup", "h4-dup", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
   await A.flushLessonResults(5000);
   assert.equal(await B.adoptHandedOffPartials(), 1);
   assert.equal(await C.adoptHandedOffPartials(), 1);
@@ -128,9 +128,19 @@ test("a snapshot arriving DURING shutdown is handed off too (no immediate mail)"
   reset();
   await A.flushLessonResults(1000);
   const now = Date.now();
-  await post(A, "fp-late", "h5", { picks: picksOf(2), partial: true, lastAnsweredAt: now, startedAt: now - 10_000 });
+  await post(A, "fp-late", "h5-late", { picks: picksOf(2), partial: true, lastAnsweredAt: now, startedAt: now - 10_000 });
   await sleep(300);
   assert.equal(partialMails().length, 0);
-  for (let i = 0; i < 40 && !(await handoffRows("h5")).length; i++) await sleep(50);
-  assert.deepEqual((await handoffRows("h5")).map(r => r.status), ["pending"]);
+  for (let i = 0; i < 40 && !(await handoffRows("h5-late")).length; i++) await sleep(50);
+  assert.deepEqual((await handoffRows("h5-late")).map(r => r.status), ["pending"]);
+});
+
+test("a failed handoff write falls back to the immediate send (the real abandonment is not lost)", async () => {
+  reset();
+  const now = Date.now();
+  await post(A, "fp-fault", "h6-fault", { picks: picksOf(2), partial: true, lastAnsweredAt: now, startedAt: now - 10_000 });
+  A.setHandoffFault(() => { throw new Error("db down"); });
+  try { await A.flushLessonResults(5000); } finally { A.setHandoffFault(null); }
+  assert.equal(partialMails().length, 2);
+  assert.deepEqual(await handoffRows("h6-fault"), []);
 });

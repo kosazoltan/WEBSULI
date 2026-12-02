@@ -135,6 +135,11 @@ try {
   const sourceImagesMigration = await readFile(new URL("../migrations/0049_lesson_source_images.sql", import.meta.url), "utf8");
   await pool.query(sourceImagesMigration);
   await pool.query(sourceImagesMigration);
+  // EMAIL-FELBESZAKADT-DEPLOY: the partial-mail handoff tables (0050) from the migration file itself, twice — idempotent.
+  await pool.query("DROP TABLE lesson_result_partial_handoff; DROP TABLE lesson_result_learner_finals");
+  const handoffMigration = await readFile(new URL("../migrations/0050_lesson_result_partial_handoff.sql", import.meta.url), "utf8");
+  await pool.query(handoffMigration);
+  await pool.query(handoffMigration);
   await pool.end(); pool = undefined;
   console.log("Disposable PostgreSQL 17 ready; real application schema loaded.");
   const code = await new Promise<number>((resolve, reject) => {

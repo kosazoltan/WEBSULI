@@ -261,13 +261,24 @@ export function sendLessonResult(...args: Parameters<typeof sendLessonResultOnce
 /**
  * Eredmény-e-mail B5a-1 (#510 S1b; R1, R5–R7, R15, R18, R21): a FÉLBEHAGYOTT helyi kvíz. A kliens (B5b) a lap háttérbe kerülésekor a kör
  * pillanatképét küldi; itt körönként (lecke + kör) a LEGTÖBB választ tartalmazó pillanatkép vár memóriában, és csak akkor megy EGY
- * „félbehagyva” levél, ha a késleltetés alatt sem újabb pillanatkép, sem végleges beküldés nem érkezik. Vállalt korlát (spec): újraindításkor
- * a várakozó, még el nem küldött pillanatkép elvész; több példánynál a kizárás példányon belüli (kanban #135). Csak `RESULT_PARTIAL_EMAIL=on`.
+ * „félbehagyva” levél, ha a késleltetés alatt sem újabb pillanatkép, sem végleges beküldés nem érkezik. EMAIL-FELBESZAKADT-DEPLOY
+ * (docs/specs/2026-12-02-eredmeny-email-atadas.md): leállításkor a várakozó pillanatkép az adatbázisba kerül, egy másik példány a hátralévő
+ * késleltetéssel átveszi; a tanuló bármely példányon rögzített véglegese elnyomja (tartós nyom). Csak `RESULT_PARTIAL_EMAIL=on`.
  */
 let partialDelayMs = 15 * 60 * 1000;
 /** Teszthez: a késleltetés rövidítése; a korábbi értéket adja vissza. */
 export function setPartialDelay(ms: number): number { const previous = partialDelayMs; partialDelayMs = ms; return previous; }
-type PendingPartial = { timer: ReturnType<typeof setTimeout>; answered: number; owner: string; startedAt: number | null; version: number; send: (version: number) => Promise<void> };
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (docs/specs/2026-12-02-eredmeny-email-atadas.md): the serializable content of a waiting snapshot — on
+ * shutdown it is handed off to the database (`lesson_result_partial_handoff`) and another instance adopts it. `ownerKey` is the hashed
+ * (lesson | learner) key, identical on every instance; `handoffId` is set on an adopted row (its atomic claim decides who sends).
+ */
+type PartialPayload = { lessonId: string; roundId: string; aliases: string[]; userId: string | null; pairedName: string | null; learnerFirst: string | null;
+  guest: boolean; graded: GradedQuiz; ownerKey: string; answered: number; startedAt: number | null; receivedAt: number; handoffId?: string };
+/** EMAIL-FELBESZAKADT-DEPLOY: the learner key of the abandoned-mail suppression (hash — the same on every instance and in the DB). */
+export const partialOwnerKeyOf = (lessonId: string, who: string) => roundKeyOf("partial-owner", lessonId, who);
+type PendingPartial = { timer: ReturnType<typeof setTimeout>; answered: number; owner: string; startedAt: number | null; version: number; dueAt: number;
+  payload: PartialPayload; send: (version: number) => Promise<void> };
 const pendingPartials = new Map<string, PendingPartial>();
 const MAX_PENDING_PARTIALS = 5000;
 /** Review K1 (#510): tanulónként legfeljebb ennyi várakozó kör; telítéskor a legrégebbi szorul ki (naplózva). */
@@ -324,7 +335,7 @@ async function withRoundLock<T>(key: string, run: () => Promise<T>): Promise<T> 
  * PR #577 review (R7 a küldés és az újrapróba alatt is): körönként a LEGTÖBB választ tartalmazó pillanatkép — a várakozó törlése
  * (az időzítő lejárta, bukott küldés + függő újrapróba) után is megmarad, amíg a kör nem véglegesül / a részleges ki nem ment.
  */
-const bestPartials = new Map<string, { answered: number; owner: string; startedAt: number | null; send: (version: number) => Promise<void> }>();
+const bestPartials = new Map<string, { answered: number; owner: string; startedAt: number | null; payload: PartialPayload; send: (version: number) => Promise<void> }>();
 function forgetPartial(key: string): void { bestPartials.delete(key); }
 /** EMAIL-FELBESZAKADT: a kör várakozó pillanatképének teljes elvetése — az időzítő, a változat (a futó / újrapróbára váró kísérlet a kapuban megáll) és a legjobb pillanatkép. */
 function dropPartial(key: string): void { cancelPartial(key); partialVersions.delete(key); forgetPartial(key); }
@@ -366,17 +377,19 @@ function isSuperseded(key: string, now = Date.now()): boolean {
  * (kezdési idő szerint; ismeretlen kezdésnél érkezés szerint) felváltja a régebbi kör várakozóját, a régebbi kör késve érkező
  * pillanatképe nem ütemeződik.
  */
-function schedulePartial(key: string, owner: string, answered: number, startedAt: number | null, send: (version: number) => Promise<void>): boolean {
+function schedulePartial(key: string, payload: PartialPayload, delayMs = partialDelayMs): boolean {
+  const { ownerKey: owner, answered, startedAt } = payload;
+  const send = partialSend(payload);
   if (isSuperseded(key)) return false;
   const rivals = rivalPartials(owner, key);
   for (const k of rivals) {
     const held = pendingPartials.get(k)?.startedAt ?? bestPartials.get(k)?.startedAt ?? null;
     if (held !== null && startedAt !== null && startedAt < held) return false;
   }
-  for (const k of rivals) { dropPartial(k); markSuperseded(k); }
+  for (const k of rivals) { dropPartial(k); markSuperseded(k); dropHandoffLater(k); }
   // R7: a LEGTÖBB választ tartalmazó pillanatkép marad (sorrendcsere, két fül); az időzítő ettől még újraindul.
   const waiting = pendingPartials.get(key) ?? bestPartials.get(key);
-  const keep = waiting && waiting.answered > answered ? { answered: waiting.answered, owner: waiting.owner, startedAt: waiting.startedAt ?? startedAt, send: waiting.send } : { answered, owner, startedAt, send };
+  const keep = waiting && waiting.answered > answered ? { answered: waiting.answered, owner: waiting.owner, startedAt: waiting.startedAt ?? startedAt, payload: waiting.payload, send: waiting.send } : { answered, owner, startedAt, payload, send };
   bestPartials.delete(key);
   if (bestPartials.size >= MAX_FINALIZED_ROUNDS) bestPartials.delete(bestPartials.keys().next().value!);
   bestPartials.set(key, keep);
@@ -388,10 +401,10 @@ function schedulePartial(key: string, owner: string, answered: number, startedAt
   partialVersions.delete(key);
   if (partialVersions.size >= MAX_FINALIZED_ROUNDS) partialVersions.delete(partialVersions.keys().next().value!);
   partialVersions.set(key, version);
-  // Review #607: leállítás közben a pillanatkép időzítő NÉLKÜL, azonnal nyilvántartva indul (a `setTimeout(0)` és a nyilvántartás
-  // közti résben az ürítés üresnek láthatná a halmazt).
+  // EMAIL-FELBESZAKADT-DEPLOY (supersedes review #607's immediate send): a snapshot arriving during shutdown is handed off to the
+  // database at once (tracked, so the flush waits for the write) — another instance sends it when due.
   if (shuttingDown) {
-    void track(keep.send(version)).catch(error => logger.error(`[LESSON-RESULT] a félbehagyott kvíz küldése nem sikerült: ${errorClass(error)}`));
+    void track(handOffPartials([{ payload: keep.payload, dueAt: Date.now() + delayMs, version, send: keep.send }]));
     return true;
   }
   const timer = setTimeout(() => {
@@ -399,16 +412,126 @@ function schedulePartial(key: string, owner: string, answered: number, startedAt
     if (!entry || entry.version !== version) return;
     pendingPartials.delete(key);
     void track(entry.send(version)).catch(error => logger.error(`[LESSON-RESULT] a félbehagyott kvíz küldése nem sikerült: ${errorClass(error)}`));
-  }, partialDelayMs);
+  }, delayMs);
   timer.unref?.();
-  pendingPartials.set(key, { timer, version, ...keep });
+  pendingPartials.set(key, { timer, version, dueAt: Date.now() + delayMs, ...keep });
   return true;
+}
+
+/** EMAIL-FELBESZAKADT-DEPLOY: the send callback of a snapshot, rebuilt from its serializable payload (local or adopted). */
+function partialSend(payload: PartialPayload): (version: number) => Promise<void> {
+  return async version => {
+    const learner = payload.pairedName ?? await learnerName(payload.userId ?? undefined);
+    await attemptPartial(payload.lessonId, payload.roundId, version, { lessonId: payload.lessonId, roundKey: partialRoundKeyOf(payload.roundId), learner,
+      ...(payload.learnerFirst ? { learnerFirst: payload.learnerFirst } : {}), guest: payload.guest, graded: payload.graded }, 1, payload.aliases, payload);
+  };
+}
+const splitKey = (key: string) => { const at = key.indexOf("|"); return { lessonId: key.slice(0, at), roundId: key.slice(at + 1) }; };
+/** EMAIL-FELBESZAKADT-DEPLOY: the round's handed-off row is void (superseded / finalized) — no other instance may adopt it. Never throws. */
+function dropHandoffLater(key: string): void {
+  const { lessonId, roundId } = splitKey(key);
+  void track(db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL, updated_at = now()
+    WHERE lesson_id = ${lessonId} AND round_id = ${roundId} AND status = 'pending'`))
+    .catch(error => logger.warn(`[LESSON-RESULT] az átadott félbehagyott kör elvetése nem íródott: ${errorClass(error)}`));
+}
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (decision 3): did the same learner finalize a (not older) round in this lesson AFTER the snapshot arrived —
+ * on any instance? Older round = its start precedes the snapshot's round start (unknown start: arrival order, as #700).
+ */
+async function learnerFinalizedSince(payload: PartialPayload): Promise<boolean> {
+  const rows = (await db.execute(sql`SELECT 1 FROM lesson_result_learner_finals WHERE owner_key = ${payload.ownerKey} AND lesson_id = ${payload.lessonId}
+    AND created_at > ${new Date(payload.receivedAt)} AND NOT (${payload.startedAt}::bigint IS NOT NULL AND started_at IS NOT NULL AND started_at < ${payload.startedAt}::bigint)
+    LIMIT 1`)).rows;
+  return rows.length > 0;
+}
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (decision 4): atomic claim before sending — the round's pending handed-off row(s) become `sent`. An adopted
+ * snapshot sends only if it got its OWN row back (two adopters → one mail); a local snapshot just consumes any handed-off duplicate.
+ */
+async function claimHandoff(payload: PartialPayload): Promise<boolean> {
+  const rows = (await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'sent', payload = NULL, updated_at = now()
+    WHERE lesson_id = ${payload.lessonId} AND round_id = ${payload.roundId} AND status = 'pending' RETURNING id`)).rows as Array<{ id: string }>;
+  return payload.handoffId ? rows.some(row => row.id === payload.handoffId) : true;
+}
+/** EMAIL-FELBESZAKADT-DEPLOY: durable trace of a learner's first final in the lesson; voids their not-newer handed-off snapshots. Never throws. */
+function recordLearnerFinal(lessonId: string, ownerKey: string, roundId: string, startedAt: number | null): void {
+  void track((async () => {
+    await db.execute(sql`INSERT INTO lesson_result_learner_finals (owner_key, lesson_id, round_id, started_at, created_at)
+      VALUES (${ownerKey}, ${lessonId}, ${roundId}, ${startedAt}, ${new Date()}) ON CONFLICT DO NOTHING`);
+    await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL, updated_at = now()
+      WHERE owner_key = ${ownerKey} AND lesson_id = ${lessonId} AND status = 'pending'
+      AND NOT (${startedAt}::bigint IS NOT NULL AND started_at IS NOT NULL AND started_at > ${startedAt}::bigint)`);
+  })()).catch(error => logger.warn(`[LESSON-RESULT] a végleges kör tartós nyoma nem íródott: ${errorClass(error)}`));
+}
+type Handoff = { payload: PartialPayload; dueAt: number; version: number; send: (version: number) => Promise<void> };
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (decision 1): hand off waiting snapshots to the database with their ORIGINAL due time. A failed write falls
+ * back to the immediate send (the real abandonment must not be lost). Never throws.
+ */
+async function handOffPartials(items: Handoff[]): Promise<void> {
+  for (const item of items) {
+    const p = item.payload;
+    try {
+      handoffFault?.();
+      await db.execute(sql`INSERT INTO lesson_result_partial_handoff (lesson_id, round_id, owner_key, answered, started_at, received_at, due_at, payload)
+        VALUES (${p.lessonId}, ${p.roundId}, ${p.ownerKey}, ${p.answered}, ${p.startedAt}, ${new Date(p.receivedAt)}, ${new Date(item.dueAt)},
+          ${JSON.stringify({ aliases: p.aliases, userId: p.userId, pairedName: p.pairedName, learnerFirst: p.learnerFirst, guest: p.guest, graded: p.graded })}::jsonb)
+        ON CONFLICT (lesson_id, round_id) WHERE status = 'pending' DO UPDATE SET owner_key = excluded.owner_key, answered = excluded.answered,
+          started_at = excluded.started_at, received_at = excluded.received_at, due_at = excluded.due_at, payload = excluded.payload, updated_at = now()
+        WHERE excluded.answered >= lesson_result_partial_handoff.answered`);
+    } catch (error) {
+      logger.error(`[LESSON-RESULT] a félbehagyott kvíz átadása nem sikerült — azonnali küldés: ${errorClass(error)}`);
+      await track(item.send(item.version)).catch(e => logger.error(`[LESSON-RESULT] a félbehagyott kvíz küldése nem sikerült: ${errorClass(e)}`));
+    }
+  }
+}
+let handoffFault: (() => void) | null = null;
+/** Teszthez: az átadás írásának hibája. */
+export function setHandoffFault(fault: (() => void) | null): void { handoffFault = fault; }
+const HANDOFF_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+type HandoffRow = { id: string; lesson_id: string; round_id: string; owner_key: string; answered: number; started_at: string | number | null;
+  received_at: Date | string; due_at: Date | string; payload: { aliases?: string[]; userId?: string | null; pairedName?: string | null; learnerFirst?: string | null; guest?: boolean; graded: GradedQuiz } };
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (decision 2): adopt the handed-off snapshots not held in this instance's memory and schedule them with the
+ * REMAINING delay; housekeeping of old rows (decision 5). Returns the number adopted. Only with RESULT_PARTIAL_EMAIL=on, not during shutdown.
+ */
+export async function adoptHandedOffPartials(now = Date.now()): Promise<number> {
+  if (!resultPartialEmailEnabled() || shuttingDown) return 0;
+  await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL, updated_at = now() WHERE status = 'pending' AND due_at < ${new Date(now - HANDOFF_STALE_MS)}`);
+  await db.execute(sql`DELETE FROM lesson_result_partial_handoff WHERE status <> 'pending' AND updated_at < ${new Date(now - HANDOFF_STALE_MS)}`);
+  await db.execute(sql`DELETE FROM lesson_result_learner_finals WHERE created_at < ${new Date(now - FINALIZED_TTL_MS)}`);
+  const rows = (await db.execute(sql`SELECT id, lesson_id, round_id, owner_key, answered, started_at, received_at, due_at, payload
+    FROM lesson_result_partial_handoff WHERE status = 'pending' ORDER BY due_at LIMIT 500`)).rows as HandoffRow[];
+  let adopted = 0;
+  for (const row of rows) {
+    const key = `${row.lesson_id}|${row.round_id}`;
+    // Held in memory (local snapshot or already adopted): that copy sends and its claim consumes the row.
+    if (pendingPartials.has(key) || bestPartials.has(key)) continue;
+    if (isSuperseded(key)) { dropHandoffLater(key); continue; }
+    const payload: PartialPayload = { lessonId: row.lesson_id, roundId: row.round_id, aliases: row.payload.aliases ?? [], userId: row.payload.userId ?? null,
+      pairedName: row.payload.pairedName ?? null, learnerFirst: row.payload.learnerFirst ?? null, guest: row.payload.guest ?? true, graded: row.payload.graded,
+      ownerKey: row.owner_key, answered: row.answered, startedAt: row.started_at === null ? null : Number(row.started_at),
+      receivedAt: new Date(row.received_at).getTime(), handoffId: row.id };
+    if (schedulePartial(key, payload, Math.max(0, new Date(row.due_at).getTime() - now))) adopted += 1;
+    else dropHandoffLater(key);
+  }
+  if (adopted) logger.info(`[LESSON-RESULT] ${adopted} átadott félbehagyott kör átvéve (hátralévő késleltetéssel).`);
+  return adopted;
+}
+/** EMAIL-FELBESZAKADT-DEPLOY: adoption at startup and every minute (unref). Returns the stopper. */
+export function startPartialHandoffPoller(intervalMs = 60_000): () => void {
+  const run = () => { void adoptHandedOffPartials().catch(error => logger.warn(`[LESSON-RESULT] az átadott félbehagyott körök átvétele nem sikerült: ${errorClass(error)}`)); };
+  run();
+  const timer = setInterval(run, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 /**
  * A „félbehagyva” levél egy küldési kísérlete a kör kizárása ALATT: (R1 / R18) ha a kör közben véglegesült, (R21) ha újabb pillanatkép
  * ütemeződött, nem küld. A bukott kísérlet egyetlen újrapróbája ugyanezen a kapun megy át (E17: véglegesített körre az újrapróbából sem).
  */
-async function attemptPartial(lessonId: string, roundId: string, version: number, input: Parameters<typeof sendLessonResult>[0], retryLeft: number, aliases: readonly string[] = []): Promise<void> {
+async function attemptPartial(lessonId: string, roundId: string, version: number, input: Parameters<typeof sendLessonResult>[0], retryLeft: number, aliases: readonly string[] = [],
+  payload?: PartialPayload, claimed = false): Promise<void> {
   const key = `${lessonId}|${roundId}`;
   // PR #577 review: a kapu (állapot-lekérdezés) átmeneti hibája is sikertelen kísérlet — az egyetlen újrapróba ugyanezen a kapun
   // (változat + véglegesítés) megy át újra, így a 202-vel nyugtázott pillanatkép nem vész el egy pillanatnyi DB-hiba miatt.
@@ -418,13 +541,21 @@ async function attemptPartial(lessonId: string, roundId: string, version: number
     for (const id of [roundId, ...aliases]) if (await roundFinalized(lessonId, id)) { forgetPartial(key); return null; }
     // Review #700: a véglegesítés-lekérdezés (await) alatt a kört elvethette egy másik kör véglegese / újabb pillanatképe — újra a kapu.
     if (partialVersions.get(key) !== version) return null;
+    if (payload && !claimed) {
+      // EMAIL-FELBESZAKADT-DEPLOY: the learner finished meanwhile on ANY instance (durable trace) → no abandoned mail.
+      if (await learnerFinalizedSince(payload)) { forgetPartial(key); dropHandoffLater(key); return null; }
+      if (partialVersions.get(key) !== version) return null;
+      // Atomic claim: an adopted snapshot sends only with its own row back (another adopter / a newer local copy already took it).
+      if (!(await claimHandoff(payload))) { forgetPartial(key); return null; }
+      claimed = true;
+    }
     const report = { failed: 0 };
     await sendLessonResult(input, false, report);
     if (report.failed === 0) forgetPartial(key);
     return report;
   }).catch((error) => { logger.warn(`[LESSON-RESULT] a félbehagyott kvíz kísérletének kapuja átmenetileg hibázott: ${errorClass(error)}`); return { failed: 1 }; });
   if (outcome && outcome.failed !== 0 && retryLeft > 0) {
-    defer(() => { void track(attemptPartial(lessonId, roundId, version, input, retryLeft - 1, aliases)).catch(error => logger.error(`[LESSON-RESULT] a félbehagyott kvíz újrapróbája nem sikerült: ${errorClass(error)}`)); });
+    defer(() => { void track(attemptPartial(lessonId, roundId, version, input, retryLeft - 1, aliases, payload, claimed)).catch(error => logger.error(`[LESSON-RESULT] a félbehagyott kvíz újrapróbája nem sikerült: ${errorClass(error)}`)); });
   }
 }
 
@@ -436,11 +567,15 @@ async function attemptPartial(lessonId: string, roundId: string, version: number
 export async function flushLessonResults(budgetMs: number): Promise<{ left: number }> {
   shuttingDown = true;
   const deadline = Date.now() + Math.max(0, budgetMs);
+  // EMAIL-FELBESZAKADT-DEPLOY (decision A, 2026-12-02; supersedes B6 R14): the not-yet-due snapshots are handed off to the database
+  // with their original due time — another instance sends them, unless the learner finishes meanwhile.
+  const handoffs: Handoff[] = [];
   for (const [key, entry] of [...pendingPartials.entries()]) {
     clearTimeout(entry.timer);
     pendingPartials.delete(key);
-    void track(entry.send(entry.version)).catch(error => logger.error(`[LESSON-RESULT] a félbehagyott kvíz küldése nem sikerült: ${errorClass(error)}`));
+    handoffs.push({ payload: entry.payload, dueAt: entry.dueAt, version: entry.version, send: entry.send });
   }
+  if (handoffs.length) void track(handOffPartials(handoffs));
   for (const [timer, run] of [...deferred.entries()]) { clearTimeout(timer); deferred.delete(timer); run(); }
   while (inFlight.size > 0) {
     const remaining = deadline - Date.now();
@@ -567,11 +702,9 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
     // PR #577 review: a név a küldési callbackben, hibakezelés alatt kérdeződik le (nincs kezeletlen elutasítás törölt várakozónál);
     // a tanulónkénti korlát leckénként számol (`lecke|tanuló`, #510 forrásspec 240–242).
     const pairedName = paired && !userId ? paired.name : null;
-    const scheduled = schedulePartial(lockKey, `${lessonId}|${who}`, partialGraded.meta?.partial?.answered ?? 0, body.startedAt ?? null, async version => {
-      const learner = pairedName ?? await learnerName(userId);
-      await attemptPartial(lessonId, roundId, version, { lessonId, roundKey: partialRoundKeyOf(roundId), learner,
-        ...(paired && !userId ? { learnerFirst: paired.firstName } : {}), guest: !userId && !paired, graded: partialGraded }, 1, partialAliases);
-    });
+    const scheduled = schedulePartial(lockKey, { lessonId, roundId, aliases: partialAliases, userId: userId ?? null, pairedName,
+      learnerFirst: paired && !userId ? paired.firstName ?? null : null, guest: !userId && !paired, graded: partialGraded,
+      ownerKey: partialOwnerKeyOf(lessonId, who), answered: partialGraded.meta?.partial?.answered ?? 0, startedAt: body.startedAt ?? null, receivedAt: Date.now() });
     // EMAIL-FELBESZAKADT: a tanuló újabb körének várakozó pillanatképe mellett a régebbi kör nem ütemeződik.
     if (!scheduled) return res.status(202).json({ queued: false, partial: true, superseded: true });
     return res.status(202).json({ queued: true, partial: true });
@@ -628,7 +761,11 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
   if (finalizing) {
     markFinalized(lockKey); cancelPartial(lockKey); partialVersions.delete(lockKey); forgetPartial(lockKey);
     // EMAIL-FELBESZAKADT (1. pont): a tanuló ugyanabban a leckében befejezett egy kört — a lecserélt köreinek „félbehagyva” levele elmarad.
-    if (firstFinal) supersedeLearnerPartials(`${req.params.lessonId}|${who}`, body.startedAt ?? null);
+    if (firstFinal) {
+      supersedeLearnerPartials(partialOwnerKeyOf(req.params.lessonId, who), body.startedAt ?? null);
+      // EMAIL-FELBESZAKADT-DEPLOY: the same suppression across instances (durable trace + the learner's handed-off rows void).
+      if (resultPartialEmailEnabled()) recordLearnerFinal(req.params.lessonId, partialOwnerKeyOf(req.params.lessonId, who), body.roundId, body.startedAt ?? null);
+    }
     // Review #613: a régi azonosító is véglegesített (a régi azonosítóval várakozó pillanatkép sem megy ki).
     if (body.legacyRoundId && body.legacyRoundId !== body.roundId) {
       const legacyLock = `${req.params.lessonId}|${body.legacyRoundId}`;
