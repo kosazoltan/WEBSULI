@@ -10,7 +10,8 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
-import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { geminiDayQuota, type GeminiDayQuota, type GeminiDayQuotaState } from "./lesson-clips-tts-quota";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiDailyQuotaError, GeminiNoAudioError, geminiDailyQuotaId, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -233,6 +234,8 @@ const geminiQueue = limiter(GEMINI_TTS_PARALLEL);
 const RETRY_429 = (status: number) => status === 429;
 /** Átmeneti szolgáltatói hiba: torlódás vagy 5xx — a Gemini-előzetes modell gyakran 500/503-at ad terhelésnél. */
 const RETRY_TRANSIENT = (status: number) => status === 429 || status >= 500;
+/** KISFILM-HANG-NAPI-KVOTA: the Gemini voice retries 5xx here and reads every 429 body itself (a daily quota is never retried). */
+const RETRY_5XX = (status: number) => status >= 500;
 /** Torlódásnál (HTTP 429; `retryOn` szerint 5xx-nél is) rövid várakozás után újrapróbál, legfeljebb háromszor. */
 async function fetchPatiently(send: () => Promise<Response>, waitMs = 2500, retryOn: (status: number) => boolean = RETRY_429): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
@@ -414,6 +417,8 @@ export type ClipTtsOptions = {
   retryWaitMs?: number;
   /** KISFILM-HANG-402: HTTP 402 (payment required) stops the run (`ClipAbortError`) instead of the fallback voice. */
   billingAbort?: boolean;
+  /** KISFILM-HANG-NAPI-KVOTA: the Gemini daily-quota state (default: the process-wide one; tests inject their own). */
+  dayQuota?: GeminiDayQuota;
 };
 
 /** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
@@ -488,6 +493,14 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   const tts = keys.tts ?? clipTtsSettings({});
   const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs });
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
+  const dayQuota = ttsOpt.dayQuota ?? geminiDayQuota;
+  /** KISFILM-HANG-NAPI-KVOTA: one log line per Pacific quota day and process; a free-tier project is also a billing alert. */
+  const noticeDailyQuota = (state: GeminiDayQuotaState) => {
+    if (!dayQuota.firstNotice(state.day)) return;
+    const line = `[lesson-clips] Gemini napi kvóta kimerült (${state.quotaId}) — ${state.day} végéig (Pacific éjfél) OpenAI-hang`;
+    if (/FreeTier/.test(state.quotaId)) logger.error(`🚨 ${line}; ingyenes szint — a számlázás ellenőrizendő`);
+    else logger.warn(line);
+  };
   const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
   /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
   const TTS_BUDGET_MS = 90_000;
@@ -496,15 +509,28 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     const key = keys.gemini;
     const geminiOnce = async (text: string, budget: AbortSignal) => {
       const json = await geminiQueue(async () => {
-        // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
-        const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
-        // KISFILM-HANG-KVOTA: a free-tier / daily quota 429 is a billing matter (like 402), not congestion — named in the error.
-        if (res.status === 429) {
-          const quota = geminiBillingQuota(await readLimitedText(res, CLIP_RESPONSE_LIMITS.text).catch(() => ""));
-          throw new Error(quota ? `gemini-hang: HTTP 429 kvóta (${quota})` : "gemini-hang: HTTP 429");
+        for (let attempt = 1; ; attempt++) {
+          // KISFILM-HANG-NAPI-KVOTA: a request queued before another one hit the daily quota is not sent at all.
+          const known = dayQuota.exhausted();
+          if (known) throw new GeminiDailyQuotaError(known.quotaId);
+          // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
+          const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_5XX);
+          if (res.status === 429) {
+            const body = await readLimitedText(res, CLIP_RESPONSE_LIMITS.text).catch(() => "");
+            // KISFILM-HANG-NAPI-KVOTA: a daily quota (`…PerDay…`) is used up for the Pacific day — no retry, the chain switches.
+            const daily = geminiDailyQuotaId(body);
+            if (daily) throw new GeminiDailyQuotaError(daily);
+            // KISFILM-HANG-KVOTA: any other free-tier quota 429 is a billing matter (like 402), not congestion — named in the error.
+            const quota = geminiBillingQuota(body);
+            if (quota) throw new Error(`gemini-hang: HTTP 429 kvóta (${quota})`);
+            // A per-minute 429 is congestion: wait and retry (at most 3 requests in total, as before).
+            if (attempt >= 3) throw new Error("gemini-hang: HTTP 429");
+            await pause(retryWaitMs * attempt);
+            continue;
+          }
+          // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
+          return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
         }
-        // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
-        return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
       });
       return geminiPcm(json);
     };
@@ -566,6 +592,10 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     // KISFILM-HANG-EGYSEG: `only` — a vegyes hangú fejezet egységesítésekor csak a megadott szolgáltató szólhat.
     const steps = opts?.only ? chain.filter((step) => step.name === opts.only) : chain;
     for (const [i, step] of steps.entries()) {
+      // KISFILM-HANG-NAPI-KVOTA: until Pacific midnight the Gemini step is skipped without a request (the film stays one voice:
+      // a mixed film is re-recorded on the fallback by unifyVoice). `only: "gemini"` (Aoede re-voice) ends in this error.
+      const known = step.name === "gemini" ? dayQuota.exhausted() : null;
+      if (known) { noticeDailyQuota(known); last = new GeminiDailyQuotaError(known.quotaId); continue; }
       const started = Date.now();
       try {
         const bytes = await step.speak(text, voice);
@@ -577,6 +607,11 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;
+        if (error instanceof GeminiDailyQuotaError) {
+          dayQuota.markExhausted(error.quotaId);
+          noticeDailyQuota(dayQuota.exhausted() ?? { day: "?", quotaId: error.quotaId });
+          continue;
+        }
         // KISFILM-HANG-KVOTA: a free-tier / daily quota 429 (`HTTP 429 kvóta (<id>)`) is handled exactly like 402.
         const billing = /: (HTTP 402\b|HTTP 429 kvóta \([A-Za-z0-9_-]*\))/.exec(clipLogDetail(error))?.[1];
         if (billing) {
