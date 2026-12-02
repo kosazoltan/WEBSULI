@@ -22,11 +22,15 @@ concurrency:
 jobs:
   # docs/specs/2026-12-02-ci-docs-only.md: doc-only PRs (docs/, memory/, kanban/, vault/, .hermes/, root *.md) skip the
   # heavy jobs; pushes and anything unclear run the full round (fail-open).
+  # docs/specs/2026-12-02-ci-sajat-futtato.md: own-repo branches use the local Docker runner only while the repo variable
+  # CI_RUNNER selects it (kill switch: gh variable set CI_RUNNER --body ubuntu-latest). Fork PRs never do.
   changes:
     name: Változás-osztályozó
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER == 'websuli-local' && 'websuli-local' || 'ubuntu-latest' }}
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      runner: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER == 'websuli-local' && 'websuli-local' || 'ubuntu-latest' }}
+      runner_e2e: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER == 'websuli-local' && 'websuli-local' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,7 +51,7 @@ jobs:
   three-phase:
     name: Háromfázisú rend
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER == 'websuli-local' && 'websuli-local' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,7 +75,7 @@ jobs:
     name: Lint & Typecheck
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.runner }}
     defaults:
       run:
         working-directory: source
@@ -100,7 +104,7 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.runner }}
     needs: [changes, lint-typecheck]
     # Docs-only: lint is skipped, the docs guard tests still run (required check stays meaningful).
     if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.lint-typecheck.result == 'success' || needs.changes.outputs.code == 'false') }}
@@ -137,7 +141,7 @@ jobs:
   # (loopback, projekt-ENV nélkül), a runner Dockerét használja.
   learning-db:
     name: DB integrációs tesztek
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.runner }}
     needs: [changes, lint-typecheck]
     if: needs.changes.outputs.code == 'true'
     timeout-minutes: 15
@@ -204,7 +208,7 @@ jobs:
     name: E2E rész (${{ matrix.part }})
     # Rögzített futtatókép: az ubuntu-latest már Ubuntu 26.04, amit a Playwright 1.57 nem támogat
     # (`playwright install --with-deps` elbukik). A rögzítés a Playwright frissítéséig marad.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.runner_e2e }}
     needs: [changes, lint-typecheck]
     if: needs.changes.outputs.code == 'true'
     timeout-minutes: 60
@@ -377,7 +381,7 @@ jobs:
   # lefutott és átment tesztek (+ a listában is deklarált kihagyások) összege = a teljes tesztlista.
   e2e-tests:
     name: Playwright E2E
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.runner_e2e }}
     needs: [changes, lint-typecheck, e2e-parts, native-arch]
     if: ${{ always() }}
     timeout-minutes: 15
