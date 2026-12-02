@@ -91,3 +91,24 @@ test("parseTextFixFile: a P7C cserefájl 7 leckét ír le, mindegyik csere egyé
   for (const l of file.lessons) assert.ok(l.fixes.length > 0 && /^[0-9a-f-]{36}$/.test(l.htmlFileId));
   assert.throws(() => parseTextFixFile({ lessons: [{ htmlFileId: "x", item: "P7C-X", fixes: [{ path: "a" }] }] }));
 });
+
+// --- review #769 ---
+test("review #769: an empty substring replacement is rejected by the schema (a deletion would not be idempotent)", () => {
+  assert.throws(() => parseTextFixFile({ lessons: [{ item: "x", htmlFileId: "h", fixes: [{ path: textPath, find: "hamis ", replace: "" }] }] }));
+});
+
+test("review #769: an appending fix with a leftover old occurrence is not 'already' — it is an error, and read-back reports it", () => {
+  const l = lesson();
+  Object.assign(l.sections[0].blocks[0], { text: "Old. Correction. Old." });
+  const fix: TextFix = { path: textPath, find: "Old.", replace: "Old. Correction." };
+  assert.throws(() => applyTextFixes(l, [fix]), /kézi|egyszer/);
+  assert.deepEqual(textFixMismatches(l, [fix]), [textPath]);
+});
+
+test("review #769: chained fixes on one field — a silently skipped later fix fails before the candidate is returned", () => {
+  const fixes: TextFix[] = [
+    { path: textPath, find: "hamis", replace: "igaz" },
+    { path: textPath, find: "A hamis állítás", replace: "A helyes állítás" },
+  ];
+  assert.throws(() => applyTextFixes(lesson(), fixes), /visszaolvas|nem a várt/);
+});
