@@ -13,8 +13,26 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-g3g4.md
 
 ## Mérések
 
-(a végrehajtás során töltöm ki)
+- RED (`10893979`): `node --test scripts/ops/gh-cost-guard.test.mjs` → `ERR_MODULE_NOT_FOUND … gh-cost-guard/lib.mjs`.
+- Kód után: `gh-cost-guard.test.mjs` 14/14; a CI-vel azonos készlet (`scripts/qa/gates/*.test.mjs`, `scripts/qa/hooks/*.test.mjs`,
+  `scripts/ops/*.test.mjs`) 302/302.
+- Száraz futás valódi nyitott PR-okon (`pre-merge.mjs --pr <N> --dry-run`, merge nélkül): #842 → G4.5 FAIL
+  `JOVAHAGYAS-KELL #842: workflow-fájl: .github/workflows/ci.yml`, a szimuláció SKIP; #762 / #806 → G4.1 PASS, G4.2 PASS
+  (valódi merge-eredmény SHA), G4.3 WARN (ÁTMENET); `GH_COST_GUARD_MODE=strict` mellett #806 G4.3 SKIP „DRY: npm run gate:full …”.
+  Ideiglenes munkafa utána: 0. `pre-pr.mjs --check` (saját munkafa): G3.6 PASS 0/2, G3.1 WARN (ÁTMENET).
+- G4.5 pénz-minta mérése a nyitott PR-okon: első változat (`budget` szó is) 10/51 jelölt, ebből 3 hamis (szó-/hosszkeret,
+  komment: #805, #815, #829 doksi-sor) → szűkítve (USD / costCeiling / billing / runBudget API, komment-sor nélkül): 5/49
+  (#837 migráció, #832 run-budget, #826 workflow, #807 runBudget-mérő, #782 budget-alert).
+- Átbocsátás (G3.6): a 2026-12-02-n beolvadt 41 PR nyitás→merge mediánja 7,9 óra (p75 9,8) → 2 egyidejű új ügynök-PR mellett
+  ~6 új PR / nap, ha a merge-idő nem csökken (ma 41 olvadt be). A meglévő, jelöletlen PR-ok nem számítanak.
+- R9: `rg "--no-verify|HUSKY=0|LEFTHOOK=0|SKIP=|core.hooksPath"` a WEBSULI-ban csak a tiltó szabály + tesztjei
+  (`scripts/qa/repo-rules.*`, `enforce-repo-rules.mjs`); megkerülés nincs. (A Hermes-agent `docs-elore.sh` 3 `--no-verify`-ja
+  FOREIGN — a fő sessionnek jelentve.)
 
 ## Eltérés a tervtől
 
-- Nincs.
+- A tulajdonosi utasítás (2026-12-02) szerint a megvalósítás a WEBSULI-ban él; a lánc (Hermes-agent) bekötése a fő session dolga:
+  `gh pr create` helyett `node scripts/ops/gh-cost-guard/pre-pr.mjs --open --wait …`, push előtt/után `push-szamlalo.mjs
+  check|record`, `gh run rerun` előtt `--kind dispatch`, CI-bukásnál `ci-hiba record`, sikeres merge után `ci-hiba ok`.
+- A G4.3 nehéz futása csak akkor indul, ha a merge-kapu minden más lépése zöld, és a merge-eredményre (determinisztikus SHA)
+  gyorsítótárazott — a `merge-one` 2 percenkénti `gate:merge`-ismétlése nem indít újabb teljes futást.
