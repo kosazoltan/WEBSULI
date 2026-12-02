@@ -64,6 +64,28 @@ test("a 0044-es migráció és a Drizzle-séma egyezik: lesson_clip_media.orphan
   assert.deepEqual(rows, [{ data_type: "timestamp with time zone", is_nullable: "YES" }]);
 });
 
+test("KISFILM-NAPI-KERET-EHEZES: a napi keret csak a szerver saját mai gyártását számolja (pótló / újrahangosító / régi sor nem)", async () => {
+  await db.insert(knowledgeMaps).values({ id: "clipday-map", title: "Napi keret", subject: "matematika", classroom: 7, sourceFiles: [], inputHash: "clipday-integration-only" });
+  const ids = ["clipday-server", "clipday-backfill", "clipday-revoice", "clipday-legacy"];
+  for (const id of ids) await db.insert(lessons).values({ id, mapId: "clipday-map", json: fusionFixture(), version: 1, publishedAt: new Date() });
+  const write = (lessonId: string, producer: string) => dbClipStore.upsert({ lessonId, sectionIndex: 0, heading: "Első", sourceHash: "c".repeat(64), status: "ready", clip: null, attempts: 1, model: "teszt", producer } as Parameters<typeof dbClipStore.upsert>[0]);
+  await write("clipday-server", "server");
+  await write("clipday-backfill", "backfill");
+  await write("clipday-revoice", "revoice");
+  // A row written before the producer column existed (NULL) does not count either.
+  await db.execute(sql`INSERT INTO lesson_clips (lesson_id, section_index, heading, source_hash, status, clip, origin, model, attempts) VALUES ('clipday-legacy', 0, 'Első', ${"d".repeat(64)}, 'ready', NULL, 'auto', 'teszt', 1)`);
+  const today = (await dbClipStore.lessonsToday()).filter((id) => id.startsWith("clipday-"));
+  assert.deepEqual(today, ["clipday-server"]);
+  // A backfill rewrite of a server row moves it out of the server's budget (the row is now the backfill's work).
+  await write("clipday-server", "backfill");
+  assert.deepEqual((await dbClipStore.lessonsToday()).filter((id) => id.startsWith("clipday-")), []);
+});
+
+test("a 0050-es migráció és a Drizzle-séma egyezik: lesson_clips.producer", async () => {
+  const { rows } = await db.execute(sql`SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_name = 'lesson_clips' AND column_name = 'producer'`);
+  assert.deepEqual(rows, [{ data_type: "character varying", character_maximum_length: 8, is_nullable: "YES" }]);
+});
+
 test("I/O-leltár: a kisfilm-adatréteg minden lekérdezése időkorlátos (statement_timeout) — az elakadt lekérdezés megszakad", async () => {
   const { withClipStatementTimeout } = await import("../server/lesson-clips-db");
   const started = Date.now();
