@@ -2,6 +2,8 @@ import { isPlayableQuestion } from "@shared/game-quiz-contract";
 import { createRng, seedFrom, type Rng } from "@shared/game-rng";
 import { createAdaptiveSession } from "@/game-engine/adaptiveSession";
 import { tsunamiWaterPace } from "@/game-engine/tsunamiTiming";
+import { HandednessPicker } from "@/game-engine/HandednessPicker";
+import { useHandedness, type Hand } from "@/game-engine/handedness";
 import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -624,10 +626,13 @@ function tierForProgress(eff: number): number {
  */
 const TsunamiTouchControls = memo(function TsunamiTouchControls({
   joyReset,
+  hand,
   onJoystick,
   sprintStart,
   sprintEnd,
 }: {
+  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a tárcsa jobbra, a Sprint balra (`.game-touch-layer[data-hand]`). */
+  hand: Hand;
   joyReset: number;
   onJoystick: (v: JoystickVector) => void;
   sprintStart: () => void;
@@ -639,6 +644,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
     <div
       className="tsunami-controls game-touch-layer"
       data-game-controls
+      data-hand={hand}
       data-testid="tsunami-touch-controls"
       style={{ touchAction: "none", userSelect: "none", WebkitTouchCallout: "none", WebkitTapHighlightColor: "transparent" }}
     >
@@ -669,6 +675,7 @@ export default function TsunamiEscapeEnglish() {
     setDifficulty(d);
   }, []);
   const [subject, setSubject] = useState<TsunamiSubject>("mixed");
+  const [hand, setHand] = useHandedness();
   const [phase, setPhase] = useState<Phase>("menu");
   /**
    * S9 / review #426: a fázis és a szünet SZINKRON tükre. A már ütemezett animációs képkocka és a késleltetett
@@ -2098,6 +2105,7 @@ export default function TsunamiEscapeEnglish() {
               }
               settings={
                 <div className="space-y-4 text-left">
+                  <HandednessPicker hand={hand} onChange={setHand} />
                   <div>
                     <p className="text-sm text-cyan-100/90 font-bold mb-2">Tantárgy mód</p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2298,7 +2306,7 @@ export default function TsunamiEscapeEnglish() {
           )}
 
           {phase === "play" && touch && (
-            <TsunamiTouchControls joyReset={joyReset} onJoystick={onJoystick} sprintStart={sprintStart} sprintEnd={sprintEnd} />
+            <TsunamiTouchControls joyReset={joyReset} hand={hand} onJoystick={onJoystick} sprintStart={sprintStart} sprintEnd={sprintEnd} />
           )}
           {phase === "play" && !touch && (
             <p
