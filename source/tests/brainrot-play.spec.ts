@@ -90,7 +90,7 @@ test.describe("valódi érintés", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test("kampó nélkül: futás böködéssel, elkapás, jó és rossz ketrec, „Miért?”, a 90 mp végén eredménylap", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(330_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto("/games/brain-rot-steal");
@@ -131,7 +131,9 @@ test.describe("valódi érintés", () => {
     await expect(page.getByTestId("quiz-feedback")).toHaveCount(0);
 
     // A menet a 90 mp-es valós óra végén ér véget (a kérdések alatt is járt) — az eredménylap, „Gyakorold még”, csak koppintásra új menet.
-    await expect(page.getByTestId("br-over")).toBeVisible({ timeout: 120_000 });
+    // J5b-3 (mérve 2026-12-02, probe 10 s-onként): a tétlen játékos mellett a rivális párbajai és az Arany lény több kérdést
+    // nyitnak, a kérdés alatt a menet-óra csak a régi ablaknyit fogy (D5) — a 90 mp-es óra ~120 s valós idő alatt jár le.
+    await expect(page.getByTestId("br-over")).toBeVisible({ timeout: 200_000 });
     await expect(page.locator(".play-review")).toBeVisible();
     await expect(page.getByTestId("br-next-goal")).toBeVisible();
     await shot(page, "touch-result.jpg");

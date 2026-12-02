@@ -26,3 +26,13 @@ Feladat-DB: P015-J5B3.
 A kérdés alatti lassítás miatt a 90 s menetben a világidő ~70 s — így menetenként 3 Arany lény (20, 40, 60 s). A J5b-1
 küszöbök (erős ≥ 17, átlagos ≥ 10, gyengébb ≥ 3 és nem mind, 3–4. évf. ≥ 12) és a J5b-2 párbaj-küszöbök teljesülnek.
 A J5a arany lenyomat változatlan (a `hash()` csak Arany lénynél bővül).
+
+## E2E-lelet: „kampó nélkül … a 90 mp végén eredménylap” (2026-12-02)
+- Mért: a J5b-2 alapon (`feat/jatek-j5b2-visszalopas`) 3/3 zöld, ezen az ágon 3/3 bukás (`br-over` nem látszik 120 s-on belül).
+  Oldalhiba nincs (pageerror / console error üres). Probe 10 s-onként: a lap nem fagy, a menet-óra jár, de a tétlen játékos
+  mellett a rivális párbajai és az Arany lény több kérdést nyitnak (7 kérdés), és kérdés alatt a menet-óra csak a régi
+  ablaknyit fogy (D5, tulajdonosi döntés) — 116 s valós időnél még 1,5 s volt hátra.
+- Elvetett hipotézis (RED-del mérve): „lejárt órán egymást követő kérdések lánca” — sim-teszt (20 seed, rivális ki/be, tétlen
+  bot) a 0 mp után 0 új kérdést mért, tehát nem ez az ok; kódváltozás nem készült rá.
+- Javítás: a teszt várakozása a mért valós menethosszhoz igazítva (`br-over` 200 s, teszt-keret 330 s), indoklással a
+  tesztben. A J5b-4 fordulói (J9: 2–5 perc) amúgy is hosszabb menetet adnak.
