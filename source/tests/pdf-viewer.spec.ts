@@ -56,7 +56,8 @@ async function openPdfPage(page: Page, pdf: Buffer | string = twoPagePdf()) {
 
 test("P1: the pages render with text, the worker comes from /pdfjs/, nothing from a CDN", async ({ page }) => {
   const { external, worker, errors } = await openPdfPage(page);
-  await expect(page.getByTestId("pdf-page-count")).toHaveText("2", { timeout: 20_000 }).catch(() => undefined);
+  // Review #813: one definitive, un-swallowed wait — the document is open once the page count is known.
+  await expect(page.getByTestId("pdf-page-count")).toHaveText("2", { timeout: 20_000 });
   expect(errors.filter((e) => e.includes("pdf"))).toEqual([]);
   const workerResponse = await worker;
   expect(workerResponse.status()).toBe(200);
@@ -64,7 +65,6 @@ test("P1: the pages render with text, the worker comes from /pdfjs/, nothing fro
   const container = page.getByTestId("react-pdf-viewer-container");
   await expect(container.locator('.page[data-page-number="1"] canvas')).toBeVisible({ timeout: 20_000 });
   await expect(container.locator('.page[data-page-number="1"] .textLayer')).toContainText("WEBSULI PDF ONE");
-  await expect(page.getByTestId("pdf-page-count")).toHaveText("2");
   expect(external).toEqual([]);
 });
 
