@@ -60,7 +60,8 @@ export function ownerBriefOf(text: string | undefined): OwnerBrief {
   const grade = numeric ? Number(numeric[1]) : ordinal >= 0 ? ordinal + 1 : undefined;
   if (grade !== undefined && grade >= 1 && grade <= 12) brief.grade = grade;
   for (const [label, re] of STYLE_MARKERS) if (re.test(source)) brief.style.push(label);
-  const sentences = source.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  // No lookbehind (older Safari): the sentence end is kept by re-inserting it before the split.
+  const sentences = source.replace(/([.!?;])\s+/g, "$1\n").split(/\n+/).map((s) => s.trim()).filter(Boolean);
   for (const sentence of sentences) {
     const item = sentence.slice(0, ITEM_MAX);
     const list = AVOID_RE.test(sentence) ? brief.avoid : EMPHASIS_RE.test(sentence) ? brief.emphasis : brief.goals;
