@@ -34,6 +34,7 @@ import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, source
 const knownSourceImageIds = async (ids: string[]) => (await import("../../source-images")).existingSourceImageIds(ids);
 import { scoringRulesOf } from "../../../shared/scoring-rules";
 import { bankStaticPrefix, buildLessonExperience, PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS, resolveBankReview, RetryableBankCallError, teachingTextOf, type ExperienceBuildDeps, type ExperienceCheckpoint } from "../experience-builder";
+import { sectionBankSourceItems } from "../bank-source-items";
 import { answerKeysFor, answerKeyTestsEnabled, type AnswerKeyContext } from "../answer-key-writer";
 import { answerKeyNotes } from "../../../shared/answer-key-tests";
 import { quizBlindProblems } from "../quiz-blind-check";
@@ -1261,6 +1262,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       // Spec 2026-10-21-ciklus6 (review #357): a gyártási utasítás pontozási szabálya a banképítőhöz is eljut.
       ...(scoringRulesOf(instruction) ? { scoringRules: scoringRulesOf(instruction) } : {}),
       ...(instruction ? { ownerRequest: instruction } : {}),
+      // P-028 S3b-3: the section's source exercises / tables go to the bank as data (no inventory → nothing, byte-identical).
+      ...(visuals.length ? { sourceItems: sectionBankSourceItems(base, outline.sections, visuals) } : {}),
       onProgress: (p) => {
         progress = { done: p.done, total: p.total };
         // Review #264: a számláló bankcsomagot számol (egy sok fogalmas fejezet több csomag is lehet), a készülőnél a fejezetet nevezzük meg.
