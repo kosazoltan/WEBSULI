@@ -1678,6 +1678,9 @@ export default function TsunamiEscapeEnglish() {
           st.prevWater = st.water;
           // The hook sets a state, it is not a surge: the scene shows the new level at once (otherwise the drawn water eases
           // up to ~0.7 s toward it, and a question opened right after measures a figure that is still moving).
+          // The live level too: the scene may step before this frame's page tick, and must snap to the NEW level (measured:
+          // the flag alone was consumed with the old level, the drawn rider stayed ~280 ms at the old water line).
+          liveRef.current.water = st.water * WATER_VIEW_SCALE;
           liveRef.current.snapLevel = true;
           return;
         }
