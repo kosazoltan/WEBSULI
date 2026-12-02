@@ -33,3 +33,6 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 - Kiegészítés 2 (audit + tulajdonosi döntés): spec 2.1.0 / 1.1.0 másolat + R12/S12 blokk; ci.yml: unit-tests → unit-evidence
   (`--check unit`), a háromfázis-job tesztjei → `scripts/qa/local-suite.json`; auto-review least privilege; gate:workflows R7.1 +
   job-szintű írás = PASS; repo-rules R7.1 DENY; őr-tesztek igazítva. Sorrend: docs → RED (új tesztek a régi kódon) → kód.
+- Review-szálak (#844): Codex P1 ×2 → a bizonyíték-ellenőrző az átmeneti módú (`mód: ÁTMENET`, nincs E1 / gate:full) szakaszt
+  elutasítja, a „Unit Tests” a `unit` mellett az `integration` (test:learning-db) PASS sort is megköveteli (Docker nélküli
+  NOT RUN = bukás); Vercel ×2 → a ci-docs a `previous_filename`-t is besorolja; az A7 az `include` elemeket is számolja.

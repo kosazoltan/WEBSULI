@@ -128,3 +128,6 @@ Forrás: `D:/tmp/gh-spec-audit/JELENTES.md` (független audit) és a tulajdonos 
    `gh … --reviewer|--add-reviewer copilot`, `@copilot review`, `requested_reviewers … copilot`, `requestReviews … copilot` parancsokra.
 6. **Merge-sorrend (jóváhagyva):** G1/G2 PR → #843 → #844 → CI vissza. A #844 saját „## Helyi kapu eredmény” szakaszát a #843
    `gate:pr`-je írja a main-re rebase-elt ágon (kézzel írt evidence tilos, R9).
+7. **Review-szálak (#844):** a teljes helyi E2E és a DB-integráció kötelezősége a bizonyítékon át: `verify-evidence` elutasítja
+   az átmeneti módú szakaszt (csak a G2 `gate:full` E1-bizonyítéka számít), a „Unit Tests” `unit` + `integration` PASS-t kér.
+   A ci-docs átnevezésnél a régi útvonalat is nézi; az A7 az `include`-ot felső becslésként számolja.
