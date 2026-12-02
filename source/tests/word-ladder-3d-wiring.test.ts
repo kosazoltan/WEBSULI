@@ -24,7 +24,15 @@ test("4. döntés: nyelvválasztó a menüben (wl-lang-<lang>), a bankok a nyelv
 test("6. döntés: pályaválasztó, pályánkénti létrahossz és sáv, haladás wordladder-<lang> gameId-vel", () => {
   assert.match(page, /<GradeLevelPicker\b/);
   assert.match(page, /ladderRungsForLevel\s*\(/);
-  assert.match(page, /createLadderLevelSession\s*\(/);
+  // SPEC-VÁLTOZÁS 2026-11-22 (docs/specs/2026-11-22-szoletra-szintezes.md 4.2–4.3): a futás fokozatát az évfolyam-sávos
+  // `createLadderStepSession` adja (a régi, csak pályából induló `createLadderLevelSession` helyett).
+  assert.match(page, /createLadderStepSession\s*\(/);
+  assert.match(page, /windowLadderSteps\s*\(/);
+  // SPEC-VÁLTOZÁS 2026-11-22 (terv 16., „KORLÁT ELHAGYÁSA”): bankközi korlát nincs; a szóbanki tételnél a mérce a célnyelvi
+  // `term`-et (`VocabQuiz.answerTerm`) kapja, nem a kérdés irányától függő `focus`-t.
+  assert.match(page, /ladderStepBuckets\s*\(\s*allTiers\s*,\s*lang\s*\)/);
+  assert.match(page, /term:\s*q\.answerTerm/);
+  assert.doesNotMatch(page, /buildLadderTermFloors|termFloors/);
   assert.match(page, /loadUnlockedLevel\s*\(\s*wordLadderGameId\s*\(/);
   assert.match(page, /unlockNextLevel\s*\(\s*wordLadderGameId\s*\(/);
   assert.match(page, /pickUnseen\s*\(/);
