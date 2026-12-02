@@ -142,6 +142,12 @@ cards:
     fix: "folytatható futtató 3 körrel (CLIP_MAX_ATTEMPTS=2 újrapróba), plafon 149 USD, médiakeret-megállás"
     rule: "2000 fejezetes pótlást ~33 órás háttérfutásként tervezz, a bukott fejezeteket újrapróba-kör viszi; a minőségjavítás a következő kör előtt olvadjon be"
   - id: 24
+    status: fixed
+    date: "2026-12-01"
+    observed: "Fizetos hang-szolgaltato (Gemini) a szamlazas-valtas utan eloszor 402-t, majd ingyenes-szintu 429-et adott; mindketto csendben Nova-tartalekot eredmenyezett"
+    fix: "PR 734 (402) + PR 738 (429 FreeTier/PerDay quotaId) = FIZETESI HIBA riasztas, a potlas billingAbort-tal megall"
+    rule: "Fizetos tomeges hanggyartas elott 1 kis proba + a naplo 'hang: <szolgaltato>' sorainak szamlalasa; tartalekhang a probaban = STOP, a 429-torzs quotaId-jat merd"
+  - id: 25
     status: rule
     date: "2026-12-01"
     observed: "E2E-bukás okát a CI-napló failed/flaky vegyes listájából olvasták (blockcraft:715 merge-akadálynak tűnt)"

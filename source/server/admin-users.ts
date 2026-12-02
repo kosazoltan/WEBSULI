@@ -41,7 +41,7 @@ type UserStorage = {
  * Az admin-műveletek zára (review #287): `acquire()` után az ellenőrzés és az írás között más admin-művelet nem futhat;
  * a visszaadott függvény oldja fel. Élesben a `routes.ts` adatbázis-zárat ad (több példány esetén is sorosít).
  */
-export type AdminLock = () => Promise<() => Promise<void>>;
+export type AdminLock = () => Promise<{ release: () => Promise<void>; signal?: AbortSignal }>;
 
 /** Folyamaton belüli zár (tesztekhez és fejlesztéshez). */
 export function createMemoryLock(): AdminLock {
@@ -51,7 +51,7 @@ export function createMemoryLock(): AdminLock {
     const prev = tail;
     tail = new Promise<void>(r => { release = r; });
     await prev;
-    return async () => release();
+    return { release: async () => release() };
   };
 }
 
@@ -84,51 +84,57 @@ export function registerAdminUserRoutes(router: Router, storage: UserStorage, lo
   });
 
   router.delete("/users/:id", async (req, res) => {
-    let release: (() => Promise<void>) | undefined;
-    try {
-      release = await lock();
-      const fail = await checkAdminUserAction(storage, { actorId: actorOf(req), targetId: req.params.id, action: "delete" });
-      if (fail) return res.status(fail.status).json({ message: fail.message });
-      await storage.deleteUser(req.params.id);
-      res.json({ ok: true });
-    } catch {
-      res.status(500).json({ message: "Nem sikerült törölni a felhasználót." });
-    } finally {
-      await release?.();
-    }
-  });
+      let held: { release: () => Promise<void>; signal?: AbortSignal } | undefined;
+      try {
+        held = await lock();
+        if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
+        const fail = await checkAdminUserAction(storage, { actorId: actorOf(req), targetId: req.params.id, action: "delete" });
+        if (fail) return res.status(fail.status).json({ message: fail.message });
+        if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
+        await storage.deleteUser(req.params.id);
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ message: "Nem sikerült törölni a felhasználót." });
+      } finally {
+        await held?.release();
+      }
+    });
 
   router.patch("/users/:id/ban", async (req, res) => {
     const banned = (req.body as { banned?: unknown } | undefined)?.banned;
     if (typeof banned !== "boolean") return res.status(400).json({ message: "A „banned” mező kötelező (igaz/hamis)." });
-    let release: (() => Promise<void>) | undefined;
+    let held: { release: () => Promise<void>; signal?: AbortSignal } | undefined;
     try {
-      release = await lock();
+      held = await lock();
+      if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
       const fail = await checkAdminUserAction(storage, { actorId: actorOf(req), targetId: req.params.id, action: banned ? "ban" : "unban" });
       if (fail) return res.status(fail.status).json({ message: fail.message });
+      if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
       await storage.toggleUserBan(req.params.id, banned);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ message: "Nem sikerült módosítani a tiltást." });
     } finally {
-      await release?.();
+      await held?.release();
     }
   });
 
   router.put("/users/:id/toggle-admin", async (req, res) => {
     const { isAdmin } = (req.body ?? {}) as { isAdmin?: unknown }; // a KÉRÉS mezője (a kívánt állapot), nem jogosultság-olvasás
     if (typeof isAdmin !== "boolean") return res.status(400).json({ message: "Az „isAdmin” mező kötelező (igaz/hamis)." });
-    let release: (() => Promise<void>) | undefined;
+    let held: { release: () => Promise<void>; signal?: AbortSignal } | undefined;
     try {
-      release = await lock();
+      held = await lock();
+      if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
       const fail = await checkAdminUserAction(storage, { actorId: actorOf(req), targetId: req.params.id, action: isAdmin ? "grantAdmin" : "revokeAdmin" });
       if (fail) return res.status(fail.status).json({ message: fail.message });
+      if (held.signal?.aborted) return res.status(503).json({ message: "A zár elveszett." });
       await storage.toggleUserAdmin(req.params.id, isAdmin);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ message: "Nem sikerült módosítani a jogosultságot." });
     } finally {
-      await release?.();
+      await held?.release();
     }
   });
 }

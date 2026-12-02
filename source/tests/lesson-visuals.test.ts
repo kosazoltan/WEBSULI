@@ -61,7 +61,7 @@ test("a vázlat elfogadja az emoji-t, a kulcskifejezéseket és a világot; a te
   assert.match(prompt, /SZÍNES, FIGYELEMFELKELTŐ TANANYAG/);
   assert.match(prompt, /Javasolt vizuális világ: dojo/);
   assert.match(prompt, /"emoji": string, "keyPhrases": string\[\]/);
-  assert.match(prompt, /"visual": \{ "world": string \}/);
+  assert.match(prompt, /"visual": \{ "world": "<az egyik: candy \| space/, "S4b: zárt világ-lista a kért alakban");
   assert.doesNotMatch(buildPedagoguePrompt({ title: "T", subject: "m", classroom: 3, concepts: [] }), /SZÍNES/, "világ nélkül a régi prompt");
 });
 

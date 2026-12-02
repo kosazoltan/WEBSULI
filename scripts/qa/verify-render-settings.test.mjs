@@ -10,7 +10,7 @@ const YAML_BUILD = 'npm ci --include=dev --legacy-peer-deps && npm run db:migrat
 function liveService(overrides = {}) {
   return {
     branch: 'main',
-    autoDeploy: 'yes',
+    autoDeploy: 'no',
     rootDir: 'source',
     buildFilter: { ignoredPaths: ['docs/**', '**/*.md', 'source/tests/**', '.github/**'], paths: [] },
     serviceDetails: { envSpecificDetails: { buildCommand: YAML_BUILD } },
@@ -53,7 +53,7 @@ test('egyező beállítás: nincs eltérés; a kizárt útvonalak sorrendje nem 
 test('mezőnkénti eltérés', () => {
   const fields = (s) => compareRenderSettings(s, { buildCommand: YAML_BUILD }).map((d) => d.field);
   assert.deepEqual(fields(liveService({ rootDir: '.' })), ['rootDir']);
-  assert.deepEqual(fields(liveService({ branch: 'develop', autoDeploy: 'no' })), ['branch', 'autoDeploy']);
+  assert.deepEqual(fields(liveService({ branch: 'develop', autoDeploy: 'yes' })), ['branch', 'autoDeploy']);
   assert.deepEqual(fields(liveService({ buildFilter: { ignoredPaths: ['docs/**'], paths: ['source/**'] } })),
     ['buildFilter.ignoredPaths', 'buildFilter.paths']);
   assert.deepEqual(fields({}), ['branch', 'autoDeploy', 'rootDir', 'buildFilter.ignoredPaths', 'buildCommand']);

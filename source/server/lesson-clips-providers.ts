@@ -10,7 +10,7 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
-import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -498,6 +498,11 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       const json = await geminiQueue(async () => {
         // `redirect: "error"`: átirányításnál a kulcsfejléc nem mehet idegen címre (review #691).
         const res = await fetchPatiently(() => fetch(GEMINI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: geminiTtsBody(text, tts.geminiVoice) }), retryWaitMs, RETRY_TRANSIENT);
+        // KISFILM-HANG-KVOTA: a free-tier / daily quota 429 is a billing matter (like 402), not congestion — named in the error.
+        if (res.status === 429) {
+          const quota = geminiBillingQuota(await readLimitedText(res, CLIP_RESPONSE_LIMITS.text).catch(() => ""));
+          throw new Error(quota ? `gemini-hang: HTTP 429 kvóta (${quota})` : "gemini-hang: HTTP 429");
+        }
         // 60 s PCM (24 kHz, 16 bit) base64-ben ~3,9 MB — a szöveges korlát ennek többszöröse.
         return providerJson<unknown>("gemini-hang", await bodyText("gemini-hang", res, 4 * CLIP_RESPONSE_LIMITS.audio));
       });
@@ -572,12 +577,14 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;
-        if (/: HTTP 402\b/.test(clipLogDetail(error))) {
+        // KISFILM-HANG-KVOTA: a free-tier / daily quota 429 (`HTTP 429 kvóta (<id>)`) is handled exactly like 402.
+        const billing = /: (HTTP 402\b|HTTP 429 kvóta \([A-Za-z0-9_-]*\))/.exec(clipLogDetail(error))?.[1];
+        if (billing) {
           if (!billingAlerted.has(step.name)) {
             billingAlerted.add(step.name);
-            logger.error(`🚨 [lesson-clips] FIZETÉSI HIBA: a(z) ${step.name} hangszolgáltató HTTP 402 — számlázás / keret ellenőrizendő${ttsOpt.billingAbort ? "; a futás leáll" : "; a tartalékhang szól"}`);
+            logger.error(`🚨 [lesson-clips] FIZETÉSI HIBA: a(z) ${step.name} hangszolgáltató ${billing} — számlázás / keret ellenőrizendő${ttsOpt.billingAbort ? "; a futás leáll" : "; a tartalékhang szól"}`);
           }
-          if (ttsOpt.billingAbort) throw new ClipAbortError(`hang: ${step.name} HTTP 402 (fizetési hiba)`);
+          if (ttsOpt.billingAbort) throw new ClipAbortError(`hang: ${step.name} ${billing} (fizetési hiba)`);
         }
         logger.warn(`[lesson-clips] a(z) ${step.name} hang nem készült el${i < steps.length - 1 ? ", a következő hangszolgáltató jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
       }
