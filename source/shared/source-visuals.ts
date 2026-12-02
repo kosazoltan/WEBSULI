@@ -14,15 +14,19 @@ export const SOURCE_VISUAL_LIMITS = { maxItems: 60, maxChars: 40000 } as const;
  * A leltár sémaverziója (review J4): a különálló kinyerés tartalmi lenyomatának része (`singleRunMapHash`), így a séma változása után
  * ugyanarra a fájlra nem a régi alakú (vagy leltár nélküli) térkép jön vissza jelzés nélkül. A séma érdemi változásakor emelendő.
  * 2: S3a-2a (review #740) — üres sarokfejléc, számcella, csonka sor normalizálva; a régi (hiányos) leltár nem jöhet vissza.
+ * 3: FOTERV-D3 — a döntési fa legfeljebb 3 szint; a mélyebb fa bontva, kereszthivatkozással (`continues` / `continuedIn`).
  */
-export const SOURCE_VISUALS_SCHEMA_VERSION = 2;
-/** A döntési fa legnagyobb mélysége (a gyökér az 1. szint). */
-export const SOURCE_VISUAL_TREE_DEPTH = 4;
+export const SOURCE_VISUALS_SCHEMA_VERSION = 3;
+/**
+ * A döntési fa legnagyobb mélysége (a gyökér az 1. szint) — a lecke-megjelenítő korlátja (`DECISION_TREE_MAX_DEPTH`). FOTERV-D3
+ * (tulajdonosi döntés 2026-12-02): a mélyebb, egyébként jó alakú fát a program több fára bontja (`splitSourceDecisionTree`).
+ */
+export const SOURCE_VISUAL_TREE_DEPTH = 3;
 /** `verified: "text"`, ha a tétel 3+ betűs szavainak legalább ekkora hányada szerepel az oldal kinyert szövegében. */
 export const SOURCE_VISUAL_TEXT_SHARE = 0.6;
 /** Józan abszolút oldalszám-plafon, ha a fájl tényleges oldalszáma nem ismert. */
 export const SOURCE_VISUAL_MAX_PAGE = 2000;
-/** A nyers tétel legnagyobb beágyazási mélysége — a 4 szintes döntési fa 12 szint; a mélyebb tétel a séma (és a rekurzió) ELŐTT kimarad. */
+/** A nyers tétel legnagyobb beágyazási mélysége — egy 4 szintes (bontandó) döntési fa 12 szint; a mélyebb tétel a séma (és a rekurzió) ELŐTT kimarad. */
 export const SOURCE_VISUAL_MAX_NESTING = 24;
 /**
  * A táblázat korlátai egymással összhangban (review J5): a legnagyobb érvényes táblázat (8 oszlop × 40 sor × 100 karakteres cella,
@@ -46,8 +50,9 @@ const nodeSchema: z.ZodType<SourceDecisionNode, z.ZodTypeDef, unknown> = z.lazy(
   z.object({ text: filled(160), branches: z.array(z.object({ label: filled(60), node: nodeSchema })).max(4).optional() }));
 const depthOf = (node: SourceDecisionNode): number => 1 + Math.max(0, ...(node.branches ?? []).map((b) => depthOf(b.node)));
 
+const visualId = z.string().regex(/^[A-Za-z0-9_-]{1,12}$/);
 const common = {
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,12}$/),
+  id: visualId,
   sourceFile: filled(255),
   page: z.number().int().min(1).max(SOURCE_VISUAL_MAX_PAGE),
   role: filled(200),
@@ -68,7 +73,9 @@ export const sourceVisualSchema = z.discriminatedUnion("kind", [
     .refine((h) => h.some((x) => x.length > 0), "minden fejléc üres"),
     rows: z.array(z.array(z.string().trim().max(SOURCE_VISUAL_TABLE.cellChars)).min(1).max(SOURCE_VISUAL_TABLE.columns)).min(1).max(SOURCE_VISUAL_TABLE.rows), headerTones: z.array(tone).max(SOURCE_VISUAL_TABLE.columns).optional() })),
   item("process", z.object({ steps: z.array(filled(200)).min(2).max(12) })),
-  item("decisionTree", z.object({ root: nodeSchema.refine((root) => depthOf(root) <= SOURCE_VISUAL_TREE_DEPTH, { message: `A döntési fa legfeljebb ${SOURCE_VISUAL_TREE_DEPTH} szint mély lehet.` }) })),
+  // FOTERV-D3: `continues` — a szülőfa azonosítója (ez a fa annak egy levelét folytatja); `continuedIn` — a folytató fák azonosítói.
+  item("decisionTree", z.object({ root: nodeSchema.refine((root) => depthOf(root) <= SOURCE_VISUAL_TREE_DEPTH, { message: `A döntési fa legfeljebb ${SOURCE_VISUAL_TREE_DEPTH} szint mély lehet.` }),
+    continues: visualId.optional(), continuedIn: z.array(visualId).min(1).max(SOURCE_VISUAL_LIMITS.maxItems).optional() })),
   item("ruleBox", z.object({ tone: z.enum(["rule", "warning", "tip"]), heading: filled(80).optional(), items: z.array(filled(240)).min(1).max(8) })),
   item("pictureCard", z.object({ cards: z.array(z.object({ label: filled(60), depicts: filled(160), caption: filled(120).optional(), example: filled(160).optional() })).min(1).max(16) })),
   item("colorCode", z.object({ entries: z.array(z.object({ color: filled(30), tone, meaning: filled(160) })).min(2).max(6) })),
@@ -184,6 +191,52 @@ export const cleanModelText = (s: string) => s.replace(BIDI_CONTROLS, "").replac
 export const cleanModelMultilineText = (s: string) => s.replace(BIDI_CONTROLS, "").replace(LINE_SEPARATORS, "\n").replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]+|\p{Cs}+/gu, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n");
 
 /** A nyers érték beágyazási mélysége ITERATÍVAN, `limit` fölött megállva (review J3: a mély fa nem dobhat veremhibát). */
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** A bontott fa azonosítója: `<id>-<n>`; az alap rövidül, hogy az eredmény a 12 karakteres azonosító-szabályon belül maradjon. */
+const splitTreeId = (id: string, n: number): string => { const suffix = `-${n}`; return `${id.slice(0, 12 - suffix.length)}${suffix}`; };
+const CONTINUATION_TITLE = " (folytatás)";
+
+/**
+ * FOTERV-D3: a 3 szintnél mélyebb döntési fa determinisztikus bontása. A 3. szinten álló, ágakkal bíró csomópont az eredeti fában
+ * levéllé válik (szövege változatlan), a teljes részfája új tétel `<id>-<n>` azonosítóval (n a szélességi bejárás sorrendjében), amíg
+ * minden fa legfeljebb `SOURCE_VISUAL_TREE_DEPTH` szintű. Kereszthivatkozás: a szülő `data.continuedIn`, a folytatás `data.continues`
+ * mezője; a folytatás címe „<csomópont> (folytatás)”, a forrás többi adata a szülőé (a kivágási keret nem öröklődik). Más fajtát, és
+ * a nem bontandó vagy rossz alakú fát változatlanul adja vissza (az alakot a séma ítéli meg).
+ */
+export function splitSourceDecisionTree(fields: Record<string, unknown>): Record<string, unknown>[] {
+  const data = fields.data;
+  if (fields.kind !== "decisionTree" || typeof fields.id !== "string" || !isRecord(data) || !isRecord(data.root)) return [fields];
+  const baseId = fields.id;
+  const { crop: _crop, title: _title, ...inherited } = fields;
+  const queue: Array<{ id: string; root: Record<string, unknown>; continues?: string }> = [{ id: baseId, root: data.root }];
+  const out: Record<string, unknown>[] = [];
+  let next = 0;
+  while (queue.length) {
+    const tree = queue.shift()!;
+    const continuedIn: string[] = [];
+    const cut = (node: Record<string, unknown>, level: number): Record<string, unknown> => {
+      const branches = node.branches;
+      if (!Array.isArray(branches) || branches.length === 0) return node;
+      if (level >= SOURCE_VISUAL_TREE_DEPTH) {
+        const id = splitTreeId(baseId, ++next);
+        continuedIn.push(id);
+        queue.push({ id, root: node, continues: tree.id });
+        const { branches: _cut, ...leaf } = node;
+        return leaf;
+      }
+      return { ...node, branches: branches.map((b: unknown) => (isRecord(b) && isRecord(b.node) ? { ...b, node: cut(b.node, level + 1) } : b)) };
+    };
+    const root = cut(tree.root, 1);
+    if (tree.id === baseId && continuedIn.length === 0) return [fields];
+    const links = { ...(tree.continues ? { continues: tree.continues } : {}), ...(continuedIn.length ? { continuedIn } : {}) };
+    if (tree.id === baseId) { out.push({ ...fields, data: { ...data, root, ...links } }); continue; }
+    const text = typeof root.text === "string" ? root.text.trim() : "";
+    const title = text ? `${text.slice(0, 160 - CONTINUATION_TITLE.length).trimEnd()}${CONTINUATION_TITLE}` : undefined;
+    out.push({ ...inherited, id: tree.id, ...(title ? { title } : {}), data: { root, ...links } });
+  }
+  return out;
+}
+
 function nestingExceeds(value: unknown, limit: number): boolean {
   const stack: Array<[unknown, number]> = [[value, 0]];
   while (stack.length) {
@@ -267,7 +320,13 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     // a `null` és az üres / csak szóköz szöveg is — a modell a csatolmány nevét nem kapja meg, és egy fájlnál `""`-t ír (P-028-
     // SOURCEFILE-URES, S10: a leltár 100%-a kiesett). A nem üres, de más név egy fájlnál is hibajelzés marad (nem létező forrásfájl).
     // A `verified` mezőt a program tölti: a modell értéke eldobódik.
-    const { verified: _model, ...cleaned } = entry && typeof entry === "object" && !Array.isArray(entry) ? cleanEntry(entry) : {} as Record<string, unknown>;
+    const { verified: _model, ...cleanedEntry } = entry && typeof entry === "object" && !Array.isArray(entry) ? cleanEntry(entry) : {} as Record<string, unknown>;
+    // FOTERV-D3: a kereszthivatkozást a program tölti (a modell értéke eldobva); a 3 szintnél mélyebb fa több tételre bomlik, és
+    // mindegyik rész külön megy át a tételszabályokon.
+    const ownLinks = cleanedEntry.kind === "decisionTree" && isRecord(cleanedEntry.data)
+      ? (({ continues: _c, continuedIn: _ci, ...rest }) => ({ ...cleanedEntry, data: rest }))(cleanedEntry.data) : cleanedEntry;
+    for (const cleaned of splitSourceDecisionTree(ownLinks)) {
+    if (typeof cleaned.id === "string") id = cleanModelText(cleaned.id).slice(0, 40);
     const clippedTexts = clipTableTexts(cleaned);
     const clipped = clippedTexts.clipped;
     // S3a-2a (tt J5 b / d): a táblázat-adat ugyanazzal a normalizálással megy a sémára, mint a blokk (szám → szöveg, rövid sor kitöltve).
@@ -295,6 +354,7 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     if (clipped) truncatedCells.push({ id: v.id, cells: clipped });
     if (tableFix.fixes.length) normalized++;
     visuals.push({ ...v, conceptIds: v.conceptIds.filter((c) => ctx.conceptIds.has(c)), verified: share >= SOURCE_VISUAL_TEXT_SHARE ? "text" : "visual-only" });
+    }
     } catch (error) { drop(`váratlan hiba: ${errorText(error)}`); }
   }
   return { visuals, dropped, removedConceptRefs, truncatedCells, ...(normalized ? { normalized } : {}) };
@@ -304,6 +364,8 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
 export function visualsOfSourceFiles(sourceFiles: unknown): SourceVisual[] {
   return (Array.isArray(sourceFiles) ? sourceFiles : []).flatMap((file) => {
     const list = (file as { visuals?: unknown } | null)?.visuals;
-    return Array.isArray(list) ? list.flatMap((v) => { const p = sourceVisualSchema.safeParse(v); return p.success ? [p.data] : []; }) : [];
+    // FOTERV-D3: a régi, 3 szintnél mélyebb tárolt fa is bontva töltődik be (nem vész el).
+    const parts = (v: unknown) => (isRecord(v) && !nestingExceeds(v, SOURCE_VISUAL_MAX_NESTING) ? splitSourceDecisionTree(v) : [v]);
+    return Array.isArray(list) ? list.flatMap(parts).flatMap((v) => { const p = sourceVisualSchema.safeParse(v); return p.success ? [p.data] : []; }) : [];
   });
 }

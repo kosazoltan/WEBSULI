@@ -98,11 +98,14 @@ test("korlátok: 61 tételből 60 marad; a karakterkeret feletti tétel kimarad"
   assert.deepEqual(big.dropped, [{ id: "t2", reason: "a leltár legfeljebb 40000 karakter" }], "a második már a keret fölött van");
 });
 
-test("a döntési fa 4 szintig érvényes; az 5 szint mély fa kimarad", () => {
+test("a döntési fa 3 szintig egy tétel; a mélyebb fa bomlik (FOTERV-D3), a túl mély beágyazás kimarad", () => {
   const tree = (depth: number) => sanitizeSourceVisuals([{ ...base, id: "v1", kind: "decisionTree", data: { root: chain(depth) } }], ctx);
-  assert.equal(tree(4).visuals.length, 1);
-  assert.equal(tree(5).visuals.length, 0);
-  assert.match(tree(5).dropped[0].reason, /legfeljebb 4 szint/);
+  assert.equal(tree(3).visuals.length, 1);
+  assert.deepEqual(tree(4).visuals.map((v) => v.id), ["v1", "v1-1"]);
+  assert.deepEqual(tree(5).visuals.map((v) => v.id), ["v1", "v1-1"]);
+  assert.deepEqual(tree(5).dropped, []);
+  // A séma maga a 4 szintet elutasítja (a bontás a séma előtt fut).
+  assert.match(sourceVisualSchema.safeParse({ ...base, id: "v1", kind: "decisionTree", data: { root: chain(4) } }).error?.issues[0]?.message ?? "", /legfeljebb 3 szint/);
   // Review J3: 5 000 szint mély fa (iteratívan építve) → nincs kivétel, a tétel kimarad; a mellette álló jó tétel megmarad.
   let deep: SourceDecisionNode = { text: "levél" };
   for (let i = 0; i < 5000; i++) deep = { text: "kérdés", branches: [{ label: "igen", node: deep }] };
