@@ -145,3 +145,14 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
    d. Mérés (végleges): `-g "844x390: a figura a nyitott|nincs takart" --repeat-each 4 --workers=2` → oldalra-mozgás 4/4 zöld,
       6×: 0 takart rácspont 4/4 (a 600 ms-os időkorlát két párhuzamos 6×-es munkással 428–913 ms); `-g "nincs takart"
       --repeat-each 4 --workers=1` → 4/4 zöld (343–478 ms, 0 takart). Javítás előtt: 3/3 bukás (5–10 takart rácspont).
+17. Gate:pr böngészős lépés (2026-12-02, 3–4 párhuzamos lánc a gépen) — 3 bukás, mért ok:
+   a. `:704` 6× CPU „≤ 600 ms alatt nyugalomba ér (mért: 778 ms)”, és helyben ugyanígy 985 / 1103 ms: a `layoutSettleMs` FALIÓRA-
+      idő (`performance.now()`), így a terhelt gép hosszú képkockáit (a React-commit + mérés néhány képkockája × 150–300 ms) a
+      játékos által elvesztett időnek számolta. A játék maga ilyenkor egyenletesen lassul (a fix lépésű hurok képkockánként
+      ≤ 5 × 1/60 s-ot léptet, #114). Javítás: a nyugalmi idő a játék saját, képkockánként 5/60 s-ra vágott órájával mérve
+      (`LAYOUT_FRAME_CAP_MS`); 60 fps-en azonos a falióra-idővel, terhelés alatt nem nő a képkocka-késéssel. A mérce (600 ms) marad.
+   b. `:167` valódi érintés: a „víz utoléri a figurát” rész 120 × 1,5 s fix iterációval + 120 s várt; terhelés alatt a sim
+      lassabban halad (ugyanaz az ok), így a menet később ér véget. Javítás: időkeretes ciklus (330 s) és tesztkeret 420 s —
+      a menet továbbra is a valódi úton ér véget.
+   c. `:556` 844×390 45 %: a figura doboza a „settled” után az 1. mintán takart — ugyanebben a sorban a base-en is előfordult
+      (s197 base/fix összevetés); a javítás után ismételt méréssel ellenőrizve (lásd a PR-leírást).
