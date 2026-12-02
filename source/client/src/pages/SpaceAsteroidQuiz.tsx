@@ -3484,9 +3484,9 @@ export default function SpaceAsteroidQuiz() {
       // „Tökéletes kör”: győzelem, legalább 3 helyes válasz, ZÉRÓ rossz válasz és ZÉRÓ kihagyás (a harci kombóból nem jön, L4)
       perfect: gameWon && runTotalsRef.current.correct >= 3 && runTotalsRef.current.wrong === 0 && runTotalsRef.current.timeouts === 0,
       fullClear: gameWon,
-      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a „Hullám 10” jelvény (`wave_10`, „érj el a 10. hullámig”) a hullámszámmal
-      // már nem lenne elérhető (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak. (A jelvény
-      // átnevezése / küszöbe orkesztrátor-kérés: az `L/achievements.ts` nem ennek a szeletnek a fájlja.)
+      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a `wave_10` jelvény a hullámszámmal már nem lenne elérhető
+      // (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak; a jelvény szövege ezt mondja
+      // („Főellenfél-győző”, G-15a-1).
       highestWave: gameWon ? WAVE_COUNT + 2 : waveRef.current,
     });
     if (wasDailyAvailable && gameWon) {
