@@ -364,3 +364,21 @@ test("J5b-1 rivális: arany visszajátszás (fix seed) — azonos végállapot",
   assert.deepEqual(ra, rb);
   assert.equal(a.hash(), b.hash());
 });
+
+/* J5b-2 — Visszalopás-párbaj (terv `docs/specs/2026-12-02-j5b2-brainrot-visszalopas.md`): a rivális mellett a párbaj
+ * előfordul és megnyerhető (mért 2026-12-02, STEAL_BACK_RANGE 0,5: erős 6/20 menet, 8 párbaj, 8 nyert; átlagos 4/20, 3 nyert). */
+test("J5b-2 visszalopás: az erős és az átlagos játékos menetei közt van párbaj, és a jó válasz visszaszerzi a lényt", () => {
+  for (const [player, minRuns, minWon] of [[SIM_STRONG, 4, 2], [SIM_AVERAGE, 2, 1]] as const) {
+    const games: ReturnType<typeof createSimGame>[] = [];
+    runSimSeeds((o) => {
+      const g = createSimGame({ ...o, rival: true });
+      games.push(g);
+      return g;
+    }, player, { gameId: GAME, seconds: 400 });
+    const d = games.map((g) => g.stealBacks());
+    const runsWithDuel = d.filter((x) => x.duels > 0).length;
+    const won = d.reduce((a, x) => a + x.won, 0);
+    assert.ok(runsWithDuel >= minRuns, `párbajos menetek: ${runsWithDuel}/20 (${d.map((x) => x.duels).join(",")})`);
+    assert.ok(won >= minWon, `visszaszerzett lények: ${won}`);
+  }
+});

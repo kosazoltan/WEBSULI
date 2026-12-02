@@ -18,6 +18,18 @@ export const RIVAL_RADIUS = 0.07;
 export const RIVAL_CARRY_MS = 18000;
 /** The rival enters after the tutorial stretch (world ms). */
 export const RIVAL_START_MS = 5000;
+/**
+ * J5b-2: a steal within this distance (u) of the hunter opens a steal-back duel. The source plan's "≤ 3 units" would be the
+ * whole board in today's unit (u = the shorter board side); measured with the sim (`docs/specs/2026-12-02-j5b2-brainrot-visszalopas-vegrehajtas.md`).
+ */
+export const STEAL_BACK_RANGE = 0.5;
+/** J5b-2: the world slow-motion factor while a steal-back duel question is open (plan J5b 3.: `slowMo: 0.35`). */
+export const STEAL_BACK_SLOW_MO = 0.35;
+
+/** J5b-2: is the hunter close enough to the rival to duel for the creature it has just stolen? */
+export function inStealBackRange(rv: Rival, px: number, py: number): boolean {
+  return Math.hypot(rv.x - px, rv.y - py) <= STEAL_BACK_RANGE;
+}
 
 export type RivalPrey = { active: boolean; state: string; x: number; y: number; r: number };
 

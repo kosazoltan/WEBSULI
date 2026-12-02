@@ -524,6 +524,9 @@ export default function BrainRotSteal() {
     return !cageLabelsFit(labels, cageWidthU(w / unit, h / unit, labels.length, topU) * unit);
   };
 
+  /** J5b-2: a steal-back duel question is open (the question bar switches to buttons) and the duels won this run. */
+  const [duelOpen, setDuelOpen] = useState(false);
+  const stealBacksRef = useRef(0);
   // Válaszidő (terv 2026-11-17-brainrot-valaszido, D1–D2): a saját director presentation-jét a Brain Rot olvasásalapú
   // ablaka burkolja (az óra az előjelzés után indul) — a sim ugyanezt a burkolót használja.
   const ownDirector = useQuestionDirector({ config: directorConfig, provider, startBand: difficultyRef.current, seed: runSeedRef.current });
@@ -533,9 +536,15 @@ export default function BrainRotSteal() {
     // A rezgést a lap adja (a játékbeli következménnyel együtt), hogy egy kimenet = egy visszajelzés.
     haptics: false,
     onShow: (p) => {
-      firstCageSeenRef.current = true;
       const core = driverRef.current?.core;
       if (!core) return;
+      // J5b-2: the steal-back duel is a buttons question — no cages.
+      if (core.state().duel) {
+        core.openDuel(p.id);
+        setDuelOpen(true);
+        return;
+      }
+      firstCageSeenRef.current = true;
       // B2: a ketrec valódi feliratszélességével ellenőrzünk; ha egy válasz nem fér, jelölt mód (szám + szín + jelmagyarázat).
       // A zóna mérésekor és elforgatáskor a lap újra eldönti (Ú2, Ú6: `cageCompactFor`).
       const st = core.state();
@@ -548,6 +557,17 @@ export default function BrainRotSteal() {
       setCageZoneVersion((v) => v + 1);
     },
     onOutcome: (o, p) => {
+      const duel = driverRef.current?.core.state().duel;
+      if (duel && duel.questionId === p.id) {
+        // J5b-2: correct → the creature is stolen back; otherwise it stays with the rival.
+        driverRef.current?.core.applyDuelOutcome(o.result);
+        setDuelOpen(false);
+        if (o.result === "aborted") return;
+        if (o.result === "correct") stealBacksRef.current += 1;
+        recordDifficultyAnswer(o.result === "correct");
+        haptics(o.result === "correct" ? "success" : "error");
+        return;
+      }
       const picked = o.pickedOriginalIndex === null ? -1 : p.options.findIndex((opt) => opt.originalIndex === o.pickedOriginalIndex);
       // ≤ 2 s játékbeli következmény (K.4/23): jó → a lény a ketrecben marad; rossz / lejárat → elszökik.
       driverRef.current?.core.applyOutcome(o.result, picked < 0 ? null : picked);
@@ -691,6 +711,11 @@ export default function BrainRotSteal() {
         const rv = driverRef.current?.core.state().rival;
         // Review #802: "info" kind — the "escape" kind is merged within 450 ms, which swallowed this float into "2 elszökött!".
         if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "info");
+      } else if (e.type === "duel") {
+        // J5b-2: the steal happened next to the hunter — a steal-back duel (buttons question, 0.35 slow-mo).
+        addFloat(x, y - 60, "Visszalopás!", "#fde047", "info");
+      } else if (e.type === "stealBack") {
+        addFloat(x, y - 34, "Visszaloptad!", "#86efac", "info");
       } else if (e.type === "dazed") {
         addFloat(x, y - 34, "Elfáradt!", "#67e8f9", "info");
       }
@@ -707,6 +732,8 @@ export default function BrainRotSteal() {
     runIndexRef.current += 1;
     const seed = seedFrom(seedBase, runIndexRef.current);
     runSeedRef.current = seed;
+    stealBacksRef.current = 0;
+    setDuelOpen(false);
     pickRngRef.current = createRng(seedFrom(BRAIN_ROT_GAME_ID, seed, "pick")).next;
     runLevelRef.current = levels.level;
     levelClearedRef.current = false;
@@ -852,6 +879,11 @@ export default function BrainRotSteal() {
           // J5b-1: the rival thief.
           rivalCaught: st.rival?.caught ?? null,
           rivalXY: st.rival ? `${st.rival.x.toFixed(3)},${st.rival.y.toFixed(3)}` : null,
+          // J5b-2: the steal-back duel ("pending" | "open" | null) and the duels won this run.
+          duel: st.duel ? (st.duel.questionId < 0 ? "pending" : "open") : null,
+          stealBacks: stealBacksRef.current,
+          correctOption: p ? p.options.findIndex((o) => o.correct) : null,
+          timeScale: d.loop.timeScale(),
         };
       },
       forceState: (patch: GameForcePatch) => {
@@ -869,6 +901,14 @@ export default function BrainRotSteal() {
           // „quiz-longboth” (review #485 Ú2): a leghosszabb prompt ÉS a leghosszabb válaszok együtt (szintetikus mérő-tétel).
           const quiz = patch.phase === "quiz-longboth" ? { ...longestAnswers.quiz, id: `${longestAnswers.quiz.id}-longboth`, prompt: longestPrompt.quiz.prompt } : best.quiz;
           forcedQuizRef.current = bankPlayQuestion(BRAIN_ROT_GAME_ID, quiz, best.subject, best.grade);
+        }
+        if (patch.phase === "duel") {
+          // J5b-2: the rival steals next to the hunter now → the steal-back duel question (buttons).
+          setPaused(false);
+          const d = driverRef.current!;
+          d.core.forceDuel();
+          d.resolve();
+          return;
         }
         if (patch.question || patch.phase === "quiz" || longPhase) {
           // `phase: "quiz"` a `question: true` kompatibilis álneve (terv 9.): azonnal egy lény a vadász kezében, és kérdés.
@@ -1525,7 +1565,7 @@ export default function BrainRotSteal() {
           // D6 (review L2): az előjelzés alatt a hátralévő idő legfeljebb az ablak (a számláló ne mutasson egy mp-cel többet).
           remainingMs={q.bind.presentation ? Math.min(q.bind.remainingMs, q.bind.presentation.windowMs) : q.bind.remainingMs}
           onPick={onAnswer}
-          mode="bar"
+          mode={duelOpen ? "buttons" : "bar"}
           skin="arena"
           disabled={paused}
           onWhy={openWhy}

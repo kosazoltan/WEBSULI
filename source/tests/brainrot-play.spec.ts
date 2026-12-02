@@ -240,6 +240,29 @@ test.describe("kampóval mért szabályok", () => {
     );
   });
 
+  test("J5b-2: Visszalopás-párbaj — gombos kérdés, ketrec nélkül, 0,35× lassítás; a jó válasz visszaszerzi a lényt", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal?seed=7");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    await page.waitForFunction(() => typeof (window as unknown as GameWindow).__websuliGame?.forceState === "function");
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    await page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.forceState({ phase: "duel" }));
+    await page.waitForFunction(() => String((window as unknown as GameWindow).__websuliGame!.probe().duel) === "open", undefined, { timeout: 10_000 });
+    const p = await probe();
+    expect(p.cagesOpen, "a párbaj nem nyit ketrecet").toBe(0);
+    expect(p.timeScale, "párbaj alatt 0,35× lassítás").toBeCloseTo(0.35, 5);
+    const caught0 = Number(p.caught);
+    const rival0 = Number(p.rivalCaught);
+    const good = page.getByTestId(`br-option-${Number(p.correctOption)}`);
+    await expect(good, "gombos mód: a válasz látható gomb").toBeVisible();
+    await good.tap();
+    await page.waitForFunction(() => Number((window as unknown as GameWindow).__websuliGame!.probe().stealBacks) === 1, undefined, { timeout: 10_000 });
+    const after = await probe();
+    expect(after.caught).toBe(caught0 + 1);
+    expect(after.rivalCaught).toBe(rival0 - 1);
+    expect(after.duel).toBeNull();
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();

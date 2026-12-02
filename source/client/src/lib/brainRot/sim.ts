@@ -109,6 +109,8 @@ export type BrainRotSim = {
   outcomes(): readonly { key: string; result: string; isReview: boolean }[];
   /** A bot döntése ELŐTT regisztrált ketrec-válaszok száma (véletlen válasz — review #485 B1; 0 kell). */
   prematureAnswers(): number;
+  /** J5b-2: steal-back duels shown and won in this run. */
+  stealBacks(): { duels: number; won: number };
   director: QuestionDirector;
   driver: BrainRotDriver;
 };
@@ -158,6 +160,9 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
   /** A nyitott kérdés megjelenése (kérdés-óra ms) és a bot késleltetett elengedése (ms). */
   let shownAt = 0;
   let holdFor = 0;
+  /** J5b-2: steal-back duels shown / won in this run. */
+  let duels = 0;
+  let duelsWon = 0;
   let driver: BrainRotDriver | null = null;
   const ui = createQuestionUi({
     // Válaszidő (terv 2026-11-17-brainrot-valaszido): ugyanaz a burkoló, mint a lapon (olvasásalapú ablak, előjelzés utáni óra).
@@ -168,12 +173,24 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
       chosen = null;
       shownAt = driver ? driver.clockMs() : 0;
       holdFor = opts.releaseMs === undefined || opts.releaseMs === "human" ? 150 + botRng.next() * 350 : opts.releaseMs;
+      // J5b-2: a steal-back duel is answered with buttons (no cages), like the page.
+      if (driver!.core.state().duel) {
+        driver!.core.openDuel(p.id);
+        duels += 1;
+        return;
+      }
       driver!.core.openCages(p.options.length, p.id);
       if (opts.startInCageZone) placeOnCageEdge();
     },
     onOutcome: (o, p) => {
       results.push({ key: p.question.key, result: o.result, isReview: p.isReview });
       chosen = null;
+      const duel = driver!.core.state().duel;
+      if (duel && duel.questionId === p.id) {
+        if (o.result === "correct") duelsWon += 1;
+        driver!.core.applyDuelOutcome(o.result);
+        return;
+      }
       const picked = o.pickedOriginalIndex === null ? null : p.options.findIndex((opt) => opt.originalIndex === o.pickedOriginalIndex);
       driver!.core.applyOutcome(o.result, picked === -1 ? null : picked);
     },
@@ -315,6 +332,9 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
       const p = ui.active();
       if (!p || p.id !== id) return;
       chosen = { id, option };
+      // J5b-2: the duel is a buttons question — the bot taps the answer directly.
+      const duel = core.state().duel;
+      if (duel && duel.questionId === id) ui.pick(option, d.clockMs());
     },
     done: () => !core.running(),
     won: () => core.won(),
@@ -327,6 +347,7 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
     askedKeys: () => asked,
     outcomes: () => results,
     prematureAnswers: () => premature,
+    stealBacks: () => ({ duels, won: duelsWon }),
     director,
     driver: d,
   };
