@@ -1,4 +1,5 @@
 import type { ExtractorFile } from "./extractor";
+import { releasePdfTask } from "./pdf-task";
 
 export async function readDocxText(content: string): Promise<string> {
   const encoded = content.match(/^data:[^,]+;base64,(.+)$/s)?.[1];
@@ -124,6 +125,7 @@ export async function normalizeDocumentSources(files: ExtractorFile[], transcrib
       try {
         pdf = await task.promise;
       } catch (error) {
+        await releasePdfTask(task);
         const reason = error instanceof Error ? error.message : String(error);
         if (!transcribePdf) throw new Error(`A PDF nem olvasható (sérült vagy titkosított): ${reason}`, { cause: error });
         // Measured in production (one_step_runs a1707ade: "Invalid PDF structure."): the
@@ -150,7 +152,7 @@ export async function normalizeDocumentSources(files: ExtractorFile[], transcrib
           if (!transcribePdf) throw new Error("A PDF képes oldalakat tartalmaz; az átírás szükséges.");
           text = await transcribePdf(file);
         } else text = pages.join("\n\n");
-      } finally { await task.destroy(); }
+      } finally { await releasePdfTask(task); }
     }
     if (!text.trim()) throw new Error("A dokumentumból nem olvasható tananyagszöveg.");
     out.push({ ...file, extractedText: text });

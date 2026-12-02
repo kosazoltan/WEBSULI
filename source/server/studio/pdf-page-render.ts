@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { releasePdfTask } from "./pdf-task";
+
 /**
  * D1H-3 (docs/specs/2026-11-25-d1h-kivagott-kep-vegrehajtas.md): egy PDF-oldal raszterizálása PNG-képpé a kivágáshoz — `pdfjs-dist`
  * (legacy) + `@napi-rs/canvas` (előre fordított natív vászon). A hosszabb oldal legfeljebb `PDF_RENDER_MAX_EDGE` px (a kivágás ebből
@@ -53,7 +55,7 @@ export async function renderPdfPage(dataUrl: string, page: number): Promise<Buff
   // SEC-04b-3: pdfjs-dist 6 creates its own scratch canvases with @napi-rs/canvas in Node; the eval font path is gone.
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, useSystemFonts: false, enableXfa: false,
     verbosity: 0, standardFontDataUrl: standardFontDataUrl(), wasmUrl: wasmUrl() } as never);
-  const doc = await task.promise;
+  const doc = await task.promise.catch(async (error: unknown) => { await releasePdfTask(task); throw error; });
   try {
     if (!Number.isInteger(page) || page < 1 || page > doc.numPages) throw new Error(`nem létező oldal: ${page} (a PDF ${doc.numPages} oldalas)`);
     const p = await doc.getPage(page);
@@ -65,6 +67,6 @@ export async function renderPdfPage(dataUrl: string, page: number): Promise<Buff
     await p.render({ canvas: target.canvas, canvasContext: target.context, viewport } as never).promise;
     return await target.canvas.encode("png");
   } finally {
-    await task.destroy();
+    await releasePdfTask(task);
   }
 }

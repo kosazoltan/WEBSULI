@@ -1,4 +1,5 @@
 import { decodeTransfer, mimeParam, readDocxText, readMhtText, sniffImageMime, splitMimeEntity, type MimePart } from "./document-source";
+import { releasePdfTask } from "./pdf-task";
 
 /**
  * W1a (docs/specs/2026-11-25-w1-forrasformatumok.md): webes forrás MINDEN formátumban. A formátumot a bájtok döntik el (a fejléc és a
@@ -287,7 +288,7 @@ async function readPdf(bytes: Buffer): Promise<WebDocument> {
   // pdfjs-dist >= 5: the loading task owns the document (PDFDocumentProxy.destroy is gone).
   const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, enableXfa: false });
   const pdf = await task.promise
-    .catch((error: unknown) => { throw new Error(`A PDF nem olvasható (sérült vagy titkosított): ${error instanceof Error ? error.message : String(error)}`); });
+    .catch(async (error: unknown) => { await releasePdfTask(task); throw new Error(`A PDF nem olvasható (sérült vagy titkosított): ${error instanceof Error ? error.message : String(error)}`); });
   try {
     if (pdf.numPages > WEB_DOCUMENT_LIMITS.maxPdfPages) throw new Error(`Egy PDF legfeljebb ${WEB_DOCUMENT_LIMITS.maxPdfPages} oldal lehet.`);
     const pages: string[] = [];
@@ -303,7 +304,7 @@ async function readPdf(bytes: Buffer): Promise<WebDocument> {
     // W1b: a szkennelt PDF nyersen megy tovább a látó átíráshoz (a vegyes PDF is — a képes oldalai különben elvesznének).
     const scan: WebScan | undefined = needsOcr && bytes.length <= WEB_DOCUMENT_LIMITS.maxScanBytes ? { mime: "application/pdf", dataUrl: `data:application/pdf;base64,${bytes.toString("base64")}` } : undefined;
     return { format: "pdf", title: "", text: needsOcr && empty === pdf.numPages ? "" : pages.join("\n\n"), images: [], needsOcr, ...(scan ? { scan } : {}) };
-  } finally { await task.destroy(); }
+  } finally { await releasePdfTask(task); }
 }
 
 export async function readWebDocument(bytes: Buffer, contentType: string, url: string): Promise<WebDocument> {
