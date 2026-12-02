@@ -101,6 +101,8 @@ const MUTANTS = [
   ['A11', 'FELELOS hiányzik', (w) => w.replace('# FELELOS: Kósa Zoltán\n', '')],
   ['A13', 'playwright lépés', (w) => w.replace('      - run: npm test --if-present -- --run', '      - run: npx playwright test')],
   ['A13', 'e2e script', (w) => w.replace('      - run: npm test --if-present -- --run', '      - run: npm run test:e2e')],
+  ['S2.2', 'Playwright böngésző-env (A13 nem látja)', (w) => w.replace('    timeout-minutes: 10\n', '    timeout-minutes: 10\n    env:\n      PLAYWRIGHT_BROWSERS_PATH: /tmp/ms-playwright\n')],
+  ['S2.2', 'e2e-szkript with-ben', (w) => w.replace("        with: { fetch-depth: 1 }", "        with: { fetch-depth: 1, script: 'npm run test:e2e' }")],
   ['R5.4', 'draft-őr hiányzik', (w) => w.replace("    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'\n", '')],
   ['R5.13', 'contents write', (w) => w.replace('permissions:\n  contents: read', 'permissions:\n  contents: write')],
 ];
@@ -119,9 +121,10 @@ test('A6: a non-ubuntu runner is a warning, not a failure', () => {
   assert.deepEqual(fails(rows), []);
 });
 
-test('A13 inspects what a job runs, not its name: the required "Playwright E2E" evidence job passes', () => {
-  const rows = auditWorkflow('w.yml', GOOD.replace('  check:\n', '  check:\n    name: Playwright E2E\n'));
+test('A13 / S2.2 inspect what a job runs, not its name: the required "Playwright E2E" evidence job passes', () => {
+  const rows = auditWorkflow('w.yml', GOOD.replace('  check:\n', '  check:\n    name: Playwright E2E\n').replace('# CEL: lint + unit', '# CEL: lint + unit (playwright csak helyben)'));
   assert.equal(status(rows, 'A13'), 'PASS');
+  assert.equal(status(rows, 'S2.2'), 'PASS');
 });
 
 test('cross-file: ci.yml and ci-docs.yml must both be able to report the four required check names', () => {
