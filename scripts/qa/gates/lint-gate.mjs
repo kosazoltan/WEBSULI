@@ -199,8 +199,9 @@ export async function runLintSteps({ gate, ctx, mode }) {
     return cmdResult(r);
   });
 
-  if (changed.some((f) => /^\.(?:agents|claude)\/skills\//.test(f))) {
-    await gate.step('skill-tükör (.agents ↔ .claude)', () => {
+  // Review #763: the mirror check also covers the .hermes/skills copies, so a .hermes-only change triggers it too.
+  if (changed.some((f) => /^\.(?:agents|claude|hermes)\/skills\//.test(f))) {
+    await gate.step('skill-tükör (.agents ↔ .claude ↔ .hermes)', () => {
       const r = exec(node, [join(root, 'scripts', 'qa', 'gates', 'skills-sync-check.mjs')], { cwd: root });
       return cmdResult(r);
     });
