@@ -119,7 +119,7 @@ const fixRequests = (r: { prompts: string[] }) => r.prompts.filter((p) => p.incl
 test("KI: a modell kéretlen új fajtájú ábrája (szerzői blokk + ábrafolt) pontosan úgy bukik, mint a főágon — kérések, napló, kész lecke", async () => {
   const off = await withEnv(undefined, () => run("newKinds"));
   assert.ok(off.stations.includes("tananyag"), "a szerzői válasz javító fordulót kap (mint a főágon)");
-  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.3\.animKind: Invalid option: expected one of \\*"numberLine\\*"\|.*\|\\*"scene3d/, "a javító üzenet a régi felsorolással nevezi meg a hibát");
+  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.3\.animKind: Invalid option: expected one of \\"numberLine\\"\|.*\|\\"scene3d\\"/, "a javító üzenet a régi felsorolással nevezi meg a hibát");
   assert.deepEqual([off.fingerprint, off.logsHash, off.lessonHash], [MAIN_NEW_KINDS.prompts, MAIN_NEW_KINDS.logs, MAIN_NEW_KINDS.lesson]);
   assert.ok(!animKindsOf(off.lesson).includes("table"), "sem a blokk, sem a folt táblázata nem jut a leckébe");
   assert.deepEqual(Object.keys(off.gates).filter((k) => k.startsWith("undrawable")), []);

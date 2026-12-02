@@ -106,7 +106,7 @@ test("fogalomjavítás (BE): ha a kiesés miatt a jelölt érvénytelen, a MEGL�
   const off = fixClient(beforeRecap(teaching, BROKEN_TABLE));
   const offResult = await runFix(off, false);
   assert.equal(offResult.ok, true);
-  assert.match(off.requests[1], /animKind: Invalid option: expected one of "numberLine"\|/);
+  assert.match(off.requests[1], /animKind: Invalid option: expected one of "numberLine"\|"fraction"/);
   assert.ok(!off.requests[1].includes("KIVETTE"));
 });
 

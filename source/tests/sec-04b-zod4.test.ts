@@ -9,7 +9,8 @@ import test from "node:test";
 const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as {
   packages: Record<string, { version?: string }>;
 };
-const parse = (v: string) => v.split("-")[0].split(".").map(Number);
+// Strip prerelease (-x) and build metadata (+x) before the numeric compare (review #797).
+const parse = (v: string) => v.split(/[-+]/)[0].split(".").map(Number);
 function atLeast(version: string, floor: string): boolean {
   const [a, b] = [parse(version), parse(floor)];
   for (let i = 0; i < 3; i += 1) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
