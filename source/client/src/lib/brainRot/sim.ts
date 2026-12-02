@@ -34,6 +34,7 @@ import {
   createBrainRotDriver,
   PLAYER_RADIUS,
   playerInCage,
+  questionBandFor,
   type BrainRotDriver,
   type BrainRotEvent,
   type BrainRotState,
@@ -111,6 +112,8 @@ export type BrainRotSim = {
   prematureAnswers(): number;
   /** J5b-2: steal-back duels shown and won in this run. */
   stealBacks(): { duels: number; won: number };
+  /** J5b-3: golden creatures born and fresh questions asked for one (raised band). */
+  golden(): { spawned: number; asked: number };
   director: QuestionDirector;
   driver: BrainRotDriver;
 };
@@ -139,8 +142,10 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
       couponOnly: coupon && material.length > 0,
       // A lap kupon-módja is `coupon: true` forrással adja a lecke-tételt; kimerülés után null (a director ismétel).
       material: () => (materialCursor < material.length ? materialPlayQuestion(material[materialCursor++]!, { coupon }) : null),
-      fresh: () => {
+      fresh: (ctx) => {
         if (freshCursor >= bankSize) return null;
+        // J5b-3 R3: the golden creature's question is picked from a raised band (the page passes it to its item picker).
+        if (driver && questionBandFor(driver.core.state(), ctx.band) > ctx.band) goldenAsks += 1;
         const q = syntheticQuiz(freshCursor);
         freshCursor += 1;
         return bankPlayQuestion(BRAIN_ROT_GAME_ID, q);
@@ -160,6 +165,8 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
   /** A nyitott kérdés megjelenése (kérdés-óra ms) és a bot késleltetett elengedése (ms). */
   let shownAt = 0;
   let holdFor = 0;
+  /** J5b-3: fresh questions picked for a golden creature (raised band). */
+  let goldenAsks = 0;
   /** J5b-2: steal-back duels shown / won in this run. */
   let duels = 0;
   let duelsWon = 0;
@@ -348,6 +355,7 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
     outcomes: () => results,
     prematureAnswers: () => premature,
     stealBacks: () => ({ duels, won: duelsWon }),
+    golden: () => ({ spawned: core.state().goldenSpawned, asked: goldenAsks }),
     director,
     driver: d,
   };

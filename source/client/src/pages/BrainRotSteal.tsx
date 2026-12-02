@@ -39,6 +39,8 @@ import {
   CLEAR_CATCHES,
   brainRotWinTarget,
   brainRotWon,
+  GOLDEN_VALUE,
+  questionBandFor,
   cageLabelFont,
   cageLabelsFit,
   cageWidthU,
@@ -141,7 +143,7 @@ type HudSnap = {
   combo: number;
   multiplier: number;
   timeLeft: number;
-  creatures: Array<{ id: number; kind: number; size: number; warning: boolean; opacity: number; dazed: boolean; carried: boolean }>;
+  creatures: Array<{ id: number; kind: number; size: number; warning: boolean; opacity: number; dazed: boolean; carried: boolean; golden: boolean }>;
   arena: ArenaRot[];
   carrying: boolean;
   /** 0: nincs; 1: futás; 2: „Állj meg a jó ketrecben!”; 3: a ketrec peremén áll, a sáv nem töltődik (review #485). */
@@ -413,9 +415,11 @@ export default function BrainRotSteal() {
         const seen = gradeSeenRef.current;
         const rng = pickRngRef.current;
         const vocabSource = vocabRef.current;
+        // J5b-3 R3: a golden creature's question comes from a raised band (`band + 0.2`).
+        const qBand = driverRef.current ? questionBandFor(driverRef.current.core.state(), difficultyRef.current) : difficultyRef.current;
         // A tananyag-ág UTÁN: ha a kérdés-hely angol, a szóbankból kérdez (a kiváltott évfolyam-banki tétel is fogy).
         const fromVocab = (): PlayQuestion | null => {
-          const vq = vocabSource?.next(vocabLevelForGrade(grade, difficultyRef.current)) ?? null;
+          const vq = vocabSource?.next(vocabLevelForGrade(grade, qBand)) ?? null;
           if (!vq) return null;
           markGradeQuizSeen(seen, vq);
           return { ...vocabPlayQuestion(vq), subject: "english" };
@@ -428,7 +432,7 @@ export default function BrainRotSteal() {
         if (sharedGrade != null) {
           // A kiválasztott tétel MINDIG fogy (review #424), akkor is, ha a szóbank váltja ki.
           const slot = pickGradeSlotWithVocab({
-            pick: () => pickGradeQuiz({ grade: sharedGrade, band: difficultyRef.current, seen, rng }),
+            pick: () => pickGradeQuiz({ grade: sharedGrade, band: qBand, seen, rng }),
             seen,
             vocabNext: fromVocab,
           });
@@ -711,6 +715,9 @@ export default function BrainRotSteal() {
         const rv = driverRef.current?.core.state().rival;
         // Review #802: "info" kind — the "escape" kind is merged within 450 ms, which swallowed this float into "2 elszökött!".
         if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "info");
+      } else if (e.type === "golden") {
+        // J5b-3: a golden creature (×3 points, harder question).
+        addFloat(x, y - 34, "Arany lény!", "#facc15", "info");
       } else if (e.type === "duel") {
         // J5b-2: the steal happened next to the hunter — a steal-back duel (buttons question, 0.35 slow-mo).
         addFloat(x, y - 60, "Visszalopás!", "#fde047", "info");
@@ -882,6 +889,9 @@ export default function BrainRotSteal() {
           // J5b-2: the steal-back duel ("pending" | "open" | null) and the duels won this run.
           duel: st.duel ? (st.duel.questionId < 0 ? "pending" : "open") : null,
           stealBacks: stealBacksRef.current,
+          // J5b-3: golden creatures.
+          goldenAlive: st.creatures.filter((c) => c.active && c.golden && c.state === "free").length,
+          goldenSpawned: st.goldenSpawned,
           correctOption: p ? p.options.findIndex((o) => o.correct) : null,
           timeScale: d.loop.timeScale(),
         };
@@ -1079,7 +1089,7 @@ export default function BrainRotSteal() {
         const warning = c.state === "free" && !c.dazed && c.lifeMs - age <= BRAIN_ROT_WARNING_MS;
         const opacity = c.state === "escaping" ? 0.45 : frac > 0.8 && !c.dazed ? Math.max(0.4, 1 - ((frac - 0.8) / 0.2) * 0.6) : 1;
         const size = Math.round(c.r * 2 * u);
-        creatures.push({ id: c.id, kind: c.kind, size, warning, opacity, dazed: c.dazed, carried: c.state === "carried" });
+        creatures.push({ id: c.id, kind: c.kind, size, warning, opacity, dazed: c.dazed, carried: c.state === "carried", golden: c.golden });
         if (c.state === "free") arena.push({ id: c.id, x: c.x * u, y: c.y * u, size, warning, opacity });
       }
       // Review #485: a ketrecek közti folyosón / egy ketrec peremén álló vadásznál (a sáv nem töltődik) a súgó megmondja,
@@ -1750,7 +1760,8 @@ const CreatureLayer = memo(function CreatureLayer({
             data-brainrot={c.id}
             data-warning={c.warning ? "true" : "false"}
             data-carried={c.carried ? "true" : "false"}
-            className={`brainrot-creature ${c.carried ? "br-carried" : ""} ${c.dazed ? "br-dazed" : ""}`}
+            data-golden={c.golden ? "true" : "false"}
+            className={`brainrot-creature ${c.carried ? "br-carried" : ""} ${c.dazed ? "br-dazed" : ""} ${c.golden ? "br-golden" : ""}`}
             style={{ width: c.size, height: c.size, marginLeft: -c.size / 2, marginTop: -c.size / 2, opacity: c.opacity }}
             aria-hidden="true"
           >
@@ -1763,7 +1774,7 @@ const CreatureLayer = memo(function CreatureLayer({
                 <CollectibleAvatar name={kind.name} value={kind.xp} />
               </span>
             </span>
-            {!c.carried && <span className="brainrot-xp">{kind.xp} XP</span>}
+            {!c.carried && <span className="brainrot-xp">{c.golden ? `${kind.xp * GOLDEN_VALUE} XP ×3` : `${kind.xp} XP`}</span>}
             {c.dazed && <span className="br-dazed-mark">💫</span>}
           </div>
         );
@@ -1831,6 +1842,7 @@ const BRAIN_ROT_CSS = `
   .br-player-ring { position: absolute; inset: -9px; border-radius: 9999px; border: 2px dashed #a5f3fc99; }
   .br-player[data-carrying="true"] .br-player-ring { border-color: #fde047; border-style: solid; }
   .br-rival { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; border-radius: 9999px; background: radial-gradient(circle at 35% 30%, #f5d0fe, #a21caf 60%, #4a044e); box-shadow: 0 0 0 3px #fdf4ff, 0 0 14px #e879f9aa, 0 6px 12px #0009; }
+  .brainrot-creature.br-golden .brainrot-body { border-radius: 9999px; box-shadow: 0 0 0 3px #facc15, 0 0 18px 4px #facc15aa; }
   .br-rival-face { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px #0009); }
   .br-player-net { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px #0009); }
 

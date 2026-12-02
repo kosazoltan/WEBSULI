@@ -263,6 +263,17 @@ test.describe("kampóval mért szabályok", () => {
     expect(after.duel).toBeNull();
   });
 
+  test("J5b-3: az Arany lény 20 s világidő után megjelenik (arany keret, ×3 felirat)", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal?seed=7");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    await page.waitForFunction(() => typeof (window as unknown as GameWindow).__websuliGame?.probe === "function");
+    await page.waitForFunction(() => Number((window as unknown as GameWindow).__websuliGame!.probe().goldenSpawned) >= 1, undefined, { timeout: 40_000 });
+    const golden = page.locator('[data-brainrot][data-golden="true"]');
+    await expect(golden.first()).toBeAttached();
+    await expect(golden.first().locator(".brainrot-xp")).toContainText("×3");
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();

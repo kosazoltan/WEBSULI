@@ -382,3 +382,17 @@ test("J5b-2 visszalopás: az erős és az átlagos játékos menetei közt van p
     assert.ok(won >= minWon, `visszaszerzett lények: ${won}`);
   }
 });
+
+/* J5b-3 — Arany lény (terv `docs/specs/2026-12-02-j5b3-brainrot-arany-leny.md`): rivális mellett menetenként ≥ 3 születik
+ * (20 s világidő-ritmus, a kérdés alatti lassítással a 90 s menetben 3–4), és a kérdése a megemelt sávból jön. */
+test("J5b-3 Arany lény: menetenként ≥ 3 születik, és van hozzá megemelt sávú kérdés", () => {
+  const games: ReturnType<typeof createSimGame>[] = [];
+  runSimSeeds((o) => {
+    const g = createSimGame({ ...o, rival: true });
+    games.push(g);
+    return g;
+  }, SIM_AVERAGE, { gameId: GAME, seconds: 400 });
+  const gs = games.map((g) => g.golden());
+  assert.ok(gs.every((x) => x.spawned >= 3), `születések: ${gs.map((x) => x.spawned).join(",")}`);
+  assert.ok(gs.filter((x) => x.asked > 0).length >= 10, `megemelt sávú kérdés: ${gs.map((x) => x.asked).join(",")}`);
+});

@@ -81,6 +81,12 @@ export const DRIFT_MIN = 0.06;
 export const DRIFT_MAX = 0.22;
 
 export const FIRST_SPAWN_MS = 300;
+/** J5b-3: a golden creature is born at every 20 s of world time (plan J5b 4.). */
+export const GOLDEN_EVERY_MS = 20_000;
+/** J5b-3: the golden creature's value multiplier (points). */
+export const GOLDEN_VALUE = 3;
+/** J5b-3: the golden creature's question comes from `band + 0.2` (capped at 1). */
+export const GOLDEN_BAND_BOOST = 0.2;
 export const SPAWN_BASE_MS = 2200;
 export const SPAWN_MIN_MS = 900;
 /** Egyszerre legfeljebb ennyi szabad lény (a régi `MAX_BRAIN_ROTS`). */
@@ -188,6 +194,8 @@ export type Creature = {
   /** A szökés iránya (egységvektor). */
   ex: number;
   ey: number;
+  /** J5b-3: golden creature (×3 points, harder question). */
+  golden: boolean;
 };
 
 /**
@@ -200,13 +208,13 @@ export type Cage = { x: number; y: number; w: number; h: number; armed: boolean;
 export type CarryMode = "waiting" | "question";
 
 /**
- * `rivalSteal` (J5b-1): the rival took a creature (`n` = its new total). J5b-2: `duel` — a steal-back duel opened (the steal
+ * J5b-3: `golden` — a golden creature was born. `rivalSteal` (J5b-1): the rival took a creature (`n` = its new total). J5b-2: `duel` — a steal-back duel opened (the steal
  * was near the hunter); `stealBack` — won (`n` = points); `duelLost` — the creature stays with the rival.
  */
-export type BrainRotEventType = "spawn" | "catch" | "kept" | "direct" | "escape" | "lost" | "dazed" | "cageHit" | "rivalSteal" | "duel" | "stealBack" | "duelLost";
+export type BrainRotEventType = "spawn" | "catch" | "kept" | "direct" | "escape" | "lost" | "dazed" | "cageHit" | "rivalSteal" | "duel" | "stealBack" | "duelLost" | "golden";
 
 /** J5b-2: a steal-back duel — the stolen creature and the duel question (`questionId` -1: requested, not shown yet). */
-export type StealBackDuel = { creatureId: number; kind: number; questionId: number };
+export type StealBackDuel = { creatureId: number; kind: number; questionId: number; golden: boolean };
 
 export type BrainRotEvent = {
   type: BrainRotEventType;
@@ -253,6 +261,9 @@ export type BrainRotState = {
   rival: Rival | null;
   /** J5b-2: the pending / open steal-back duel (null: none). */
   duel: StealBackDuel | null;
+  /** J5b-3: when the next golden creature is due (world ms) and how many were born this run. */
+  nextGoldenMs: number;
+  goldenSpawned: number;
 };
 
 export type BrainRotCore = {
@@ -509,7 +520,7 @@ const DEFAULT_TUNING: BrainRotTuning = {
 function blankCreature(): Creature {
   return {
     active: false, id: -1, kind: 0, x: 0, y: 0, vx: 0, vy: 0, r: 0.1, rotation: 0, rotSpeed: 0, bornMs: 0, lifeMs: 0,
-    stamina: STAMINA_MS, dazed: false, state: "free", escapeMs: 0, ex: 0, ey: 0,
+    stamina: STAMINA_MS, dazed: false, state: "free", escapeMs: 0, ex: 0, ey: 0, golden: false,
   };
 }
 
@@ -517,6 +528,14 @@ function blankCreature(): Creature {
  * `directCatch`: kérdés nélküli menet (a meghajtó `questions: null`-lal) — az elkapás a LÉPÉSEN BELÜL közvetlenül megmarad,
  * így a mag állapota a képkocka-felosztástól független (K.6 determinizmus).
  */
+/** J5b-3 R3: the band for the carried creature's question — a golden creature asks from `band + GOLDEN_BAND_BOOST` (≤ 1). */
+export function questionBandFor(st: Pick<BrainRotState, "carry" | "creatures">, band: number): number {
+  const carry = st.carry;
+  if (!carry) return band;
+  const c = st.creatures.find((x) => x.active && x.id === carry.id);
+  return c?.golden ? Math.min(1, band + GOLDEN_BAND_BOOST) : band;
+}
+
 /**
  * J5b-1 win rule: at least `CLEAR_CATCHES` kept creatures AND (with a rival) more than the rival stole. Without a rival the
  * J5a rule is unchanged.
@@ -560,6 +579,8 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
     nextSpawnMs: FIRST_SPAWN_MS,
     rival: null,
     duel: null,
+    nextGoldenMs: GOLDEN_EVERY_MS,
+    goldenSpawned: 0,
   };
   if (opts.rival) st.rival = createRival(st.arenaW, st.arenaH);
   st.player.x = st.arenaW / 2;
@@ -653,6 +674,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
     slot.dazed = false;
     slot.state = "free";
     slot.escapeMs = 0;
+    slot.golden = false;
     emit("spawn", x, y, slot.id, 0);
     return slot;
   }
@@ -811,6 +833,19 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
         if (freeCount() < MAX_FREE) spawn(st.worldMs <= FIRST_SPAWN_MS + 1);
         st.nextSpawnMs = st.worldMs + spawnEveryMs(st.worldMs, band);
       }
+      // J5b-3 R1: at every GOLDEN_EVERY_MS a golden creature (one alive at a time; a full pool retries next step).
+      if (st.rival && st.worldMs >= st.nextGoldenMs) {
+        if (st.creatures.some((c) => c.active && c.golden)) st.nextGoldenMs += GOLDEN_EVERY_MS;
+        else {
+          const g = spawn(false);
+          if (g) {
+            g.golden = true;
+            st.goldenSpawned += 1;
+            emit("golden", g.x, g.y, g.id, 0);
+            st.nextGoldenMs += GOLDEN_EVERY_MS;
+          }
+        }
+      }
 
       /* ---- rivális (J5b-1): a tanító szakasz után a legközelebbi szabad lényt lopja ---- */
       const rv = st.rival;
@@ -821,7 +856,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
           emit("rivalSteal", got.x, got.y, got.id, rv.caught);
           // J5b-2 R1: a steal next to an empty-handed hunter opens a steal-back duel (questions only; one at a time).
           if (!opts.directCatch && !st.carry && !st.duel && inStealBackRange(rv, st.player.x, st.player.y)) {
-            st.duel = { creatureId: got.id, kind: got.kind, questionId: -1 };
+            st.duel = { creatureId: got.id, kind: got.kind, questionId: -1, golden: got.golden };
             emit("duel", rv.x, rv.y, got.id, 0);
           }
         }
@@ -1005,7 +1040,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       if (result === "correct") {
         st.combo = comboCorrect(st.combo);
         st.caught += 1;
-        const xp = BRAIN_ROT_KINDS[c?.kind ?? 0]!.xp;
+        const xp = BRAIN_ROT_KINDS[c?.kind ?? 0]!.xp * (c?.golden ? GOLDEN_VALUE : 1);
         const gain = xp * st.combo.multiplier;
         st.score += gain;
         const cage = pickedOption !== null && pickedOption >= 0 && pickedOption < st.cageCount ? st.cages[pickedOption]! : null;
@@ -1040,7 +1075,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       st.carry = null;
       st.sinceCatchMs = 0;
       const c = findCreature(carry.id);
-      const xp = BRAIN_ROT_KINDS[c?.kind ?? 0]!.xp;
+      const xp = BRAIN_ROT_KINDS[c?.kind ?? 0]!.xp * (c?.golden ? GOLDEN_VALUE : 1);
       // Pont igen, győzelem / pályanyitás nem (végrehajtás J5a 13.): a `caught` csak a ketrecben megtartott lény.
       st.direct += 1;
       st.score += xp;
@@ -1065,7 +1100,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
         rv.caught = Math.max(0, rv.caught - 1);
         st.combo = comboCorrect(st.combo);
         st.caught += 1;
-        const gain = BRAIN_ROT_KINDS[duel.kind]!.xp * st.combo.multiplier;
+        const gain = BRAIN_ROT_KINDS[duel.kind]!.xp * (duel.golden ? GOLDEN_VALUE : 1) * st.combo.multiplier;
         st.score += gain;
         emit("stealBack", st.player.x, st.player.y, duel.creatureId, gain);
         return;
@@ -1079,7 +1114,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       const rv = st.rival;
       if (!rv || st.carry || st.duel || st.phase !== "play" || opts.directCatch) return;
       rv.caught += 1;
-      st.duel = { creatureId: -1, kind: 0, questionId: -1 };
+      st.duel = { creatureId: -1, kind: 0, questionId: -1, golden: false };
       emit("rivalSteal", rv.x, rv.y, -1, rv.caught);
       emit("duel", rv.x, rv.y, -1, 0);
     },
@@ -1111,7 +1146,11 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
     hash() {
       const r = (v: number) => Math.round(v * 1e6);
       const parts: (string | number)[] = [st.phase, r(st.worldMs), r(st.player.x), r(st.player.y), st.caught, st.direct, st.missed, st.lost, st.score, st.combo.best];
-      for (const c of st.creatures) if (c.active) parts.push(c.id, c.state, r(c.x), r(c.y));
+      for (const c of st.creatures) {
+        if (!c.active) continue;
+        parts.push(c.id, c.state, r(c.x), r(c.y));
+        if (c.golden) parts.push("g"); // J5b-3 (only when set: the J5a golden fingerprint is unchanged)
+      }
       if (st.rival) parts.push("rv", r(st.rival.x), r(st.rival.y), st.rival.caught, r(st.rival.carryMs));
       if (st.duel) parts.push("duel", st.duel.creatureId, st.duel.questionId);
       return parts.join("|");
