@@ -1,0 +1,370 @@
+{
+  "decision": "Tulajdonosi döntés 2026-12-02 (űrlap): „Igen, mind a 7 szövegcsere mehet az admin javítási úton (0 USD), utána a bankjavítás újrafuttatása is (~11,3 USD)” és „A forrást helyesbítjük: relatív sebességgel kb. 21 busz, a tapadási súrlódásnál pedig a tapadási együtthatós képlet”.",
+  "lessons": [
+    {
+      "item": "P7C-BA65A525",
+      "htmlFileId": "ba65a525-9330-42d5-a175-ef5ed7ee9252",
+      "lessonId": "4a835a10-f9b9-4d09-adf9-a7098e895c45",
+      "note": "Grgur és Stefan a megvakított fiúk (igaz, történetileg igazolt) történeténél kerül elő, nem a legendáknál.",
+      "fixes": [
+        {
+          "path": "sections.0.blocks.0.text",
+          "find": "Közülük Mara a diplomáciánál, Grgur és Stefan pedig a legendáknál kerül majd elő.",
+          "replace": "Közülük Mara a diplomáciánál, Grgur és Stefan pedig a megvakított fiúk történeténél kerül majd elő."
+        },
+        {
+          "path": "experience.tasks.7.q",
+          "from": "Branković melyik gyermeke kapcsolódik a diplomáciához, és melyik kettő a legendákhoz?",
+          "to": "Branković melyik gyermeke kapcsolódik a diplomáciához, és melyik kettőről szól a megvakított fiúk története?"
+        },
+        {
+          "path": "experience.tasks.7.sample",
+          "from": "Mara a diplomáciához, Grgur és Stefan pedig a legendákhoz kapcsolódik.",
+          "to": "Mara a diplomáciához kapcsolódik, Grgur és Stefan pedig a megvakított fiúk történetéhez."
+        },
+        {
+          "path": "experience.tasks.7.required.4",
+          "from": [
+            "legenda",
+            "legendákhoz",
+            "legendáknál"
+          ],
+          "to": [
+            "megvakított",
+            "megvakítás",
+            "megvakították",
+            "megvakíttatta"
+          ]
+        },
+        {
+          "path": "experience.quiz.13.feedbackPerOption.0",
+          "from": "Nem: Grgur a legendákhoz kapcsolódik.",
+          "to": "Nem: Grgur a megvakított fiúk egyike."
+        },
+        {
+          "path": "experience.quiz.13.feedbackPerOption.1",
+          "from": "Nem: Stefan a legendákhoz kapcsolódik.",
+          "to": "Nem: Stefan a megvakított fiúk egyike."
+        }
+      ]
+    },
+    {
+      "item": "P7C-AF8EF8C4",
+      "htmlFileId": "af8ef8c4-41b8-466c-8acc-d008551c00de",
+      "lessonId": "d1c9241f-fe1b-444c-88a5-7acf3af5592c",
+      "note": "Az „is” indoka: a sister helyett she mondható, és he, she, it után is áll (nem az, hogy „egy személy”).",
+      "fixes": [
+        {
+          "path": "sections.5.blocks.1.steps.1",
+          "from": "A sister egy személy, ezért is: How old is your sister?",
+          "to": "A sister helyett mondhatod: she — he, she, it után is áll: How old is your sister?"
+        },
+        {
+          "path": "experience.tasks.30.sample",
+          "from": "Azért kell létige, mert a sister egy személy: How old is your sister? A válasz: She's seven.",
+          "to": "Azért is, mert a sister helyett she-t mondhatunk, és he, she, it után is áll: How old is your sister? A válasz: She's seven."
+        },
+        {
+          "path": "experience.tasks.30.required",
+          "from": [
+            [
+              "személy"
+            ],
+            [
+              "she"
+            ],
+            [
+              "seven"
+            ]
+          ],
+          "to": [
+            [
+              "she"
+            ],
+            [
+              "is"
+            ],
+            [
+              "seven"
+            ]
+          ]
+        },
+        {
+          "path": "experience.quiz.49.feedbackPerOption.0",
+          "from": "Igen! A sister egy személy, ezért is áll mellette.",
+          "to": "Igen! A sister helyett she-t mondhatunk, és she után is áll."
+        },
+        {
+          "path": "experience.quiz.49.feedbackPerOption.1",
+          "from": "Nem jó. Egy személyről kérdezünk, ezért is kell, nem are.",
+          "to": "Nem jó. A sister helyett she áll, és she után is kell, nem are."
+        }
+      ]
+    },
+    {
+      "item": "P7C-C0580AE4",
+      "htmlFileId": "c0580ae4-692e-46c0-855d-1243effd3240",
+      "lessonId": "1f04037f-bb51-4929-940e-366337ec04b8",
+      "note": "A tapadási súrlódás maximuma a tapadási együtthatóval: Fso,max = μ₀ · Fny (tulajdonosi döntés 2026-12-02).",
+      "fixes": [
+        {
+          "path": "sections.9.blocks.0.text",
+          "find": "Jele Fso, kiszámítása: Fso = μ · Fny.",
+          "replace": "Jele Fso; legnagyobb értéke **Fso,max = μ₀ · Fny**, ahol μ₀ a tapadási súrlódási együttható — ez nagyobb, mint a csúszási μ, ezért nehezebb elindítani a ládát, mint mozgásban tartani."
+        }
+      ]
+    },
+    {
+      "item": "P7C-2511D97C",
+      "htmlFileId": "2511d97c-f71b-403c-a768-7bc1a3e4d5c6",
+      "lessonId": "3723b837-feb2-4fbe-8d0c-c93fc9edfbac",
+      "note": "A halmazábra nem állítja többé, hogy az ILO nem ENSZ szakosított szerv: a második halmaz „egészségügyi szervezet”.",
+      "fixes": [
+        {
+          "path": "sections.11.blocks.2.params.sets.1",
+          "from": "ENSZ szakosított szerve",
+          "to": "egészségügyi szervezet"
+        },
+        {
+          "path": "sections.11.blocks.2.caption",
+          "from": "Halmazábra az 5 tanult szervezetről: 4 Svájcban működik, ebből 1 (a WHO) az ENSZ szakosított szerve, 1 (az OPEC) egyik halmazba sem tartozik.",
+          "to": "Halmazábra az 5 tanult szervezetről: 4 Svájcban működik, ebből 1 (a WHO) egészségügyi szervezet; az OPEC egyik halmazba sem tartozik."
+        }
+      ]
+    },
+    {
+      "item": "P7C-C6B4656C",
+      "htmlFileId": "c6b4656c-c292-45ea-8471-39273802188b",
+      "lessonId": "56e48b27-dd2a-4c23-ac33-47c22d4f9b8b",
+      "note": "Forrás-helyesbítés (tulajdonosi döntés 2026-12-02): a relatív sebességgel számolva kb. 13 szemből + 8 hátulról = kb. 21 busz (a forrás 13-14-et ír).",
+      "fixes": [
+        {
+          "path": "sections.7.blocks.0.text",
+          "find": "t = 40 km ÷ 15 km/h = 2,67 óra = **160 perc**.",
+          "replace": "t = 40 km ÷ 15 km/h = 2,67 óra = **160 perc**.\n\nA forrás 13-14 buszt ír, de az a relatív sebességet nem használja; a relatív sebességgel számolva kb. 21 busz jön ki (lásd a példát)."
+        },
+        {
+          "path": "sections.7.blocks.2.steps",
+          "from": [
+            "Menetidő: 40 ÷ 15 = 2,67 óra = 160 perc.",
+            "Szemből (v_rel = 80 km/h): 160 ÷ 15 = 10,67 ≈ 11 busz.",
+            "Hátulról (v_rel = 50 km/h): az első busz Peti mögött van induláskor, az utolsó még el sem indult; számítás alapján kb. 2-3 busz előzi.",
+            "Összesen: kb. 11 + 2-3 = 13-14 busz."
+          ],
+          "to": [
+            "Menetidő: 40 ÷ 15 = 2,67 óra = 160 perc. Két egymás utáni busz távolsága: 65 · 0,25 = 16,25 km.",
+            "Szemből (v_rel = 80 km/h): 16,25 km-t 16,25 ÷ 80 ≈ 0,203 óra ≈ 12,2 perc alatt tesz meg a következő busz Peti felé → 160 ÷ 12,2 ≈ 13 busz.",
+            "Hátulról (v_rel = 50 km/h): 16,25 ÷ 50 = 0,325 óra = 19,5 percenként ér utol egy busz → 160 ÷ 19,5 ≈ 8 busz.",
+            "Összesen: kb. 13 + 8 = 21 busz."
+          ]
+        },
+        {
+          "path": "sections.7.blocks.2.answer",
+          "from": "Kb. 13-14 busz: kb. 11 szemből és 2-3 hátulról.",
+          "to": "Kb. 21 busz: kb. 13 szemből és 8 hátulról."
+        },
+        {
+          "path": "sections.7.blocks.3.caption",
+          "from": "Menetidő kiszámítása: Peti 40 ÷ 15 = 2,67 óra = 160 percig halad; közben 15 percenként indul egy busz, így kb. 11 busz jön szembe.",
+          "to": "Menetidő: Peti 160 percig halad; szemből kb. 12,2 percenként jön egy busz, így kb. 13 busz jön szembe."
+        },
+        {
+          "path": "sections.7.blocks.5.bullets.1",
+          "from": "Menetidő **160 perc**: kb. 11 busz szemből, 2-3 hátulról, összesen 13-14.",
+          "to": "Menetidő **160 perc**: kb. 13 busz szemből, 8 hátulról, összesen kb. 21."
+        },
+        {
+          "path": "experience.tasks.38.sample",
+          "from": "Mert a szemből jövő buszokhoz képest a relatív sebesség 80 km/h, ezért gyorsan közelednek, a hátulról jövők csak 50 km/h-val, lassan közelednek. Így szemből kb. 11, hátulról csak 2-3 busz jön.",
+          "to": "Mert a szemből jövő buszokhoz képest a relatív sebesség 80 km/h, ezért gyorsan közelednek, a hátulról jövők csak 50 km/h-val, lassan közelednek. Így szemből kb. 13, hátulról kb. 8 busz jön."
+        },
+        {
+          "path": "experience.tasks.38.bonus.0",
+          "from": [
+            "11"
+          ],
+          "to": [
+            "13"
+          ]
+        },
+        {
+          "path": "experience.methods.15.steps",
+          "from": [
+            "Menetidő: 40 ÷ 15 ≈ 2,67 óra, ami 160 perc.",
+            "Szemből (v_rel = 80 km/h): 160 ÷ 15 ≈ 10,67, kb. 11 busz.",
+            "Hátulról (v_rel = 50 km/h): kb. 2-3 busz előzi Petit.",
+            "Összesen: kb. 11 + 2-3, vagyis 13-14 busz."
+          ],
+          "to": [
+            "Menetidő: 40 ÷ 15 = 2,67 óra = 160 perc. Két egymás utáni busz távolsága: 65 · 0,25 = 16,25 km.",
+            "Szemből (v_rel = 80 km/h): 16,25 km-t 16,25 ÷ 80 ≈ 0,203 óra ≈ 12,2 perc alatt tesz meg a következő busz Peti felé → 160 ÷ 12,2 ≈ 13 busz.",
+            "Hátulról (v_rel = 50 km/h): 16,25 ÷ 50 = 0,325 óra = 19,5 percenként ér utol egy busz → 160 ÷ 19,5 ≈ 8 busz.",
+            "Összesen: kb. 13 + 8 = 21 busz."
+          ]
+        }
+      ]
+    },
+    {
+      "item": "P7C-5D402A59",
+      "htmlFileId": "5d402a59-dbde-4f37-bb8b-8c71c7a93349",
+      "lessonId": "dcce4dbe-cb41-41b3-923e-ea034f8fd4b5",
+      "note": "A kitalált, számon kért indok („a felszínen megfigyelhetjük”) helyett a forrás meghatározása.",
+      "fixes": [
+        {
+          "path": "sections.0.blocks.0.text",
+          "from": "A talaj fogalmát azért fontos pontosan ismerni, mert ez az a réteg, amelyet a felszínen megfigyelhetünk. A talaj a **szárazföld legfelső rétege**: **laza** és **termékeny** réteg.",
+          "to": "A talaj a **szárazföld legfelső rétege**: **laza** és **termékeny** réteg. Ebben a leckében megismered, hogyan keletkezik, és miért fontos a növények számára."
+        },
+        {
+          "path": "experience.tasks.3.q",
+          "from": "Miért fontos a talaj fogalmát pontosan ismerni? Válaszold meg egy teljes mondatban, a tanult indokkal!",
+          "to": "Mondd el egy teljes mondatban, mi a talaj!"
+        },
+        {
+          "path": "experience.tasks.3.sample",
+          "from": "A talaj fogalmát azért fontos pontosan ismerni, mert ez az a réteg, amelyet a felszínen megfigyelhetünk.",
+          "to": "A talaj a szárazföld legfelső, laza és termékeny rétege."
+        },
+        {
+          "path": "experience.tasks.3.required",
+          "from": [
+            [
+              "talaj",
+              "talajt",
+              "talajnak"
+            ],
+            [
+              "fontos",
+              "fontosabb",
+              "fontosság"
+            ],
+            [
+              "felszínen",
+              "felszín",
+              "felszínét",
+              "megfigyelhetjük",
+              "megfigyelhető"
+            ]
+          ],
+          "to": [
+            [
+              "talaj"
+            ],
+            [
+              "legfelső",
+              "legfelsőbb"
+            ],
+            [
+              "laza",
+              "termékeny"
+            ]
+          ]
+        },
+        {
+          "path": "experience.quiz.6.question",
+          "from": "Miért fontos a talaj fogalmát pontosan ismerni a megfigyelésekhez? Melyik indoklás felel meg a tanultaknak?",
+          "to": "Melyik mondat adja meg pontosan a talaj fogalmát?"
+        },
+        {
+          "path": "experience.quiz.6.options",
+          "from": [
+            "Mert a talaj az a réteg, amelyet a felszínen megfigyelhetünk, így a pontos fogalom segíti a felismerést.",
+            "Mert a talajt csak a mélyben lehet megfigyelni, ezért a fogalom a mély rétegekhez kell.",
+            "Mert a talaj fogalma csak a folyékony részek megfigyeléséhez kell."
+          ],
+          "to": [
+            "A szárazföld legfelső, laza és termékeny rétege.",
+            "A szárazföld legmélyebb, kemény kőzetrétege.",
+            "A tengerfenék iszapos rétege."
+          ]
+        },
+        {
+          "path": "experience.quiz.6.feedbackPerOption",
+          "from": [
+            "Helyes: a talaj a felszínen megfigyelhető réteg, ezért a pontos fogalom a megfigyelés felismerésében segít.",
+            "Nem helyes: a talaj éppen a felszínen figyelhető meg, nem a mélyben.",
+            "Nem helyes: a talajnak szilárd, folyékony és légnemű részei is vannak, nem csak folyékonyak."
+          ],
+          "to": [
+            "Helyes: a talaj a szárazföld legfelső, laza és termékeny rétege.",
+            "Nem helyes: a talaj a legfelső réteg, és laza, nem kemény kőzet.",
+            "Nem helyes: a talaj a szárazföld rétege, nem a tengerfenéké."
+          ]
+        }
+      ]
+    },
+    {
+      "item": "P7C-CC2748DE",
+      "htmlFileId": "cc2748de-697f-4637-99a5-fb301af9bc1a",
+      "lessonId": "af14a5b6-20fd-42fe-9035-bf1ef7b337ca",
+      "note": "A vonalzón csak a tanult hangközök állnak; a 6, 8, 9, 10 és 11 félhangos hangközök nem „különlegesek”, csak még nem tanultuk őket.",
+      "fixes": [
+        {
+          "path": "sections.8.blocks.0.text",
+          "find": "A hangközök félhangonként „nőnek”, csak a 6-os hiányzik, mert az különleges hangköz.",
+          "replace": "A vonalon csak a tanult hangközök állnak: a 6, 8, 9, 10 és 11 félhangos hangközöket még nem tanultuk, ezért hiányoznak."
+        },
+        {
+          "path": "experience.tasks.39.q",
+          "from": "Miért nincs a félhang-vonalzón 6 félhangos hangköz, és melyik két tanult hangköz között lenne a helye?",
+          "to": "Mely félhang-számok hiányoznak a vonalzóról, és miért?"
+        },
+        {
+          "path": "experience.tasks.39.sample",
+          "from": "A 6 félhangos hangköz különleges hangköz, ezért hiányzik. A helye a tiszta kvart (5) és a tiszta kvint (7) között lenne.",
+          "to": "A 6, 8, 9, 10 és 11 félhangos hangközök hiányoznak, mert ezeket még nem tanultuk."
+        },
+        {
+          "path": "experience.tasks.39.required",
+          "from": [
+            [
+              "különleges"
+            ],
+            [
+              "kvart",
+              "kvarttal"
+            ],
+            [
+              "kvint",
+              "kvinttel"
+            ]
+          ],
+          "to": [
+            [
+              "6"
+            ],
+            [
+              "tanult",
+              "tanultuk",
+              "tanultunk"
+            ]
+          ]
+        },
+        {
+          "path": "experience.tasks.39.bonus",
+          "from": [
+            [
+              "5"
+            ],
+            [
+              "7"
+            ]
+          ],
+          "to": [
+            [
+              "8"
+            ],
+            [
+              "11"
+            ]
+          ]
+        },
+        {
+          "path": "experience.methods.16.answer",
+          "find": "A 6 félhangos hangköz különleges, ezért hiányzik.",
+          "replace": "A 6, 8, 9, 10 és 11 félhangos hangközöket még nem tanultuk."
+        }
+      ]
+    }
+  ]
+}

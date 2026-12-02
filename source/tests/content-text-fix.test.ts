@@ -9,7 +9,7 @@ import { applyTextFixes, buildTextFixRepair, parseTextFixFile, textFixMismatches
 // docs/specs/2026-12-02-p7c-szovegcsere.md
 const lesson = () => {
   const l = fusionFixture();
-  l.sections[0].blocks[0] = { ...l.sections[0].blocks[0], text: "Első mondat. A hamis állítás itt áll. Utolsó mondat." } as typeof l.sections[0].blocks[0];
+  Object.assign(l.sections[0].blocks[0], { text: "Első mondat. A hamis állítás itt áll. Utolsó mondat." });
   return l;
 };
 const textPath = "sections.0.blocks.0.text";
@@ -57,6 +57,14 @@ test("applyTextFixes: idempotens — a már alkalmazott csere nem ír újra; a r
   assert.deepEqual(again.lesson, once);
   const half = applyTextFixes(original, [fixes[0]]).lesson;
   assert.throws(() => applyTextFixes(half, fixes), /részben/);
+});
+
+test("applyTextFixes: a hozzáfűző csere (az új szöveg tartalmazza a régit) sem ismétlődik", () => {
+  const fixes: TextFix[] = [{ path: textPath, find: "Utolsó mondat.", replace: "Utolsó mondat.\n\nKiegészítés." }];
+  const once = applyTextFixes(lesson(), fixes).lesson;
+  assert.equal((once.sections[0].blocks[0] as { text: string }).text.split("Kiegészítés.").length, 2);
+  assert.equal(applyTextFixes(once, fixes).status, "already");
+  assert.deepEqual(textFixMismatches(once, fixes), []);
 });
 
 test("textFixMismatches: a visszaolvasás az új értéktől eltérő útvonalakat adja", () => {
