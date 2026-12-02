@@ -8,6 +8,7 @@ import { join } from "node:path";
 import pg from "pg";
 import webPush from "web-push";
 import { deliverPush } from "../server/push-delivery";
+import { proxyHeaders } from "./support/advent-e2e";
 
 /*
  * P-054 J8b (docs/specs/2026-12-02-or-j8b-push-bongeszo-e2e.md) — browser web push, end to end:
@@ -61,6 +62,9 @@ test("böngészős push: valódi feliratkozás → szerver-tárolás → küldé
   try {
     const origin = new URL(baseURL ?? "").origin;
     await ctx.grantPermissions(["notifications"], { origin });
+    // The e2e server runs in production mode (Secure session cookie): API calls carry the https-proxy headers, as in the other
+    // session-based browser tests — otherwise there is no session and the CSRF token is invalid.
+    await ctx.route("**/api/**", (route) => route.fallback({ headers: proxyHeaders(route.request().headers()) }));
     const page = await ctx.newPage();
     const cdp = await ctx.newCDPSession(page);
     const registrations: Array<{ registrationId: string; scopeURL: string }> = [];
@@ -82,11 +86,13 @@ test("böngészős push: valódi feliratkozás → szerver-tárolás → küldé
     expect(b64u(sub.json.keys.p256dh).length).toBe(65);
     expect(b64u(sub.json.keys.auth).length).toBe(16);
 
-    // 2) The subscription reaches the server and the disposable e2e DB.
-    const saved = await page.evaluate(async (body) => {
-      const r = await fetch("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // 2) The subscription reaches the server and the disposable e2e DB (same request as the client: CSRF token header).
+    const post = (path: string, body: unknown) => page.evaluate(async ({ path, body }) => {
+      const { csrfToken } = (await (await fetch("/api/csrf-token", { credentials: "include" })).json()) as { csrfToken: string };
+      const r = await fetch(path, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify(body) });
       return { status: r.status, text: await r.text() };
-    }, sub.json);
+    }, { path, body });
+    const saved = await post("/api/push/subscribe", sub.json);
     expect(saved.status, saved.text).toBe(200);
     const rows = (await pool.query("SELECT endpoint, keys FROM push_subscriptions WHERE endpoint = $1", [sub.json.endpoint])).rows as Array<{ endpoint: string; keys: unknown }>;
     expect(rows).toHaveLength(1);
@@ -131,8 +137,8 @@ test("böngészős push: valódi feliratkozás → szerver-tárolás → küldé
       { timeout: 15_000 }).toContain("E2E push értesítés|böngészős próba|e2e-push");
 
     // 5) Unsubscribe removes the row.
-    const gone = await page.evaluate(async (ep) => (await fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: ep }) })).status, sub.json.endpoint);
-    expect(gone).toBe(200);
+    const gone = await post("/api/push/unsubscribe", { endpoint: sub.json.endpoint });
+    expect(gone.status, gone.text).toBe(200);
     expect((await pool.query("SELECT 1 FROM push_subscriptions WHERE endpoint = $1", [sub.json.endpoint])).rowCount).toBe(0);
   } finally {
     if (savedEnv.e2e === undefined) delete process.env.WEBSULI_E2E; else process.env.WEBSULI_E2E = savedEnv.e2e;

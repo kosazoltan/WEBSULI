@@ -10,6 +10,7 @@
  */
 
 import { ECDH } from "node:crypto";
+import { isE2eMode } from "./e2e-mode";
 
 /** Hostname suffixes operated by the browser push services. */
 const ALLOWED_PUSH_HOST_SUFFIXES = [
@@ -23,11 +24,20 @@ const ALLOWED_PUSH_HOST_SUFFIXES = [
 /** Max characters accepted for a subscription endpoint URL. */
 export const MAX_PUSH_ENDPOINT_LENGTH = 1000;
 
+/**
+ * P-054 J8b: extra exact push hosts for the browser e2e only (the headless test Chromium subscribes at `jmt17.google.com`).
+ * Read ONLY in e2e mode (WEBSULI_E2E=1, loopback DB); a production process ignores PUSH_E2E_EXTRA_HOSTS.
+ */
+function e2eExtraPushHosts(): string[] {
+  if (!isE2eMode()) return [];
+  return (process.env.PUSH_E2E_EXTRA_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+}
+
 function isAllowedHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return ALLOWED_PUSH_HOST_SUFFIXES.some(
     (suffix) => host === suffix || host.endsWith(`.${suffix}`),
-  );
+  ) || e2eExtraPushHosts().includes(host);
 }
 
 /**

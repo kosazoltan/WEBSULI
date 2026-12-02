@@ -1,4 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
+import webPush from 'web-push';
+
+// P-054 J8b (tests/push-subscribe-browser.spec.ts): a fresh test VAPID pair per run — generated once in the runner process and
+// inherited by the workers through the environment, so the web server and the spec share it. No key lives in the repo.
+if (!process.env.E2E_VAPID_PUBLIC || !process.env.E2E_VAPID_PRIVATE) {
+    const pair = webPush.generateVAPIDKeys();
+    process.env.E2E_VAPID_PUBLIC = pair.publicKey;
+    process.env.E2E_VAPID_PRIVATE = pair.privateKey;
+}
 
 // Az `npm run test:e2e` harness szabad portot ad (WEBSULI_E2E_PORT), hogy egy másik checkout 5000-es
 // szervere ne akadályozza a futást; közvetlen `playwright test` (CI) esetén marad az 5000.
@@ -76,6 +85,10 @@ export default defineConfig({
             // Adventi naptár (terv 16.5): a flag be van kapcsolva, de e2e-módban a naptár CSAK az X-Advent-Test-Now fejléccel
             // érkező kérésekre él — a többi teszt (fejléc nélkül) decemberben is változatlan főoldalt lát.
             ADVENT_CALENDAR: 'on',
+            // P-054 J8b: the test VAPID pair, and the headless test Chromium's push host (honoured only in e2e mode).
+            PUBLIC_VAPID_KEY: process.env.E2E_VAPID_PUBLIC,
+            PRIVATE_VAPID_KEY: process.env.E2E_VAPID_PRIVATE,
+            PUSH_E2E_EXTRA_HOSTS: 'jmt17.google.com',
         },
     },
 });
