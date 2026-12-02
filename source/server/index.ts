@@ -30,6 +30,7 @@ import { setupDailyReminders } from "./daily-reminder";
 import { setupNewsletters } from "./newsletter";
 import { syncLearners } from "./learners";
 import { setupLearnerReports } from "./learner-reports";
+import { mountResendWebhook } from "./email/resend-webhook";
 // import { initializeDatabase } from "./initDb"; // Not needed for Neon PostgreSQL
 import { startAutoBackupJob } from "./autoBackup";
 import { setupCleanupImprovedFiles } from "./cleanupImprovedFiles";
@@ -112,6 +113,9 @@ app.use(requestIdMiddleware);
 
 // Apply CORS middleware
 app.use(cors(corsOptions));
+
+// P-054 J3: the signed Resend webhook reads the RAW body (signature), so it is mounted before the JSON parsers.
+mountResendWebhook(app);
 
 // Handle OPTIONS preflight requests with SAME strict policy
 // SECURITY: Use corsOptions to prevent preflight bypass
