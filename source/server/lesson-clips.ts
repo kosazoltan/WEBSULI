@@ -129,7 +129,19 @@ const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.ge
  * A gyártásra váró fejezetek: nincs azonos lenyomatú, érvényes kész soruk (videós VAGY kódos — a kész videós kisfilmet a kódos
  * gyártás soha nem írja felül), és van még próbálkozásuk. `code`: a kódos gyártás próbálkozásai a saját változatukhoz mérődnek.
  */
-export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false): Array<EligibleSection & { attempts: number }> {
+/**
+ * KISFILM-POTLAS-MARADEK: the manual, cost-capped backfill's `--max-attempts` (default: the server's `CLIP_MAX_ATTEMPTS`). Only a
+ * whole number 1–4 is accepted — a typo must not silently re-open every failed chapter.
+ */
+export function clipBackfillMaxAttempts(raw: string | undefined): number {
+  if (raw === undefined) return CLIP_MAX_ATTEMPTS;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw.trim()) || !Number.isInteger(n) || n < 1 || n > 4) throw new Error(`--max-attempts: 1–4 egész szám kell (kapott: "${raw}")`);
+  return n;
+}
+
+/** The chapters still to make. `maxAttempts`: the server keeps `CLIP_MAX_ATTEMPTS`; only the manual backfill raises it. */
+export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false, maxAttempts = CLIP_MAX_ATTEMPTS): Array<EligibleSection & { attempts: number }> {
   const byIndex = new Map(rows.map((r) => [r.sectionIndex, r]));
   return eligibleSections(lesson).flatMap((e) => {
     const row = byIndex.get(e.sectionIndex);
@@ -140,7 +152,7 @@ export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRo
     // a kódos gyártásnál a CODE_CLIP_VERSION (a videós bukás nem fogyasztja a kódos esélyt).
     const failed = row.clip as { promptVersion?: unknown; codeVersion?: unknown } | null;
     if (code ? failed?.codeVersion !== CODE_CLIP_VERSION : failed?.promptVersion !== CLIP_PROMPT_VERSION || failed?.codeVersion !== undefined) return [{ ...e, attempts: 0 }];
-    return row.attempts < CLIP_MAX_ATTEMPTS ? [{ ...e, attempts: row.attempts }] : [];
+    return row.attempts < maxAttempts ? [{ ...e, attempts: row.attempts }] : [];
   });
 }
 
