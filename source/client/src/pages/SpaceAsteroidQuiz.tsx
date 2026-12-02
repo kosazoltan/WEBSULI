@@ -128,7 +128,7 @@ import type { GradeQuizItem } from "@/data/gradeQuizBank/types";
 import { loadedGradeItems } from "@/data/gradeQuizBank/loader";
 import { createRng, seedFrom, type Rng } from "@shared/game-rng";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
-import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh } from "@/lib/audioEngine";
+import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh, useAudioPrewarm } from "@/lib/audioEngine";
 import { recordRun, type Achievement } from "@/lib/achievements";
 import { isTodaysGameAvailable, markDailyCompleted } from "@/lib/dailyChallenge";
 import AchievementToast from "@/components/AchievementToast";
@@ -941,6 +941,8 @@ type CrystalLook = "idle" | "correct" | "gone";
 
 
 export default function SpaceAsteroidQuiz() {
+  // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
+  useAudioPrewarm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a joystick jobbra, a bomba és a tűz balra (közös preferencia).
   const [hand, setHand] = useHandedness();

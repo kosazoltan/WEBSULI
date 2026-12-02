@@ -41,7 +41,7 @@ import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import ClassroomGateModal from "@/components/ClassroomGateModal";
 import AudioToggleButton from "@/components/AudioToggleButton";
-import { sfxSuccess, sfxError, sfxLevelUp, sfxClick, sfxPickup, sfxWhoosh } from "@/lib/audioEngine";
+import { sfxSuccess, sfxError, sfxLevelUp, sfxClick, sfxPickup, sfxWhoosh, useAudioPrewarm } from "@/lib/audioEngine";
 import { recordRun, type Achievement } from "@/lib/achievements";
 import { isTodaysGameAvailable, markDailyCompleted } from "@/lib/dailyChallenge";
 import AchievementToast from "@/components/AchievementToast";
@@ -1112,6 +1112,8 @@ const EMPTY_HUD: HudSnap = { runes: 0, goal: LEVELS[0]!.runeGoal, crystals: 0, c
 const EMPTY_SUBJECTS: Record<QuizSubject, number> = { english: 0, "english-math": 0, math: 0, nature: 0, hungarian: 0, science: 0, history: 0 };
 
 export default function BlockCraftQuiz() {
+  // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
+  useAudioPrewarm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // S11: a közös érintés-észlelés (any-pointer: coarse + maxTouchPoints) — érintős laptop is kap vezérlőt.
   const touchCapable = useTouchCapable();
@@ -3461,6 +3463,8 @@ export default function BlockCraftQuiz() {
           oreRect: oreScreenRect(),
           questionKey: view?.presentation?.question.key ?? null,
           questionSource: view?.presentation?.question.source ?? null,
+          // FLAKE-BC-M5: 1 = coupon mode is live (coupon active AND the lesson items are in the bank) — the coupon rule applies from here.
+          couponOnly: provider.couponOnly ? 1 : 0,
           freeLocks: freeLocksRef.current,
           renders: renderCountRef.current,
           lastTap: lastTapRef.current,
