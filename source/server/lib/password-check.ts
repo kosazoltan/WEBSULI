@@ -4,12 +4,12 @@ import bcrypt from "bcryptjs";
 /** The cost of the stored admin password hashes (`create-admin.ts`: `genSalt(10)`). */
 export const PASSWORD_HASH_ROUNDS = 10;
 
-let dummyHash: string | null = null;
-/** A hash of a random, never-used password with the same cost — computed once, lazily. */
-function dummyPasswordHash(): string {
-  dummyHash ??= bcrypt.hashSync(randomBytes(24).toString("hex"), PASSWORD_HASH_ROUNDS);
-  return dummyHash;
-}
+/**
+ * A hash of a random, never-used password with the same cost. Review #780 (spec: "induláskor egyszer"): computed once at
+ * module load — i.e. at server start, before any request — so the first missing-hash login does not pay an extra
+ * `hashSync` (timing difference + event-loop block) that the stored-hash path never pays.
+ */
+export const DUMMY_PASSWORD_HASH: string = bcrypt.hashSync(randomBytes(24).toString("hex"), PASSWORD_HASH_ROUNDS);
 
 type Compare = (password: string, hash: string) => Promise<boolean>;
 
@@ -20,7 +20,7 @@ type Compare = (password: string, hash: string) => Promise<boolean>;
  */
 export async function verifyPassword(password: string, storedHash: string | null | undefined, compare: Compare = bcrypt.compare): Promise<boolean> {
   if (!storedHash) {
-    await compare(password, dummyPasswordHash());
+    await compare(password, DUMMY_PASSWORD_HASH);
     return false;
   }
   return compare(password, storedHash);
