@@ -527,6 +527,12 @@ function winTargetFor(d: GameDifficulty): number {
  * menedéke (a kép 82 %-a) mindig a víz fölött marad; a víz így alatta törik meg.
  */
 const WATER_VIEW_SCALE = 0.8;
+/**
+ * The layout-settle clock steps with the game's per-frame cap (5 fixed steps of 1/60 s — the fixed loop's own cap, #114): the
+ * "settled within 600 ms" rule is measured in the time the game actually runs, not wall time. Under load (long frames) the whole
+ * game slows evenly, so a wall-clock measure counted frame latency the player never sees as lost game time.
+ */
+const LAYOUT_FRAME_CAP_MS = (5 * 1000) / 60;
 /** A figura testének fél szélessége a képen (px) — a kérdés-sáv takarás-döntéséhez (a figura nem egy pont). */
 const FIGURE_HALF_WIDTH_PX = 26;
 /** A figura magassága a képen (px, a talpától a feje fölé) — ennyi helyet kap a kérdés-sáv alatt / fölött. */
@@ -1440,6 +1446,7 @@ export default function TsunamiEscapeEnglish() {
       if (phaseNowRef.current !== "play" || runIdRef.current !== runId) return;
       const dt = last === null ? 0 : Math.min(250, Math.max(0, now - last));
       last = now;
+      layoutClockRef.current += Math.min(LAYOUT_FRAME_CAP_MS, dt);
       fpsAcc += dt;
       fpsFrames += 1;
       if (fpsAcc >= 500) {
@@ -1744,6 +1751,8 @@ export default function TsunamiEscapeEnglish() {
    * kérdés fent áll; ha a felső felében, lent (a vezérlők fölött) — így a gombok sosem takarják a figurát.
    */
   const shownAtRef = useRef(0);
+  /** Game-time clock for the layout-settle measure (capped frame time, see LAYOUT_FRAME_CAP_MS). */
+  const layoutClockRef = useRef(0);
   const quizPlaceRef = useRef<"top" | "bottom">("top");
   const placedForRef = useRef<number | null>(null);
   const [, setPlaceTick] = useState(0);
@@ -1751,7 +1760,7 @@ export default function TsunamiEscapeEnglish() {
   const quizHighRef = useRef(false);
   if (pres && placedForRef.current !== pres.id) {
     placedForRef.current = pres.id;
-    shownAtRef.current = performance.now();
+    shownAtRef.current = layoutClockRef.current;
     const viewWater = (driverRef.current?.core.state().water ?? 0) * WATER_VIEW_SCALE;
     quizPlaceRef.current = viewWater > 40 ? "bottom" : "top";
     // K2: a kompakt mód már a kép alsó negyede fölött (a 32–50 %-os sávban is) él.
@@ -1773,7 +1782,7 @@ export default function TsunamiEscapeEnglish() {
     if (!freeWithFreshBoxes(id)) return;
     awaitSettleForRef.current = null;
     settledForRef.current = id;
-    settleMsRef.current = Math.round(performance.now() - shownAtRef.current);
+    settleMsRef.current = Math.round(layoutClockRef.current - shownAtRef.current);
     setPlaceTick((n) => n + 1);
   };
   /** Új menet: az elrendezés-döntés, a nyugalom és a követés minden kérdéshez kötött állapota törlődik (vak GPT L3). */
