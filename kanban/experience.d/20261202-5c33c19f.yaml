@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-5c33c19f"
+    status: fixed
+    date: "2026-12-02"
+    observed: "Gemini napi kvóta 429: a pótló leállt (402-szerű kezelés), a szerver mondatonként 3 felesleges kéréssel próbálkozott"
+    fix: "Pacific-napos kvóta-állapot (folyamat + LESSON_CLIP_TTS_QUOTA_FILE), Gemini-kihagyás, napi 1 naplósor"
+    rule: "napi kvóta = PerDay quotaId: nem riasztás, hanem Pacific éjfélig OpenAI-hang; áthangolás (only: gemini) sosem vált"
