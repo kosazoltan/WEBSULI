@@ -17,6 +17,7 @@ import { kindPlanLine, visualKindCounts, withKindShareNotes } from "../../../sha
 import { rebalanceVisualKinds } from "../visual-kind-rebalance";
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
+import { teachingChoiceProblems } from "../../../shared/single-choice-check";
 import { checkLessonArc } from "../../../shared/lesson-arc";
 import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim, relocateQuote } from "../verbatim";
@@ -1022,7 +1023,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
     // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
     const fractionOps = lessonFractionOperationProblems(parsed.data);
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps];
+    // STUDIO-OPCIO-NAGYBETU-DUP: the teaching check blocks' single-choice findings get a repair round here (the final gate only blocks).
+    const choice = teachingChoiceProblems(parsed.data);
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps, ...choice];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
