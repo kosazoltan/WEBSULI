@@ -162,7 +162,7 @@ test("Szintezés A9: 3. évfolyam, 1. pálya, végig helyes válasz — 0. szint
   await page.getByTestId("wl-start").tap();
   await expect(page.getByTestId("wl-race")).toBeVisible();
 
-  type Probe = { questionOpen: number; questionId: number | null; questionStep: number; ladderStep: number; clock: number; armedAt: number | null; reveal: number; phase: string };
+  type Probe = { questionOpen: number; questionId: number | null; questionStep: number; ladderStep: number; clock: number; armedAt: number | null; reveal: number; questionsCorrect: number; phase: string };
   const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: { probe: () => Probe } }).__websuliGame.probe());
   const steps: number[] = [];
   const runSteps: number[] = [];
@@ -176,10 +176,12 @@ test("Szintezés A9: 3. évfolyam, 1. pálya, végig helyes válasz — 0. szint
       continue;
     }
     lastId = p.questionId;
+    // Review #768: a failed tap / missing feedback fails the test; a step counts only after a confirmed correct answer.
+    const correctBefore = p.questionsCorrect;
+    await page.locator('[data-testid^="wl-option-"][data-correct="true"]').first().tap({ timeout: 3_000 });
+    await expect.poll(async () => (await probe()).questionsCorrect, { timeout: 5_000 }).toBe(correctBefore + 1);
     steps.push(p.questionStep);
     runSteps.push(p.ladderStep);
-    await page.locator('[data-testid^="wl-option-"][data-correct="true"]').first().tap({ timeout: 3_000 }).catch(() => undefined);
-    await expect.poll(async () => (await probe()).reveal, { timeout: 5_000 }).toBe(1).catch(() => undefined);
   }
   console.log(`A9|kérdés-fokozatok: ${steps.join(",")} | futás-fokozat: ${runSteps.join(",")}`);
   expect(steps.length, "legalább 12 megválaszolt kérdés").toBeGreaterThanOrEqual(12);
