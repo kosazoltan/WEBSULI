@@ -28,7 +28,11 @@ test("V1: no @react-pdf-viewer dependency, pdfjs-dist >= 4.2 in package.json and
 test("V2: the client viewer uses pdfjs-dist's own viewer, local worker, no eval, no XFA", () => {
   const viewer = read("client", "src", "components", "ReactPdfViewer.tsx");
   assert.equal(viewer.includes("@react-pdf-viewer"), false);
-  assert.match(viewer, /from ["']pdfjs-dist\/web\/pdf_viewer\.mjs["']/);
+  // pdf_viewer.mjs reads globalThis.pdfjsLib when evaluated: a value import must be dynamic (after the global is set).
+  assert.match(viewer, /import\(["']pdfjs-dist\/legacy\/web\/pdf_viewer\.mjs["']\)/);
+  assert.equal(/^import \{[^}]*\} from ["']pdfjs-dist\/(legacy\/)?web\/pdf_viewer\.mjs["']/m.test(viewer), false, "no static value import");
+  // The modern build needs the newest JS built-ins (Map.prototype.getOrInsertComputed…): older phones would show nothing.
+  assert.equal(/from ["']pdfjs-dist["']|["']pdfjs-dist\/(build|web)\//.test(viewer), false, "client uses the legacy build only");
   assert.match(viewer, /enableXfa:\s*false/);
   assert.equal(/https?:\/\//.test(viewer), false, "no CDN URL in the viewer");
 });

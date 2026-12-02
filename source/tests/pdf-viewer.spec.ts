@@ -38,6 +38,9 @@ const MATERIAL = {
 
 async function openPdfPage(page: Page, pdf: Buffer | string = twoPagePdf()) {
   const external: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  page.on("console", (msg) => { if (msg.type() === "error") errors.push(`console: ${msg.text()}`); });
   page.on("request", (req) => {
     const url = new URL(req.url());
     if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") external.push(req.url());
@@ -48,11 +51,13 @@ async function openPdfPage(page: Page, pdf: Buffer | string = twoPagePdf()) {
     route.fulfill({ body: typeof pdf === "string" ? Buffer.from(pdf) : pdf, contentType: "application/pdf" }));
   const worker = page.waitForResponse((res) => new URL(res.url()).pathname.startsWith("/pdfjs/pdf.worker"));
   await page.goto("/materials/pdf/pdf-e2e");
-  return { external, worker };
+  return { external, worker, errors };
 }
 
 test("P1: the pages render with text, the worker comes from /pdfjs/, nothing from a CDN", async ({ page }) => {
-  const { external, worker } = await openPdfPage(page);
+  const { external, worker, errors } = await openPdfPage(page);
+  await expect(page.getByTestId("pdf-page-count")).toHaveText("2", { timeout: 20_000 }).catch(() => undefined);
+  expect(errors.filter((e) => e.includes("pdf"))).toEqual([]);
   const workerResponse = await worker;
   expect(workerResponse.status()).toBe(200);
   expect(workerResponse.headers()["content-type"] ?? "").toMatch(/javascript/);

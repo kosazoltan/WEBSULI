@@ -33,7 +33,7 @@ export default defineConfig({
           // Separate vendor chunks for better caching
           'react-vendor': ['react', 'react-dom', 'wouter'],
           'ui-vendor': ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', '@radix-ui/react-select'],
-          'pdf-vendor': ['pdfjs-dist', '@react-pdf-viewer/core', '@react-pdf-viewer/default-layout'],
+          'pdf-vendor': ['pdfjs-dist/legacy/build/pdf.mjs'],
           'mammoth': ['mammoth'],
           // E4: 'ai-vendor' removed — openai/@anthropic-ai/sdk are server-only, not imported by client
         },
