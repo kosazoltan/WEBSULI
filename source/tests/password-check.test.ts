@@ -33,3 +33,13 @@ test("SEC-07: a LocalStrategy a verifyPassword-öt hívja (nincs bcrypt nélkül
   assert.ok(check > 0, "a LocalStrategy nem hívja a verifyPassword-öt");
   assert.ok(earlyExit < 0 || check < earlyExit, "a hiányzó fiók korai kilépése a bcrypt-munka ELŐTT van");
 });
+
+test("SEC-07 review #780: the dummy hash exists before the first request (no lazy hashSync on the first missing-hash login)", async () => {
+  const mod = (await import("../server/lib/password-check")) as Record<string, unknown>;
+  const dummy = mod.DUMMY_PASSWORD_HASH;
+  assert.equal(typeof dummy, "string", "the dummy hash is computed at module load, before requests are served");
+  assert.equal(bcrypt.getRounds(dummy as string), 10);
+  const seen: string[] = [];
+  await verifyPassword("barmi", null, async (_p, hash) => { seen.push(hash); return false; });
+  assert.deepEqual(seen, [dummy], "the missing-hash path compares against the precomputed hash only");
+});
