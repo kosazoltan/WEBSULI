@@ -76,8 +76,8 @@ test("experience.yaml card conflict: main's cards keep their ids, the branch's c
   assert.doesNotMatch(y, /^(<<<<<<<|=======|>>>>>>>)/m);
   const ids = [...y.matchAll(/^\s*- id:\s*(\d+)/gm)].map((m) => Number(m[1]));
   assert.deepEqual(ids, [1, 2, 3, 4]);
-  assert.match(y, /- id: 2\n    status: observed\n    date: "2026-12-01"\n    observed: "main kartya"/);
-  assert.match(y, /- id: 4\n    status: observed\n    date: "2026-12-01"\n    observed: "ag kartya"/);
+  assert.match(y, /- id: 2\n {4}status: observed\n {4}date: "2026-12-01"\n {4}observed: "main kartya"/);
+  assert.match(y, /- id: 4\n {4}status: observed\n {4}date: "2026-12-01"\n {4}observed: "ag kartya"/);
 });
 
 test("any other conflict is refused: non-zero exit, file untouched", () => {
