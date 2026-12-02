@@ -154,6 +154,16 @@ export class LessonConversation {
   get model(): string { return this.current.model; }
 
   state(): ConversationState { return { model: this.current.model, switchedToFallback: this.switched, turns: structuredClone(this.turns) }; }
+  /** TGM S3a-2b (review #756): the restored history's text blocks rewritten in place (OFF switch-back drops ON-written source-visual refs). */
+  rewriteTexts(rewrite: (text: string) => string): number {
+    let changed = 0;
+    for (const turn of this.turns) for (const block of turn.blocks) {
+      if (block.type !== "text") continue;
+      const next = rewrite(block.text);
+      if (next !== block.text) { block.text = next; changed++; }
+    }
+    return changed;
+  }
 
   async send(blocks: TurnBlock[], signal?: AbortSignal): Promise<ModelReply> {
     const before = this.turns.length;
