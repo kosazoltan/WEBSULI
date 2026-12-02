@@ -35,6 +35,30 @@ test('--paths report: backticked repo paths that are neither tracked nor ignored
   assert.deepEqual(untrackedPaths(root).map((p) => p.path), ['source/server/x.ts']);
 });
 
+test('review #766: accented names (NUL-separated list), code examples, balanced parentheses, percent-encoding', () => {
+  const root = repo({
+    'docs/árvíz.md': '# Á\n[törött](nincs-ilyen.md)\n',
+    'docs/a.md': [
+      '[jó](árvíz.md)',
+      'Példa: `[x](placeholder.md)` és ``[x2](placeholder.md)``',
+      '```md',
+      '[y](placeholder.md)',
+      '```',
+      '~~~',
+      '[z](placeholder.md)',
+      '~~~',
+      '[zárójel](guide(v2).md)',
+      '[kódolt](literal%23tag.md)',
+      '[százalék](100%.md)',
+      '[szóköz](b%20c.md)',
+      '',
+    ].join('\n'),
+    'docs/guide(v2).md': '', 'docs/literal#tag.md': '', 'docs/100%.md': '', 'docs/b c.md': '',
+  });
+  assert.ok(livingDocs(root).includes('docs/árvíz.md'), 'the accented doc is a living doc');
+  assert.deepEqual(brokenLinks(root), [{ file: 'docs/árvíz.md', line: 2, target: 'nincs-ilyen.md' }]);
+});
+
 test('the real repo: no broken relative link in the living docs', () => {
   const root = resolve(GATES_DIR, '..', '..', '..');
   assert.deepEqual(brokenLinks(root), []);
