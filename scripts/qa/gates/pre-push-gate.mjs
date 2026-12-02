@@ -57,6 +57,28 @@ export function sharedTouched(changed, cfg, slice) {
 }
 
 /** A `.audit-ok` jelzőfájlok frissessége (a `check-audit-ok.mjs` szabálya). */
+/**
+ * P-060 Q-10: the hooks run from the main checkout — a stale main checkout means stale hooks. Signal only (WARN), never FAIL:
+ * the main checkout state is not the PR's fault. `exec` is the gate runner (`realExec` shape); git calls are local, no network.
+ * @returns {{ status: string, note: string }}
+ */
+export function mainCheckoutFreshness({ mainRoot, exec }) {
+  if (!mainRoot) return { status: STATUS.SKIP, note: 'a fő checkout nem azonosítható (nem .git közös könyvtár)' };
+  const git = (...args) => exec('git', ['-C', mainRoot, ...args], { cwd: mainRoot, timeoutMs: 15_000 });
+  const read = (...args) => { const r = git(...args); return r.code === 0 ? String(r.stdout ?? '').trim() : ''; };
+  const branch = read('rev-parse', '--abbrev-ref', 'HEAD');
+  const head = read('rev-parse', 'HEAD');
+  const main = read('rev-parse', 'origin/main');
+  if (!branch || !head || !main) return { status: STATUS.SKIP, note: 'a fő checkout állapota nem olvasható' };
+  const where = mainRoot.replace(/\\/g, '/');
+  if (branch !== 'main') return { status: STATUS.WARN, note: `a fő checkout nem a main ágon áll (${branch}) — a hookok ennek a kódjával futnak: git -C "${where}" switch main` };
+  if (head === main) return { status: STATUS.PASS, note: `friss (${head.slice(0, 8)} = origin/main)` };
+  if (git('merge-base', '--is-ancestor', head, main).code === 0) {
+    return { status: STATUS.WARN, note: `a fő checkout mögötte van (${head.slice(0, 8)} ≠ origin/main ${main.slice(0, 8)}) — a hookok elavult kóddal futnak: git -C "${where}" pull --ff-only origin main` };
+  }
+  return { status: STATUS.WARN, note: `a fő checkout elágazott az origin/main-től (${head.slice(0, 8)}) — kézi rendezés kell, a fő checkoutban nem dolgozunk` };
+}
+
 export function auditStatus({ paths, now, maxAgeMinutes, mtimeOf }) {
   const stale = [];
   for (const p of paths) {
@@ -260,6 +282,11 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
     return stale.length
       ? { status: STATUS.WARN, note: `közvetlenül a push előtt, KÜLÖN parancsban frissítsd (a check-audit-ok hook ${maxAge} percet enged): ${stale.map((p) => `touch "${p.replace(/\\/g, '/')}"`).join(' && ')}` }
       : { status: STATUS.PASS, note: `friss (≤ ${maxAge} perc)` };
+  });
+
+  await gate.step('fő checkout frissessége (Q-10)', () => {
+    const common = git.commonDir();
+    return mainCheckoutFreshness({ mainRoot: basename(common) === '.git' ? dirname(common) : null, exec });
   });
 
   await gate.step('zöld CI utáni push (C-62)', () => {

@@ -10,7 +10,10 @@ Terv: docs/specs/2026-12-02-p060-fo-checkout-frissesseg.md
 
 ## Mérések
 
-- (kitöltve a RED / kód commit után)
+- RED (`7b8f0619`): `node --test scripts/qa/gates/pre-push-gate.test.mjs` → `SyntaxError: … does not provide an export named
+  'mainCheckoutFreshness'` (0 pass / 1 fail).
+- Kód után: `node --test scripts/qa/gates/*.test.mjs` → 206/206 pass.
+- Valódi fő checkouton (`realExec`, `D:/repo/WEBSULI`): `{"status":"PASS","note":"friss (b3ae28dd = origin/main)"}`.
 
 ## Eltérés a tervtől
 
