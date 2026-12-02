@@ -1,0 +1,209 @@
+// docs/specs/2026-12-02-gh-cost-guard-g3g4.md — GH-COST-GUARD v2 G3 / G4 / R7 (scripts/ops/gh-cost-guard/).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { realExec } from '../qa/gates/lib.mjs';
+import {
+  AGENT_MARKER, approvalReasons, checkEvidence, decideApproval, decideOpenSlot, guardMode, SECTION_TITLE, upsertGateSection,
+} from './gh-cost-guard/lib.mjs';
+import { evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
+import { approvalStep, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { ciFailOk, ciFailRecord, counterCheck, counterRecord } from './gh-cost-guard/push-szamlalo.mjs';
+
+const H = 'a'.repeat(40);
+const M = 'b'.repeat(40);
+const NOW = Date.parse('2026-12-02T12:00:00Z');
+const ev = (over = {}) => ({
+  spec: 'GH-COST-GUARD/2.0.0', repo: 'kosazoltan/WEBSULI', gate: 'G2', head_sha: H, merge_result_sha: null,
+  timestamp_utc: '2026-12-02T10:00:00Z', host: 'h', agent: 'a', result: 'PASS',
+  checks: [{ name: 'lint', exit: 0, duration_s: 3 }, { name: 'e2e', exit: 0, passed: 40, failed: 0, flaky: 0, duration_s: 600 }],
+  ...over,
+});
+const tmp = () => mkdtempSync(join(tmpdir(), 'gcg-test-'));
+
+test('mode: strict only when package.json has gate:evidence; env overrides', () => {
+  assert.equal(guardMode({ pkg: { scripts: { 'gate:pr': 'x' } }, env: {} }), 'transition');
+  assert.equal(guardMode({ pkg: { scripts: { 'gate:evidence': 'node x' } }, env: {} }), 'strict');
+  assert.equal(guardMode({ pkg: { scripts: { 'gate:evidence': 'node x' } }, env: { GH_COST_GUARD_MODE: 'transition' } }), 'transition');
+  assert.equal(guardMode({ pkg: null, env: { GH_COST_GUARD_MODE: 'strict' } }), 'strict');
+});
+
+test('G3.1: E1 bound to HEAD, PASS, ≤ 24 h, no failed / flaky check', () => {
+  assert.equal(checkEvidence(ev(), { headSha: H, now: NOW }).ok, true);
+  assert.match(checkEvidence(ev(), { headSha: M, now: NOW }).reason, /≠ HEAD/);
+  assert.match(checkEvidence(ev({ timestamp_utc: '2026-12-01T11:00:00Z' }), { headSha: H, now: NOW }).reason, /régebbi 24/);
+  assert.match(checkEvidence(ev({ result: 'FAIL' }), { headSha: H, now: NOW }).reason, /result=FAIL/);
+  assert.match(checkEvidence(ev({ checks: [{ name: 'unit', exit: 1 }] }), { headSha: H, now: NOW }).reason, /unit/);
+  assert.match(checkEvidence(ev({ checks: [{ name: 'e2e', exit: 0, passed: 3, failed: 0, flaky: 1 }] }), { headSha: H, now: NOW }).reason, /flaky=1/);
+  assert.equal(checkEvidence(null, { headSha: H, now: NOW }).ok, false);
+  assert.match(checkEvidence(ev({ spec: 'x' }), { headSha: H, now: NOW }).reason, /spec/);
+});
+
+test('G4.3: E1 must be gate G4 with the matching merge_result_sha', () => {
+  assert.match(checkEvidence(ev(), { headSha: H, now: NOW, gate: 'G4', mergeResultSha: M }).reason, /G4 kell/);
+  assert.match(checkEvidence(ev({ gate: 'G4', merge_result_sha: H }), { headSha: H, now: NOW, gate: 'G4', mergeResultSha: M }).reason, /merge_result_sha/);
+  assert.equal(checkEvidence(ev({ gate: 'G4', merge_result_sha: M }), { headSha: H, now: NOW, gate: 'G4', mergeResultSha: M }).ok, true);
+});
+
+test('G3.1 step: transition → WARN, strict → FAIL', () => {
+  assert.equal(evidenceStep({ root: '.', head: H, mode: 'transition', ev: null, now: NOW }).status, 'WARN');
+  assert.equal(evidenceStep({ root: '.', head: H, mode: 'strict', ev: null, now: NOW }).status, 'FAIL');
+  assert.equal(evidenceStep({ root: '.', head: H, mode: 'strict', ev: ev(), now: NOW }).status, 'PASS');
+});
+
+test('G3.4: the section is written once, before the reviewer line, with the agent marker once (idempotent, CRLF kept)', () => {
+  const d = tmp();
+  const f = join(d, 'body.md');
+  writeFileSync(f, 'Summary\r\n\r\n## Elfogadás\r\n- [x] ok\r\n\r\nFüggetlen ellenőr: IGEN (abc)\r\n');
+  mkdirSync(join(d, '.gate'));
+  writeFileSync(join(d, '.gate', 'evidence.json'), JSON.stringify(ev({ timestamp_utc: new Date().toISOString() })));
+  writeBodySection({ bodyFile: f, root: d, head: H, mode: 'strict' });
+  writeBodySection({ bodyFile: f, root: d, head: H, mode: 'strict' });
+  const body = readFileSync(f, 'utf8');
+  assert.equal(body.split(SECTION_TITLE).length, 2);
+  assert.equal(body.split(AGENT_MARKER).length, 2);
+  assert.ok(body.indexOf(SECTION_TITLE) < body.indexOf('Független ellenőr:'));
+  assert.match(body, /e2e: 40\/40 passed/);
+  assert.match(body, /\| lint \| PASS \| 3\.0 s \|/);
+  assert.match(body, new RegExp(`head_sha: \`${H}\``));
+  assert.ok(!/[^\r]\n/.test(body), 'CRLF kept');
+});
+
+test('G3.4 transition: rows from the gate records, e2e n/a', () => {
+  const s = upsertGateSection('x\n', '## Helyi kapu eredmény\n\n- head_sha: `1`');
+  assert.match(s, /## Helyi kapu eredmény/);
+  const d = tmp();
+  const f = join(d, 'b.md');
+  writeFileSync(f, 'body\n');
+  writeBodySection({ bodyFile: f, root: d, head: H, mode: 'transition', pushRecord: { at: 't', steps: [{ name: 'unit', status: 'PASS' }] },
+    gateResults: [{ name: 'böngészős út: UI', status: 'PASS', ms: 1500 }] });
+  const b = readFileSync(f, 'utf8');
+  assert.match(b, /ÁTMENET/);
+  assert.match(b, /\| push: unit \| PASS \| — \|/);
+  assert.match(b, /böngészős út lépések 1\/1 PASS/);
+});
+
+const pr = (number, headRefName, extra = {}) => ({ number, headRefName, labels: [], body: '', ...extra });
+
+test('G3.6: ≤ 2 open agent PRs (label or footer); legacy unmarked PRs do not count; an existing PR is no new opening', () => {
+  const open = [pr(1, 'a', { labels: [{ name: 'agent' }] }), pr(2, 'b', { body: `x\n${AGENT_MARKER}` }), pr(3, 'c')];
+  assert.equal(decideOpenSlot({ openPrs: open, branch: 'new' }).action, 'wait');
+  assert.equal(decideOpenSlot({ openPrs: open, branch: 'c' }).action, 'existing');
+  assert.equal(decideOpenSlot({ openPrs: open.slice(1), branch: 'new' }).action, 'ok');
+  const fake = (out, code = 0) => () => ({ code, stdout: JSON.stringify(out), stderr: code ? 'boom' : '' });
+  const s = slotStep({ exec: fake(open), root: '.', branch: 'new' });
+  assert.equal(s.status, 'FAIL'); assert.match(s.note, /PR-NYITAS-VAR: 2 nyitott ügynök-PR \(#1, #2\)/);
+  assert.equal(slotStep({ exec: fake([], 1), root: '.', branch: 'new' }).status, 'FAIL', 'gh error is fail-closed');
+});
+
+test('G3.5/G3.6 open: waits while full, then exit 75; when free: draft + label agent, then ready', () => {
+  const d = tmp();
+  execFileSync('git', ['init', '-q', d]);
+  const f = join(d, 'b.md');
+  writeFileSync(f, 'body\n');
+  let t = 0;
+  const full = [pr(1, 'a', { labels: [{ name: 'agent' }] }), pr(2, 'b', { labels: [{ name: 'agent' }] })];
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify(calls.length > 3 ? [] : full), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ number: 9, headRefOid: H, body: readFileSync(f, 'utf8'), isDraft: true }), stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const base = { exec, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } };
+  assert.equal(openPr({ ...base, wait: false }), 75);
+  calls.length = 0;
+  assert.equal(openPr({ ...base, wait: true, waitMaxMin: 60, pollS: 300, sleep: () => { t += 300_000; }, now: () => t }), 0);
+  const create = calls.find((c) => c.startsWith('pr create'));
+  assert.match(create, /--draft/); assert.match(create, /--label agent/);
+  assert.ok(calls.some((c) => c === 'pr ready 9'));
+  assert.match(readFileSync(f, 'utf8'), /## Helyi kapu eredmény/);
+  t = 0; calls.length = 0;
+  const always = (cmd, args) => (args[1] === 'list' ? { code: 0, stdout: JSON.stringify(full), stderr: '' } : { code: 0, stdout: '', stderr: '' });
+  assert.equal(openPr({ ...base, exec: always, wait: true, waitMaxMin: 30, pollS: 300, sleep: () => { t += 300_000; }, now: () => t }), 75);
+  const free = (cmd, args) => ({ code: 0, stdout: args[1] === 'list' ? '[]' : '', stderr: '' });
+  assert.equal(openPr({ ...base, exec: free, env: { GH_COST_GUARD_MODE: 'strict' } }), 21, 'strict without E1 → no PR');
+});
+
+test('G4.5: workflow / migration / auth / money / deploy need the owner label', () => {
+  const r = approvalReasons([
+    { path: '.github/workflows/ci.yml' }, { path: 'source/migrations/0040_x.sql' }, { path: 'source/server/auth.ts' },
+    { path: 'source/server/player/auth-routes.ts' }, { path: 'source/shared/run-budget.ts' }, { path: 'render.yaml' }, { path: 'source/vercel.json' },
+  ]);
+  assert.deepEqual(r.map((x) => x.split(':')[0]), ['workflow-fájl', 'migráció', 'auth-kód', 'pénz / költségplafon (futáskeret)', 'deploy-konfig']);
+  assert.deepEqual(approvalReasons([{ path: 'source/server/lesson-clips.ts', patch: '@@\n+const maxUsd = 3;\n' }]), ['pénz / költségplafon: source/server/lesson-clips.ts']);
+  assert.deepEqual(approvalReasons([{ path: 'source/tests/x.test.ts', patch: '+maxUsd' }, { path: 'docs/a.md' }, { path: 'source/client/src/hooks/useAuth.ts' }]), []);
+  const no = decideApproval({ n: 5, reasons: r, labels: ['cloud-review'] });
+  assert.equal(no.ok, false); assert.match(no.note, /^JOVAHAGYAS-KELL #5: workflow-fájl: \.github\/workflows\/ci\.yml/);
+  assert.equal(decideApproval({ n: 5, reasons: r, labels: ['tulajdonos-jovahagyta'] }).ok, true);
+  const exec = (cmd, args) => ({ code: 0, stderr: '', stdout: JSON.stringify(args[1] === '--paginate' ? [[{ filename: 'render.yaml' }]] : [{ name: 'x' }]) });
+  assert.match(approvalStep({ exec, root: '.', n: 7 }).note, /JOVAHAGYAS-KELL #7: deploy-konfig: render\.yaml/);
+  assert.equal(approvalStep({ exec: () => ({ code: 1, stdout: '', stderr: 'net' }), root: '.', n: 7 }).status, 'FAIL');
+});
+
+test('G2.8 / R7: push ≤ 10/day/repo/agent → 76; dispatch ≤ 5/day/repo → 77', () => {
+  const dir = tmp();
+  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
+  const r = counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' });
+  assert.equal(r.code, 76); assert.equal(r.count, 10);
+  assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'y', day: 'd' }).code, 0, 'other agent');
+  assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd2' }).code, 0, 'next day');
+  for (let i = 0; i < 5; i += 1) counterRecord({ dir, kind: 'dispatch', repo: 'o/r', agent: `a${i}`, day: 'd' });
+  assert.equal(counterCheck({ dir, kind: 'dispatch', repo: 'o/r', agent: 'z', day: 'd' }).code, 77);
+});
+
+test('R7: the same CI failure 3× in a row → HALT (78) + TRAP candidate; another failure resets; ok clears', () => {
+  const dir = tmp();
+  assert.equal(ciFailRecord({ dir, n: 4, sig: 'unit' }).code, 0);
+  assert.equal(ciFailRecord({ dir, n: 4, sig: 'lint' }).code, 0);
+  assert.equal(ciFailRecord({ dir, n: 4, sig: 'lint' }).code, 0);
+  const h = ciFailRecord({ dir, n: 4, sig: 'lint' });
+  assert.equal(h.code, 78); assert.equal(h.run, 3);
+  assert.equal(haltStep({ n: 4, dir }).status, 'FAIL');
+  assert.match(readFileSync(join(dir, 'TRAP-jelolt.md'), 'utf8'), /#4: ugyanaz a CI-hiba 3×/);
+  ciFailOk({ dir, n: 4 });
+  assert.equal(haltStep({ n: 4, dir }).status, 'PASS');
+});
+
+function repo() {
+  const d = tmp();
+  const g = (...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+  g('init', '-q', '-b', 'main');
+  writeFileSync(join(d, 'a.txt'), '1\n'); writeFileSync(join(d, 'b.txt'), '1\n');
+  g('add', '.'); g('commit', '-q', '-m', 'base');
+  g('checkout', '-q', '-b', 'pr'); writeFileSync(join(d, 'a.txt'), 'pr\n'); g('commit', '-qam', 'pr');
+  const head = g('rev-parse', 'HEAD');
+  g('checkout', '-q', 'main');
+  return { d, g, head };
+}
+
+test('G4.1/G4.2: clean simulation gives a merge-result sha, the branch does not move, the temp worktree is removed', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const s = simulateMerge({ exec: realExec, root: d, n: 1, headSha: head, base: 'main', mode: 'transition' });
+  assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'WARN']);
+  assert.match(s[1].note, /merge_result_sha [0-9a-f]{12}/);
+  assert.equal(g('rev-parse', 'pr'), head);
+  assert.equal(g('worktree', 'list').split('\n').length, 1);
+});
+
+test('G4.2: conflict → FAIL; G4.3 strict: the gate runner E1 must carry the merge-result sha', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'a.txt'), 'main\n'); g('commit', '-qam', 'conflict');
+  const c = simulateMerge({ exec: realExec, root: d, n: 2, headSha: head, base: 'main', mode: 'transition' });
+  assert.equal(c[1].status, 'FAIL'); assert.match(c[1].note, /a\.txt/);
+  const r2 = repo();
+  writeFileSync(join(r2.d, 'b.txt'), 'main\n'); r2.g('commit', '-qam', 'main moved');
+  let seen;
+  const good = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict',
+    runGate: ({ mergeResultSha }) => { seen = mergeResultSha; return { ok: null, ev: ev({ head_sha: r2.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; } });
+  assert.equal(good[2].status, 'PASS'); assert.match(seen, /^[0-9a-f]{40}$/);
+  const bad = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', runGate: () => ({ ok: false, note: 'npm run gate:full kilépési kód 1' }) });
+  assert.equal(bad[2].status, 'FAIL');
+  const dry = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, runGate: () => assert.fail('no heavy run in dry mode') });
+  assert.equal(dry[2].status, 'SKIP');
+  assert.ok(!existsSync(join(r2.d, '.git', 'worktrees')) || r2.g('worktree', 'list').split('\n').length === 1);
+});
