@@ -300,3 +300,26 @@ test('F14: a munkafák settings-fájljai is tiltás alatt (dokumentált /… ala
     assert.match(md, re);
   }
 });
+
+test('Q-2 (#158, #160): nem szöveges tool_input / command kapu-köteles szöveggel → mindkét hook tilt', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'hf-q2-'));
+  const odd = [
+    { tool_name: 'Bash', tool_input: 'git push origin HEAD', cwd }, // #158: tool_input szöveg, nem objektum
+    { tool_name: 'Bash', tool_input: { command: ['git', 'push', 'origin', 'HEAD'] }, cwd }, // #160: command tömb
+  ];
+  for (const payload of odd) {
+    assert.ok(reason(run(gateHook, payload)), `kapu-hook: ${JSON.stringify(payload.tool_input)}`);
+    assert.ok(reason(run(auditHook, payload)), `audit-hook: ${JSON.stringify(payload.tool_input)}`);
+  }
+});
+
+test('Q-2: nem szöveges, de nem kapu-köteles bemenet továbbra is enged (nem áll meg minden eszközhívás)', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'hf-q2b-'));
+  for (const payload of [
+    { tool_name: 'Bash', tool_input: 'git status', cwd },
+    { tool_name: 'Bash', tool_input: { command: ['ls', '-la'] }, cwd },
+  ]) {
+    assert.equal(reason(run(gateHook, payload)), null);
+    assert.equal(reason(run(auditHook, payload)), null);
+  }
+});
