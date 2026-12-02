@@ -20,6 +20,11 @@ Tulajdonosi utasítás (2026-12-02): „Kizárólag a WEBSULI repóban dolgozhat
 5. **G2.8 / R7** — `push-szamlalo.mjs`: push ≤ 10/nap/repó/ügynök, workflow-dispatch / rerun ≤ 5/nap/repó, azonos CI-hiba
    egy PR-on 3× egymás után ⇒ HALT (zárfájl + TRAP-jelölt sor + 78-as kód); a `gate:merge` HALT-olt PR-on FAIL.
    Napló: `D:/tmp/gh-push-szamlalo/<nap>.log` (env: `GH_COST_GUARD_DIR`).
+   **Tulajdonosi döntés (2026-12-02, űrlap): „10 push felett írásos engedéllyel futtathatja csak.”** A push-keret az EGÉSZ
+   WEBSULI-rendszerre közös: alapértelmezett ügynök `websuli` (felülírás: `--agent` / `GH_COST_GUARD_AGENT`; más repóban az ág).
+   Napi 10 push felett 76 + `PUSH-ENGEDELY-KELL` sor; a keret csak írásos tulajdonosi engedéllyel nő: `D:/tmp/gh-push-engedely/
+   <YYYY-MM-DD>.txt` (env: `GH_COST_GUARD_PERMIT_DIR`), soronként `engedély: +N push, tulajdonos űrlap <időpont>` — a keret
+   10 + ΣN. A fájlt KIZÁRÓLAG a fő session írja a tulajdonos űrlapos válasza után; a dispatch-keretet nem érinti.
 6. **G4.1–G4.3** — a `gate:merge` ideiglenes, leválasztott munkafában a PR-fejen (`HEAD == PR head`) `git merge --no-commit
    --no-ff origin/main`; ütközés ⇒ FAIL. SZIGORÚ módban ugyanott `npm run gate:full` + `npm run gate:evidence`
    (`GH_COST_GUARD_GATE=G4`, `GH_COST_GUARD_MERGE_RESULT_SHA=<sha>`), és az evidence `gate == "G4"`, `merge_result_sha` egyezik,
@@ -56,6 +61,8 @@ Tulajdonosi utasítás (2026-12-02): „Kizárólag a WEBSULI repóban dolgozhat
 - AMIKOR az ágra nincs nyitott PR és 2 ügynök-PR nyitva van, a `gate:pr` G3.6 FAIL `PR-NYITAS-VAR` szöveggel.
 - AMIKOR a `--body-file` adott és a kapu zöld, a fájl tartalmazza a „## Helyi kapu eredmény” szakaszt pontosan egyszer.
 - AMIKOR a mai push-szám elérte a 10-et, a `push-szamlalo.mjs check` 76-tal lép ki.
+- AMIKOR a mai közös (`websuli`) push-szám elérte a 10-et és nincs engedély-fájl, a `check` 76-tal és `PUSH-ENGEDELY-KELL` sorral lép ki.
+- AMIKOR a napi engedély-fájlban `engedély: +N push` sorok vannak, a push-keret 10 + ΣN; a dispatch-keret változatlan 5.
 - AMIKOR ugyanaz a CI-hiba 3× egymás után rögzül egy PR-ra, a `ci-hiba` 78-cal lép ki és HALT-fájlt ír.
 - AMIKOR a PR workflow-, migráció-, auth-, pénz- vagy deploy-fájlt érint és nincs `tulajdonos-jovahagyta` címke, a `gate:merge`
   G4.5 lépése FAIL `JOVAHAGYAS-KELL #N:` sorral.

@@ -29,6 +29,13 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-g3g4.md
   (`scripts/qa/repo-rules.*`, `enforce-repo-rules.mjs`); megkerülés nincs. (A Hermes-agent `docs-elore.sh` 3 `--no-verify`-ja
   FOREIGN — a fő sessionnek jelentve.)
 
+## Push-engedély (tulajdonosi döntés 2026-12-02)
+
+1. RED: `gh-cost-guard.test.mjs` — közös `websuli` ügynök alapértelmezés, 10 felett 76 + `PUSH-ENGEDELY-KELL`, engedély-fájl
+   (`engedély: +N push, …` sorok) → keret 10 + ΣN, a dispatch-keret változatlan.
+2. Kód: `push-szamlalo.mjs` (`readPermit`, `defaultAgent`, `pushLimitMessage`; `counterCheck` / `counterRecord` `permitDir`-rel).
+3. Lánc (Hermes-agent): `GH_COST_GUARD_AGENT=websuli` minden hívásnál; 76-nál a lánc `PUSH-ENGEDELY-KELL` sort ír.
+
 ## Eltérés a tervtől
 
 - A tulajdonosi utasítás (2026-12-02) szerint a megvalósítás a WEBSULI-ban él; a lánc (Hermes-agent) bekötése a fő session dolga:
