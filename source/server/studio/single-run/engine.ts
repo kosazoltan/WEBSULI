@@ -51,6 +51,7 @@ import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
 import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
 import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
+import { budgetAlertStateOf, createRunBudgetGuard, type RunBudgetDeps } from "./budget-alert";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
 import { isMemorySnapshot, memorySnapshot, snapshotPromptBlock, subjectMemoryEnabled, type MemorySnapshot } from "../../memory/subject-memory";
@@ -161,6 +162,8 @@ export type SingleRunDeps = {
    * Folytatásnál nem hat: ott a mentett job-állapot dönt (`lessonVarietyForRun`).
    */
   lessonVariety?: boolean;
+  /** P-029 SK3b: run-budget alert (thresholds, the day's cost, admin mail); absent → env thresholds, gate result + log only. */
+  budget?: RunBudgetDeps;
 };
 
 /**
@@ -549,7 +552,12 @@ export type SingleRunInput = { files: ExtractorFile[]; instruction?: string; tit
    */
   authenticText?: string | { title?: string; author?: string; text: string; source?: string };
   /** J5: a megszakadt egyfutásos job folytatása a mentett kimenetéből (a hívó a beszélgetést a mentett állapotból állítja vissza). */
-  resume?: { jobId: string; output: Record<string, unknown> } };
+  resume?: { jobId: string; output: Record<string, unknown> };
+  /**
+   * P-029 SK3b: the paid trial run's hard budget (USD) — ONLY the measurement harness passes it (`MEASURE_BUDGET_USD`); the live start
+   * paths never do (D7 / P-065: live cost limits only alert). Reaching it stops BEFORE the next model call (`output.gateStop`).
+   */
+  trialBudgetUsd?: number };
 
 /** J5: a mentett kimenetből folytatandó állomás — az utolsó lezárt állomás utáni. */
 export type ResumeStage = "plan" | "author" | "animator" | "bank" | "lektor" | "bankRepair";
@@ -718,6 +726,23 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // J3: futásonkénti telemetria (állomásonként forduló, token, idő; friss hívások; kapuk) — minden mentéskor a jobra kerül; folytatásnál
   // a megszakadt futás mentett telemetriája folytatódik.
   const telemetry = new TelemetryRecorder(input.resume ? telemetryOf(input.resume.output) : null);
+  // P-029 SK3b: the run budget — on the live path only an alert (gate result, log, admin mail; each threshold once, the flags on the
+  // job output so a resumed run never re-sends); the trial budget (harness only) stops before the next model call.
+  let budgetJobId: string | undefined = input.resume?.jobId;
+  let gateStop: { gate: "trialBudget"; reason: string } | undefined;
+  const budgetGuard = createRunBudgetGuard({ jobId: () => budgetJobId, snapshot: () => telemetry.snapshot(conversation.model), recordGate: (r) => telemetry.recordGate(r), log,
+    sent: budgetAlertStateOf(input.resume?.output), ...(input.trialBudgetUsd !== undefined ? { trialBudgetUsd: input.trialBudgetUsd } : {}), ...(deps.budget ? { budget: deps.budget } : {}) });
+  telemetry.guard = {
+    before: (station) => {
+      const check = budgetGuard.before(station);
+      if (check.state === "stop") { gateStop = { gate: check.gate, reason: check.reason }; log(`[FUTÁSKERET] próbakeret: ${check.reason}`); throw new SingleRunError("próbakeret", [check.reason]); }
+    },
+    after: (station) => budgetGuard.after(station),
+  };
+  const budgetFields = (): Record<string, unknown> => {
+    const sent = budgetGuard.sent();
+    return { ...(sent.run || sent.day ? { budgetAlert: sent } : {}), ...(gateStop ? { gateStop } : {}) };
+  };
   // A leltár funkciókapcsolója EGYSZER, a futás elején dől el (befecskendezett érték, különben a környezet; alapból KI).
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
   // TGM S3a-2b (tt J8): KI kapcsolónál a BE alatt mentett terv / lecke forrástétel-mezői lekerülnek (a kérések a főágéi).
@@ -763,19 +788,20 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const promptMap = { title: map.meta.title, subject: map.meta.subject, classroom: map.meta.classroom, concepts, ...(visuals.length ? { visuals } : {}) };
   const jobId = input.resume ? input.resume.jobId
     : await store.createJob({ mapId, step: "pedagogue", status: "running", model: conversation.model, promptVersion: SINGLE_RUN_VERSION, inputHash: `${SINGLE_RUN_VERSION}:${mapId}` });
+  budgetJobId = jobId;
   await workflowResource(jobId); // review #260: a job a futás gazdájához kötött (piszkozatkezelés, lízing)
   // Review #265: a párhuzamos bankcsomagok mentései sorba állítva — a pillanatkép a hívás pillanatában készül, és a hívás sorrendjében
   // íródik ki (egy korábbi pillanatkép nem írhatja felül egy újabbat). Egy mentés hibája csak a saját hívóját éri.
   let saveQueue: Promise<unknown> = Promise.resolve();
   const save = (step: Exclude<SingleRunPhase, "extract"> | "error", output: Record<string, unknown>, extra: JobPatch = {}): Promise<void> => {
-    const patch: JobPatch = { step, ...extra, output: { ...output, telemetry: telemetry.snapshot(conversation.model), singleRun: { version: SINGLE_RUN_VERSION, conversation: conversation.state() } } };
+    const patch: JobPatch = { step, ...extra, output: { ...output, ...budgetFields(), telemetry: telemetry.snapshot(conversation.model), singleRun: { version: SINGLE_RUN_VERSION, conversation: conversation.state() } } };
     const write = saveQueue.catch(() => undefined).then(() => store.saveStep(jobId, patch));
     saveQueue = write;
     return write;
   };
   deps.onJob?.(jobId, mapId);
   // J5: folytatásnál a mentett kimenet megmarad (a helyreállítási jelzők és a régi pillanatképek nélkül); a job újra fut.
-  const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, ...kept } = input.resume?.output ?? {};
+  const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, gateStop: _gateStop, ...kept } = input.resume?.output ?? {};
   let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
   const resumeStep = { plan: "pedagogue", author: "author", animator: "animator", bank: "animator", lektor: "lektor", bankRepair: "lektor" } as const;
   // A mentett bank (és benne az ábrák) már kész: a lektorálás vagy a félkész lektori bankjavítás folytatódik.
@@ -1546,7 +1572,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     output = { ...output, practiceAudit: practice.report, ...(notes.length ? { qualityNotes: [...prev, ...notes] } : {}) };
   }
   await store.saveStep(jobId, { step: "done", status: "ok", lessonId, finishedAt: new Date(),
-    output: { ...output, lesson: publishable, htmlFileId: published.htmlFileId, exportedQuizItems: published.exportedQuizItems, quality: { removed: [], warnings },
+    output: { ...output, ...budgetFields(), lesson: publishable, htmlFileId: published.htmlFileId, exportedQuizItems: published.exportedQuizItems, quality: { removed: [], warnings },
       telemetry: telemetry.snapshot(conversation.model), singleRun: { version: SINGLE_RUN_VERSION, conversation: conversation.state() } } });
   phase("done", "A tananyag elkészült és közzétéve.");
   log(`[EGYFUTÁS] Kész: lecke ${lessonId} → html_files ${published.htmlFileId}, modell: ${conversation.model}`);
