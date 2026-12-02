@@ -86,3 +86,41 @@ test("step-card view: the received request's brief and the reviewer verdict; no 
   assert.equal(ownerInstruction.ownerRequestViewOf({ instruction: "  " }), undefined);
   assert.equal(ownerInstruction.ownerRequestViewOf(undefined), undefined);
 });
+
+// Review #787 (Copilot/Codex/Vercel) — RED for the follow-ups.
+test("review #787: a negated style sentence yields no positive style label", () => {
+  const brief = ownerBriefOf("Ne legyen rövid, inkább részletes tananyag legyen.");
+  assert.ok(!brief.style.includes("rövid"), JSON.stringify(brief));
+  assert.ok(brief.avoid.some((s) => s.includes("Ne legyen rövid")), JSON.stringify(brief));
+});
+
+test("review #787: the bank packet identity carries the owner request (empty request → no key, old hash)", async () => {
+  const builder = await import("../server/studio/experience-builder") as unknown as { ownerRequestIdentity?(text?: string): Record<string, unknown> };
+  assert.equal(typeof builder.ownerRequestIdentity, "function", "exported packet-identity helper");
+  assert.deepEqual(builder.ownerRequestIdentity!(undefined), {});
+  assert.deepEqual(builder.ownerRequestIdentity!(""), {});
+  const a = JSON.stringify(builder.ownerRequestIdentity!("Emeld ki a törteket."));
+  assert.notEqual(a, JSON.stringify(builder.ownerRequestIdentity!("Emeld ki a tizedes törteket.")));
+  assert.equal(a, JSON.stringify(builder.ownerRequestIdentity!("Emeld ki a törteket.")));
+});
+
+test("review #787: the reviewer verdict is recorded even when a blocking review stops the production", async () => {
+  const logs: string[] = [];
+  await assert.rejects(productionPromptRun(engine as never, LessonConversation as never, "source", { log: (m: string) => logs.push(m) }, {
+    reply(station) {
+      if (station !== "6") return undefined;
+      return { solutions: [], notes: [{ kind: "source_conflict", message: "A tanítás ellentmond a forrásnak.", blockPath: "sections[0].blocks[0]" }], ownerRequest: { met: false, unmet: ["nem elég rövid"] } };
+    },
+  }));
+  assert.ok(logs.some((l) => l.includes("Kérés-ellenőrzés") && l.includes("nem elég rövid")), "verdict logged before the stop");
+});
+
+test("review #787: every successful run-view branch carries the owner-request view (early returns included)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../server/studio/lesson-pipeline-routes.ts", import.meta.url), "utf8");
+  const start = src.indexOf("const run = await getRun(runId);");
+  const body = src.slice(start, src.indexOf("\n}\n", start) > 0 ? src.indexOf("\n}\n", start) : src.indexOf("\r\n}\r\n", start));
+  const returns = body.match(/return \{ phase:[^\n]*/g) ?? [];
+  assert.ok(returns.length >= 3, `three success branches (got ${returns.length})`);
+  for (const r of returns) assert.ok(r.includes("...ownerView"), `branch carries the view: ${r.slice(0, 120)}`);
+});
