@@ -19,6 +19,7 @@
     "db:migrate": "tsx server/migrate.ts",
     "lint": "eslint client/src server --max-warnings 0",
     "test": "node --import tsx --test \"tests/*.test.ts\"",
+    "smoke:postdeploy": "tsx scripts/smoke/postdeploy-cli.mts",
     "test:learning-db": "node --import tsx scripts/run-learning-db-tests.ts",
     "studio:tool": "node --import tsx scripts/studio-tool.ts",
     "test:e2e": "node --import tsx scripts/run-e2e-tests.ts",
