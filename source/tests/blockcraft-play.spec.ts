@@ -536,6 +536,9 @@ for (const size of [3, 5, 8]) {
     });
     await startGame(page);
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    // FLAKE-BC-M5: the coupon rule (lesson items only) applies once the lesson is LOADED — until then the game deliberately asks
+    // from the regular source. Wait for the lesson to reach the bank before the first rune lock (the coupon HUD shows earlier).
+    await expect.poll(async () => (await probe(page)).couponOnly, { timeout: 15_000, message: "coupon mode is live (lesson in the bank)" }).toBe(1);
     const keys: string[] = [];
     const sources: string[] = [];
     let lastId: number | null = null;

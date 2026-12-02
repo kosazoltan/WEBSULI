@@ -3484,6 +3484,8 @@ export default function BlockCraftQuiz() {
           oreRect: oreScreenRect(),
           questionKey: view?.presentation?.question.key ?? null,
           questionSource: view?.presentation?.question.source ?? null,
+          // FLAKE-BC-M5: 1 = coupon mode is live (coupon active AND the lesson items are in the bank) — the coupon rule applies from here.
+          couponOnly: provider.couponOnly ? 1 : 0,
           freeLocks: freeLocksRef.current,
           renders: renderCountRef.current,
           lastTap: lastTapRef.current,
