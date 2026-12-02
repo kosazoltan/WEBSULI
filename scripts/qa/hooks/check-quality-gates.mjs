@@ -468,7 +468,11 @@ function main() {
   try {
     const payload = JSON.parse(text || '{}');
     // Kanban #100, 4. kör: ismeretlen héj-eszköz parancsa is vizsgálva (mindkét héj szabálya szerint, a szigorúbb dönt).
-    if (typeof payload.tool_input?.command !== 'string') process.exit(0);
+    // Q-2 (#158, #160): non-string tool_input / command — deny when the raw text carries a gated op, otherwise allow.
+    if (typeof payload?.tool_input?.command !== 'string') {
+      if (detectGated(text)) deny(`A hook-bemenet nem értelmezhető alakú (a parancs nem szöveg), de kapu-köteles műveletet tartalmaz — ${RETRY_HINT}.`);
+      process.exit(0);
+    }
     tool = payload.tool_name === 'Bash' || payload.tool_name === 'PowerShell' ? payload.tool_name : 'unknown';
     raw = String(payload.tool_input?.command ?? '');
     cwd = payload.cwd || cwd;

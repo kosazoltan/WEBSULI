@@ -79,7 +79,12 @@ if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
 }
 const tool = payload.tool_name || '';
 if (tool !== 'Bash' && tool !== 'PowerShell') process.exit(0);
-const cmd = String(payload.tool_input?.command ?? '');
+// Q-2 (#158, #160): a non-string tool_input / command is not an empty command — deny when the raw text carries a push.
+if (typeof payload.tool_input?.command !== 'string') {
+  if (isPushCommand(text)) deny(`A hook-bemenet nem értelmezhető alakú (a parancs nem szöveg), de push-parancsot tartalmaz — ${RETRY}.`);
+  process.exit(0);
+}
+const cmd = payload.tool_input.command;
 if (!isPushCommand(cmd)) process.exit(0);
 
 try {

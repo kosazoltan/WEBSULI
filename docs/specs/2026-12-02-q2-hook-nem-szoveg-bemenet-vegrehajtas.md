@@ -10,7 +10,10 @@ Terv: docs/specs/2026-12-02-q2-hook-nem-szoveg-bemenet.md
 
 ## Mérések
 
-- (kitöltve a RED / kód commit után)
+- RED (`80a9bdc3`): `node --test --test-name-pattern Q-2 hook-failure.test.mjs` → 1 pass / 1 fail
+  (`AssertionError: kapu-hook: "git push origin HEAD"` — a szöveg `tool_input` átment).
+- Kód után: `node --test scripts/qa/hooks/*.test.mjs` → 68/68 pass; mérőpróba: #158 és #160 mindkét kapu-hooknál DENY
+  (153–161 ms), a többi eset változatlan (100 000 karakteres parancs ≤ 318 ms).
 
 ## Eltérés a tervtől
 
