@@ -1,0 +1,148 @@
+// GH-COST-GUARD v2 G4 (pre-merge) — docs/specs/2026-12-02-gh-cost-guard-g3g4.md.
+// Library (the `gate:merge` steps) + read-only CLI:
+//   node scripts/ops/gh-cost-guard/pre-merge.mjs --pr <N> [--dry-run]
+// Steps: R7 HALT (same CI failure 3×) → G4.5 owner approval label → G4.1/G4.2 merge simulation of the PR head with origin/main in
+// a temporary detached worktree (`git merge --no-commit --no-ff`) → G4.3 strict: `gate:full` + `gate:evidence` on the merge result
+// (GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA) and the E1 check; transition: WARN. The branch never moves.
+// --dry-run: the simulation runs (cheap), the G4.3 heavy run is reported, not executed.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
+import { approvalReasons, checkEvidence, counterDir, decideApproval, guardMode, haltFile, isHalted, readPkg } from './lib.mjs';
+
+const msg = (e) => String(e?.message ?? e).split('\n')[0];
+
+function ghJson(exec, root, args) {
+  const r = exec('gh', args, { cwd: root, timeoutMs: 120_000 });
+  if (r.code !== 0) throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${(r.stderr || '').trim().split('\n')[0]}`);
+  return JSON.parse(r.stdout || 'null');
+}
+
+export function haltStep({ n, dir = counterDir() }) {
+  if (!isHalted(dir, n)) return { status: STATUS.PASS, note: 'nincs HALT' };
+  let why = '';
+  try { why = JSON.parse(readFileSync(haltFile(dir, n), 'utf8')).sig ?? ''; } catch { /* unreadable halt file still halts */ }
+  return { status: STATUS.FAIL, note: `CI-HALT: ugyanaz a CI-hiba 3× egymás után (${why}) — emberi diagnózis kell; feloldás: push-szamlalo.mjs ci-hiba ok --pr ${n}` };
+}
+
+/** G4.5: changed files (with patches) + labels from the REST API. Fail-closed. */
+export function approvalStep({ exec, root, n }) {
+  try {
+    const pages = ghJson(exec, root, ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${n}/files?per_page=100`]);
+    const files = (Array.isArray(pages?.[0]) ? pages.flat() : pages ?? []).map((f) => ({ path: f.filename, patch: f.patch }));
+    const labels = (ghJson(exec, root, ['api', `repos/{owner}/{repo}/issues/${n}/labels`]) ?? []).map((l) => l.name);
+    const d = decideApproval({ n, reasons: approvalReasons(files), labels });
+    return { status: d.ok ? STATUS.PASS : STATUS.FAIL, note: d.note };
+  } catch (e) {
+    return { status: STATUS.FAIL, note: `G4.5 nem ellenőrizhető (fail-closed): ${msg(e)}` };
+  }
+}
+
+const GIT_ID = { GIT_AUTHOR_NAME: 'gh-cost-guard', GIT_AUTHOR_EMAIL: 'gh-cost-guard@localhost', GIT_COMMITTER_NAME: 'gh-cost-guard', GIT_COMMITTER_EMAIL: 'gh-cost-guard@localhost',
+  // fixed dates → the merge-result sha is deterministic for the same head + base (the G4 evidence cache key)
+  GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z' };
+
+/** Default G4.3 runner: full local gate + E1 writer in the merge-result worktree. */
+export function runFullGate({ exec, wt, mergeResultSha }) {
+  const env = { ...process.env, GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: mergeResultSha };
+  for (const s of ['gate:full', 'gate:evidence']) {
+    const r = exec('npm', ['run', s], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
+    if (r.code !== 0) return { ok: false, note: `npm run ${s} kilépési kód ${r.code}` };
+  }
+  let ev = null;
+  try { ev = JSON.parse(readFileSync(join(wt, '.gate', 'evidence.json'), 'utf8')); } catch { /* missing → checkEvidence reports */ }
+  return { ok: null, ev };
+}
+
+/**
+ * G4.1–G4.3. Detached temporary worktree at the PR head, `merge --no-commit --no-ff <base>`, merge-result SHA as an unreferenced
+ * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed).
+ */
+export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, now = Date.now(), cacheDir = null }) {
+  const git = (args, cwd = root, env) => exec('git', args, { cwd, timeoutMs: 600_000, env: env ? { ...process.env, ...env } : undefined });
+  const steps = [];
+  const wt = mkdtempSync(join(tmpdir(), `g4-${n}-`));
+  rmSync(wt, { recursive: true, force: true });
+  const add = git(['worktree', 'add', '--detach', wt, headSha]);
+  if (add.code !== 0) return [{ name: 'G4.1 PR-fej helyben', status: STATUS.FAIL, note: `worktree add ${headSha.slice(0, 12)}: ${(add.stderr || '').trim().split('\n')[0]}` }];
+  const junction = join(wt, 'source', 'node_modules');
+  try {
+    const h = git(['rev-parse', 'HEAD'], wt).stdout.trim();
+    steps.push({ name: 'G4.1 PR-fej helyben', status: h === headSha ? STATUS.PASS : STATUS.FAIL, note: `HEAD ${h.slice(0, 12)} ${h === headSha ? '==' : '≠'} PR head ${headSha.slice(0, 12)}` });
+    if (h !== headSha) return steps;
+    const m = git(['merge', '--no-commit', '--no-ff', base], wt, GIT_ID);
+    if (m.code !== 0) {
+      const u = git(['diff', '--name-only', '--diff-filter=U'], wt).stdout.trim().split('\n').filter(Boolean);
+      steps.push({ name: 'G4.2 merge-szimuláció', status: STATUS.FAIL, note: `ütközés ${base}-nel: ${u.slice(0, 5).join(', ') || (m.stderr || m.stdout).trim().split('\n')[0]}` });
+      return steps;
+    }
+    const merging = git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], wt).code === 0;
+    let sha = headSha;
+    if (merging) {
+      const tree = git(['write-tree'], wt).stdout.trim();
+      sha = git(['commit-tree', tree, '-p', headSha, '-p', base, '-m', `gh-cost-guard G4 merge simulation #${n}`], wt, GIT_ID).stdout.trim();
+    }
+    steps.push({ name: 'G4.2 merge-szimuláció', status: STATUS.PASS, note: `ütközésmentes; merge_result_sha ${sha.slice(0, 12)}${merging ? '' : ` (a PR-fej már tartalmazza a ${base}-t)`}` });
+    if (mode !== 'strict') {
+      steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.WARN, note: 'ÁTMENET: nincs gate:evidence szkript — a gate:full / E1 a szkript megjelenésekor kötelező' });
+      return steps;
+    }
+    if (dryRun) {
+      steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.SKIP, note: `DRY: npm run gate:full && npm run gate:evidence (GH_COST_GUARD_MERGE_RESULT_SHA=${sha.slice(0, 12)})` });
+      return steps;
+    }
+    const cached = cacheDir ? join(cacheDir, `${sha}.json`) : null;
+    if (cached && existsSync(cached)) {
+      let cev = null;
+      try { cev = JSON.parse(readFileSync(cached, 'utf8')); } catch { /* corrupt cache → rerun */ }
+      const cc = checkEvidence(cev, { headSha, gate: 'G4', mergeResultSha: sha, now });
+      if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
+    }
+    if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
+    const g = runGate({ exec, wt, mergeResultSha: sha });
+    if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
+    const c = checkEvidence(g.ev, { headSha, gate: 'G4', mergeResultSha: sha, now });
+    steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: c.ok ? STATUS.PASS : STATUS.FAIL, note: `E1 (G4): ${c.reason}` });
+    if (c.ok && cached) { mkdirSync(cacheDir, { recursive: true }); writeFileSync(cached, `${JSON.stringify(g.ev, null, 2)}
+`); }
+    return steps;
+  } finally {
+    git(['merge', '--abort'], wt);
+    try { unlinkSync(junction); } catch { /* no junction was created */ }
+    git(['worktree', 'remove', '--force', wt]);
+    if (existsSync(wt)) rmSync(wt, { recursive: true, force: true });
+    git(['worktree', 'prune']);
+  }
+}
+
+/** All GH-COST-GUARD merge steps for `gate:merge` (`headSha` = the PR head already read by the gate). */
+export function costGuardMergeSteps({ exec, root, n, headSha, dryRun = false, env = process.env, dir = counterDir(env), runGate, prerequisitesOk = true }) {
+  const mode = guardMode({ pkg: readPkg(root), env });
+  const out = [];
+  const h = haltStep({ n, dir });
+  out.push({ name: 'R7 azonos CI-hiba HALT', ...h });
+  const a = approvalStep({ exec, root, n });
+  out.push({ name: 'G4.5 emberi jóváhagyás (workflow / migráció / auth / pénz / deploy)', ...a });
+  if (!prerequisitesOk || h.status === STATUS.FAIL || a.status === STATUS.FAIL) {
+    out.push({ name: `G4.1–G4.3 merge-szimuláció + teljes kapu (${mode})`, status: STATUS.SKIP, note: 'a merge-kapu más lépése bukott / vár — a szimuláció és a teljes kapu csak zöld előfeltételekkel fut' });
+    return out;
+  }
+  const f = exec('git', ['fetch', '-q', 'origin', 'main', `+refs/pull/${n}/head:refs/gh-cost-guard/pr-${n}`], { cwd: root, timeoutMs: 300_000 });
+  if (f.code !== 0) out.push({ name: 'G4.1 PR-fej helyben', status: STATUS.FAIL, note: `git fetch: ${(f.stderr || '').trim().split('\n')[0]}` });
+  else out.push(...simulateMerge({ exec, root, n, headSha, mode, dryRun, runGate, cacheDir: join(dir, 'g4') }).map((s) => ({ ...s, name: `${s.name} (${mode})` })));
+  return out;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const n = argValue(args, '--pr');
+  if (!/^\d+$/.test(String(n))) { console.error('Használat: pre-merge.mjs --pr <N> [--dry-run]'); process.exit(2); }
+  const root = makeGit(realExec, process.cwd()).top();
+  const head = ghJson(realExec, root, ['pr', 'view', n, '--json', 'headRefOid']).headRefOid;
+  const gate = createGate('gh-cost-guard pre-merge');
+  for (const s of costGuardMergeSteps({ exec: realExec, root, n, headSha: head, dryRun: args.includes('--dry-run') })) gate.add(s.name, s.status, s.note);
+  process.exit(gate.finish());
+}
+
+if (isMain(import.meta.url)) main();

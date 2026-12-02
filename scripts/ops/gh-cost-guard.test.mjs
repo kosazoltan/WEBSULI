@@ -10,7 +10,7 @@ import {
   AGENT_MARKER, approvalReasons, checkEvidence, decideApproval, decideOpenSlot, guardMode, SECTION_TITLE, upsertGateSection,
 } from './gh-cost-guard/lib.mjs';
 import { evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
-import { approvalStep, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import { ciFailOk, ciFailRecord, counterCheck, counterRecord } from './gh-cost-guard/push-szamlalo.mjs';
 
 const H = 'a'.repeat(40);
@@ -206,4 +206,21 @@ test('G4.2: conflict → FAIL; G4.3 strict: the gate runner E1 must carry the me
   const dry = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, runGate: () => assert.fail('no heavy run in dry mode') });
   assert.equal(dry[2].status, 'SKIP');
   assert.ok(!existsSync(join(r2.d, '.git', 'worktrees')) || r2.g('worktree', 'list').split('\n').length === 1);
+});
+
+test('G4.3 cache: the same merge result is not re-run; a failed prerequisite skips the simulation entirely', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const cacheDir = tmp();
+  let runs = 0;
+  const runGate = ({ mergeResultSha }) => { runs += 1; return { ok: null, ev: ev({ head_sha: head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; };
+  const a = simulateMerge({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
+  const b = simulateMerge({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
+  assert.equal(runs, 1); assert.equal(a[2].status, 'PASS'); assert.match(b[2].note, /már lefutott/);
+  assert.equal(a[1].note, b[1].note, 'deterministic merge-result sha');
+  const dir = tmp();
+  const exec = (cmd, args) => (cmd === 'git' ? assert.fail(`no git when skipped: ${args.join(' ')}`)
+    : { code: 0, stderr: '', stdout: JSON.stringify(args[1] === '--paginate' ? [[{ filename: 'a.ts' }]] : []) });
+  const s = costGuardMergeSteps({ exec, root: d, n: 5, headSha: head, dir, prerequisitesOk: false, env: { GH_COST_GUARD_MODE: 'transition' } });
+  assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
 });
