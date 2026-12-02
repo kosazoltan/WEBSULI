@@ -2,9 +2,12 @@
 
 Feladat-DB: `GH-COST-GUARD`. Kötelező forrás: `GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md` (GH-COST-GUARD v2.0.0, a repó gyökerében).
 Tulajdonosi utasítás (2026-12-02): „amennyiben a dokumentumban sokkal szigorúbb szabályok vannak, vezesd be itt a repóban”.
-Előzmény: PR #842 (`fix/ci-koltseg-csokkentes`) — PR-on / main-pushon csak olcsó jobok, a böngészős kör és a Windows-job
-éjjel / kézzel / `cloud-ci` címkére. A spec ennél szigorúbb: E2E Actionsben SOHA (R2.3, R5.16), Windows-futó csak írásos
-indoklással és csak main-en (R5.7). Ez a PR a #842-re épül.
+Előzmény: PR #842 (`fix/ci-koltseg-csokkentes`, a fő session lezárja) — PR-on / main-pushon csak olcsó jobok, a böngészős kör és
+a Windows-job éjjel / kézzel / `cloud-ci` címkére. A spec ennél szigorúbb: E2E Actionsben SOHA (R2.3, R5.16), Windows-futó csak
+írásos indoklással és csak main-en (R5.7). Tulajdonosi döntés (2026-12-02 18:06): a CI workflow kézzel KIKAPCSOLVA marad, amíg
+ez az olcsó CI el nem készül és át nem megy a helyi kapukon; a visszakapcsolást a fő session végzi. Ez a PR origin/main-re épül
+(nem a #842-re). A #842 review-leletei itt: (a) `github.event.pull_request.labels` push-eseményen nem létező objektum — itt nincs
+címke-feltétel a CI-ben; (b) a helyi merge-kapu a skipped „Playwright E2E”-t hibának vette — itt a „Playwright E2E” MINDIG fut.
 
 ## Mért kiinduló adat (2026-12-01 00:04 – 12-02 15:52 UTC, `gh run list`, 676 futás)
 
@@ -29,12 +32,14 @@ A számlázás jobonként felfelé kerekített perc. A régi CI-futás ≈ 1 + 3
 4. **A kötelező „Playwright E2E” = R5.17 `verify-evidence`** (ubuntu, ≤ 5 perc, függőség-telepítés nélkül): a PR-leírás
    `## Helyi kapu eredmény` szakaszában `head_sha` == a PR fej-SHA, `e2e: <passed>/<total>` (passed == total > 0, flaky 0) és
    `result: PASS` — különben FAIL. A leírást a job az API-ból ÉLŐBEN olvassa (nem az esemény-másolatból), így a leírás
-   frissítése után a `gh run rerun` elég, új push nélkül. Pushnál a mainre a job kimarad (skipped = sikeres kötelező check).
+   frissítése után a `gh run rerun` elég, új push nélkül. A job MINDIG fut (nincs `if`, draft PR-en is — ~10 s, telepítés
+   nélkül): a skipped kötelező checket a helyi merge-kapu hibának veszi (#842 review). Pushnál a mainre azonnal sikeres.
+   Ez az egyetlen eltérés az R5.4-től (draft / bot nem fut) — szándékos, az audit `ALWAYS_RUN_JOBS` listája rögzíti.
 5. **Trigger (R5.3)**: `pull_request` (main, `opened, synchronize, reopened, ready_for_review`) + `push` main +
    `workflow_dispatch`; a #842 `labeled` típusa, a `develop` ág és a `schedule` kikerül. `paths-ignore`:
    `**.md, docs/**, memory/**, kanban/**, vault/**, TRAPS.md, .gate/**` (a repó tényleges dokumentum-mappái; a `.hermes/`
    csak `.md`-t tartalmaz → `**.md` fedi).
-6. **Draft PR és bot nem fut** (R5.4): minden job `if`-je `github.event.pull_request.draft != true && github.actor !=
+6. **Draft PR és bot nem fut** (R5.4; kivétel a 4. pont): minden job `if`-je `github.event.pull_request.draft != true && github.actor !=
    'github-actions[bot]'` (pushnál a draft-mező üres → fut).
 7. **Concurrency (R5.2)**: `group: ${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress: true` minden workflow-n
    (deploy-jellegű workflow nincs a repóban — a deployt a helyi ütemező végzi). Ezért a docs-társ workflow NEVE eltér
@@ -56,9 +61,11 @@ A számlázás jobonként felfelé kerekített perc. A régi CI-futás ≈ 1 + 3
 12. **R6 statikus audit**: `scripts/qa/gate-workflows.mjs` (`npm run gate:workflows`), A1–A13 táblázat, FAIL ⇒ exit 1,
     `actionlint` ha elérhető (PATH vagy `ACTIONLINT`); a G1.9 hook hívja (másik alügynök köti be). A CI Háromfázisú jobja
     `--no-actionlint`-tel futtatja (a runneren nincs actionlint, telepítése perc).
-13. **R12**: a beágyazott blokk szó szerint az `AGENTS.md`-be (CLAUDE.md nincs a repóban). Az AGENTS.md 12 288 B-os
-    keretébe a blokk a „Lezárt csatornák” és a „Git-higiénia” részletes szövegének `docs/agent-szabalyok.md`-be
-    helyezésével fér (hivatkozás marad); a `.hermes.md` tükör ugyanígy.
+13. **R12**: a beágyazott blokk szó szerint az `AGENTS.md`-be, az „Alapelvek” után (a kezelt agentic-qa-kit / Codex blokkon
+    kívül; CLAUDE.md nincs a repóban). Az AGENTS.md 12 288 B-os keretébe a „Repó-szabályok” sorainak tömörítésével fér
+    (Windows x64, verifikáció, aktív követés, felejthető lépés, folytonosság, zárás → `docs/agent-szabalyok.md`, ahol a teljes
+    szöveg már megvolt; a „felejthető lépés” sor oda átkerült). A `.hermes.md` tükör a `projekt-tudas-sync.py`
+    `render_hermes_md` függvényével újragenerálva (a blokk a tükör szó szerinti magjába esik).
 14. **Copilot (R7)**: `.github/copilot-instructions.md` — Copilot coding agent / review nem futtat E2E-t, tesztet, CI-debug-kört.
     `copilot-setup-steps.yml` nincs a repóban.
 
@@ -80,3 +87,6 @@ csökkenti. A > 300 perc / hó (R5.15) miatt a változás EMBERI jóváhagyást 
   részben feleslegesek (DÖNTÉS-KELL a jelentésben).
 - A `verify-evidence` a PR-leírás kitöltését igényli: a lánc (G3, másik alügynök) írja a `## Helyi kapu eredmény` szakaszt
   az E1 bizonyítékból. Amíg ez nincs bekötve, a kötelező „Playwright E2E” bukik a szakasz nélküli PR-okon (szándékos: R5.17).
+- A G3-ág (`feat/gh-cost-guard-g3g4`, `renderGateSection`) jelenleg `- head_sha:` és `- e2e: <p>/<t> passed` sort ír, de
+  `- result: PASS|FAIL` sort NEM, átmeneti módban pedig `e2e: n/a` — ezekre a „Playwright E2E” FAIL. Merge-sorrend:
+  G2 evidence (E1) → G3 szakasz `result:` sorral → ez a PR.

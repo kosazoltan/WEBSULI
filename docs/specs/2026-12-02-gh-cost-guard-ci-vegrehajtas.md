@@ -23,4 +23,9 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 
 ## Eltérés a tervtől
 
-(kitöltés a végrehajtás végén)
+- Alap: origin/main (nem a #842 — tulajdonosi döntés 18:06, a CI kikapcsolva a PR elkészültéig).
+- A „Playwright E2E” (verify-evidence) MINDIG fut, draft PR-en is (a #842 review-lelete: skipped kötelező check = hiba a helyi
+  merge-kapuban) — eltérés az R5.4-től, az audit `ALWAYS_RUN_JOBS`-ában rögzítve.
+- A DB-integrációs job is kikerült a CI-ből (R2.5); a helyi `gate:pr` futtatja.
+- A `ci-docs.yml` jobneve dinamikus (vegyes PR-on `docs-noop: …`), workflow-neve „CI (docs)” (közös concurrency-csoport elkerülése).
+- AGENTS.md: a terv szerinti „Lezárt csatornák / Git-higiénia” szakasz nem létezik; helyette a „Repó-szabályok” tömörítése.
