@@ -13,19 +13,19 @@ const station = (input: number, cached: number, output: number): StationTelemetr
 const telemetry = (stations: Record<string, ReturnType<typeof station>>) => ({ version: 1 as const, model: "m", fallback: false, models: ["m"], totalMs: 0, stations, fresh: { calls: 0, input: 0, cached: 0, output: 0 }, gates: {} });
 
 test("K1: a futás költsége az állomások tokenjeiből (a gyorsítótárból olvasott bemenet olcsóbb); régi / hiányzó telemetria → 0", () => {
-  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.4, cacheWrite: 5, output: 20 });
+  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.4, cacheWrite: 8, output: 20 });
   // tananyag: 1 M bemenet, ebből 0,5 M gyorsítótárból, 0,1 M kimenet → 0,5·4 + 0,5·0,4 + 0,1·20 = 4,2 USD; lektor: 0,2 M + 0,05 M → 0,8 + 1 = 1,8 USD.
   const t = telemetry({ tananyag: station(1_000_000, 500_000, 100_000), lektor: station(200_000, 0, 50_000) });
   assert.equal(Math.round(runCostUsd(t) * 1e6) / 1e6, 6);
   assert.equal(runCostUsd(null), 0);
   assert.equal(runCostUsd({} as never), 0, "állomások nélkül 0");
   assert.equal(runCostUsd(telemetry({ x: station(Number.NaN, 0, 0) })), 0, "nem véges szám nem számít");
-  // Review #757: a gyorsítótár-írás (cache_creation) a bemeneti ár 125%-a — 1 M írás = 5 USD, nem 4; a régi (mező nélküli) telemetria alsó becslés.
+  // Review #757: a gyorsítótár-írás (cache_creation, 1 órás TTL) a bemeneti ár 200%-a — 1 M írás = 8 USD, nem 4; a régi (mező nélküli) telemetria alsó becslés.
   const written = { ...station(1_000_000, 0, 0), cacheWrite: 1_000_000 };
-  assert.equal(Math.round(runCostUsd(telemetry({ a: written })) * 1e6) / 1e6, 5);
+  assert.equal(Math.round(runCostUsd(telemetry({ a: written })) * 1e6) / 1e6, 8);
   assert.equal(Math.round(runCostUsd(telemetry({ a: station(1_000_000, 0, 0) })) * 1e6) / 1e6, 4, "mező nélkül alapáron (alsó becslés)");
-  assert.equal(Math.round(runCostUsdUpper(telemetry({ a: station(1_000_000, 400_000, 0) })) * 1e6) / 1e6, 3.16, "felső becslés: 0,6 M írás · 5 + 0,4 M olvasás · 0,4");
-  assert.equal(Math.round(runCostUsd(telemetry({ a: { ...station(100, 50, 0), cacheWrite: 999 } })) * 1e9) / 1e9, (50 * 5 + 50 * 0.4) / 1e6, "az írás nem lehet több a nem olvasott bemenetnél");
+  assert.equal(Math.round(runCostUsdUpper(telemetry({ a: station(1_000_000, 400_000, 0) })) * 1e6) / 1e6, 4.96, "felső becslés: 0,6 M írás · 8 + 0,4 M olvasás · 0,4");
+  assert.equal(Math.round(runCostUsd(telemetry({ a: { ...station(100, 50, 0), cacheWrite: 999 } })) * 1e9) / 1e9, (50 * 8 + 50 * 0.4) / 1e6, "az írás nem lehet több a nem olvasott bemenetnél");
   const rec = new TelemetryRecorder(null, () => 0);
   rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 200, output: 10, cacheWrite: 300 } }, 5);
   rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 900, output: 10, cacheWrite: 0 } }, 5);
@@ -39,6 +39,7 @@ test("K2: a körkorlátok egy helyen, a mai értékekkel; a motor és a bank ál
   assert.deepEqual(RUN_ROUND_LIMITS, { stationFixRounds: 3, reviewRounds: 2, packetAttempts: 3, packetRescue: 1 });
   assert.deepEqual([SINGLE_RUN_FIX_ROUNDS, SINGLE_RUN_REVIEW_ROUNDS, PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS], [3, 2, 3, 1]);
   assert.match(readFileSync("server/studio/single-run/engine.ts", "utf8"), /SINGLE_RUN_FIX_ROUNDS = RUN_ROUND_LIMITS\.stationFixRounds/);
+  assert.match(readFileSync("server/studio/single-run/conversation.ts", "utf8"), /ttl: "1h"/, "a 8 USD-os írási ár az 1 órás gyorsítótárhoz tartozik — TTL-váltásnál az árat is igazítsd");
   assert.match(readFileSync("server/studio/single-run/engine.ts", "utf8"), /SINGLE_RUN_REVIEW_ROUNDS = RUN_ROUND_LIMITS\.reviewRounds/);
   assert.match(readFileSync("server/studio/experience-builder.ts", "utf8"), /PACKET_ATTEMPTS = RUN_ROUND_LIMITS\.packetAttempts/);
   assert.match(readFileSync("server/studio/experience-builder.ts", "utf8"), /PACKET_RESCUE_ATTEMPTS = RUN_ROUND_LIMITS\.packetRescue/);
