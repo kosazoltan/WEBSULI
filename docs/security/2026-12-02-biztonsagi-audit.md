@@ -20,7 +20,7 @@ Módszer és korlátok:
 |---|---|---|
 | kritikus | 1 | SEC-01 |
 | magas | 3 | SEC-02, SEC-03, SEC-04 |
-| közepes | 2 | SEC-05, SEC-06 |
+| közepes | 3 | SEC-05, SEC-06, SEC-09 |
 | alacsony | 2 | SEC-07, SEC-08 |
 
 Súlyosság-skála: **kritikus** = kívülről, hitelesítés nélkül, azonnal kihasználható, és teljes rendszer/infrastruktúra-
@@ -97,8 +97,20 @@ Minden lelet külön feladat-DB tétel (`python scripts/kovetelmeny/feladat.py t
   ki iratkozott fel (szülők / gyerekek címei).
 - Hatás: harmadik fél címére kéretlen levelek a WEBSULI domainről (levélhírnév, GDPR-hozzájárulás hiánya), feliratkozók
   felsorolása. CSRF-token + IP-korlát van, de a token nyilvánosan lekérhető.
-- Javítás (1. lépés, e PR): egységes válasz duplikátumra (felsorolás megszüntetése). A megerősítő levél (double opt-in) adatséma-
+- Javítás (1. lépés, későbbi SEC-06 javító-PR — ez az audit-PR csak dokumentál, a `routes.ts:1677-1678` ma is eltérő 400-as
+  választ ad): egységes válasz duplikátumra (felsorolás megszüntetése). A megerősítő levél (double opt-in) adatséma-
   és levélfolyamat-változás → külön szelet (SEC-06 következő lépés).
+
+### SEC-09 — Régi HTML-anyag a websuli.vip eredetén is fut (`/dev` rewrite) (KÖZEPES)
+- Kód: `source/vercel.json:31-34` a `/dev/:path*` útvonalat rewrite-tal (nem átirányítással) proxyzza a Renderre, így a
+  `https://websuli.vip/dev/:id` címen megnyitott régi HTML-anyag a websuli.vip eredetén fut; a válasz CSP-je
+  (`source/server/index.ts:207-232`) `'unsafe-inline'` / `'unsafe-eval'` szkriptet enged, `sandbox` nélkül; a HTML-t a
+  `source/server/routes.ts` `app.get("/dev/:id")` adja vissza.
+- Hatás: ha egy importált / generált HTML-anyag rosszindulatú szkriptet tartalmaz, és egy bejelentkezett admin a websuli.vip-es
+  címen nyitja meg, a szkript az alkalmazás eredetén fut: eléri a localStorage-ot és az azonos eredetű, munkamenetes API-t.
+  Feltételhez kötött (rosszindulatú anyag + admin megnyitása) → közepes.
+- Javítás: a főeredetű elérés megszüntetése — a `/dev/:path*` rewrite helyett átirányítás a külön (Render) eredetre, vagy a
+  `/dev/*` válaszra `Content-Security-Policy: sandbox allow-scripts …` (az eredet elválasztása). PR: SEC-09.
 
 ### SEC-07 — Admin-belépés: időzítéses fiók-felsorolás, csak IP-alapú korlát (ALACSONY)
 - Kód: `source/server/auth.ts:143-157`: ismeretlen e-mailnél bcrypt nélkül azonnal válaszol, ismertnél `bcrypt.compare` fut
@@ -128,10 +140,11 @@ Minden lelet külön feladat-DB tétel (`python scripts/kovetelmeny/feladat.py t
    helyőrzőt fűznek (`player/account-store.ts:277`, `memory/admin-routes.ts:39`, `db-advisory-lock.ts:69`); `sql.raw` csak
    konstans + `Math.floor(ms)` (`lesson-clips-db.ts:19-20`). Parancs: csak `execFile`/`exec`-tömb argumentumokkal
    (`lesson-clips-providers.ts:260,365`, `lesson-clips-tts.ts:93`), shell nélkül; ffmpeg-bemenet szerver által generált ideiglenes fájl.
-4. **XSS — megfelelő.** `dangerouslySetInnerHTML` csak DOMPurify-allowlistes SVG-n (`shared/illustration-svg.ts:112-130`:
+4. **XSS — részben megfelelő (+SEC-09).** `dangerouslySetInnerHTML` csak DOMPurify-allowlistes SVG-n (`shared/illustration-svg.ts:112-130`:
    script/foreignObject/use/a/animate/set/style/href tiltva, `javascript:`/`data:`/külső `url(` elutasítva) és a shadcn chart CSS-én;
-   lecke = adat, React-renderelés, szigorú CSP a `/lesson/*`-on (`vercel.json`); régi HTML-anyag külön eredeten
-   (`websuli-api-eu.onrender.com/dev/:id`, élőben ellenőrzött CSP), a websuli.vip sütik ott nem élnek. Hiányzó SPA-fejlécek: SEC-05.
+   lecke = adat, React-renderelés, szigorú CSP a `/lesson/*`-on (`vercel.json`); régi HTML-anyag a külön eredeten
+   (`websuli-api-eu.onrender.com/dev/:id`, élőben ellenőrzött CSP) a websuli.vip sütiket nem éri el, DE a `vercel.json` `/dev/:path*`
+   rewrite-ja ugyanezt a websuli.vip eredetén is kiszolgálja — maradó kockázat: SEC-09. Hiányzó SPA-fejlécek: SEC-05.
 5. **SSRF — megfelelő.** Külső letöltés csak `studio/safe-fetch.ts`-en: https, 443-as port, nincs URL-hitelesítő, DNS-feloldás után
    IP-ellenőrzés (privát/link-local/CGNAT/IPv6-beágyazott tartományok tiltva) és a feloldott címre rögzített kapcsolat; mind admin-
    végpont. Nyilvános SSRF-felület: push-feliratkozás → `lib/push-endpoint.ts` host-utótag-allowlist. Google TTS fix hoszt.
