@@ -30,7 +30,7 @@ import type { PlayQuestion, QuestionOutcome, QuestionPresentation, QuestionResul
 import { bankPlayQuestion, type DirectorConfig } from "@/game-engine/play/questionDirector";
 import { fitsAllViewports } from "@/game-engine/play/promptFit";
 import { createIntensityDirector, type IntensityDirector } from "@/game-engine/play/director";
-import { createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
+import { capFrameMs, createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
 import { createFeel, type Feel } from "@/game-engine/play/feel";
 
 export const SPEED_MATH_GAME_ID = "speed-quiz-math";
@@ -1131,7 +1131,8 @@ export function createTowerDriver(opts: {
     feel,
     pace,
     frame(realDtMs, paused, onEvent) {
-      const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
+      // #114: both clocks step with the loop's per-frame cap (below ~12 fps the whole game slows evenly).
+      const dt = capFrameMs(realDtMs);
       real += dt;
       if (!paused) clock += dt;
       feel.update(paused ? 0 : dt);

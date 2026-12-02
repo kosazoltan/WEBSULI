@@ -19,7 +19,7 @@
  *  - Kérdés nélkül (`questions: null`, vagy ha a forrás nem ad tételt — terv 8.1) a rúnaérc zár nélkül törik (1 kristály).
  */
 import { createRng, seedFrom, type Rng } from "@shared/game-rng";
-import { createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
+import { capFrameMs, createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
 import { comboBreak, comboCorrect, createCombo, type ComboState } from "@/game-engine/play/combo";
 import { fitsAllViewports } from "@/game-engine/play/promptFit";
 import type { DirectorConfig } from "@/game-engine/play/questionDirector";
@@ -849,7 +849,8 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
       breakRune(lock.ore, o.result);
     },
     frame(realDtMs, paused) {
-      const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
+      // #114: both clocks step with the loop's per-frame cap (below ~12 fps the whole game slows evenly).
+      const dt = capFrameMs(realDtMs);
       real += dt;
       if (!paused) clock += dt;
       const q = opts.questions();

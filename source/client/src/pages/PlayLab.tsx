@@ -27,6 +27,7 @@ import {
   PlaySpeechToggle,
   ResultReview,
   bankPlayQuestion,
+  capFrameMs,
   createFixedLoop,
   fitsAllViewports,
   restoreReviewQuestion,
@@ -313,10 +314,15 @@ export default function PlayLab() {
     if (screen !== "playing") return;
     let raf = 0;
     let last: number | null = null;
+    // #114: the fixed loop's own clock — real time with the same per-frame cap as the question clock (monotonic across re-runs).
+    let loopBase: number | null = null;
+    let loopRealMs = 0;
     let fpsAcc = 0;
     let fpsFrames = 0;
     const tick = (now: number) => {
-      const dt = last === null ? 0 : Math.min(250, Math.max(0, now - last));
+      // #114: the question clock and the fixed loop step with the same cap (MAX_FRAME_REAL_MS).
+      const dt = last === null ? 0 : capFrameMs(now - last);
+      loopRealMs += dt;
       last = now;
       fpsAcc += dt;
       fpsFrames += 1;
@@ -333,7 +339,8 @@ export default function PlayLab() {
       if (!ctl.finished() && (ctl.director?.stats(clockRef.current).answered ?? 0) >= RUN_QUESTIONS) ctl.finish();
       if (!isPaused) ctl.frame(clockRef.current, { calm: true });
       loop.setTimeScale(isPaused ? 0 : ctl.timeScale());
-      loop.frame(now);
+      if (loopBase === null) loopBase = now;
+      loop.frame(loopBase + loopRealMs);
       draw(now);
       if (ctl.settled()) {
         endRun();

@@ -33,7 +33,7 @@ import { createRng, seedFrom, type Rng } from "@shared/game-rng";
 import { comboBreak, comboCorrect, createCombo, type ComboState } from "@/game-engine/play/combo";
 import { createIntensityDirector, type IntensityDirector } from "@/game-engine/play/director";
 import { createFeel, type Feel } from "@/game-engine/play/feel";
-import { createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
+import { capFrameMs, createFixedLoop, type FixedLoop } from "@/game-engine/play/loop";
 import { estimateLines, fitsAllViewports } from "@/game-engine/play/promptFit";
 import type { DirectorConfig } from "@/game-engine/play/questionDirector";
 import type { QuestionPresentation, QuestionResult } from "@/game-engine/play/types";
@@ -1146,7 +1146,8 @@ export function createBrainRotDriver(opts: {
     feel,
     pace,
     frame(realDtMs, paused, onEvent) {
-      const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
+      // #114: both clocks step with the loop's per-frame cap (below ~12 fps the whole game slows evenly).
+      const dt = capFrameMs(realDtMs);
       real += dt;
       const q = opts.questions;
       if (!paused) {

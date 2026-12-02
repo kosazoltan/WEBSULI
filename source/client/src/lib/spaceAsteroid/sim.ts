@@ -19,7 +19,7 @@
  */
 import { createRng, seedFrom } from "@shared/game-rng";
 import { createFeel, type Feel } from "@/game-engine/play/feel";
-import { createFixedLoop, SIM_STEP_MS, type FixedLoop } from "@/game-engine/play/loop";
+import { capFrameMs, createFixedLoop, SIM_STEP_MS, type FixedLoop } from "@/game-engine/play/loop";
 import { createIntensityDirector, type IntensityDirector } from "@/game-engine/play/director";
 import {
   bankPlayQuestion,
@@ -155,7 +155,8 @@ export function createAsteroidDriver(opts: {
     feel,
     pace,
     frame(realDtMs, paused) {
-      const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
+      // #114: both clocks step with the loop's per-frame cap (below ~12 fps the whole game slows evenly).
+      const dt = capFrameMs(realDtMs);
       real += dt;
       if (!paused) clock += dt;
       feel.update(paused ? 0 : dt);

@@ -13,6 +13,22 @@
 /** Egy szimulációs lépés hossza ezredmásodpercben (1/60 s). */
 export const SIM_STEP_MS = 1000 / 60;
 
+/** Képkockánként legfeljebb ennyi lépés fut (a `createFixedLoop` alapértéke). */
+export const DEFAULT_MAX_STEPS = 5;
+
+/**
+ * Kanban #114: egy képkocka valós idejének plafonja = amennyit a hurok egy képkockában szimulálni tud (5 × 1/60 s ≈ 83 ms).
+ * A hurok melletti órák (kérdés-óra, menet-óra, érzet) is ezzel lépjenek — különben ~12 fps alatt a kérdés ablaka a
+ * világhoz képest elszalad (mérve 4 fps-en: 6000 ms kérdés-óra / 2000 ms játékidő). Így lassú gépen az egész játék
+ * egyenletesen lassul.
+ */
+export const MAX_FRAME_REAL_MS = DEFAULT_MAX_STEPS * SIM_STEP_MS;
+
+/** A képkocka valós ideje a közös plafonnal vágva (negatív / nem véges → 0). */
+export function capFrameMs(dtMs: number): number {
+  return Number.isFinite(dtMs) && dtMs > 0 ? Math.min(MAX_FRAME_REAL_MS, dtMs) : 0;
+}
+
 /** A lassítás alsó korlátja (terv 4.1/3: a játék a kérdés alatt ≥ 0,35× sebességgel fut; 0 csak szünet). */
 export const MIN_SLOW_MO = 0.35;
 
@@ -54,7 +70,7 @@ export function createFixedLoop(
   step: (dtMs: number) => void,
   opts: { maxSteps?: number; maxFrameMs?: number } = {},
 ): FixedLoop {
-  const maxSteps = opts.maxSteps ?? 5;
+  const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
   const maxFrameMs = opts.maxFrameMs ?? 250;
   if (!Number.isInteger(maxSteps) || maxSteps < 1) {
     throw new RangeError(`loop: a maxSteps pozitív egész legyen (kapott: ${maxSteps})`);
