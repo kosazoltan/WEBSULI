@@ -59,8 +59,9 @@ export async function judgeOpenAnswer(input: { task: OpenTask; teaching: string;
   try {
     const { verdict: raw, cached } = await verdictFor(key, input, deps);
     if (!raw) return { ...det, source: "pontozó" };
-    // P-054 J9: an old (unfiltered) cache entry is filtered on read too; a rejected reason becomes the neutral text of its state.
-    const filtered = filteredVerdict(raw, input.task.sample);
+    // P-054 J9: a fresh verdict is already filtered in `verdictFor` (filtered once, on write); only a cache entry is filtered on
+    // read (it may predate the filter). A rejected (empty) reason becomes the neutral text of its state here, at display time.
+    const filtered = cached ? filteredVerdict(raw, input.task.sample) : raw;
     const verdict = { ...filtered, reason: filtered.reason || NEUTRAL_REASON[filtered.state] };
     if (cached) return combineVerdicts(det, verdict, "gyorsítótár");
     const judged = combineVerdicts(det, verdict, "döntőbíró");
