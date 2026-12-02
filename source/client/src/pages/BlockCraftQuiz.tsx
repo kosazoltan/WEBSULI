@@ -37,6 +37,7 @@ import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { useClassroomGrade } from "@/lib/classroomStore";
+import { quizBankUrl } from "@/lib/quizBankUrl";
 import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import ClassroomGateModal from "@/components/ClassroomGateModal";
@@ -1334,20 +1335,36 @@ export default function BlockCraftQuiz() {
   const { data: syncEligibility } = useSyncEligibilityQuery();
   const syncBanner = useMemo(() => gameSyncBannerText(syncEligibility), [syncEligibility]);
 
-  const { data: bankData } = useQuery<QuizBankApi>({
-    queryKey: ["/api/games/quiz-bank/block-craft-quiz"],
-    queryFn: async () => {
-      const res = await fetch("/api/games/quiz-bank/block-craft-quiz", { credentials: "include" });
-      if (!res.ok) return { items: [] };
-      return res.json();
-    },
-  });
-
   // Az osztály-szintű tananyag-bázis: a játékos legutóbbi 3 anyagából AI-vel
   // generált kvíz-tételek (Claude). Ha még nincs kapcsolt kérdés, üres marad.
   const { grade: userGrade } = useClassroomGrade();
+  // Kérdésbank S2: az évfolyam-változat (a teljes ~2,9 MB helyett), 10 percig friss (nem kér újra minden fókuszváltáskor).
+  const bankUrl = quizBankUrl("block-craft-quiz", userGrade);
+  const { data: bankData } = useQuery<QuizBankApi>({
+    queryKey: [bankUrl],
+    queryFn: async () => {
+      const res = await fetch(bankUrl, { credentials: "include" });
+      if (!res.ok) return { items: [] };
+      return res.json();
+    },
+    staleTime: 10 * 60 * 1000,
+  });
   const levels = useGradeLevel("blockcraft", userGrade);
   const { items: materialItems } = useMaterialQuizzes(userGrade, undefined, coupon.lessonId);
+
+  // 2) Régi quiz-bank (block-craft-quiz gameId-vel mentett tételek) — külön memo: a tananyag megérkezése nem dolgozza fel
+  //    újra. Kérdésbank S2: kliensoldali `isPlayableQuestion` nélkül (a szerver a válasz építésekor szűr).
+  const remote = useMemo<Quiz[]>(() => {
+    return (bankData?.items ?? []).map((q) => ({
+      id: q.id,
+      prompt: q.prompt,
+      options: [...q.options],
+      correctIndex: q.correctIndex,
+      // T-1: a bankból jövő magyarázat, ha a lecke exportja hozta.
+      explanation: q.explanation ?? undefined,
+      subject: "english" as QuizSubject,
+    }));
+  }, [bankData]);
 
   const bank = useMemo<Quiz[]>(() => {
     // 1) Tananyag-kvízek (AI-generált, az osztályod legutóbbi 3 anyagából).
@@ -1367,21 +1384,9 @@ export default function BlockCraftQuiz() {
           fromMaterial: true,
         };
       });
-    // 2) Régi quiz-bank (block-craft-quiz gameId-vel mentett tételek)
-    const remote: Quiz[] = (bankData?.items ?? [])
-      .filter(isPlayableQuestion)
-      .map((q) => ({
-        id: q.id,
-        prompt: q.prompt,
-        options: [...q.options],
-        correctIndex: q.correctIndex,
-        // T-1: a bankból jövő magyarázat, ha a lecke exportja hozta.
-        explanation: q.explanation ?? undefined,
-        subject: "english" as QuizSubject,
-      }));
     // 3) Statikus fallback (Minecraft-tematikus angol/matek/környezet/magyar)
     return coupon.active && fromMaterial.length ? fromMaterial : [...fromMaterial, ...remote, ...QUIZ_FALLBACK];
-  }, [bankData, materialItems, coupon.active]);
+  }, [remote, materialItems, coupon.active]);
 
   /**
    * Stratified pool: a kvízeket tantargy szerint csoportosítja és minden
