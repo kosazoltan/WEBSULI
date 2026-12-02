@@ -154,6 +154,11 @@ export type CoverStore = {
   insertedToday(): Promise<number>;
   /** Review #384: példányok közötti kizárás (Postgres advisory lock) — foglalt zárnál null, a kör kimarad. */
   exclusive<T>(work: (signal?: AbortSignal) => Promise<T>): Promise<T | null>;
+  /** P-054 J5: durable failure counter per cover key (survives the daily reset and restarts). Optional: an old-shape store keeps the old behaviour. */
+  failureCounts?(): Promise<Map<string, number>>;
+  /** Atomic +1; returns the new count. */
+  recordFailure?(id: string, error: string): Promise<number>;
+  clearFailure?(id: string): Promise<void>;
 };
 
 /** A lecke tartalomkulcsa, ha automatikus borítót kap (ugyanaz a szabály, mint mentéskor; a mostani kép kézi pinként számít). */
@@ -253,6 +258,20 @@ export const dbCoverStore: CoverStore = {
     // K5d: session-level lock on its own direct (non-pooler) connection (the pooler would strand it on a shared backend).
     return withSessionLock(COVER_LOCK_KEY, (signal) => work(signal));
   },
+  async failureCounts() {
+    const { rows } = await db.execute(sql`SELECT cover_id, failures FROM lesson_cover_failures`);
+    return new Map((rows as Array<{ cover_id: string; failures: number }>).map(r => [r.cover_id, Number(r.failures)]));
+  },
+  async recordFailure(id, error) {
+    const { rows } = await db.execute(sql`INSERT INTO lesson_cover_failures (cover_id, failures, last_error, last_failed_at)
+      VALUES (${id}, 1, ${error.slice(0, 500)}, now())
+      ON CONFLICT (cover_id) DO UPDATE SET failures = lesson_cover_failures.failures + 1, last_error = EXCLUDED.last_error, last_failed_at = now()
+      RETURNING failures`);
+    return Number((rows[0] as { failures?: unknown } | undefined)?.failures ?? 0);
+  },
+  async clearFailure(id) {
+    await db.execute(sql`DELETE FROM lesson_cover_failures WHERE cover_id = ${id}`);
+  },
   async insertedToday() {
     const { rows } = await db.execute(sql`SELECT count(*)::int AS n FROM design_assets WHERE origin = ${AUTO_ORIGIN} AND approved_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`);
     return Number((rows[0] as { n?: unknown } | undefined)?.n ?? 0);
@@ -267,6 +286,8 @@ export function coverWorkerConfig(env: Record<string, string | undefined> = proc
 }
 
 /** A háttérfolyamat egy köre — a plafonnal; a `state` a folyamat napi számlálója (sikertelen kulcsok, fizetős képhívások). */
+/** P-054 J5: after this many durable failures a cover key gets no further paid image call (manual reset: delete its row). */
+export const MAX_COVER_FAILURES = 3;
 export type WorkerState = { day: string; images: number; failed: Set<string> };
 export async function runCoverRound(store: CoverStore, deps: CoverDeps, dailyLimit: number, state: WorkerState, now = new Date(), onLinked: () => void = invalidateHomeList): Promise<SweepReport | null> {
   // Review #384: egyszerre egy példány költhet (a napi keret a táblából számol, a zár alatt pontos).
@@ -286,8 +307,16 @@ async function coverRoundLocked(store: CoverStore, deps: CoverDeps, dailyLimit: 
   // Képhívás-plafon: naponta legfeljebb a plafon kétszerese (a minőségkapu bukása új képet kér).
   const counted: CoverDeps = { chat: deps.chat, image: async p => { state.images++; return deps.image(p); } };
   const remaining = Math.max(0, Math.min(dailyLimit - (await store.insertedToday()), Math.floor((2 * dailyLimit - state.images) / 2)));
-  const r = await sweepLessonCovers(store, counted, { maxImages: remaining, skip: state.failed, signal });
-  for (const id of r.failed) state.failed.add(id);
+  // P-054 J5: a key that failed MAX_COVER_FAILURES times (durably) is skipped for good — no paid image call after a restart / new day.
+  const durable = store.failureCounts ? await store.failureCounts() : new Map<string, number>();
+  const skip = new Set([...state.failed, ...[...durable].filter(([, n]) => n >= MAX_COVER_FAILURES).map(([id]) => id)]);
+  const r = await sweepLessonCovers(store, counted, { maxImages: remaining, skip, signal });
+  for (const id of r.failed) {
+    state.failed.add(id);
+    const n = store.recordFailure ? await store.recordFailure(id, "cover-failed") : 0;
+    if (n === MAX_COVER_FAILURES) logger.warn(`[lesson-covers] tartósan kihagyva (${n} sikertelen próba): ${id} — újrapróba: a sor törlése a lesson_cover_failures táblából`);
+  }
+  if (store.clearFailure) for (const id of r.made) if (durable.has(id)) await store.clearFailure(id);
   return r;
 }
 
