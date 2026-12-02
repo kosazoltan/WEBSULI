@@ -544,6 +544,8 @@ function beginMatch(s: RoomState, nowMs: number): void {
 function startRematchIfAccepted(s: RoomState, nowMs: number): void {
   const r = s.rematch;
   if (!r || (r.status !== "pending" && r.status !== "accepted") || s.drainDeadlineMs !== null) return;
+  // Review (#759): a pending request past its deadline is expired, even if the expiry tick has not run yet (removal in the same tick).
+  if (r.status === "pending" && r.deadlineMs !== null && nowMs >= r.deadlineMs) return;
   const inRoom = s.players.filter((x) => !x.left);
   if (inRoom.length < RT_MIN_PLAYERS || !inRoom.every((x) => x.ready)) return;
   if (inRoom.every((x) => x.connected)) beginMatch(s, nowMs);
