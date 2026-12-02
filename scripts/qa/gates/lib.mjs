@@ -3,7 +3,8 @@
 // Függőség nélküli Node ESM; Windows x64 és Linux.
 
 import { spawnSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -233,13 +234,27 @@ export function scopedLogRoot(evDir, { worktree, head }, keep = LOG_KEEP_HEADS) 
   const safe = (s, n) => (String(s ?? '').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, n) || 'ismeretlen');
   const wtDir = join(evDir, 'wt', safe(worktree, 80));
   const root = join(wtDir, safe(head, 12));
+  // Review #767: a root creation error reaches the caller (makeContext falls back to the shared evDir); only rotation is best-effort.
+  mkdirSync(root, { recursive: true });
   try {
-    mkdirSync(root, { recursive: true });
+    // Review #767: reusing an existing head dir does not touch its mtime — mark it as just used, so rotation keeps it.
+    const now = new Date();
+    utimesSync(root, now, now);
     const others = readdirSync(wtDir, { withFileTypes: true }).filter((e) => e.isDirectory() && join(wtDir, e.name) !== root)
       .map((e) => ({ p: join(wtDir, e.name), t: statSync(join(wtDir, e.name)).mtimeMs })).sort((a, b) => b.t - a.t);
     for (const o of others.slice(Math.max(0, keep - 1))) rmSync(o.p, { recursive: true, force: true });
   } catch { /* a forgatás csak takarítás; a napló írása ettől függetlenül megy (ártalmatlan) */ }
   return root;
+}
+
+/**
+ * Review #767: collision-safe log scope id for a worktree — the readable basename plus a hash of the full normalised path
+ * (`/jobs/one/WEBSULI` and `/jobs/two/WEBSULI` must not share logs or rotation).
+ */
+export function worktreeLogId(root) {
+  const abs = resolve(String(root));
+  const norm = abs.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return `${basename(abs) || 'root'}-${createHash('sha1').update(norm).digest('hex').slice(0, 8)}`;
 }
 
 export function writeLog(dir, gate, step, text) {
@@ -490,7 +505,7 @@ export function makeContext({ exec = realExec, cwd = process.cwd(), base, cfg } 
   };
   ctx.evDir = evidenceDir(ctx.git.commonDir());
   // Q-1: munkafánkénti, fejfüggő kapunapló (hiba esetén a régi, közös `evDir` marad).
-  try { ctx.logRoot = scopedLogRoot(ctx.evDir, { worktree: basename(root), head: ctx.git.head() }); } catch { ctx.logRoot = ctx.evDir; }
+  try { ctx.logRoot = scopedLogRoot(ctx.evDir, { worktree: worktreeLogId(root), head: ctx.git.head() }); } catch { ctx.logRoot = ctx.evDir; }
   return ctx;
 }
 
