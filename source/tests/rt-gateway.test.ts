@@ -122,21 +122,24 @@ describe("JM2 gateway — MP_MODE kapcsoló", () => {
     assert.equal(t.status, 200);
     assert.equal(JSON.stringify(t.json).includes("Admin"), false);
     assert.equal(JSON.stringify(t.json).includes("@"), false);
-    const st = await (await fetch(`http://127.0.0.1:${h.port}/api/rt/status`)).json();
+    // P-018 admin-pilot (2026-12-02): a státusz az adminnak bekapcsoltat, a nem adminnak kikapcsoltat mutat (a mód látszik).
+    const st = await (await fetch(`http://127.0.0.1:${h.port}/api/rt/status`, { headers: { "x-test-user": "admin" } })).json();
     assert.equal(st.enabled, true);
     assert.equal(st.mode, "admin");
+    const anon = await (await fetch(`http://127.0.0.1:${h.port}/api/rt/status`)).json();
+    assert.deepEqual([anon.enabled, anon.mode], [false, "admin"]);
   });
 });
 
 describe("JM3a gateway — szobanyitási jog (terv D21, JM-A4)", () => {
-  it("admin mód: az admin nyit, a kóddal VENDÉG és nem admin felhasználó is csatlakozik és végigjátszik; admin-jogot a réteg nem ad", async () => {
+  // SPEC-VÁLTOZÁS 2026-12-02 (P-018 admin-pilot, tulajdonosi döntés): admin módban CSAK admin csatlakozhat — a vendég és a nem
+  // admin felhasználó csatlakozó jegye 403, a korábban kiadott vendégjegy a kézfogáson elbukik. A pilot két admin-munkamenettel megy.
+  it("admin mód: az admin nyit, egy MÁSIK admin-munkamenet csatlakozik és végigjátszik; vendég / nem admin nem csatlakozhat; admin-jogot a réteg nem ad", async () => {
     const h = await harness({ env: { MP_MODE: "admin" }, windowMs: 2000 });
     const { host, code } = await createRoom(h, 5, { headers: { "x-test-user": "admin" } });
-    // A csatlakozó jegy vendégnek és fiók nélküli felhasználónak is jár (ugyanazon a végponton, ugyanazzal a móddal).
-    const guestTicket = await getTicket(h, { intent: "join", code });
-    assert.equal(guestTicket.status, 200, JSON.stringify(guestTicket.json));
-    assert.equal((await getTicket(h, { intent: "join", code }, { "x-test-user": "user" })).status, 200);
-    const guest = await addPlayer(h, code, 4);
+    assert.deepEqual(await getTicket(h, { intent: "join", code }), { status: 403, json: { code: "FEATURE_DISABLED" } });
+    assert.equal((await getTicket(h, { intent: "join", code }, { "x-test-user": "user" })).status, 403);
+    const guest = await addPlayer(h, code, 4, { headers: { "x-test-user": "admin2" } });
     await host.waitFor("room:state", (s) => s.players.length === 2 && s.players.every((p: any) => p.ready));
     assert.equal((await host.request("room:start", {})).ok, true);
     const results = await playMatch(h, code, [host, guest], (i) => i === 1);
@@ -150,9 +153,7 @@ describe("JM3a gateway — szobanyitási jog (terv D21, JM-A4)", () => {
     const forged = h.rt.tickets!.issue({ kind: "guest", sub: "guest:x", nickname: "Kis Róka", avatar: null, grade: null, intent: { kind: "create", code: null } });
     await assert.rejects(connectPlayer(h, forged.ticket), (e: Error & { code?: string }) => e.code === "FEATURE_DISABLED");
     const joinTicket = h.rt.tickets!.issue({ kind: "guest", sub: "guest:y", nickname: "Kis Róka", avatar: null, grade: null, intent: { kind: "join", code } });
-    const viaHandshake = await connectPlayer(h, joinTicket.ticket);
-    players.push(viaHandshake);
-    assert.equal(viaHandshake.status, "open", "a vendég csatlakozó jegye admin módban is átmegy a kézfogáson");
+    await assert.rejects(connectPlayer(h, joinTicket.ticket), (e: Error & { code?: string }) => e.code === "FEATURE_DISABLED", "admin módban a vendég csatlakozó jegye sem megy át a kézfogáson");
   });
 
   it("on mód: vendég és fiók nélküli felhasználó nem nyithat (ACCOUNT_REQUIRED), játékos-fiók / tanulói profil / admin igen; csatlakozni vendégként is lehet", async () => {

@@ -40,7 +40,7 @@ import { clientIpKey } from "../lib/client-ip";
 import type { RtConfig } from "./config";
 import type { Metrics } from "./metrics";
 import { generateMatchSeed, type Registry } from "./registry";
-import { canCreateRoom, type TicketClaims, type TicketService } from "./ticket";
+import { canCreateRoom, canUseRealtime, type TicketClaims, type TicketService } from "./ticket";
 
 /** Ennyi kimenő csomag várakozhat egy kapcsolaton (polling: a következő lekérdezésig) — felette a kliens lassú → bontás. */
 export const RT_MAX_PENDING_PACKETS = 64;
@@ -540,6 +540,8 @@ export function createGateway(httpServer: HttpServer, deps: GatewayDeps, opts: {
     if (!result.ok) return fail("INVALID_TICKET", result.reason === "SIGNATURE" || result.reason === "MALFORMED");
     // Szobanyitási jog (JM3a, D21 / JM-A4) a kézfogáskor is: a `create` jegyet csak a mód szerinti jogcím használhatja
     // (admin módban admin; `on` módban játékos-fiók / tanulói profil / admin). Csatlakozni kóddal bárki tud (vendég is).
+    // P-018 admin-pilot: admin módban nem admin jogcímű jegy (pl. a mód váltása előtt kiadott vendégjegy) sem léphet be.
+    if (!canUseRealtime(cfg.mode, result.claims.kind)) return fail("FEATURE_DISABLED");
     if (result.claims.intent.kind === "create" && !canCreateRoom(cfg.mode, result.claims.kind)) return fail(cfg.mode === "admin" ? "FEATURE_DISABLED" : "ACCOUNT_REQUIRED");
     data.claims = result.claims;
     socket.data = data;

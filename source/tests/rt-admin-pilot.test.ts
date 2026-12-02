@@ -30,7 +30,7 @@ describe("P-018 admin pilot — MP_MODE=admin is admin-only", () => {
     const code = (ack as { roomCode: string }).roomCode;
     assert.deepEqual(await getTicket(h, { intent: "join", code }), { status: 403, json: { code: "FEATURE_DISABLED" } }, "guest join");
     assert.deepEqual(await getTicket(h, { intent: "join", code }, { "x-test-user": "user" }), { status: 403, json: { code: "FEATURE_DISABLED" } }, "non-admin join");
-    assert.equal((await getTicket(h, { intent: "join", code }, { "x-test-user": "admin" })).status, 200, "a second admin session joins");
+    assert.equal((await getTicket(h, { intent: "join", code }, { "x-test-user": "admin2" })).status, 200, "a second admin account joins");
   });
 
   it("R3: the handshake refuses a non-admin ticket (e.g. issued before the mode switch)", async () => {
@@ -41,7 +41,7 @@ describe("P-018 admin pilot — MP_MODE=admin is admin-only", () => {
 
   it("R4: the status hides the online part from non-admins; counts and mode stay readable for the deploy scheduler", async () => {
     const h = await harness({ MP_MODE: "admin" });
-    for (const headers of [{}, { "x-test-user": "user" }]) {
+    for (const headers of [{}, { "x-test-user": "user" }] as Array<Record<string, string>>) {
       const st = await status(h, headers);
       assert.equal(st.enabled, false);
       assert.equal(st.available, "off");

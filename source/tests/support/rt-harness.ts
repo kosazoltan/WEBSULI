@@ -59,8 +59,9 @@ export async function startHarness(
   app.use((req, _res, next) => {
     const who = req.get("x-test-user");
     const r = req as unknown as { user?: unknown; isAuthenticated: () => boolean };
-    if (who === "admin" || who === "user") {
-      r.user = { id: who === "admin" ? 1 : 2, isAdmin: who === "admin", email: "admin@example.com", firstName: "Valódi", lastName: "Admin" };
+    // P-018 admin-pilot: `admin2` — egy második admin-fiók (a pilot két admin-munkamenettel játszik).
+    if (who === "admin" || who === "admin2" || who === "user") {
+      r.user = { id: who === "admin" ? 1 : who === "admin2" ? 3 : 2, isAdmin: who !== "user", email: "admin@example.com", firstName: "Valódi", lastName: "Admin" };
       r.isAuthenticated = () => true;
     } else r.isAuthenticated = () => false;
     next();

@@ -22,7 +22,7 @@ import { RT_MAX_GRADE, RT_MIN_GRADE, RT_PATH, ticketRequestSchema } from "../../
 import { isAdminUser } from "../lib/admin-access";
 import { clientIpKeyGenerator } from "../lib/client-ip";
 import type { RealtimeService } from "../realtime";
-import { canCreateRoom, ticketSecret, type TicketClaims, type TicketKind } from "../realtime/ticket";
+import { canCreateRoom, canUseRealtime, ticketSecret, type TicketClaims, type TicketKind } from "../realtime/ticket";
 
 export type RtRouterDeps = {
   /** Tanulói profil a tokenből (név a válaszban van, de MI csak az azonosítót és az évfolyamot használjuk). */
@@ -45,9 +45,14 @@ export function createRtRouter(rt: RealtimeService, deps: RtRouterDeps = {}): Ro
   const router = express.Router();
   const secretForSeeds = ticketSecret() ?? randomBytes(32).toString("hex");
 
-  router.get("/status", (_req, res) => {
+  router.get("/status", (req, res) => {
     noStore(res);
-    res.json(rt.status());
+    const status = rt.status();
+    // P-018 admin-pilot: `admin` módban a nem admin kérő (diák, vendég) az online részt kikapcsoltnak látja — a kliens így nem
+    // mutatja. A mód és a darabszámok (activeMatches …) változatlanok: a deploy-ütemező és a pre-merge kapu belépés nélkül olvassa.
+    const user = req.isAuthenticated?.() ? req.user : undefined;
+    if (status.mode === "admin" && !isAdminUser(user)) return res.json({ ...status, enabled: false, available: "off" });
+    res.json(status);
   });
 
   const ticketLimiter = rateLimit({
@@ -78,8 +83,9 @@ export function createRtRouter(rt: RealtimeService, deps: RtRouterDeps = {}): Ro
       const user = req.isAuthenticated?.() ? req.user : undefined;
       const isAdmin = isAdminUser(user); // JM7c-1: az egyetlen admin-képlet
       const wantsCreate = body.data.intent === "create";
-      // Admin módban a szobát csak admin nyithatja; a kóddal csatlakozó (vendég is) jegyet kap (D21, JM-A4).
-      if (cfg.mode === "admin" && wantsCreate && !isAdmin) return res.status(403).json({ code: "FEATURE_DISABLED" });
+      // P-018 admin-pilot (2026-12-02): admin módban CSAK admin kap jegyet — nyitáshoz és csatlakozáshoz is (a D21 korábbi
+      // „a kóddal vendég is csatlakozik” szabálya admin módra felülírva; `on` módban változatlan).
+      if (cfg.mode === "admin" && !isAdmin) return res.status(403).json({ code: "FEATURE_DISABLED" });
 
       let kind: TicketKind = "guest";
       let sub = `guest:${randomBytes(12).toString("base64url")}`;

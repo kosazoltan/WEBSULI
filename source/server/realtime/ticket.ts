@@ -35,6 +35,16 @@ export type TicketClaims = {
  * párosított tanulói profil vagy admin — vendég és a fiók nélküli régi felhasználó (`user`) nem. Csatlakozni (`join`)
  * mindkét módban bárki tud a kóddal (vendégként is). A jogcím a szobában semmilyen jogot nem ad.
  */
+/**
+ * P-018 admin-pilot (tulajdonosi döntés 2026-12-02, docs/specs/2026-12-02-p018-mp-admin-pilot.md): ki érheti el egyáltalán a
+ * valós idejű réteget. `admin` módban CSAK admin jogcím (csatlakozni sem tud más — a D21 admin-módbeli csatlakozási szabálya
+ * felülírva); `on` módban bárki (a nyitási jogot a `canCreateRoom` dönti); `off` módban senki.
+ */
+export function canUseRealtime(mode: "off" | "admin" | "on", kind: TicketKind): boolean {
+  if (mode === "admin") return kind === "admin";
+  return mode === "on";
+}
+
 export function canCreateRoom(mode: "off" | "admin" | "on", kind: TicketKind): boolean {
   if (mode === "admin") return kind === "admin";
   if (mode === "on") return kind === "player" || kind === "learner" || kind === "admin";
