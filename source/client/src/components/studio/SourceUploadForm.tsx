@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { OwnerRequestView } from "@shared/owner-instruction";
 import { OwnerRequestCard } from "./OwnerRequestCard";
+import { LessonSplitCard } from "./LessonSplitCard";
+import { planProductionStart, type LessonSplitProposal } from "@shared/lesson-split";
 import { apiRequest } from "@/lib/queryClient";
 import { LessonArtSummary } from "@/components/studio/LessonArtSummary";
 import { CameraCaptureDialog, type CameraPhoto } from "@/components/studio/CameraCaptureDialog";
@@ -114,6 +116,9 @@ export function SourceUploadForm({
   const [title, setTitle] = useState("");
   // Spec 2026-09-23: a pársoros kérés az ügynöknek (évfolyam, terjedelem, hangsúly, elírások).
   const [instructions, setInstructions] = useState("");
+  // GYARTAS-TOBB-LECKE: the split proposal of a multi-lesson request (shown before any production starts) and the started split runs.
+  const [splitProposal, setSplitProposal] = useState<LessonSplitProposal | null>(null);
+  const [splitRuns, setSplitRuns] = useState<Array<{ runId: string; title: string }>>([]);
   // IRODALOM-IDEZET-KAPU: irodalmi leckénél a mű hiteles, teljes szövege (a szerver `AUTHENTIC_TEXT_MAX_CHARS` határa: 400 000 karakter).
   const [authenticText, setAuthenticText] = useState("");
   const [files, setFiles] = useState<SourceFile[]>([]);
@@ -245,6 +250,27 @@ export function SourceUploadForm({
       toast({ title: "Az egylépeses gyártás nem sikerült", description: e.message, variant: "destructive" }),
   });
 
+  // GYARTAS-TOBB-LECKE: the owner approved the split — N separate productions with the same source, each with its own sub-request.
+  const splitStart = useMutation({
+    mutationFn: (proposal: LessonSplitProposal) =>
+      apiRequest<{ runIds: string[] }>("POST", "/api/studio/lessons/one-step/split", {
+        ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files,
+        lessons: proposal.items.map((item) => ({ ...(proposal.generic ? {} : { title: item.title }), instructions: item.instructions })),
+      }),
+    onSuccess: (r, proposal) => {
+      prevFinished.current = false;
+      setSplitProposal(null);
+      setSplitRuns(r.runIds.map((id, i) => ({ runId: id, title: proposal.items[i]?.title ?? `${i + 1}. lecke` })));
+      if (r.runIds[0]) setRunId(r.runIds[0]);
+    },
+    onError: (e: Error) => toast({ title: "A bontott gyártás nem indult el", description: e.message, variant: "destructive" }),
+  });
+  /** The start button: a multi-lesson request first shows the split proposal on the card (nothing starts until the owner decides). */
+  const startProduction = () => planProductionStart(instructions, {
+    propose: setSplitProposal,
+    single: () => { setSplitRuns([]); oneStep.mutate({}); },
+  });
+
   const run = useQuery<{
     phase: string;
     detail: string | null;
@@ -370,7 +396,7 @@ export function SourceUploadForm({
   const blocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const oneStepBlocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const runActive = runId !== null && !runFinished;
-  const busy = extract.isPending || oneStep.isPending || runActive;
+  const busy = extract.isPending || oneStep.isPending || splitStart.isPending || runActive;
 
   return (
     <Card data-testid="source-upload-form">
@@ -404,7 +430,7 @@ export function SourceUploadForm({
           <Textarea
             placeholder={"Kérés az ügynöknek (nem kötelező) — pl.: 5. osztályos szinten, röviden. Kézzel írt jegyzet: az elírásokat (pl. bódex → kódex) javítsd."}
             value={instructions}
-            onChange={(e) => setInstructions(e.target.value.slice(0, 2000))}
+            onChange={(e) => { setInstructions(e.target.value.slice(0, 2000)); setSplitProposal(null); }}
             rows={3}
             maxLength={2000}
             className="min-h-20 text-sm"
@@ -505,7 +531,7 @@ export function SourceUploadForm({
           <Button
             className="min-h-11 gap-1"
             disabled={oneStepBlocked !== null || busy}
-            onClick={() => oneStep.mutate({})}
+            onClick={startProduction}
             data-testid="one-step-submit"
           >
             {oneStep.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
@@ -538,6 +564,22 @@ export function SourceUploadForm({
           )}
         </div>
 
+        {splitProposal && (
+          <LessonSplitCard proposal={splitProposal} pending={splitStart.isPending || oneStep.isPending}
+            onApprove={() => splitStart.mutate(splitProposal)}
+            onReject={() => { setSplitProposal(null); setSplitRuns([]); oneStep.mutate({}); }} />
+        )}
+        {splitRuns.length > 1 && (
+          <div className="rounded-md border p-2 text-xs space-y-1" data-testid="one-step-split-runs">
+            <p className="font-medium">Bontott gyártások ({splitRuns.length}) — kattints a követéshez:</p>
+            <div className="flex flex-wrap gap-2">
+              {splitRuns.map((s, i) => (
+                <Button key={s.runId} size="sm" variant={s.runId === runId ? "default" : "outline"} onClick={() => setRunId(s.runId)}
+                  data-testid="one-step-split-run">{i + 1}. {s.title}</Button>
+              ))}
+            </div>
+          </div>
+        )}
         {runId !== null && run.isError && <div role="alert" className="rounded-md border border-red-300 p-3 text-sm space-y-2" data-testid="one-step-status-error">
           <p>Nem sikerült ellenőrizni a tananyagkészítés állapotát. {run.error.message}</p>
           <Button variant="outline" onClick={() => void run.refetch()}>Állapot újraellenőrzése</Button>
@@ -594,7 +636,7 @@ export function SourceUploadForm({
                 )}
                 {(run.data.phase === "error" || run.data.phase === "draft") && (
                   <Button size="sm" variant="outline" className="min-h-11" data-testid="one-step-new"
-                    onClick={() => { setRunId(null); setFiles([]); setTitle(""); setInstructions(""); }}>
+                    onClick={() => { setRunId(null); setFiles([]); setTitle(""); setInstructions(""); setSplitRuns([]); }}>
                     Új tananyag
                   </Button>
                 )}
