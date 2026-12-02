@@ -24,6 +24,11 @@ export class TelemetryRecorder {
   private readonly gateResults: RunGateResult[];
   private visuals: RunVisuals | undefined;
   private readonly fixReasons: RunFixReason[];
+  /**
+   * P-029 SK3b: the run-budget guard (`budget-alert.ts`) — `timed` asks `before` ahead of every model call (throws only for the trial
+   * budget's hard stop) and calls `after` once the call is recorded (alerts only; never throws).
+   */
+  guard?: { before(station: string): void; after(station: string): Promise<unknown> };
 
   constructor(previous?: RunTelemetry | null, private readonly now: () => number = Date.now) {
     this.started = now();
@@ -93,10 +98,13 @@ export class TelemetryRecorder {
  */
 export async function timed(recorder: TelemetryRecorder | undefined, station: string, send: () => Promise<ModelReply>, opts: { fix?: boolean; fresh?: boolean; reason?: string } = {}): Promise<ModelReply> {
   if (opts.reason !== undefined) recorder?.addFixReason({ station, reason: opts.reason });
+  recorder?.guard?.before(station);
   const start = Date.now();
   const reply = await send();
   recorder?.record(station, reply, Date.now() - start, opts);
   // Spec 2026-10-20-bank-kimeneti-keret: minden levágott forduló számít (a hívó dönt az újrapróbáról).
   if (recorder && reply.truncated) recorder.gates.outputTruncated = (recorder.gates.outputTruncated ?? 0) + 1;
+  // P-029 SK3b: the alert never changes the reply nor stops the run.
+  if (recorder?.guard) await recorder.guard.after(station).catch(() => undefined);
   return reply;
 }

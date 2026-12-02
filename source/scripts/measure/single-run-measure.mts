@@ -127,12 +127,15 @@ try {
   const { saveSingleRunMap } = await import("../../server/studio/single-run/live");
   const { createDrizzlePipelineStore } = await import("../../server/studio/pipeline-store");
   const { measureLesson } = await import("../../server/studio/lesson-metrics");
+  // P-029 SK3b: the paid trial's hard budget (MEASURE_BUDGET_USD, default 7.5) — reaching it stops before the next model call.
+  const { trialBudgetFromEnv } = await import("../../server/studio/single-run/budget-alert");
   const logs: string[] = [];
   const conversation = createLessonConversation(singleRunSystemPrompt(), { onFallback: (reason) => logs.push(`FALLBACK: ${reason}`) });
   let error: string | null = null;
   let result: Awaited<ReturnType<typeof runSingleLesson>> | undefined;
   try {
-    result = await runSingleLesson(sameMap ? { files: [], mapId: String(sameMap.map.id), ownerId: "measure-owner" } : { files, ownerId: "measure-owner" }, {
+    const trial = { trialBudgetUsd: trialBudgetFromEnv(process.env) };
+    result = await runSingleLesson(sameMap ? { files: [], mapId: String(sameMap.map.id), ownerId: "measure-owner", ...trial } : { files, ownerId: "measure-owner", ...trial }, {
       conversation,
       fresh: (system, opts) => createLessonConversation(system, { ...opts, onFallback: (reason) => logs.push(`FALLBACK (friss): ${reason}`) }),
       store: await createDrizzlePipelineStore(),

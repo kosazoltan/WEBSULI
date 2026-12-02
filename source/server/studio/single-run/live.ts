@@ -13,7 +13,10 @@ import { createLessonConversation, type ConversationState, type SingleRunEffort 
 import { readSourceStation, runSingleLesson, SingleRunError, singleRunResumable, singleRunSystemPrompt, type SingleRunMap, type SingleRunPhase, type SingleRunResult } from "./engine";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
 import { ttsAudioStore } from "../../tts/audio-store";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, gte, or, sql } from "drizzle-orm";
+import { adminBudgetNotifier, budapestDayStart, budgetAlertStateOf, type RunBudgetDeps } from "./budget-alert";
+import { runBudgetThresholds, runCostUsd } from "../../../shared/run-budget";
+import { telemetryOf } from "../../../shared/run-telemetry";
 import { SOURCE_VISUALS_SCHEMA_VERSION } from "../../../shared/source-visuals";
 import { sourceImagesEnabled } from "../../../shared/source-image";
 
@@ -160,6 +163,31 @@ async function findOwnMap(inputHash: string, contentHash: string, ownerId: strin
   return row?.id;
 }
 
+/**
+ * P-029 SK3b: the live run-budget dependencies — env thresholds (`RUN_BUDGET_ALERT_USD` / `_DAY_USD`), the day's cost from the
+ * one-pass jobs that started or finished on this Budapest day (only `output->'telemetry'` / `'budgetAlert'` are read, no new table),
+ * and the admin mail (ADMIN_EMAILS; none in E2E mode). The live start paths pass NO trial budget — cost limits only alert (D7).
+ */
+export function liveRunBudget(): RunBudgetDeps {
+  return {
+    thresholds: runBudgetThresholds(process.env),
+    async dayState(jobId) {
+      const since = budapestDayStart(new Date());
+      const rows = await db.select({ id: studioJobs.id, telemetry: sql<unknown>`${studioJobs.output}->'telemetry'`, budgetAlert: sql<unknown>`${studioJobs.output}->'budgetAlert'` })
+        .from(studioJobs)
+        .where(and(or(gte(studioJobs.createdAt, since), gte(studioJobs.finishedAt, since)), sql`jsonb_exists(${studioJobs.output}, 'singleRun')`));
+      let usdBefore = 0, sent = false;
+      for (const r of rows) {
+        if (r.id === jobId) continue;
+        usdBefore += runCostUsd(telemetryOf({ telemetry: r.telemetry }));
+        if (budgetAlertStateOf({ budgetAlert: r.budgetAlert }).day) sent = true;
+      }
+      return { usdBefore, sent };
+    },
+    notify: adminBudgetNotifier(process.env, async (subject, html, to) => (await import("../../resend")).sendAdminNotification(subject, html, to, { quiet: true }), (m) => logger.warn(m)),
+  };
+}
+
 export type SingleRunProgress = { phase: SingleRunPhase | "ocr" | "error"; detail?: string | null; error?: string; mapId?: string; jobId?: string; lessonId?: string };
 
 /** A gyártás közös függőségei (beszélgetés, adattár, friss beszélgetés-gyár, haladásjelzés). */
@@ -184,6 +212,7 @@ async function singleRunDeps(ownerId: string, progress: (p: SingleRunProgress) =
     log: (m: string) => logger.info(m),
     // SK4: a kiadás előtti kapu hangmeglét-ellenőrzése a TTS-tárból (csak olvas, szeletekben).
     ttsHas: (ids: string[]) => ttsAudioStore().has(ids),
+    budget: liveRunBudget(),
   };
 }
 
