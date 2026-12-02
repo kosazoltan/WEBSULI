@@ -38,6 +38,8 @@ import {
 } from "@/game-engine/mobile";
 import { useVocabQuizSource, vocabLevelForGrade } from "@/game-engine/vocab";
 import { aimAssistVx, shotCenterVx } from "@/lib/spaceAsteroid/aimAssist";
+import { FreeList } from "@/lib/spaceAsteroid/instancePool";
+import { RockInstances } from "@/lib/spaceAsteroid/rockInstances";
 import { queryClient } from "@/lib/queryClient";
 import GamePedagogyPanel from "@/components/GamePedagogyPanel";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
@@ -521,7 +523,7 @@ function buildPlayerShip(): THREE.Group {
  * csúcsonkénti színezés: a gerincek világosabbak, a kráterek sötétebbek, így
  * a lapos árnyalás mellett is „kőnek" látszik, nem színes golyónak.
  */
-function buildRockMesh(size: 1 | 2 | 3): THREE.Mesh {
+function buildRockGeometry(size: 1 | 2 | 3): THREE.BufferGeometry {
   const radius = size === 3 ? 1.25 : size === 2 ? 0.78 : 0.46;
   const geo = new THREE.IcosahedronGeometry(radius, size === 1 ? 1 : 2);
   const pos = geo.attributes.position;
@@ -549,7 +551,12 @@ function buildRockMesh(size: 1 | 2 | 3): THREE.Mesh {
   }
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({
+  return geo;
+}
+
+/** A szikla-anyag (méretenként egy közös példány a G-15a POOL InstancedMesh-vödreiben). */
+function buildRockMaterial(size: 1 | 2 | 3): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
     color: "#ffffff",
     vertexColors: true,
     roughness: 0.78,
@@ -558,7 +565,41 @@ function buildRockMesh(size: 1 | 2 | 3): THREE.Mesh {
     emissive: size === 3 ? "#2a0838" : size === 2 ? "#2e1606" : "#300808",
     emissiveIntensity: 0.45,
   });
-  return new THREE.Mesh(geo, mat);
+}
+
+/** Tartalék: egyedi szikla-mesh, ha a G-15a POOL minden vödre megtelt (nincs láthatatlan szikla). */
+function buildRockFallback(size: 1 | 2 | 3): THREE.Mesh {
+  return new THREE.Mesh(buildRockGeometry(size), buildRockMaterial(size));
+}
+
+/** G-15a POOL: lövedék-pool — közös lézertest-geometria / -anyag, a sprite-udvar is újrahasznált; új objektum csak bővüléskor. */
+function makeBulletPool(
+  group: THREE.Group,
+  glow: { body: THREE.BufferGeometry; bodyPlayer: THREE.Material; bodyEnemy: THREE.Material; player: THREE.SpriteMaterial; enemy: THREE.SpriteMaterial },
+): { take: (fromEnemy: boolean) => THREE.Object3D; give: (mesh: THREE.Object3D) => void } {
+  const build = (fromEnemy: boolean) => (): THREE.Object3D => {
+    const mesh = new THREE.Mesh(glow.body, fromEnemy ? glow.bodyEnemy : glow.bodyPlayer);
+    const halo = new THREE.Sprite(fromEnemy ? glow.enemy : glow.player);
+    halo.scale.set(0.6, 1.1, 1);
+    mesh.add(halo);
+    mesh.userData.fromEnemy = fromEnemy;
+    mesh.visible = false;
+    group.add(mesh);
+    return mesh;
+  };
+  const player = new FreeList(build(false));
+  const enemy = new FreeList(build(true));
+  return {
+    take: (fromEnemy) => {
+      const mesh = (fromEnemy ? enemy : player).take();
+      mesh.visible = true;
+      return mesh;
+    },
+    give: (mesh) => {
+      mesh.visible = false;
+      (mesh.userData.fromEnemy ? enemy : player).give(mesh);
+    },
+  };
 }
 
 /** Kristály aszteroida — gyémánt-szerű, áttetsző, lágy emisszió. */
@@ -1146,7 +1187,13 @@ export default function SpaceAsteroidQuiz() {
     /** J6a: a kérdés-kristályok előre gyártott meshei (poolból; nem látszó = `visible = false`). */
     answerMeshes: THREE.Group[];
     enemyMeshById: Map<number, THREE.Object3D>;
+    /** G-15a POOL: a sziklák példány-slotjai (nem kerülnek az `enemyMeshById`-be, kivéve a tele-vödör tartalékot). */
+    rocks: RockInstances;
     bulletMeshById: Map<number, THREE.Object3D>;
+    /** G-15a POOL: lövedék-objektumok szabadlistája (a megszűnt lövedék rejtve visszakerül). */
+    bulletPool: { take: (fromEnemy: boolean) => THREE.Object3D; give: (mesh: THREE.Object3D) => void };
+    /** Képkockánkénti újrahasznált azonosító-halmaz a halott elemek O(n) kereséséhez. */
+    liveIds: Set<number>;
     pickupMeshById: Map<number, THREE.Object3D>;
     flashLight: THREE.PointLight;
   } | null>(null);
@@ -2007,6 +2054,9 @@ export default function SpaceAsteroidQuiz() {
     scene.add(pickupsGroup);
     const fxGroup = new THREE.Group();
     scene.add(fxGroup);
+    // G-15a POOL (K.4/4–5): sziklák InstancedMesh-vödrökben (a jelenet része induláskor → az előmelegítés ezt is fordítja).
+    const rocks = new RockInstances((size) => buildRockGeometry(size), (size) => buildRockMaterial(size));
+    enemiesGroup.add(rocks.group);
     // J6a: a kérdés-kristályok meshei egyszer, előre (KSZ-6: pool; a nem látszó elem `visible = false`).
     const answerMeshes: THREE.Group[] = [];
     for (let i = 0; i < 4; i++) {
@@ -2026,7 +2076,7 @@ export default function SpaceAsteroidQuiz() {
       warm.position.set(0, 0, -400);
       scene.add(warm);
       for (const m of [
-        buildRockMesh(3), buildRockMesh(2), buildRockMesh(1), buildCrystalMesh(), buildAlienMesh(), buildFighterMesh(), buildBossMesh(),
+        buildCrystalMesh(), buildAlienMesh(), buildFighterMesh(), buildBossMesh(),
         buildLifePickupMesh(), buildShieldPickupMesh(), buildBombPickupMesh(), buildPowerPickupMesh(),
       ]) warm.add(m);
       const cleanup = () => {
@@ -2062,7 +2112,10 @@ export default function SpaceAsteroidQuiz() {
       reducedParticles: budget.particleScale,
       enemiesGroup, bulletsGroup, pickupsGroup, fxGroup, answerMeshes,
       enemyMeshById: new Map(),
+      rocks,
       bulletMeshById: new Map(),
+      bulletPool: makeBulletPool(bulletsGroup, bulletGlow),
+      liveIds: new Set(),
       pickupMeshById: new Map(),
       flashLight,
     };
@@ -2588,10 +2641,25 @@ export default function SpaceAsteroidQuiz() {
   /** Egy ellenfél a jelenethez (építés a fajta szerint): a spawn és a render (újraindított jelenet) is ezt hívja. */
   const makeEnemyMesh = (e: EnemyState): THREE.Object3D => {
     if (e.kind === "boss") return buildBossMesh();
-    if (e.kind === "rock") return buildRockMesh(e.size);
+    if (e.kind === "rock") return buildRockFallback(e.size);
     if (e.kind === "crystal") return buildCrystalMesh();
     if (e.kind === "alien") return buildAlienMesh();
     return buildFighterMesh();
+  };
+
+  /**
+   * G-15a POOL: az ellenfél a jelenetbe — a szikla InstancedMesh-slotot kap (nincs új geometria / anyag); a többi fajta és a
+   * tele vödör esetén a szikla saját mesht. A spawn és a render (újraindított jelenet) is ezt hívja.
+   */
+  const attachEnemyMesh = (refs: NonNullable<typeof sceneRefs.current>, e: EnemyState) => {
+    if (e.kind === "rock" && refs.rocks.add(e.id, e.size, e.id)) {
+      refs.rocks.update(e.id, e.x, e.y, 0, 0, e.rot, false);
+      return;
+    }
+    const mesh = makeEnemyMesh(e);
+    mesh.position.set(e.x, e.y, 0);
+    refs.enemiesGroup.add(mesh);
+    refs.enemyMeshById.set(e.id, mesh);
   };
 
   /** Hullám-spawn: a hullámszámmal súlyozottan vegyíti az ellenfél-típusokat (a képlet a `physics.ts`-ben, a szimulációval közös). */
@@ -2633,12 +2701,7 @@ export default function SpaceAsteroidQuiz() {
     enemiesRef.current.push(e);
     // Mesh hozzáadása a Three.js scenehez
     const refs = sceneRefs.current;
-    if (refs) {
-      const mesh = makeEnemyMesh(e);
-      mesh.position.set(x, y, 0);
-      refs.enemiesGroup.add(mesh);
-      refs.enemyMeshById.set(id, mesh);
-    }
+    if (refs) attachEnemyMesh(refs, e);
   };
 
   /** A rossz kristály hasadéka: egy apró (1-es) szikla a jelenetbe és az ellenfelek közé. */
@@ -2664,12 +2727,7 @@ export default function SpaceAsteroidQuiz() {
     };
     enemiesRef.current.push(e);
     const refs = sceneRefs.current;
-    if (refs) {
-      const mesh = makeEnemyMesh(e);
-      mesh.position.set(e.x, e.y, 0);
-      refs.enemiesGroup.add(mesh);
-      refs.enemyMeshById.set(e.id, mesh);
-    }
+    if (refs) attachEnemyMesh(refs, e);
   };
 
   /** A képernyőrázás egyetlen útja (KSZ-10): trauma² a közös `feel`-ben (plafon, lecsengés, csökkentett mozgásnál 0). */
@@ -2838,12 +2896,7 @@ export default function SpaceAsteroidQuiz() {
         };
         enemiesRef.current.push(child);
         const refs = sceneRefs.current;
-        if (refs) {
-          const mesh = buildRockMesh(child.size);
-          mesh.position.set(child.x, child.y, 0);
-          refs.enemiesGroup.add(mesh);
-          refs.enemyMeshById.set(id, mesh);
-        }
+        if (refs) attachEnemyMesh(refs, child);
       }
       // Hasadásnál nem spawnolunk pickupot
     } else if (!e.fromCrystal) {
@@ -3149,16 +3202,24 @@ export default function SpaceAsteroidQuiz() {
     }
 
     // Ellenfelek mesh-pozíciók
+    const liveIds = refs.liveIds;
+    liveIds.clear();
     for (const e of enemiesRef.current) {
+      liveIds.add(e.id);
+      const ex = interpolate(e.px ?? e.x, e.x, alpha);
+      const ey = interpolate(e.py ?? e.y, e.y, alpha);
+      const spin = enemyRenderSpin(e.kind, now, e.rot, e.vx);
       let mesh = refs.enemyMeshById.get(e.id);
       if (!mesh) {
-        // K.4/7: a „Grafika újraindítása” új jelenetet épít — a futó ellenfelek meshe itt épül újra.
-        mesh = makeEnemyMesh(e);
-        refs.enemiesGroup.add(mesh);
-        refs.enemyMeshById.set(e.id, mesh);
+        // K.4/7: a „Grafika újraindítása” új jelenetet épít — a futó ellenfelek meshe (szikla: slotja) itt épül újra.
+        if (!refs.rocks.has(e.id)) attachEnemyMesh(refs, e);
+        if (refs.rocks.has(e.id)) {
+          refs.rocks.update(e.id, ex, ey, spin.x, spin.y, spin.z, e.flash > 0);
+          continue;
+        }
+        mesh = refs.enemyMeshById.get(e.id) as THREE.Object3D;
       }
-      mesh.position.set(interpolate(e.px ?? e.x, e.x, alpha), interpolate(e.py ?? e.y, e.y, alpha), 0);
-      const spin = enemyRenderSpin(e.kind, now, e.rot, e.vx);
+      mesh.position.set(ex, ey, 0);
       mesh.rotation.set(spin.x, spin.y, spin.z);
       // Flash highlight (rövid fehér emissive felvillanás)
       if (mesh instanceof THREE.Mesh) {
@@ -3169,11 +3230,12 @@ export default function SpaceAsteroidQuiz() {
         }
       }
     }
-    // Halottakat törlünk
+    // Halottakat törlünk (G-15a POOL: halmazzal, O(n); a szikla slotja felszabadul, a vödör tömör marad)
+    for (const id of refs.rocks.ids()) if (!liveIds.has(id)) refs.rocks.remove(id);
+    refs.rocks.commit();
     const deadEnemyIds: number[] = [];
     refs.enemyMeshById.forEach((mesh, id) => {
-      const stillExists = enemiesRef.current.some((e) => e.id === id);
-      if (!stillExists) {
+      if (!liveIds.has(id)) {
         refs.enemiesGroup.remove(mesh);
         if (mesh instanceof THREE.Mesh) {
           mesh.geometry.dispose();
@@ -3193,16 +3255,13 @@ export default function SpaceAsteroidQuiz() {
     });
     deadEnemyIds.forEach((id) => refs.enemyMeshById.delete(id));
 
-    // Lövedékek
+    // Lövedékek (G-15a POOL: szabadlistából; lézer-test és -udvar közös geometria / anyag)
+    liveIds.clear();
     for (const b of bulletsRef.current) {
+      liveIds.add(b.id);
       let mesh = refs.bulletMeshById.get(b.id);
       if (!mesh) {
-        mesh = new THREE.Mesh(refs.bulletGlow.body, b.fromEnemy ? refs.bulletGlow.bodyEnemy : refs.bulletGlow.bodyPlayer);
-        // Lézer-test és -udvar: közös geometria / anyag, ezért a lövedék törlése nem szabadítja fel.
-        const halo = new THREE.Sprite(b.fromEnemy ? refs.bulletGlow.enemy : refs.bulletGlow.player);
-        halo.scale.set(0.6, 1.1, 1);
-        mesh.add(halo);
-        refs.bulletsGroup.add(mesh);
+        mesh = refs.bulletPool.take(!!b.fromEnemy);
         refs.bulletMeshById.set(b.id, mesh);
       }
       mesh.position.set(interpolate(b.px ?? b.x, b.x, alpha), interpolate(b.py ?? b.y, b.y, alpha), 0.05);
@@ -3210,9 +3269,8 @@ export default function SpaceAsteroidQuiz() {
     }
     const deadBulletIds: number[] = [];
     refs.bulletMeshById.forEach((mesh, id) => {
-      const stillExists = bulletsRef.current.some((b) => b.id === id);
-      if (!stillExists) {
-        refs.bulletsGroup.remove(mesh);
+      if (!liveIds.has(id)) {
+        refs.bulletPool.give(mesh);
         deadBulletIds.push(id);
       }
     });

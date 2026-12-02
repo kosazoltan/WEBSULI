@@ -186,7 +186,10 @@ test("review #486: a hosszú válaszok listája — a lista az egyetlen megáll�
 
 test("review #486: a rajz a két fix lépés között interpolál (hajó, ellenfelek, lövedékek, felvehető elemek)", () => {
   assert.match(code, /playerGroup\.position\.x = interpolate\(playerPrevRef\.current\.x, p\.x, alpha\)/);
-  assert.match(code, /mesh\.position\.set\(interpolate\(e\.px \?\? e\.x, e\.x, alpha\), interpolate\(e\.py \?\? e\.y, e\.y, alpha\), 0\)/);
+  // G-15a POOL: the enemy position is interpolated once (ex / ey) and goes to the mesh or to the rock's instance slot.
+  assert.match(code, /const ex = interpolate\(e\.px \?\? e\.x, e\.x, alpha\);\s*const ey = interpolate\(e\.py \?\? e\.y, e\.y, alpha\);/);
+  assert.match(code, /mesh\.position\.set\(ex, ey, 0\)/);
+  assert.match(code, /refs\.rocks\.update\(e\.id, ex, ey,/);
   assert.match(code, /interpolate\(b\.px \?\? b\.x, b\.x, alpha\)/);
   assert.match(code, /interpolate\(pu\.px \?\? pu\.x, pu\.x, alpha\)/);
   assert.match(code, /const a = driver\.frame\(realDt, pausedRef\.current\);\s*alphaRef\.current = pausedRef\.current \? 1 : a;/);
@@ -195,7 +198,9 @@ test("review #486: a rajz a két fix lépés között interpolál (hajó, ellenf
 test("review #486: a lövedékek geometriája és anyaga közös (nem lövésenként új), a felvehető elemek szabálya a magból jön", () => {
   const render = code.slice(code.indexOf("const render = (now: number)"));
   assert.doesNotMatch(render, /new THREE\.CylinderGeometry\(0\.05/, "lövésenként új geometria");
-  assert.match(code, /new THREE\.Mesh\(refs\.bulletGlow\.body, b\.fromEnemy \? refs\.bulletGlow\.bodyEnemy : refs\.bulletGlow\.bodyPlayer\)/);
+  // G-15a POOL: the shared body geometry / material now lives in the bullet free list (makeBulletPool).
+  assert.match(code, /new THREE\.Mesh\(glow\.body, fromEnemy \? glow\.bodyEnemy : glow\.bodyPlayer\)/);
+  assert.match(code, /refs\.bulletPool\.take\(!!b\.fromEnemy\)/);
   assert.match(code, /dropChance\(e\.kind\)/);
   assert.match(code, /applyPickupEffect\(/);
   assert.match(code, /gradeEase\(gradeRef\.current\)\.spawnScale/);
