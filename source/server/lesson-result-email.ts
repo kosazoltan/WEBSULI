@@ -512,7 +512,8 @@ export async function adoptHandedOffPartials(now = Date.now()): Promise<number> 
     // has MORE answers (review #811 T1, R7): then it replaces the waiting copy (schedulePartial keeps the larger one).
     const waiting = pendingPartials.get(key);
     if (bestPartials.has(key) && !waiting) continue;
-    if (waiting && (waiting.payload.handoffId === row.id || row.answered <= waiting.answered)) continue;
+    // Review #811 V2: the same (already adopted) row upserted with MORE answers is re-adopted with the richer payload.
+    if (waiting && row.answered <= waiting.answered) continue;
     if (isSuperseded(key)) { dropHandoffLater(key); continue; }
     const payload: PartialPayload = { lessonId: row.lesson_id, roundId: row.round_id, aliases: row.payload.aliases ?? [], userId: row.payload.userId ?? null,
       pairedName: row.payload.pairedName ?? null, learnerFirst: row.payload.learnerFirst ?? null, guest: row.payload.guest ?? true, graded: row.payload.graded,
@@ -544,7 +545,8 @@ async function attemptPartial(lessonId: string, roundId: string, version: number
   const outcome = await withRoundLock(key, async () => {
     if (partialVersions.get(key) !== version) return null;
     // Review #613: a kör bármelyik azonosítójával (r2 / régi) történt véglegesítés elnyomja a „félbehagyva” levelet.
-    for (const id of [roundId, ...aliases]) if (await roundFinalized(lessonId, id)) { forgetPartial(key); return null; }
+    // Review #811 V1: the handed-off row of a finalized round is void too (else it would be re-adopted and sent after the TTL).
+    for (const id of [roundId, ...aliases]) if (await roundFinalized(lessonId, id)) { forgetPartial(key); if (payload) dropHandoffLater(key); return null; }
     // Review #700: a véglegesítés-lekérdezés (await) alatt a kört elvethette egy másik kör véglegese / újabb pillanatképe — újra a kapu.
     if (partialVersions.get(key) !== version) return null;
     if (payload) {
