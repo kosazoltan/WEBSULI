@@ -1021,6 +1021,60 @@ Forrás: SK1b (`shared/source-visual-render.ts`, a szöveg-normalizáló regulá
 
 Forrás: #490, #499, #506; retro: `docs/handoffs/2026-11-18-kapu-hook-retro.md`. Rokon: C-61.
 
+## C-76 — A push-kapu `native-arch` bukása önmagában kivétel; állapotra várj, ne időre (2026-11-18)
+- **Tünet:** a `gate:push` piros, a jelentésben a `native-arch.test.ts` (a `better-sqlite3` nincs lefordítva) és még egy teszt.
+  Tévesen gépi akadálynak (Visual Studio Build Tools) jelentettem.
+- **Tény:** a `pre-push-gate.mjs` (D10 / C-38) a `native-arch.test.ts`-t ismert helyi kivételként kezeli, ha CSAK az bukik és a
+  `doctor:arch` is bukik. A piros oka a másik bukó teszt volt (`grade-quiz-bank-lazy`: kliensmodul olvasta a teljes évfolyam-bankot).
+- **Teendő:** a push-kapu FAIL-sorában a native-arch MELLETTI fájlokat javítsd; Build Tools / `npm ci` nem kell.
+- **Rokon:** a közös mérők (joystick, mobil mérő) kérdés-elhárítása a megoldás-kijelzés alatt lecserélődő gombra kattintott
+  (#500 ingadozó) — a hatókör a nyitott, élesített kérdés (`[data-state="open"][data-armed="true"]`), így a segéd állapotra vár.
+
+## C-77 — Takarás-döntés pontból: a rács hézagában „szabad”, közben takarva (2026-11-18)
+- **Tünet:** Szökőár, 360×640: a kérdés-sáv a figurára ült, az elrendezés mégis „nyugalomban” volt; ha a kérdés ~0,8 mp-cel később
+  nyílt, minden jó. Az előző kör órákig az időzítést, a React-felülírást és a 3D-vetítést gyanította — egyik sem volt.
+- **Tény (a döntés bemeneteinek naplójából):** a menet elején a figura x = 50 % (180 px), a kétoszlopos válaszrács oszlopai
+  8–176 és 184–352 px: a döntés a figurát EGY PONTNAK vette, a pont a 8 px-es hézagba esett → „nem takar”. A teszt
+  `elementsFromPoint`-ja a rács-tárolót is látja → takarva. 0,8 mp múlva a sodrás kivitte a pontot a hézagból.
+- **Második ok ugyanott:** a közös `.game-hud > * { pointer-events: auto }` a jelzősor ÜRES, tördelt második sorát láthatatlan
+  kattintható réteggé tette a menedék-ház fölött (a Tailwind `pointer-events-none` osztály a rétegezetlen szabályt nem írja felül).
+- **Teendő:** takarást testre (téglalapra) számolj, a mérce felületével egyezően; a jelölt elrendezéseket egy lépésben, a
+  kirajzolás előtt mérd végig (ne render → mérés → render láncban); mozgó figuránál a nyitott kérdés alatt kövesd. Elakadásnál
+  az első lépés a döntés bemeneteinek naplója a teszt pontos lépéseivel, nem újabb időzítés-hangolás.
+
+- **Második kör (vak ellenőr, 2026-11-19):** a javított döntés is 44 px-es figurával számolt, a teszt pedig két középvonali pontot
+  mért (8 és 36 px) — a valós figura 75–95 px, a fej sosem került mérésre, így a teszt a kód saját feltevését igazolta. **Teendő:**
+  a mérce a ténylegesen kirajzolt geometria (a jelenet vetített befoglaló doboza), ne a kód állandója; rácsmérés a teljes testen;
+  és a döntés minden elérhető helyzetre (x = 8…92 %) ellenőrizze, hogy van-e szabad hely, ne csak az induló helyzetre.
+
+## C-78 — A „lagg” oka egy lusta hangkontextus volt, nem a grafika (2026-11-18)
+- **Tünet:** a Szökőárban menet közben 200–950 ms-os megakadások; a tulajdonos fő panasza a lagg. Korábban a grafikát / a
+  kérdésbankot gyanítottuk.
+- **Tény (profil: `long-animation-frame` + CDP-mintavételezés, 1× CPU):** egyetlen 2038 ms-os képkocka közvetlenül az első kérdés
+  megjelenése előtt, 1823 ms a közös `audioEngine` `getOrCreateAudioContext`-jében. Lánc: kérdés-director `onShow` → `sfxWhoosh`
+  → `beep` → első `new AudioContext()`. A konstruktor közvetlenül mérve friss böngészőben 380–2018 ms (a hangeszköz megnyitása).
+- **Javítás:** `prewarmAudio()` a közös hangmotorban (hozzáadó), a játék a menü alatt, tétlen időben hívja. Minden, a közös
+  directort használó játékot érint — a többi játékban is be kell kötni (kanban).
+- **Második tanulság:** ha a hosszú képkocka alatt a főszál TÉTLEN, a késés a GPU-folyamatban van (shader-összefűzés, raszter);
+  a főszál-profil ilyenkor semmit nem mutat — Chrome-nyomkövetés kell (`Program::MainLinkLoadEvent::wait`, `WebGL`), és
+  ellenpróba egy üres WebGL-oldallal ugyanabban a környezetben (terhelt gépen az is megakad).
+
+## C-79 — A kapu bukásának oka a kapu saját naplójában van; a jelenet-betöltés változása után a mobil mérő is kell (2026-11-19)
+- **Tünet:** a Szökőár `gate:pr` 86 perc után piros (mobil mérő + játék-spec-ek), a kimenetből csak „kilépési kód 1” látszott: a
+  saját zár-szkriptem a kapu kimenetét `Select-Object -Last 40`-nel vágta, a bukó tesztek neve és üzenete elveszett.
+- **Tény 1:** a kapu minden lépés TELJES kimenetét kiírja: `.git/websuli-qa-evidence/logs/pre-pr-gate-e2e-<lépés>.log` (a fő
+  checkout `.git` mappájában, munkafából futtatva is). Onnan percek alatt megvolt: M11 — `console.warning: THREE.WebGLRenderer:
+  KHR_parallel_shader_compile extension not supported.` a Szökőár mindhárom nézetében.
+- **Tény 2:** a three.js `renderer.compileAsync` a kiterjesztést `extensions.get`-tel kéri, ami hiányzó kiterjesztésnél (szoftveres
+  WebGL a mérőben, régebbi telefon) figyelmeztet; az `extensions.has` nem. A hibát a vak ellenőr K2 javítása vitte be, és a saját
+  böngészős köröm azért nem fogta meg, mert a javítás után csak a `tsunami-play` eseteit futtattam újra, a közös mobil mérőt nem.
+- **Tény 3:** a kör egyetlen beragadt tesztje (Vihargarázs 915×412, 20,8 perc; nem ennek az ágnak a kódja, kanban #204) elvitte a
+  60 perces Playwright-keretet — a lista-riporter összesítője (a bukások részletei) ilyenkor nem íródik ki; a részlet a
+  `source/test-results/<teszt>/error-context.md`-ben és a képen marad.
+- **Teendő:** (1) hosszú kapu / böngészős kör kimenetét MINDIG teljes fájlba írd, a képernyőre csak kivonatot; bukásnál előbb a
+  kapu naplóját olvasd. (2) Jelenetet / betöltést érintő javítás után a játék közös mobil mérője (M11: konzol- és WebGL-hiba) is
+  fusson, ne csak a játék saját spec-je. (3) Kiterjesztést three.js-ben `has`-szal kérdezz; a mérő zajszűrőjét ne bővítsd.
+
 ## C-89 — Ingadozó fókuszteszt: előbb napló (ki viszi a fókuszt), csak utána javítás; Radix-réteg Escape-vaksága (2026-11-20)
 
 - **Tünet:** az adventi `toBeFocused()` 10-ből 2, majd 20-ból 5 bukás; három vak javítás (ismételt fókusz-visszaadás 0–200 ms,
