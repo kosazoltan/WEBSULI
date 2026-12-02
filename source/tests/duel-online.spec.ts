@@ -269,8 +269,21 @@ test("A nyit, B kóddal csatlakozik: váróterem → teljes meccs érintéssel �
     let sawFastest = await fastestShown();
     // Visszavágó (review #464 K4 + JM3a-2, kétoldalú): B kéri → B-nél „várjuk a válaszát”, A-nál a győzteshirdetés MARAD a
     // kérdéssel; A „Benne vagyok” → AZONNAL visszaszámlálás mindkettőnél (nincs újra „Kész” + „Indítás”).
+    // Review #758: the label swap must not reflow the action row — the button and its neighbour keep their boxes.
+    const rowBoxes = async () => {
+      const r = await B.page.getByTestId("duel-rematch").boundingBox();
+      const n = await B.page.locator('[data-testid="duel-new"], [data-testid="duel-home"]').first().boundingBox();
+      if (!r || !n) throw new Error("a gombsor nem látszik");
+      return { rx: Math.round(r.x), rw: Math.round(r.width), nx: Math.round(n.x), dy: Math.round(n.y - r.y) };
+    };
+    const beforeTap = await rowBoxes();
     await B.page.getByTestId("duel-rematch").tap();
     await expect(B.page.getByTestId("duel-rematch-waiting")).toBeVisible({ timeout: 10_000 });
+    expect(await rowBoxes(), "a feliratcsere nem rendezi át a gombsort").toEqual(beforeTap);
+    // Kanban #111 (2. fele): a gomb a koppintás után a helyén marad — letiltva, „Kérés elküldve…” felirattal (nem ugrik el).
+    await expect(B.page.getByTestId("duel-rematch"), "a Visszavágó gomb a helyén marad").toBeVisible();
+    await expect(B.page.getByTestId("duel-rematch")).toBeDisabled();
+    await expect(B.page.getByTestId("duel-rematch-label")).toHaveText("Kérés elküldve…");
     await expect(A.page.getByTestId("duel-rematch-ask")).toBeVisible({ timeout: 10_000 });
     await expect(A.page.getByTestId("duel-result")).toBeVisible();
     await shot(A.page, "online-rematch-ask");
