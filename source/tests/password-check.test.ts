@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import bcrypt from "bcryptjs";
+
+import { verifyPassword } from "../server/lib/password-check";
+
+/**
+ * SEC-07 (docs/specs/2026-12-02-sec-07-belepes-idozites.md): the local login answered an unknown e-mail without any bcrypt
+ * work, a known one after a ~50–100 ms compare — the timing revealed which addresses have a password (admin) account.
+ */
+
+test("SEC-07: hiányzó hash esetén is pontosan egy, azonos költségű bcrypt-összevetés fut, és false", async () => {
+  const calls: string[] = [];
+  const compare = async (password: string, hash: string) => { calls.push(hash); return bcrypt.compare(password, hash); };
+  assert.equal(await verifyPassword("barmi", null, compare), false);
+  assert.equal(await verifyPassword("barmi", undefined, compare), false);
+  assert.equal(await verifyPassword("barmi", "", compare), false);
+  assert.equal(calls.length, 3);
+  for (const hash of calls) assert.equal(bcrypt.getRounds(hash), 10);
+});
+
+test("SEC-07: meglévő hash esetén a valódi összevetés dönt", async () => {
+  const hash = await bcrypt.hash("helyes-jelszo", 10);
+  assert.equal(await verifyPassword("helyes-jelszo", hash), true);
+  assert.equal(await verifyPassword("rossz", hash), false);
+});
+
+test("SEC-07: a LocalStrategy a verifyPassword-öt hívja (nincs bcrypt nélküli korai kilépés)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../server/auth.ts", import.meta.url), "utf8");
+  assert.match(src, /await verifyPassword\(password, user\?\.password\)/);
+  assert.doesNotMatch(src, /if \(!user \|\| !user\.password\) \{/);
+});
