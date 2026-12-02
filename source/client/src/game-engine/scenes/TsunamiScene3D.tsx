@@ -86,6 +86,11 @@ export type TsunamiLive = {
    * (measured 6x CPU: ~15 px behind), so the page covers both the drawn and the core-state position.
    */
   figureAnchorYPx?: number;
+  /**
+   * Set by the page's test hook when it sets the water level directly (not a surge): the scene jumps to the new level on its
+   * next frame instead of easing, and clears the flag.
+   */
+  snapLevel?: boolean;
 };
 
 /** The shelter (goal) on the top plank: % from the left. Always on screen (D4). */
@@ -1651,7 +1656,14 @@ function setupTsunami(
       }
       const targetLevel = won ? Math.min(target.level, worldY(0.3)) : target.level;
       // Smoothly follow the game state (≈ 0.4 s to settle: the D4 drop / surge is visible within half a second).
-      level = damp(level, targetLevel, 7, dt);
+      if (live?.snapLevel) {
+        live.snapLevel = false;
+        level = targetLevel;
+        // Re-measure the figure box on this frame (the anchor moved with the level).
+        figBoxTick = 0;
+      } else {
+        level = damp(level, targetLevel, 7, dt);
+      }
       px = damp(px, target.px, 12, dt);
       sx = damp(sx, target.sx, 4, dt);
       const fill = clamp01((level + HALF_H) / (2 * HALF_H));

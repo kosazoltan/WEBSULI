@@ -278,7 +278,10 @@ export function createTsunamiDriver(opts: {
       if (!paused) clock += dt;
       feel.update(paused ? 0 : dt);
       if (q && !core.running() && !q.finished()) q.finish();
-      if (q && !paused && core.running()) q.frame(clock, { calm: pace.calm() });
+      // After the run ends the question bar is still stepped (finish() blocks new questions): the reveal of the answer that
+      // ended the run must run out, otherwise `settled()` never turns true and the result card never opens (measured e2e
+      // "valódi érintés", 2026-12-02: a wrong answer pushing the water to the line froze the run end).
+      if (q && !paused) q.frame(clock, { calm: pace.calm() });
       // Olvasási többletidő (pacing.ts): a közös ablakon túl CSAK a víz áll, amíg a kérdés nyitva — a figura mozgása, a sodrás
       // és a zóna fut tovább (vak ellenőr K1, 2026-11-19: a régi megoldás a teljes fix lépést megállította, a figura „lefagyott”).
       const act = q && core.running() ? q.active() : null;
