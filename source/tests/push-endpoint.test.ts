@@ -94,3 +94,24 @@ test("#791 review: non-empty but invalid keys are rejected (auth must be 16 byte
   // Standard base64 padding is still accepted for the same bytes.
   assert.deepEqual(validatePushKeys({ p256dh, auth: `${auth}==` }), { p256dh, auth: `${auth}==` });
 });
+
+// P-054 J8b (docs/specs/2026-12-02-or-j8b-push-bongeszo-e2e.md): the headless test Chromium subscribes at jmt17.google.com. The
+// browser e2e may allow extra push hosts via PUSH_E2E_EXTRA_HOSTS, but ONLY in e2e mode; production ignores the variable.
+test("PUSH_E2E_EXTRA_HOSTS is honoured only in e2e mode, and HTTPS stays mandatory", () => {
+  const saved = { e2e: process.env.WEBSULI_E2E, extra: process.env.PUSH_E2E_EXTRA_HOSTS };
+  const ep = "https://jmt17.google.com/fcm/send/abc:def";
+  try {
+    process.env.PUSH_E2E_EXTRA_HOSTS = "jmt17.google.com";
+    delete process.env.WEBSULI_E2E;
+    assert.equal(validatePushEndpoint(ep), null, "production must ignore the e2e host list");
+    process.env.WEBSULI_E2E = "1";
+    assert.equal(validatePushEndpoint(ep), ep);
+    assert.equal(validatePushEndpoint("http://jmt17.google.com/fcm/send/x"), null, "http stays rejected");
+    assert.equal(validatePushEndpoint("https://evil.jmt17.google.com.attacker.example/x"), null);
+    process.env.PUSH_E2E_EXTRA_HOSTS = "";
+    assert.equal(validatePushEndpoint(ep), null);
+  } finally {
+    if (saved.e2e === undefined) delete process.env.WEBSULI_E2E; else process.env.WEBSULI_E2E = saved.e2e;
+    if (saved.extra === undefined) delete process.env.PUSH_E2E_EXTRA_HOSTS; else process.env.PUSH_E2E_EXTRA_HOSTS = saved.extra;
+  }
+});
