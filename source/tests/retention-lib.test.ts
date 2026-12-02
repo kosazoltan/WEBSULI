@@ -9,7 +9,7 @@ import { classifyRetention, RETENTION_RULES, type TableStat } from "../scripts/m
 const MB = 1024 * 1024;
 const stat = (table: string, over: Partial<TableStat> = {}): TableStat => ({ table, rows: 10, bytes: MB, new7d: 0, new30d: 0, oldestDays: 100, ...over });
 
-test("osztályozás: szabályos / nő szabály nélkül / nagy szabály nélkül / álló", () => {
+test("osztályozás: szabályos / tartalom / nő szabály nélkül / nagy szabály nélkül / álló", () => {
   const rules = { improved_html_files: { rule: "7 nap", source: "server/cleanupImprovedFiles.ts" } };
   const r = classifyRetention([
     stat("improved_html_files", { new30d: 50, bytes: 400 * MB }),
@@ -17,9 +17,11 @@ test("osztályozás: szabályos / nő szabály nélkül / nagy szabály nélkül
     stat("design_assets", { new30d: 0, bytes: 64 * MB }),
     stat("tags", { new30d: 0, bytes: MB }),
     stat("error_logs", { new30d: 3, bytes: MB, new7d: null, oldestDays: null }),
+    stat("lessons", { new30d: 60, bytes: 20 * MB }),
+    stat("audit_dump", { new30d: 0, bytes: 64 * MB }),
   ], rules);
   const by = Object.fromEntries(r.map(x => [x.table, x.verdict]));
-  assert.deepEqual(by, { improved_html_files: "szabály", studio_jobs: "nő-szabály-nélkül", design_assets: "nagy-szabály-nélkül", tags: "álló", error_logs: "nő-szabály-nélkül" });
+  assert.deepEqual(by, { improved_html_files: "szabály", studio_jobs: "nő-szabály-nélkül", design_assets: "tartalom", tags: "álló", error_logs: "nő-szabály-nélkül", lessons: "tartalom", audit_dump: "nagy-szabály-nélkül" });
 });
 
 test("rendezés: előbb a leletek (nő → nagy), azokon belül méret szerint csökkenő; a szabályos és álló a végén", () => {
