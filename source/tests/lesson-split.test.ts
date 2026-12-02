@@ -56,6 +56,9 @@ test("other phrasings: 'három külön leckét: A, B és C', repeated 'külön l
   assert.equal(repeated?.items.length, 2);
   const colon = lessonSplitOf("Bontsd két leckére: igeidők; módbeli segédigék.");
   assert.deepEqual(colon?.items.map(i => i.title), ["Igeidők", "Módbeli segédigék"]);
+  // Case-insensitive Hungarian (sentence-initial "Két"), and an ordinal "2." / "12" is not a count.
+  assert.deepEqual(lessonSplitOf("Két külön tananyagot készíts: Petőfi; Arany.")?.items.map(i => i.title), ["Petőfi", "Arany"]);
+  assert.equal(lessonSplitOf("A 2. lecke legyen rövidebb. A 12 leckés sorozat része."), null);
   const generic = lessonSplitOf("A mellékelt anyagból 2 leckét készíts hetedikeseknek.");
   assert.equal(generic?.generic, true);
   assert.deepEqual(generic?.items.map(i => i.title), ["1. lecke", "2. lecke"]);
