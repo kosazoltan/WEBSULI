@@ -8,7 +8,8 @@ import { logger } from "../server/lib/logger";
 
 // KISFILM-HANG-KVOTA (measured 2026-12-01 12:10): after #734 the Gemini key's project answered HTTP 429 with a FREE-TIER
 // quota (3 RPM, 10 requests/day). The voice chain treated it as transient and the whole chapter silently went to Nova.
-// A free-tier / daily quota is a billing matter, handled exactly like HTTP 402.
+// A free-tier quota is a billing matter, handled exactly like HTTP 402. KISFILM-HANG-NAPI-KVOTA (owner decision 2026-12-02):
+// a DAILY quota (`…PerDay…`, free tier too) switches to OpenAI until Pacific midnight instead — lesson-clip-hang-napi-kvota.test.ts.
 
 const VOICE = CLIP_BAND_STYLE[Object.keys(CLIP_BAND_STYLE)[0] as keyof typeof CLIP_BAND_STYLE].voice;
 
@@ -29,6 +30,7 @@ const quotaBody = (quotaId: string) => JSON.stringify({
   },
 });
 const FREE_DAY = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+const FREE_MINUTE = "GenerateRequestsPerMinutePerProjectPerModel-FreeTier";
 const PAID_MINUTE = "GenerateRequestsPerMinutePerProjectPerModel";
 
 async function withGemini429<T>(body: string, run: (urls: string[]) => Promise<T>): Promise<T> {
@@ -54,10 +56,10 @@ test("KISFILM-HANG-KVOTA: geminiBillingQuota names only free-tier / daily quotas
   assert.equal(geminiBillingQuota(quotaBody("Evil<script>-FreeTier")), "Evilscript-FreeTier", "only safe characters reach the log");
 });
 
-test("KISFILM-HANG-KVOTA: billingAbort → ClipAbortError on a free-tier daily 429, no fallback voice is called", async () => {
-  await withGemini429(quotaBody(FREE_DAY), async (urls) => {
+test("KISFILM-HANG-KVOTA: billingAbort → ClipAbortError on a free-tier (non-daily) 429, no fallback voice is called", async () => {
+  await withGemini429(quotaBody(FREE_MINUTE), async (urls) => {
     const deps = clipProviders(keys, {}, { toMp3: async () => mp3("x"), retryWaitMs: 0, billingAbort: true });
-    await assert.rejects(deps.speech!("Szia!", VOICE), (e: unknown) => e instanceof ClipAbortError && /429/.test((e as Error).message) && (e as Error).message.includes(FREE_DAY));
+    await assert.rejects(deps.speech!("Szia!", VOICE), (e: unknown) => e instanceof ClipAbortError && /429/.test((e as Error).message) && (e as Error).message.includes(FREE_MINUTE));
     assert.equal(urls.filter((u) => u.includes("api.openai.com")).length, 0);
   });
 });
@@ -65,7 +67,7 @@ test("KISFILM-HANG-KVOTA: billingAbort → ClipAbortError on a free-tier daily 4
 test("KISFILM-HANG-KVOTA: without billingAbort one loud alert, then the fallback voice", async () => {
   const errors = mock.method(logger, "error", () => undefined);
   try {
-    await withGemini429(quotaBody(FREE_DAY), async () => {
+    await withGemini429(quotaBody(FREE_MINUTE), async () => {
       const deps = clipProviders(keys, {}, { toMp3: async () => mp3("x"), retryWaitMs: 0 });
       const first = await deps.speech!("Szia!", VOICE);
       await deps.speech!("Még egy mondat.", VOICE);

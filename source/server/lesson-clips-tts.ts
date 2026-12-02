@@ -75,6 +75,19 @@ export function geminiBillingQuota(body: string): string | null {
   return null;
 }
 
+/**
+ * KISFILM-HANG-NAPI-KVOTA: the quota id of a Gemini HTTP 429 body when it is a DAILY quota (`…PerDay…`, paid Tier 1 = 100
+ * requests/day or free tier). Owner decision 2026-12-02: the voice switches to OpenAI until Pacific midnight — not an alarm.
+ */
+export function geminiDailyQuotaId(body: string): string | null {
+  const id = geminiBillingQuota(body);
+  return id && /PerDay/.test(id) ? id : null;
+}
+/** The Gemini TTS daily quota is used up (KISFILM-HANG-NAPI-KVOTA) — never retried, the next provider speaks. */
+export class GeminiDailyQuotaError extends Error {
+  constructor(readonly quotaId: string) { super(`gemini-hang: HTTP 429 napi kvóta (${quotaId})`); }
+}
+
 /** A Gemini-válaszból a PCM-hang és a mintavétel; hang nélküli válasznál `GeminiNoAudioError` (a törzs nem kerül a hibába). */
 export function geminiPcm(json: unknown): { pcm: Buffer; rate: number } {
   const candidate = (json as { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ inlineData?: { data?: unknown; mimeType?: unknown } }> } }> })?.candidates?.[0];

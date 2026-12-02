@@ -96,7 +96,9 @@ export type ClipStore = {
   /** A tárolt média összmérete bájtban — a tárkerethez. */
   mediaBytes(): Promise<number>;
   /** Példányok közötti kizárás (advisory lock); foglalt zárnál null, a kör kimarad. */
-  exclusive<T>(work: (signal?: AbortSignal) => Promise<T>): Promise<T | null>;
+  /** `wait: true` queues for the lock (`pg_advisory_lock`) instead of trying once — a try-only caller never wins against the
+   *  backfill, which re-takes it right after each chapter (measured 2026-12-02: 20/20 re-voice attempts found it taken). */
+  exclusive<T>(work: (signal?: AbortSignal) => Promise<T>, opts?: { wait?: boolean }): Promise<T | null>;
   /** A `graceMs`-nél régebbi, sehol nem hivatkozott média törlése (a zár alatt hívandó). */
   pruneOrphanMedia(graceMs: number): Promise<{ rows: number; bytes: number }>;
 };

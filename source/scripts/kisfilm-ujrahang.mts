@@ -2,6 +2,9 @@
  * KISFILM-AOEDE-UJRAHANG (docs/specs/2026-12-01-kisfilm-aoede-ujrahang.md): a `--since` után készült KÉSZ kódos kisfilmek hangja
  * újra Gemini/Aoede-del — a forgatókönyv marad (`revoiceCodeClip`, szöveghívás nincs). Soros, a kisfilm-zár alatt, folytatható
  * (<out>/kesz.json), az első hibánál megáll (nincs csendes tartalékhang). A régi hang árva lesz; a meglévő árva-takarítás viszi el.
+ * KISFILM-HANG-NAPI-KVOTA: a Gemini napi kvótájának kimerülésekor `megállt: Gemini napi kvóta` (nem hiba; a fejezet holnap jön),
+ * OpenAI-ra NEM vált. Közös kvóta-állapot a helyi folyamatok közt: `LESSON_CLIP_TTS_QUOTA_FILE=<fájl>`. A kisfilm-zárra
+ * sorban áll (`wait`): a pótló fejezetenként azonnal újra veszi, egyszeri próbával sosem jutna hozzá (mérve 2026-12-02, 20/20).
  *
  * Használat (élő DB, kulcsok környezetből):
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-ujrahang.mts --since 2026-11-30T23:00:00Z
@@ -32,6 +35,7 @@ async function main(): Promise<void> {
   const { eligibleSections } = await import("../server/lesson-clips");
   const { codeClipCostUsd, revoiceCodeClip, revoiceMaxUsd } = await import("../server/lesson-clips-code");
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
+  const { geminiDayQuota } = await import("../server/lesson-clips-tts-quota");
   mkdirSync(opt.out, { recursive: true });
   const sumFile = path.join(opt.out, "kesz.json");
   const summary: Summary = existsSync(sumFile) ? JSON.parse(readFileSync(sumFile, "utf8")) : { totalUsd: 0, done: [], failed: [], updatedAt: "" };
@@ -57,7 +61,39 @@ async function main(): Promise<void> {
     if (n >= opt.max) { summary.stoppedBy = `--max ${opt.max}`; break; }
     // #735 review: reserve a full worst case (every step × every speech attempt), not a guess
     if (summary.totalUsd + revoiceMaxUsd() > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
-    const outcome = await dbClipStore.exclusive(async (signal) => {
+    // KISFILM-HANG-NAPI-KVOTA: no Aoede left today (this or another local process saw the daily 429) → stop, no OpenAI voice
+    const spent = geminiDayQuota.exhausted();
+    if (spent) { summary.stoppedBy = `Gemini napi kvóta (${spent.quotaId}, ${spent.day} Pacific)`; break; }
+    // the clip backfill re-takes the same lock right after each chapter: queue for it (the backfill's own try-lock then waits)
+    const outcome = await revoiceOne(id, idx);
+    if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
+    n++;
+    summary.totalUsd = Math.round((summary.totalUsd + (outcome.usd ?? 0)) * 10000) / 10000;
+    if ("problem" in outcome && outcome.problem) {
+      const quota = geminiDayQuota.exhausted();
+      if (quota) {
+        // not a failure of this chapter: the old (Nova) voice stays, the chapter is re-voiced on a later quota day
+        summary.stoppedBy = `Gemini napi kvóta (${quota.quotaId}, ${quota.day} Pacific)`;
+        save();
+        console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet: Gemini napi kvóta — a régi hang marad, megállás`);
+        break;
+      }
+      summary.failed.push(`${id}:${idx}`);
+      summary.stoppedBy = `hiba: ${outcome.problem}`;
+      save();
+      console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet: HIBA ${outcome.problem}`);
+      break;
+    }
+    summary.done.push(`${id}:${idx}`);
+    save();
+    console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet: kész ${Math.round((outcome.ms ?? 0) / 100) / 10} mp ≈${outcome.usd} USD (össz. ${summary.totalUsd.toFixed(3)})`);
+  }
+  save();
+  console.log(`[ujrahang] vége: ${summary.done.length} kész, ${summary.failed.length} hiba, ${summary.totalUsd.toFixed(3)} USD${summary.stoppedBy ? `, megállt: ${summary.stoppedBy}` : ""}`);
+  process.exit(0);
+
+  function revoiceOne(id: string, idx: number) {
+    return dbClipStore.exclusive(async (signal) => {
       const lessonRow = await dbClipStore.lesson(id);
       const parsed = lessonRow ? lessonSchema.safeParse(lessonRow.json) : null;
       if (!parsed?.success) return { problem: "a lecke nem olvasható" };
@@ -76,24 +112,8 @@ async function main(): Promise<void> {
       if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
       await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
       return { usd, ms: result.stats.ms };
-    });
-    if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
-    n++;
-    summary.totalUsd = Math.round((summary.totalUsd + (outcome.usd ?? 0)) * 10000) / 10000;
-    if ("problem" in outcome && outcome.problem) {
-      summary.failed.push(`${id}:${idx}`);
-      summary.stoppedBy = `hiba: ${outcome.problem}`;
-      save();
-      console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet: HIBA ${outcome.problem}`);
-      break;
-    }
-    summary.done.push(`${id}:${idx}`);
-    save();
-    console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet: kész ${Math.round((outcome.ms ?? 0) / 100) / 10} mp ≈${outcome.usd} USD (össz. ${summary.totalUsd.toFixed(3)})`);
+    }, { wait: true });
   }
-  save();
-  console.log(`[ujrahang] vége: ${summary.done.length} kész, ${summary.failed.length} hiba, ${summary.totalUsd.toFixed(3)} USD${summary.stoppedBy ? `, megállt: ${summary.stoppedBy}` : ""}`);
-  process.exit(0);
 }
 
 void main().catch((error) => { console.error("[ujrahang] hiba:", error instanceof Error ? error.message : String(error)); process.exit(1); });
