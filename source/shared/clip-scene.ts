@@ -125,6 +125,13 @@ export function codeClipStructureProblems(clip: { steps: ReadonlyArray<{ role: C
       else if (marks.some((m) => m.value < from || m.value > to)) problems.push(`A(z) ${i + 1}. lépés számegyenesének jelölései a tartományon belül álljanak.`);
     }
   });
+  problems.push(...codeClipSayLengthProblems(steps, family));
+  return problems;
+}
+
+/** The say-length caps (per step and total). Separate so the server repair round can name them even when the schema failed. */
+export function codeClipSayLengthProblems(steps: ReadonlyArray<{ say: string }>, family: ClipFamily): string[] {
+  const problems: string[] = [];
   const sayMax = CODE_CLIP_LIMITS.say[family];
   steps.forEach((step, i) => { if (step.say.length > sayMax) problems.push(`A(z) ${i + 1}. lépés szövege legfeljebb ${sayMax} karakter lehet (most ${step.say.length}).`); });
   const total = steps.reduce((sum, s) => sum + s.say.length, 0);
