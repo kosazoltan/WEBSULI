@@ -88,6 +88,16 @@ export function lessonSplitOf(text: string | undefined): LessonSplitProposal | n
   return { items, conditional: CONDITIONAL_RE.test(reason), generic, capped, reason };
 }
 
+/**
+ * The start button's decision (owner decision 2026-12-02): a multi-lesson request ONLY shows the proposal — no production starts
+ * until the owner approves / rejects on the card; any other request starts the single production at once.
+ */
+export function planProductionStart(instructions: string | undefined, start: { single: () => void; propose: (proposal: LessonSplitProposal) => void }): void {
+  const proposal = lessonSplitOf(instructions);
+  if (proposal) start.propose(proposal);
+  else start.single();
+}
+
 /** Cost estimate of a split: N × one lesson (measured live baseline, `RUN_COST_BASELINE`). */
 export function splitCostEstimate(n: number): { meanUsd: number; p95Usd: number } {
   const round2 = (x: number) => Math.round(x * 100) / 100;

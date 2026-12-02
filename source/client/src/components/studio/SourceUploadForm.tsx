@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { OwnerRequestView } from "@shared/owner-instruction";
 import { OwnerRequestCard } from "./OwnerRequestCard";
 import { LessonSplitCard } from "./LessonSplitCard";
-import { lessonSplitOf, type LessonSplitProposal } from "@shared/lesson-split";
+import { planProductionStart, type LessonSplitProposal } from "@shared/lesson-split";
 import { apiRequest } from "@/lib/queryClient";
 import { LessonArtSummary } from "@/components/studio/LessonArtSummary";
 import { CameraCaptureDialog, type CameraPhoto } from "@/components/studio/CameraCaptureDialog";
@@ -266,12 +266,10 @@ export function SourceUploadForm({
     onError: (e: Error) => toast({ title: "A bontott gyártás nem indult el", description: e.message, variant: "destructive" }),
   });
   /** The start button: a multi-lesson request first shows the split proposal on the card (nothing starts until the owner decides). */
-  const startProduction = () => {
-    const proposal = lessonSplitOf(instructions);
-    if (proposal) { setSplitProposal(proposal); return; }
-    setSplitRuns([]);
-    oneStep.mutate({});
-  };
+  const startProduction = () => planProductionStart(instructions, {
+    propose: setSplitProposal,
+    single: () => { setSplitRuns([]); oneStep.mutate({}); },
+  });
 
   const run = useQuery<{
     phase: string;
