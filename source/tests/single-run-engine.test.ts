@@ -7,6 +7,9 @@ import type { RunTelemetry } from "../server/studio/single-run/telemetry";
 import type { PipelineStore, JobPatch } from "../server/studio/pipeline-store";
 import type { MapConcept } from "../server/studio/coverage";
 import type { SourceVisual } from "../shared/source-visuals";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /* docs/specs/2026-10-16-egy-futas.md (B, S3): egy modell, egy beszélgetés — forrás → tudásbank → terv → tananyag → ábra → bank → lektor →
    végellenőrzés → közzététel; a determinisztikus ellenőrzés a beszélgetésben megy vissza; más modell nem hívódik. */
@@ -1522,4 +1525,69 @@ test("TGM S3a-2b (review #756): a beszélgetés-szöveg tisztítása kulcsonkén
   assert.deepEqual(JSON.parse(only), {}, "egyetlen kulcs is törölhető");
   const untouched = "A sourceVisualIds mezőbe írd a tétel id-jét: \"sourceVisualIds\": string[]";
   assert.equal(textWithoutSourceVisualRefs(untouched), untouched, "nem tömb értékű (séma-leíró) szöveg változatlan");
+});
+
+/* P-029 SK3b (docs/specs/2026-12-02-p029-sk3b-futaskeret-jelzes.md): the run budget in the engine — alert only on the live path,
+   a hard stop only with the harness's trial budget. One scripted call costs 0.00384 USD (1000 in / 600 cached / 100 out). */
+type BudgetOut = { telemetry: RunTelemetry; budgetAlert?: { run: boolean; day: boolean }; gateStop?: { gate: string; reason: string }; singleRun?: unknown };
+const budgetOut = (mem: ReturnType<typeof memoryStore>) => mem.steps.at(-1)!.output as BudgetOut;
+
+test("SK3b K1: over the run threshold the live run makes the SAME calls, publishes, records runBudget and mails exactly once", async () => {
+  const plain = scriptedClient();
+  await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(plain, memoryStore()));
+  const client = scriptedClient();
+  const mem = memoryStore();
+  const mails: string[] = [];
+  const result = await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, {
+    ...deps(client, mem),
+    budget: { thresholds: { runUsd: 0.001, dayUsd: 1e9 }, dayState: async () => ({ usdBefore: 0, sent: false }), notify: async (m) => { mails.push(m.subject); } },
+  });
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(client.calls.length, plain.calls.length, "alert only: the call count does not drop");
+  assert.equal(mails.length, 1);
+  const out = budgetOut(mem);
+  assert.deepEqual(out.budgetAlert, { run: true, day: false });
+  const rows = (out.telemetry.gateResults ?? []).filter((r) => r.gate === "runBudget");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].mode, "report");
+});
+
+test("SK3b K2: a resumed run with budgetAlert.run already sent does not mail again (and keeps the flag)", async () => {
+  const note = { kind: "source_conflict", subkind: "contradicts_source", blockPath: "sections.0.blocks.0", message: "Tényhiba a tanításban." };
+  const first = memoryStore();
+  await assert.rejects(runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(scriptedClient({ lektor: [{ solutions: [], notes: [note], reviewedAll: true }, { solutions: [], notes: [note], reviewedAll: true }] }), first)));
+  const saved = { ...(first.steps.at(-1)!.output as SavedOutput), budgetAlert: { run: true, day: false } } as SavedOutput;
+  const mails: string[] = [];
+  const client = scriptedClient();
+  const mem = memoryStore();
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, {
+    ...resumeDeps(client, mem, saved),
+    budget: { thresholds: { runUsd: 0.001, dayUsd: 1e9 }, notify: async (m) => { mails.push(m.subject); } },
+  });
+  assert.equal(result.htmlFileId, "html1");
+  assert.ok(client.calls.length > 0);
+  assert.equal(mails.length, 0);
+  assert.deepEqual(budgetOut(mem).budgetAlert, { run: true, day: false });
+});
+
+test("SK3b K5: with a trial budget the next call does not start once the cost reaches it — gateStop, job error, output kept", async () => {
+  const client = scriptedClient();
+  const mem = memoryStore();
+  await assert.rejects(
+    runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", trialBudgetUsd: 0.005 }, deps(client, mem)),
+    (e: unknown) => e instanceof SingleRunError && /próbakeret/.test(e.message),
+  );
+  assert.equal(client.calls.length, 2, "0.00768 USD after two calls ≥ 0.005 → the third call never starts");
+  const last = mem.steps.at(-1)!;
+  assert.equal(last.status, "error");
+  const out = budgetOut(mem);
+  assert.equal(out.gateStop?.gate, "trialBudget");
+  assert.ok(out.singleRun, "the conversation is saved (resumable)");
+});
+
+test("SK3b K6: the live start paths never pass a trial budget; the harness does (MEASURE_BUDGET_USD)", () => {
+  const read = (rel: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", rel), "utf8");
+  assert.doesNotMatch(read("server/studio/single-run/live.ts"), /trialBudgetUsd/);
+  const harness = read("scripts/measure/single-run-measure.mts");
+  assert.match(harness, /trialBudgetUsd: trialBudgetFromEnv\(process\.env\)/);
 });
