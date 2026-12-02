@@ -135,25 +135,9 @@ test('a valódi karanténlista minden bejegyzésének van NYITOTT feladat-DB té
   }
 });
 
-test('a CI és a preflight bekötése: szeletek + számláló --quarantine-nel, nem blokkoló karantén-lépés, őr-teszt', () => {
+test('a CI nem futtat E2E-t (GH-COST-GUARD R2.3); a karantén-őr tesztje a CI-ben és a preflightban fut', () => {
   const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(ci, /e2e-shards\.mjs plan .*--quarantine tests\/e2e-karanten\.json/);
-  assert.match(ci, /e2e-shards\.mjs check .*--quarantine tests\/e2e-karanten\.json/);
-  const step = /- name: Karanténos tesztek[\s\S]*?(?=\n      - name:)/.exec(ci)?.[0] ?? '';
-  assert.match(step, /continue-on-error: true/);
-  assert.match(step, /matrix\.part == 'kiegeszito'/);
-  // Saját időkorlát: időtúllépő karanténos tesztek se fogyasszák el a kötelező job keretét (review #743).
-  assert.match(step, /timeout-minutes: \d+/);
-  const listStep = /- name: Karantén-lista[\s\S]*?(?=\n      - name:)/.exec(ci)?.[0] ?? '';
-  assert.match(listStep, /e2e-shards\.mjs quarantine-list .*--invert-out "\$RUNNER_TEMP\/e2e-quarantine-invert\.txt"/);
-  // A kiegészítő konfigok (pl. learning-flow → lesson-fusion.spec.ts) mind kihagyják a karanténos teszteket (review #743), és a
-  // lista a konfig-futások ELŐTT készül.
-  const configRuns = ci.match(/npx playwright test --config playwright\.[a-z-]+\.config\.ts[^\n]*/g) ?? [];
-  assert.ok(configRuns.length >= 6, `kevés kiegészítő konfig-futás: ${configRuns.length}`);
-  for (const run of configRuns) assert.match(run, /--test-list-invert "\$RUNNER_TEMP\/e2e-quarantine-invert\.txt"/, run);
-  assert.ok(ci.indexOf('- name: Karantén-lista') < ci.indexOf('--config playwright.'), 'a karantén-lista a konfig-futások előtt készüljön');
-  assert.match(ci, /e2e-shards\.mjs quarantine-report /);
-  assert.match(ci, /name: e2e-quarantine-report/);
+  assert.doesNotMatch(ci, /playwright (?:test|install)|e2e-shards\.mjs (?:plan|check|quarantine)/);
   assert.match(ci, /node --test .*scripts\/qa\/e2e-quarantine\.test\.mjs/);
   const cfg = JSON.parse(readFileSync(join(here, 'gates', 'gates.config.json'), 'utf8'));
   assert.ok(cfg.preflightTests.includes('../scripts/qa/e2e-quarantine.test.mjs'));

@@ -1,0 +1,84 @@
+# CEL: a kötelező checkek (Háromfázisú rend, Lint & Typecheck, Unit Tests, Playwright E2E) jelentése CSAK dokumentum-PR-on, ahol a
+#      ci.yml a paths-ignore miatt nem fut. GitHub-minta: „Handling skipped but required checks”
+#      (docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/troubleshooting-required-status-checks).
+#      Vegyes PR-on (dokumentum + kód) a ci.yml fut, itt a jobok neve „docs-noop …” és kimaradnak — a no-op nem takarhat el valódi bukást.
+# TRIGGER: PR a main felé, ha dokumentum / memória / kanban útvonal változott (a ci.yml paths-ignore listája); draft és bot nem fut.
+# BECSULT_KOLTSEG: dokumentum-PR-on ~5 számlázott perc (detect 1 + 4 × 1); vegyes PR-on ~1 perc (csak detect) × ~1 000 / hó ≈ 1 000–2 000 perc / hó
+# FELELOS: Kósa Zoltán
+# A workflow NEVE szándékosan eltér a CI-tól: a concurrency-csoport `github.workflow`-ból képzett, azonos névvel vegyes PR-on a
+# két workflow kölcsönösen megszakítaná egymást. A kötelező check a JOB nevéhez kötött, nem a workflow-éhoz.
+name: CI (docs)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['**.md', 'docs/**', 'memory/**', 'kanban/**', 'vault/**', 'TRAPS.md', '.gate/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Dokumentum-PR?
+    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: scripts/qa
+      - name: A PR minden fájlja kizárt útvonal?
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/pr-files.txt"
+          node scripts/qa/ci-docs-only.mjs --files "$RUNNER_TEMP/pr-files.txt"
+
+  three-phase:
+    name: "${{ needs.detect.outputs.docs_only == 'true' && 'Háromfázisú rend' || 'docs-noop: Háromfázisú rend' }}"
+    needs: detect
+    if: needs.detect.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Csak dokumentum változott — nincs kódellenőrzés (ci.yml paths-ignore)."
+
+  lint-typecheck:
+    name: "${{ needs.detect.outputs.docs_only == 'true' && 'Lint & Typecheck' || 'docs-noop: Lint & Typecheck' }}"
+    needs: detect
+    if: needs.detect.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Csak dokumentum változott — nincs lint / typecheck (ci.yml paths-ignore)."
+
+  unit-tests:
+    name: "${{ needs.detect.outputs.docs_only == 'true' && 'Unit Tests' || 'docs-noop: Unit Tests' }}"
+    needs: detect
+    if: needs.detect.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Csak dokumentum változott — nincs unit teszt (ci.yml paths-ignore)."
+
+  verify-evidence:
+    name: "${{ needs.detect.outputs.docs_only == 'true' && 'Playwright E2E' || 'docs-noop: Playwright E2E' }}"
+    needs: detect
+    if: needs.detect.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Csak dokumentum változott — helyi E2E-bizonyíték nem kell (ci.yml paths-ignore)."

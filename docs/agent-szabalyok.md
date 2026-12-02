@@ -9,6 +9,9 @@ rövid szabálysorát is igazítsd.
 - Tananyaggyártás vagy -javítás előtt olvasd el a `docs/lesson-improvement.md` folyamatot. Az évfolyamot a program a forrásból állapítja meg. A javításnál forrásellenőrzés, mentés, séma/fedettség, valódi böngészős próba és alkalmazás utáni visszaolvasás szükséges.
 
 - A felhasználó konkrét feladatából és az érintett forrásfájlokból indulj ki.
+- **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); az `AGENTS.md` méretkorlátjának őre: `source/tests/context-diet-guard.test.ts`.
+- **GH-COST-GUARD v2** (`GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md`, az `AGENTS.md` beágyazott blokkja): minden teszt, E2E is, helyben; a CI
+  csak olcsó megerősítés (`.github/workflows/`, audit: `npm run gate:workflows`, `docs/specs/2026-12-02-gh-cost-guard-ci.md`).
 - Kód, teszt, build és célzott ellenőrzés előnyt élvez a széles audittal szemben.
 - **Háromfázisú munka kötelező** (tulajdonosi utasítás 2026-09-09): először terv (`docs/specs/`), utána mesterséges intelligencia számára olvasható végrehajtási utasítás (`*-vegrehajtas.md`), majd a javítás / módosítás / bővítés. A 1–2. fázis átugrása tilos. Ha a tulajdonos már kérte a munkát, a 2. fázis után azonnal a 3. következik — ne várj második „mehet” üzenetre. Részletek: `docs/agent-haromfazisu-munka.md`.
 - Titkot (API-kulcs, jelszó, token) soha ne írj chatbe, kódba vagy commitba —

@@ -5,10 +5,19 @@ Magyarul dolgozunk; a kód-azonosítók angolok. Csak hatályos szabály és mut
 ## Alapelvek
 
 - A konkrét feladatból és az érintett forrásfájlokból indulj ki; kód, teszt, célzott ellenőrzés előbb, mint széles audit.
-- Tananyag gyártása / javítása előtt: `docs/lesson-improvement.md` (forrásellenőrzés, mentés, séma, böngészős próba, visszaolvasás).
+- Tananyag gyártása / javítása előtt: `docs/lesson-improvement.md`.
 - **Háromfázisú munka:** terv (`docs/specs/`) → `*-vegrehajtas.md` → kód; az 1–2. fázis nem ugorható, kért munkánál a 2. után
   azonnal a 3. jön ([`docs/agent-haromfazisu-munka.md`](docs/agent-haromfazisu-munka.md)).
 - Titok soha chatbe, kódba, commitba — csak környezeti változó / secret-store hivatkozás.
+
+<!-- GH_COST_GUARD_START v2 -->
+## GH-COST-GUARD v2 (kötelező)
+R0: változtatás KIZÁRÓLAG ebben a repóban; FOREIGN repó / fiók / szervezet / közös fájl: csak jelentés.
+R2: minden teszt, E2E is, HELYBEN fut commit/push/PR/merge előtt; E2E tilos Actionsben/Copilotban/Codespacesben.
+Kapuk: G1 pre-commit, G2 pre-push (teljes helyi suite + E2E + evidence), G3 pre-PR (evidence == HEAD_SHA), G4 pre-merge (merge-eredményen újra G2).
+R9: --no-verify, hook-kikapcsolás, tesztgyengítés, kézzel írt evidence = kritikus hiba.
+CI: timeout ≤15, concurrency+cancel, szűk trigger, cron ≤1/nap, ubuntu, nincs E2E. Teljes spec: GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
+<!-- GH_COST_GUARD_END v2 -->
 
 <!-- agentic-qa-kit:begin v1.2 — NE szerkeszd kézzel a blokkon belül; frissítés: update-all.mjs -->
 ## Agentic QA szabályok (agentic-qa-kit v1.2)
@@ -92,18 +101,11 @@ módosítása nélkül — így minden repo a saját AGENTS.md-tiltásait kódol
 
 ## Repó-szabályok (teljes szöveg: `docs/agent-szabalyok.md`)
 
-- **Befejezési mandátum:** félbehagyás tilos; session végén tételes teljességellenőrzés; blokkolónál NOT DONE + ok + kockázat.
-  Session elején `git status --short` + kanban `list`. Hibából azonnal csapda-sor: [`docs/agent-csapdak.md`](docs/agent-csapdak.md).
-- **Minőségkapuk** ([`docs/minosegkapuk.md`](docs/minosegkapuk.md)): `npm run gate:stage` szakaszonként → `gate:push` →
-  `node scripts/qa/gates/local-review.mjs` → `gate:pr -- --body-file <f>` → zöld CI → `gate:merge -- <PR>`. Megkerülés tilos,
-  hibás kaput teszttel javítani; előbb az olcsó helyi ellenőrzés.
-- **Windows: csak x64;** `source/`-ban gépenként `npm.cmd ci`, `node_modules` másolása tilos; gyanús natív hibánál `npm run doctor:arch`.
-- **Verifikáció:** a legkisebb illő ellenőrzés; bukó parancsot változatlan bemenettel újrafuttatni tilos.
-- **Git:** feature branch → PR → zöld CI → merge; push / merge csak kifejezett kérésre. **Zárás:** módosított fájlok, ellenőrzések
-  pass/fail, kockázatok.
-- **Aktív követés:** háttérmunka, CI, alügynök alatt passzív várakozás tilos.
-- **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); a méretkorlát őre: `source/tests/context-diet-guard.test.ts`.
-- **Folytonosság:** kérés → `inbox.py triage` → feladat-DB.
+- **Befejezési mandátum:** félbehagyás tilos; tételes teljességellenőrzés; blokkolónál NOT DONE + ok + kockázat; hibából csapda-sor.
+- **Minőségkapuk** ([`docs/minosegkapuk.md`](docs/minosegkapuk.md)): `gate:stage` → `gate:push` → `local-review.mjs` → `gate:pr`
+  → zöld CI → `gate:merge`. Megkerülés tilos; előbb az olcsó helyi ellenőrzés.
+- **Git:** feature branch → PR → zöld CI → merge; push / merge csak kifejezett kérésre.
+- Windows x64, verifikáció, aktív követés, csapdák, folytonosság: a fenti dokumentumban.
 
 ## Review guidelines (AI-reviewerek: Codex, Copilot, Vercel Agent)
 

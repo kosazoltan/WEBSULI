@@ -1,15 +1,25 @@
+# CEL: olcsó megerősítő CI — háromfázisú rend + lint + typecheck + unit + a helyi kapu bizonyítékának ellenőrzése (GH-COST-GUARD v2,
+#      GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md R2/R5). E2E, böngésző, DB-integráció és Windows-futás NINCS: helyben fut (gate:push / gate:pr).
+# TRIGGER: PR a main felé (opened, synchronize, reopened, ready_for_review; draft és bot nem fut), push a mainre, kézi indítás;
+#          dokumentum / memória / kanban útvonalak NEM (a kötelező checkeket ott a ci-docs.yml adja).
+# BECSULT_KOLTSEG: PR ~13 számlázott perc (1 + 3 + 8 + 1) × ~3 850 / hó + main-push ~11 perc × ~1 190 / hó ≈ 63 000 perc / hó
+#                  (mért 2026-12-01..02 futásszámmal; előtte ~203 perc / futás ≈ 1 020 000 perc / hó). docs/specs/2026-12-02-gh-cost-guard-ci.md
+# FELELOS: Kósa Zoltán
 name: CI
 
 on:
-  push:
-    branches: [main, develop]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**', 'memory/**', 'kanban/**', 'vault/**', 'TRAPS.md', '.gate/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'memory/**', 'kanban/**', 'vault/**', 'TRAPS.md', '.gate/**']
+  workflow_dispatch:
 
-env:
-  # A böngészős kör szeleteinek száma (docs/specs/2026-11-18-ci-e2e-szeleteles.md). Az `e2e-parts` mátrix számozott részei
-  # 1…E2E_SHARDS; az egyezést a scripts/qa/e2e-shards.test.mjs őrzi, futás közben a záró „Playwright E2E” job számláló-ellenőre.
-  E2E_SHARDS: 6
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,8 +28,9 @@ jobs:
   # Tulajdonosi döntés 2026-10-15 (docs/specs/2026-10-15-haromfazis-ci-ellenorzes.md): terv → végrehajtási utasítás → kód, kikényszerítve.
   three-phase:
     name: Háromfázisú rend
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,361 +40,92 @@ jobs:
         with:
           node-version: '24'
       - name: Unit test (az ellenőrző saját tesztje)
-        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs
+        run: node --test scripts/qa/three-phase-check.test.mjs scripts/qa/repo-rules.test.mjs scripts/qa/verify-render-revision.test.mjs scripts/qa/verify-render-settings.test.mjs scripts/qa/set-proxy-secret.test.mjs scripts/qa/e2e-shards.test.mjs scripts/qa/e2e-quarantine.test.mjs scripts/qa/gate-workflows.test.mjs scripts/qa/verify-evidence.test.mjs scripts/qa/ci-docs-only.test.mjs
       # Minőségkapuk (docs/minosegkapuk.md, tulajdonosi utasítás 2026-11-17): a kapuk és a kapu-bizonyíték hook saját tesztjei,
       # valamint a .agents ↔ .claude skill-tükör ellenőrzése (a tartalom nem csúszhat szét).
       - name: Minőségkapuk saját tesztjei
         run: node --test scripts/qa/gates/*.test.mjs scripts/qa/hooks/*.test.mjs scripts/ops/*.test.mjs
       - name: Skill-tükör (.agents/skills ↔ .claude/skills)
         run: node scripts/qa/gates/skills-sync-check.mjs
+      # GH-COST-GUARD R6: a workflow-k statikus auditja (actionlint helyben, a G1.9 hookban fut).
+      - name: Workflow-audit (GH-COST-GUARD R6)
+        run: node scripts/qa/gate-workflows.mjs --no-actionlint
       - name: Háromfázisú rend ellenőrzése
         run: node scripts/qa/three-phase-check.mjs --base origin/${{ github.base_ref }}
 
   lint-typecheck:
     name: Lint & Typecheck
+    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: source
-
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: source/package-lock.json
-
       - name: Install dependencies
-        run: npm ci
-
+        run: npm ci --prefer-offline --no-audit --fund=false
       - name: TypeScript check
         run: npx tsc --noEmit
-
       - name: TypeScript check (tests)
         run: npx tsc --noEmit -p tsconfig.test.json
-
       - name: ESLint (0 warnings - warnings are fixed, not tolerated)
         run: npx eslint client/src server --max-warnings 0
 
   unit-tests:
     name: Unit Tests
-    runs-on: ubuntu-latest
     needs: lint-typecheck
+    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: source
-
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: source/package-lock.json
-
       - name: Install dependencies
-        run: npm ci
-
+        run: npm ci --prefer-offline --no-audit --fund=false
       - name: Run unit tests
         run: node --import tsx --test "tests/*.test.ts"
 
-  # docs/specs/2026-11-05-ci-learning-db.md: az adatbázisos integrációs tesztek (npm run test:learning-db) eddig csak helyben
-  # futottak, ezért egy bukó teszt észrevétlen maradt (#397). A harness saját, eldobható postgres:17 konténert indít
-  # (loopback, projekt-ENV nélkül), a runner Dockerét használja.
-  learning-db:
-    name: DB integrációs tesztek
-    runs-on: ubuntu-latest
-    needs: lint-typecheck
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: source
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: source/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run database integration tests
-        run: npm run test:learning-db
-
-  # A Windows fejlesztési cél x64. A kötelező összesítő ennek az eredményét is ellenőrzi.
-  native-arch:
-    name: Natív futás (Windows x64)
-    runs-on: windows-latest
-    needs: lint-typecheck
-    defaults:
-      run:
-        working-directory: source
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          architecture: x64
-          cache: 'npm'
-          cache-dependency-path: source/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Platform
-        run: node -e "if (process.platform !== 'win32' || process.arch !== 'x64') process.exit(1); console.log(process.platform, process.arch)"
-
-      - name: Native dependencies load on this CPU
-        run: npm run doctor:arch
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Build
-        run: npm run build
-
-  # docs/specs/2026-11-18-ci-e2e-szeleteles.md: a böngészős kör egy szálon 78–92 percig futott. Most hat súlyozott szeletben fut
-  # (mindegyik saját Postgres-konténerrel, migrációval, seeddel és szerverrel; a szeleten belül marad az egy worker és a két
-  # újrapróba), a hetedik rész az öt kiegészítő konfig. A kötelező ellenőrzés nevét („Playwright E2E”) a záró `e2e-tests` job viseli.
-  e2e-parts:
-    name: E2E rész (${{ matrix.part }})
-    # Rögzített futtatókép: az ubuntu-latest már Ubuntu 26.04, amit a Playwright 1.57 nem támogat
-    # (`playwright install --with-deps` elbukik). A rögzítés a Playwright frissítéséig marad.
-    runs-on: ubuntu-24.04
-    needs: lint-typecheck
-    timeout-minutes: 60
-    strategy:
-      # Egy rész bukása nem állítja le a többit: egy körben minden bukás látszik.
-      fail-fast: false
-      matrix:
-        part: ['1', '2', '3', '4', '5', '6', 'kiegeszito']
-    defaults:
-      run:
-        working-directory: source
-
-    # CI-JAVÍTÁS (2026-09-02): 2026-07-21 óta minden E2E-futás bukott, mert a CI-ben semmi
-    # nem indított szervert (a playwright.config.ts webServer ki volt kommentezve) és nem
-    # volt adatbázis. Most: Postgres-konténer + migráció + seed-tananyag, a szervert a
-    # Playwright webServer indítja a buildelt dist/index.js-ből.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: websuli
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      # WEBSULI_E2E=1 (playwright.config.ts): a szerver csak literális loopback IP-t fogad el, localhost-ot nem.
-      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/websuli
-      SESSION_SECRET: test-session-secret-ci
-      CI: "true"
-      E2E_PART: ${{ matrix.part }}
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: source/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Build
-        run: npm run build
-        env:
-          NODE_ENV: production
-
-      - name: Run DB migrations (empty Postgres → full schema)
-        run: npm run db:migrate
-
-      - name: Seed one public material for the list tests
-        run: node --import tsx tests/e2e-seed.ts
-
-      # A teljes listából minden rész ugyanazt a felosztást számolja ki (tiszta függvény), és a sajátját futtatja.
-      # A --list módban a JSON a szabványos kimenetre megy (a PLAYWRIGHT_JSON_OUTPUT_NAME ott nem ír fájlt).
-      - name: Szelet kijelölése (súlyozott felosztás a teljes tesztlistából)
-        if: matrix.part != 'kiegeszito'
-        run: |
-          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs plan --list "$RUNNER_TEMP/e2e-list.json" --weights ../scripts/qa/e2e-shard-weights.json --total "$E2E_SHARDS" --part "$E2E_PART" --out "$RUNNER_TEMP/e2e-shard.txt" --quarantine tests/e2e-karanten.json
-
-      - name: Run Playwright tests (a szelet tesztjei; webServer starts dist/index.js)
-        if: matrix.part != 'kiegeszito'
-        run: npx playwright test --test-list "$RUNNER_TEMP/e2e-shard.txt" --reporter=dot,html,json
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report-${{ matrix.part }}.json
-
-      # E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md): a karanténos tesztek listája a kiegészítő rész elején. A kiegészítő
-      # konfigok is választhatnak fő-konfigos spec-et (learning-flow → lesson-fusion.spec.ts), ezért mind `--test-list-invert`-tel
-      # fut (projekt nélküli sorok, üres lista = nincs kihagyás) — karanténos teszt itt sem blokkol.
-      - name: Karantén-lista (kiegészítő rész)
-        if: matrix.part == 'kiegeszito'
-        run: |
-          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs quarantine-list --list "$RUNNER_TEMP/e2e-list.json" --quarantine tests/e2e-karanten.json --out "$RUNNER_TEMP/e2e-quarantine.txt" --invert-out "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      - name: Verify scored HTML banks and reload persistence
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.html-persistence.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      - name: Verify the open-answer arbiter in both lesson players (T7.2)
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-arbiter.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      - name: Verify service worker install keeps the previous offline cache (#207)
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.service-worker.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      # docs/specs/2026-11-02-maradek-kockazatok.md: ez a két böngészős konfig nem futott a CI-ben, ezért észrevétlenül
-      # elavult (borító-spec 2026-10-17, válaszkeverés 2026-11-02). Most minden PR-on futnak.
-      - name: Verify lesson cover, continuous exercise lists and the fusion lesson (learning flow)
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.learning-flow.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      - name: Verify saved practice rounds (first answer, retry, reload, reward)
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-practice.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      # docs/specs/2026-11-20-tgm-valtozatossag-abrak.md (S5a, V7): kódszótári visszajelzés-nyitás a jelölt leckén, három nézetben.
-      - name: Verify varied feedback openers on a variety-marked lesson
-        if: matrix.part == 'kiegeszito'
-        run: npx playwright test --config playwright.lesson-variety.config.ts --test-list-invert "$RUNNER_TEMP/e2e-quarantine-invert.txt"
-
-      # E2E-karantén (docs/specs/2026-12-01-e2e-karanten.md, tulajdonosi döntés 2026-12-01): a source/tests/e2e-karanten.json
-      # tesztjei a szeletekből kimaradnak, itt futnak (fő konfig, a szokásos újrapróbával). A lépés bukása NEM buktatja a jobot
-      # (continue-on-error) — az eredmény az összesítőben, `::warning::` annotációban és az e2e-quarantine-report artefaktban látszik.
-      # Saját időkorlát (a kiegészítő rész ~7 perc, a job kerete 60): időtúllépő karanténos tesztek se fogyasszák el a job keretét.
-      - name: Karanténos tesztek (nem blokkol — E2E-karantén)
-        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
-        continue-on-error: true
-        timeout-minutes: 25
-        run: |
-          if [ -s "$RUNNER_TEMP/e2e-quarantine.txt" ]; then
-            PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-quarantine-report.json npx playwright test --test-list "$RUNNER_TEMP/e2e-quarantine.txt" --reporter=dot,json
-          fi
-
-      - name: Karantén-összesítő (nem blokkol)
-        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
-        timeout-minutes: 5
-        run: node ../scripts/qa/e2e-shards.mjs quarantine-report --quarantine tests/e2e-karanten.json --report e2e-quarantine-report.json
-
-      - name: Upload the quarantine run's JSON report
-        if: ${{ !cancelled() && matrix.part == 'kiegeszito' }}
-        timeout-minutes: 5
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: e2e-quarantine-report
-          path: source/e2e-quarantine-report.json
-          if-no-files-found: ignore
-          overwrite: true
-          retention-days: 14
-
-      # A számláló-ellenőr bemenete: a rész JSON-jelentése (bukott tesztek mellett is; megszakított futásnál nem).
-      - name: Upload the part's JSON report (számláló-ellenőr)
-        if: ${{ !cancelled() && matrix.part != 'kiegeszito' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: e2e-json-${{ matrix.part }}
-          path: source/e2e-report-${{ matrix.part }}.json
-          # Hiányzó jelentés → a rész bukik: újrafuttatásnál egy korábbi kísérlet elavult jelentése nem kerülhet az ellenőrbe.
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 7
-
-      - name: Upload Playwright report and traces on failure
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: playwright-report-${{ matrix.part }}
-          path: |
-            source/playwright-report
-            source/test-results
-          overwrite: true
-          retention-days: 7
-
-  # A főág védelmében és a pre-merge-gate listájában szereplő kötelező ellenőrzés: EGY, változatlan nevű job. Csak akkor zöld,
-  # ha minden rész zöld (a kihagyott / megszakított rész is bukás — ezért always()), és a számláló-ellenőr szerint a részekben
-  # lefutott és átment tesztek (+ a listában is deklarált kihagyások) összege = a teljes tesztlista.
-  e2e-tests:
+  # GH-COST-GUARD R5.17: a kötelező „Playwright E2E” check NEM böngészős futás (az E2E csak helyben fut, R2.3), hanem a helyi
+  # kapu bizonyítékának ellenőrzése: a PR-leírás „## Helyi kapu eredmény” szakasza (head_sha == PR fej, e2e passed/total,
+  # result PASS). A leírást élőben olvassa az API-ból → leírás-frissítés után `gh run rerun` elég. MINDIG fut (if nélkül): a
+  # skipped kötelező checket a helyi merge-kapu hibának veszi; pushnál a mainre azonnal sikeres. Függőség-telepítés nincs.
+  verify-evidence:
     name: Playwright E2E
-    runs-on: ubuntu-24.04
-    needs: [lint-typecheck, e2e-parts, native-arch]
-    if: ${{ always() }}
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: source
-
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Minden rész zöld?
-        run: |
-          echo "e2e-parts: $PARTS_RESULT"
-          test "$PARTS_RESULT" = "success"
-          test "$NATIVE_RESULT" = "success"
+        with:
+          sparse-checkout: scripts/qa
+      - name: Helyi kapu eredménye a PR-leírásban (R5.17)
         env:
-          PARTS_RESULT: ${{ needs.e2e-parts.result }}
-          NATIVE_RESULT: ${{ needs.native-arch.result }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: source/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download the parts' JSON reports
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: e2e-json-*
-          path: ${{ runner.temp }}/e2e-reports
-          merge-multiple: true
-
-      - name: Számláló-ellenőr (a részekben lefutott tesztek összege = a teljes lista)
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
         run: |
-          npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
-          node ../scripts/qa/e2e-shards.mjs check --list "$RUNNER_TEMP/e2e-list.json" --reports "$RUNNER_TEMP/e2e-reports" --total "$E2E_SHARDS" --weights ../scripts/qa/e2e-shard-weights.json --weights-out "$RUNNER_TEMP/e2e-shard-weights.measured.json" --quarantine tests/e2e-karanten.json
-        env:
-          CI: "true"
-
-      - name: Upload the measured shard weights
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: e2e-shard-weights-measured
-          path: ${{ runner.temp }}/e2e-shard-weights.measured.json
-          if-no-files-found: ignore
-          overwrite: true
-          retention-days: 14
+          if [ "$EVENT" = "pull_request" ]; then
+            gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          else
+            : > "$RUNNER_TEMP/pr-body.md"
+          fi
+          node scripts/qa/verify-evidence.mjs --event "$EVENT" --head "$HEAD_SHA" --body-file "$RUNNER_TEMP/pr-body.md"

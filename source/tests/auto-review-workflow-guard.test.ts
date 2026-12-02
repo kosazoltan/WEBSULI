@@ -104,7 +104,7 @@ function githubScript(s: Step): string {
   return body.map((l) => l.slice(blockIndent)).join("\n");
 }
 
-/** Az `on.pull_request` közvetlen kulcsai (a `types` mellett semmi — branch / path szűrő nem lehet; vak ellenőr L1). */
+/** Az `on.pull_request` közvetlen kulcsai (`types` + a GH-COST-GUARD R5.3 `paths-ignore`-ja; branch / paths szűrő nem lehet; vak ellenőr L1). */
 function pullRequestKeys(lines: string[]): string[] {
   const on = childLines(lines, 0, "on");
   assert.ok(on, "az on: blokk hiányzik");
@@ -117,7 +117,7 @@ function pullRequestKeys(lines: string[]): string[] {
 /** A teljes szerkezeti szerződés egy workflow-szövegen (a mutációs ellenpróbák ugyanezt hívják). */
 function checkStructure(text: string): void {
   const lines = text.split(/\r?\n/);
-  assert.deepEqual(pullRequestKeys(lines), ["types"], "az on.pull_request alatt csak types állhat");
+  assert.deepEqual(pullRequestKeys(lines), ["types", "paths-ignore"], "az on.pull_request alatt csak types + paths-ignore állhat");
   const check = stepIn(lines, "Check if already reviewed in this push");
   const post = stepIn(lines, "Post review trigger comment");
   const skip = stepIn(lines, "Skip (already triggered for this SHA)");
@@ -183,7 +183,7 @@ test("auto-review: a workflow neve semleges, a job neve változatlan", () => {
 test("auto-review: esemény, jogosultság és draft-feltétel változatlan", () => {
   const types = /^\s*types:\s*\[([^\]]*)\]/m.exec(WORKFLOW)?.[1];
   assert.ok(types, "a pull_request types listája nem található (flow-alak: types: [...])");
-  assert.deepEqual(types.split(",").map((t) => t.trim()).filter(Boolean).sort(), ["opened", "ready_for_review", "reopened", "synchronize"]);
+  assert.deepEqual(types.split(",").map((t) => t.trim()).filter(Boolean).sort(), ["labeled", "opened", "ready_for_review", "reopened", "synchronize"]);
   assert.match(WORKFLOW, /^on:\s*\r?\n\s+pull_request:\s*$/m, "az esemény a pull_request legyen");
 
   const start = LINES.findIndex((l) => /^permissions:\s*$/.test(l));
@@ -198,7 +198,8 @@ test("auto-review: esemény, jogosultság és draft-feltétel változatlan", () 
   assert.deepEqual(perms, { "pull-requests": "write", issues: "write", contents: "read" });
 
   const jobIf = /^ {4}if:\s*(.+?)\s*$/m.exec(WORKFLOW)?.[1]?.replace(/^(["'])(.*)\1$/, "$2");
-  assert.equal(normalize(jobIf ?? ""),"github.event.pull_request.draft == false", "draft PR-en nem futhat");
+  // GH-COST-GUARD R5.4 + tulajdonosi döntés 2026-12-02: draft PR-en és botra nem fut; felhős review csak a `cloud-review` címkével.
+  assert.equal(normalize(jobIf ?? ""), "github.event.pull_request.draft != true && github.actor != 'github-actions[bot]' && contains(github.event.pull_request.labels.*.name, 'cloud-review')", "draft PR-en / címke nélkül nem futhat");
 });
 
 test("auto-review: a lépések feltételei — Post csak új SHA-ra, Skip csak ismétlésre, a kulcs a Check kimenetéből jön (szerkezetileg)", () => {
@@ -209,6 +210,7 @@ test("auto-review: szerkezeti mutációs ellenpróbák — mindegyik bukik (Copi
   const mutants: Array<[string, (w: string) => string]> = [
     ["a Post `if` feltétele az env alá kerül", (w) => w.replace(/\n {8}if: steps\.check\.outputs\.already == 'false'\n {8}uses: actions\/github-script@[^\n]+\n {8}env:\n/, "\n        uses: actions/github-script@v7\n        env:\n          if: steps.check.outputs.already == 'false'\n")],
     ["branch-szűrő a pull_request alatt", (w) => w.replace(/\n {4}types: \[([^\]]*)\]\n/, "\n    types: [$1]\n    branches: [develop]\n")],
+    ["a paths-ignore hiányzik", (w) => w.replace(/\n {4}paths-ignore: [^\n]+\n/, "\n")],
     ["path-szűrő a pull_request alatt", (w) => w.replace(/\n {4}types: \[([^\]]*)\]\n/, "\n    types: [$1]\n    paths: ['docs/**']\n")],
     ["a STATE_KEY a with alá kerül (env helyett)", (w) => w.replace(/\n {8}env:\n {10}STATE_KEY: (.+)\n {8}with:\n/, "\n        with:\n          STATE_KEY: $1\n")],
     ["a script nem a with alatt áll", (w) => w.replace(/(\n {6}- name: Post review trigger comment[\s\S]*?)\n {8}with:\n {10}script: \|/, "$1\n        script: |")],
