@@ -1,6 +1,6 @@
 import { codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
-import { CLIP_BAND_STYLE } from "../shared/clip-style";
+import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
@@ -37,13 +37,14 @@ export const CODE_DRAFT_ROUNDS = 3;
  * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
  */
 export const CODE_CLIP_UNIT_USD = { chat: 0.003, speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
-export type CodeChapterStats = { chats: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number };
+export type CodeChapterStats = { chats: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number };
 /** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
 export const CODE_CLIP_TARGET_MS = 73_000;
 export const CODE_CLIP_MAX_TEMPO = 1.18;
-export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "speeches" | "hears" | "timings">): number {
+export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "speeches" | "hears" | "timings"> & { ttsUsd?: number }): number {
   const u = CODE_CLIP_UNIT_USD;
-  return Math.round((s.chats * u.chat + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing) * 10000) / 10000;
+  // KISFILM-HANG-TERMESZETES: the voice cost by characters when known (ElevenLabs via OpenRouter: 40 USD / 1M), else per call.
+  return Math.round((s.chats * u.chat + (s.ttsUsd ?? s.speeches * u.speech) + s.hears * u.hear + s.timings * u.timing) * 10000) / 10000;
 }
 
 const VISUALS = `- {"kind":"title","text":"<≤70>","kicker":"<≤40, elhagyható: a kérdés röviden>"} — CSAK a hook lépésben (ott kötelező).
@@ -243,7 +244,8 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     logger.info(`[lesson-clips] kódos hang-becslés ${Math.round(estimate / 1000)} s > ${CODE_NARRATION_BUDGET_MS / 1000} s: ${shorter ? `rövidítve ${Math.round(estimateNarrationMs(draft.steps) / 1000)} s-ra` : "a rövidítés nem sikerült, az eredeti szöveg marad"}`);
   }
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
-  const voice = CLIP_BAND_STYLE[band].voice;
+  // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
+  const voice = clipVoiceForClassroom(input.classroom);
   // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)
   // hang kerül — így nem marad árva köztes hang (a pótlásnál 2000+ fejezet: a médiakeret számít).
   const audioBytes = new Map<string, Buffer>();
@@ -257,7 +259,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       const speechDeps = deps.speech;
       await inParallel(steps, CODE_TTS_PARALLEL, async (step) => {
         const spoken = await speakChecked(step.say, voice, { speech: speechDeps, hear });
-        stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1;
+        stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1; stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
         if (spoken.distance) stats.audioImperfect++;
         step.tts = (spoken.bytes as Buffer & { tts?: string }).tts;
         const ms = deps.audioMs(spoken.bytes);

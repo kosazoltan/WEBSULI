@@ -10,6 +10,8 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
+import { clipAltVoice } from "../shared/clip-style";
+import { OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody } from "./lesson-clips-tts";
 import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
@@ -227,6 +229,9 @@ export function limiter(limit: number): <T>(work: () => Promise<T>) => Promise<T
   };
 }
 const elevenLabsQueue = limiter(ELEVENLABS_PARALLEL);
+/** KISFILM-HANG-TERMESZETES: at most 2 OpenRouter ElevenLabs voice requests at a time (the measured sample ran with 2). */
+export const OPENROUTER_TTS_PARALLEL = 2;
+const openRouterTtsQueue = limiter(OPENROUTER_TTS_PARALLEL);
 /** Egyszerre legfeljebb ennyi Gemini-hangkérés (lassú: ~11 s / kérés, mérve 2026-11-29 a hangmintán). */
 export const GEMINI_TTS_PARALLEL = 2;
 const geminiQueue = limiter(GEMINI_TTS_PARALLEL);
@@ -486,7 +491,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   // Hangszolgáltatók sorrendje (spec 2026-11-29-kisfilm-gemini-hang): Gemini Aoede → OpenAI nova → ElevenLabs (csak kulccsal);
   // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
   const tts = keys.tts ?? clipTtsSettings({});
-  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs });
+  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true });
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
   const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
   /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
@@ -533,6 +538,17 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
     } };
   }
+  // KISFILM-HANG-TERMESZETES: ElevenLabs Eleven v4 Turbo via OpenRouter (the OpenRouter key, no daily cap) — the grade voice and,
+  // as a separate chain step (so KISFILM-HANG-EGYSEG sees a Csaba + Vera film as mixed), the other narrator. Price by characters.
+  const openRouterSpeak = (pick: (voice: Parameters<NonNullable<ClipDeps["speech"]>>[1]) => { id: string }, label: string): NonNullable<ClipDeps["speech"]> => async (text, voice) => {
+    const budget = signal(TTS_BUDGET_MS);
+    const res = await openRouterTtsQueue(() => fetchPatiently(() => fetch(OPENROUTER_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: orHeaders, body: openRouterTtsBody(text, pick(voice).id) }), retryWaitMs, RETRY_TRANSIENT));
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail(label, res.status); }
+    const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+    return Object.assign(bytes, { usd: (text.length * OPENROUTER_TTS_USD_PER_MCHAR) / 1_000_000 });
+  };
+  speakers["openrouter-elevenlabs"] = { voice: (name) => name, speak: openRouterSpeak((voice) => voice, "openrouter-elevenlabs-hang") };
+  speakers["openrouter-elevenlabs-alt"] = { voice: (name) => (name === "Vera" ? "Csaba" : "Vera"), speak: openRouterSpeak((voice) => clipAltVoice(voice), "openrouter-elevenlabs-alt-hang") };
   if (keys.elevenLabs) {
     const key = keys.elevenLabs;
     speakers.elevenlabs = { voice: (fallback) => fallback, speak: async (text, voice) => {

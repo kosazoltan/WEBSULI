@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
-import { FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/code-clip";
+import { FIXTURE_DRAFT_PLAY, FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_PLAY, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/code-clip";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipAltVoice, clipBandFor, clipVoiceForClassroom } from "../shared/clip-style";
@@ -152,24 +152,25 @@ function lessonFor(classroom: number) {
   l.classroom = classroom;
   l.subject = "Matematika";
   const explain = l.sections.flatMap((s) => s.blocks).find((b) => b.kind === "explain")!;
-  l.sections[0] = { ...l.sections[0], heading: "Törtek bővítése", blocks: [{ ...explain, text: FIXTURE_SOURCE_STUDIO } as typeof explain] };
+  const play = classroom <= 4;
+  l.sections[0] = { ...l.sections[0], heading: play ? "Írásbeli összeadás" : "Törtek bővítése", blocks: [{ ...explain, text: play ? FIXTURE_SOURCE_PLAY : FIXTURE_SOURCE_STUDIO } as typeof explain] };
   l.sections.splice(1, l.sections.length - 1);
   return lessonSchema.parse(l);
 }
 
-test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba even in a lower band; grade 3 → Vera), cost by characters", async () => {
+test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba; grade 3 → Vera), cost by characters", async () => {
   for (const [grade, name] of [[5, "Csaba"], [3, "Vera"], [7, "Csaba"]] as const) {
     const l = lessonFor(grade);
     const voices: string[] = [];
     const texts: string[] = [];
     const deps: ClipDeps = {
-      chat: async () => JSON.stringify(FIXTURE_DRAFT_STUDIO),
+      chat: async () => JSON.stringify(grade <= 4 ? FIXTURE_DRAFT_PLAY : FIXTURE_DRAFT_STUDIO),
       image: async () => { throw new Error("no image"); }, check: async () => { throw new Error("no check"); }, still: async () => { throw new Error("no still"); },
       speech: async (text, voice) => { voices.push(voice.name); texts.push(text); return Object.assign(mp3("EL"), { tts: "openrouter-elevenlabs", usd: text.length * 40 / 1e6 }); },
       hear: async () => "",
       audioMs: () => 6200,
     };
-    const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: grade, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), { ...deps, hear: undefined }, async (_k, _m, b) => mediaId(b));
+    const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: grade, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(grade), { ...deps, hear: undefined }, async (_k, _m, b) => mediaId(b));
     assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : null));
     assert.ok(voices.length > 0 && voices.every((v) => v === name), `${grade}: ${voices.join(",")}`);
     if ("clip" in r) {

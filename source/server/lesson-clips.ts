@@ -4,6 +4,7 @@ import {
   animateBlockIndexes, clip2Schema, clipDraftProblems, clipDraftSchema, clipSource, CLIP_IMAGE_WEAPON, CLIP_IMAGE_WRITING, type Clip2, type ClipDraft, type LessonClipsResponse,
 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_SCENE, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt, type ClipBandStyle, type ClipFrameVerdict } from "../shared/clip-style";
+import { clipVoiceForClassroom } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
 import { servedClipSchema } from "../shared/clip-scene";
@@ -168,7 +169,7 @@ export type ClipDeps = {
    * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "gemini", "openai"). `only`: csak ez a szolgáltató
    * (KISFILM-HANG-EGYSEG: vegyes hangú fejezet egységesítése).
    */
-  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string }>;
+  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string; usd?: number }>;
   /** A hangszolgáltatók sorrendje (elöl a fő narrátor); a vegyes hangú fejezet a sorban leghátsó használt szolgáltatóra egységesül. */
   ttsOrder?: readonly string[];
   /** A kész hang visszaírása szöveggé (a hangkapuhoz); hiányában a hang ellenőrzés nélkül megy tovább. */
@@ -275,6 +276,8 @@ export async function writeDraft(input: ClipInput, band: DesignThemeId, deps: Pi
 export type ChapterStats = {
   images: number; imageRetries: number; imageCalls: number; imageRewrites: number; imageFallbacks: number; audio: number; audioRetries: number; audioImperfect: number;
   videos: number; videoFailures: number; videoSeconds: number; bytes: number; chats: number; checks: number; speeches: number;
+  /** KISFILM-HANG-TERMESZETES: the voice cost of the completed speech calls (characters × price, or the unit price per call). */
+  ttsUsd?: number;
 };
 
 /**
@@ -284,9 +287,9 @@ export type ChapterStats = {
  */
 export const CLIP_UNIT_USD = { chat: 0.001, check: 0.0004, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
 /** Egy fejezet becsült szolgáltatói költsége a hívásszámokból. */
-export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds" | "imageCalls">): number {
+export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds" | "imageCalls" | "ttsUsd">): number {
   const u = CLIP_UNIT_USD;
-  const usd = stats.chats * u.chat + stats.checks * u.check + stats.imageCalls * u.image + stats.speeches * u.speech + stats.videoSeconds * u.videoSecond;
+  const usd = stats.chats * u.chat + stats.checks * u.check + stats.imageCalls * u.image + (stats.ttsUsd ?? stats.speeches * u.speech) + stats.videoSeconds * u.videoSecond;
   return Math.round(usd * 1000) / 1000;
 }
 
@@ -408,20 +411,23 @@ export function speechDistance(expected: string, heard: string): number {
 
 /** Egy mondat hangja a hangkapuval: a betűre egyező változat, különben a próbálkozások közül a legpontosabb. */
 /** `alive`: minden hang- és hangkapuhívás ELŐTT; testvérjelenet hibájakor dob, így nem indul újabb fizetős hívás (Copilot-review #418). */
-export async function speakChecked(say: string, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear">, alive: () => void = () => undefined): Promise<{ bytes: Buffer; attempts: number; distance: number | null }> {
+export async function speakChecked(say: string, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear">, alive: () => void = () => undefined): Promise<{ bytes: Buffer; attempts: number; distance: number | null; usd: number }> {
   let best: { bytes: Buffer; distance: number | null } | null = null;
+  // KISFILM-HANG-TERMESZETES: every completed attempt is paid — by characters when the provider reports it, else the unit price.
+  let usd = 0;
   for (let attempt = 1; attempt <= CLIP_SPEECH_ATTEMPTS; attempt++) {
-    // A hangmodell a kiolvasott számot kapja („százhúsz méter”), a felirat a számjegyest mutatja.
+    // A hangmodell a kimondott alakot kapja („százhúsz méter”, „há-cé-el”), a felirat az írottat mutatja.
     alive();
     const bytes = await deps.speech!(spokenHu(say), voice);
-    if (!deps.hear) return { bytes, attempts: attempt, distance: null };
+    usd += typeof bytes.usd === "number" ? bytes.usd : CLIP_UNIT_USD.speech;
+    if (!deps.hear) return { bytes, attempts: attempt, distance: null, usd };
     alive();
     let distance: number | null;
-    try { distance = speechDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null }; }
+    try { distance = speechDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null, usd }; }
     if (!best || best.distance === null || distance < best.distance) best = { bytes, distance };
-    if (distance === 0) return { bytes, attempts: attempt, distance: 0 };
+    if (distance === 0) return { bytes, attempts: attempt, distance: 0, usd };
   }
-  return { ...best!, attempts: CLIP_SPEECH_ATTEMPTS };
+  return { ...best!, attempts: CLIP_SPEECH_ATTEMPTS, usd };
 }
 
 /**
@@ -432,7 +438,8 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
   let draftCalls = 0;
   const written = await writeDraft(input, band, { chat: (system, user) => { draftCalls++; return deps.chat(system, user); } });
   if ("problems" in written) return { problems: [...written.problems, `(${draftCalls} szöveghívás)`] };
-  const style = CLIP_BAND_STYLE[band];
+  // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
+  const voice = clipVoiceForClassroom(input.classroom);
   const stats: ChapterStats = { images: 0, imageRetries: 0, imageCalls: 0, imageRewrites: 0, imageFallbacks: 0, audio: 0, audioRetries: 0, audioImperfect: 0, videos: 0, videoFailures: 0, videoSeconds: 0, bytes: 0, chats: draftCalls, checks: 0, speeches: 0 };
   const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
   // Egy jelenet hibájakor a testvérjelenetek a következő lépésük előtt leállnak (nem költenek, nem írnak médiát), és a fejezet csak
@@ -459,12 +466,13 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
       alive();
       if (deps.speech) {
         try {
-          const spoken = await speakChecked(scene.say, style.voice, deps, alive);
+          const spoken = await speakChecked(scene.say, voice, deps, alive);
           tts = (spoken.bytes as Buffer & { tts?: string }).tts;
           // Tulajdonosi döntés 2026-11-30: a mesélő ~5%-kal gyorsabban (csak az új kisfilmek; a meglévők változatlanok).
           const bytes = await narrationTempo(spoken.bytes, deps);
           stats.audioRetries += spoken.attempts - 1;
           stats.speeches += spoken.attempts;
+          stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
           if (spoken.distance) { stats.audioImperfect++; logger.warn(`[lesson-clips] a hang ${spoken.attempts} próbálkozás után sem egyezik betűre (eltérés: ${spoken.distance} betű): „${scene.say.slice(0, 60)}”`); }
           const length = deps.audioMs(bytes);
           alive();
@@ -497,7 +505,7 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
     } catch (error) { failure ??= { error }; throw error; } }));
     if (failure) throw (failure as { error: unknown }).error;
     const scenes = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    await unifyVoice(scenes, style.voice, deps, put, stats);
+    await unifyVoice(scenes, voice, deps, put, stats);
     const clip = clip2Schema.safeParse({
       v: 2, band, title: written.draft.title,
       shots: scenes.map((s) => ({ image: s.imageId, alt: s.alt })),
@@ -536,7 +544,7 @@ export async function narrationTempo(bytes: Buffer, deps: Pick<ClipDeps, "tempo"
  */
 export async function unifyVoice(
   scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder" | "tempo">,
-  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries">, opts: { tempo?: boolean } = {},
+  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries" | "ttsUsd">, opts: { tempo?: boolean } = {},
 ): Promise<string | null> {
   const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
   const kinds = [...new Set(used)];
@@ -553,6 +561,7 @@ export async function unifyVoice(
       const spoken = await speakChecked(scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
       stats.speeches += spoken.attempts;
       stats.audioRetries += spoken.attempts - 1;
+      stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
       // A videós kisfilm egységesített hangja is a gyorsított tempót kapja; a kódos út a tempót maga alkalmazza (`tempo: false`).
       const bytes = opts.tempo === false ? spoken.bytes : await narrationTempo(spoken.bytes, deps);
       const length = deps.audioMs(bytes);

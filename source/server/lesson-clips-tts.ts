@@ -7,8 +7,22 @@ import path from "node:path";
  * Kisfilm-narráció hangszolgáltatói (spec docs/specs/2026-11-29-kisfilm-gemini-hang.md). Tulajdonosi döntés 2026-11-29: fő hang a
  * Gemini TTS `Aoede`, tartalék az OpenAI `gpt-4o-mini-tts` `nova`, az ElevenLabs csak kulccsal, a sor végén. A Piper elvetve (#686).
  */
-export type ClipTtsName = "gemini" | "openai" | "elevenlabs";
+export type ClipTtsName = "gemini" | "openai" | "elevenlabs" | "openrouter-elevenlabs" | "openrouter-elevenlabs-alt";
 export const CLIP_TTS_DEFAULT_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
+/**
+ * KISFILM-HANG-TERMESZETES (owner decision 2026-12-02): `LESSON_CLIP_TTS_PRIMARY=openrouter-elevenlabs` — ElevenLabs Eleven v4 Turbo
+ * via OpenRouter: the grade voice (Csaba 5–12 / Vera 1–4), then the other voice, then Gemini Aoede, then OpenAI nova. Without the
+ * switch the default order above is unchanged (go-live is an env change after the merge).
+ */
+export const CLIP_TTS_ELEVENLABS_ORDER: readonly ClipTtsName[] = ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "gemini", "openai", "elevenlabs"];
+/** The proven OpenRouter call (D:/tmp/kisfilm-hang/work/gen.py, measured 2026-12-02): OpenAI-shaped body, mp3 bytes back, no word timings. */
+export const OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech";
+export const OPENROUTER_TTS_MODEL = "elevenlabs/eleven-v4-turbo";
+/** OpenRouter list price of Eleven v4 Turbo: 0.00004 USD / character = 40 USD per 1M characters (measured = list price). */
+export const OPENROUTER_TTS_USD_PER_MCHAR = 40;
+export function openRouterTtsBody(text: string, voiceId: string): string {
+  return JSON.stringify({ model: OPENROUTER_TTS_MODEL, input: text, voice: voiceId, response_format: "mp3" });
+}
 /** A jóváhagyott hangminta utasítása szó szerint (D:/tmp/hangminta/gen.py) — a modell nem olvassa fel, csak a stílust adja. */
 export const CLIP_TTS_INSTRUCTIONS = "Kedves, nyugodt, közepes tempójú magyar mesélő, általános iskolás gyerekeknek. Tiszta, természetes magyar kiejtés.";
 export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
@@ -28,9 +42,10 @@ export function clipTtsSettings(env: Record<string, string | undefined> = proces
 }
 
 /** A hangszolgáltatók sorrendje: a `primary` előre kerül (a többi sorrendje marad), `off`: nincs szerveroldali hang; csak az elérhető. */
-export function clipTtsOrder(primary: string | undefined, available: Record<ClipTtsName, boolean>): ClipTtsName[] {
+export function clipTtsOrder(primary: string | undefined, available: Partial<Record<ClipTtsName, boolean>>): ClipTtsName[] {
   const wanted = primary?.trim().toLowerCase();
   if (wanted === "off") return [];
+  if (wanted === "openrouter-elevenlabs") return CLIP_TTS_ELEVENLABS_ORDER.filter((name) => available[name]);
   const head = CLIP_TTS_DEFAULT_ORDER.find((name) => name === wanted);
   const order = head ? [head, ...CLIP_TTS_DEFAULT_ORDER.filter((name) => name !== head)] : [...CLIP_TTS_DEFAULT_ORDER];
   return order.filter((name) => available[name]);
