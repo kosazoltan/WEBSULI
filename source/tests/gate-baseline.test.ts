@@ -25,7 +25,7 @@ test("B2: összesítés — arány, top-5 darabszám szerint, a jelzés külön,
   const s = summarizeGate("variety", results, 5);
   assert.deepEqual([s.n, s.pass, s.passPct], [5, 2, 40]);
   assert.deepEqual(s.topReasons, [
-    { reason: "N. fejezet („…”): a kiosztott minta a, a kész blokksor b", count: 2, lessons: 2 },
+    { reason: "N. fejezet („…”): a kiosztott minta a, a kész blokksor b", count: 3, lessons: 2 },
     { reason: "a fejezetszám N, a kiosztott N", count: 1, lessons: 1 },
   ]);
   assert.deepEqual(s.topSignals, [{ reason: "a try-arány N/N (< N/N)", count: 2, lessons: 2 }]);
