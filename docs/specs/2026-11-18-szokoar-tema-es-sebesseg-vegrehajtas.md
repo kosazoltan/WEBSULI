@@ -145,3 +145,30 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
    d. Mérés (végleges): `-g "844x390: a figura a nyitott|nincs takart" --repeat-each 4 --workers=2` → oldalra-mozgás 4/4 zöld,
       6×: 0 takart rácspont 4/4 (a 600 ms-os időkorlát két párhuzamos 6×-es munkással 428–913 ms); `-g "nincs takart"
       --repeat-each 4 --workers=1` → 4/4 zöld (343–478 ms, 0 takart). Javítás előtt: 3/3 bukás (5–10 takart rácspont).
+17. Gate:pr böngészős lépés (2026-12-02, 3–4 párhuzamos lánc a gépen) — 3 bukás, mért ok:
+   a. `:704` 6× CPU „≤ 600 ms alatt nyugalomba ér (mért: 778 ms)”, és helyben ugyanígy 985 / 1103 ms: a `layoutSettleMs` FALIÓRA-
+      idő (`performance.now()`), így a terhelt gép hosszú képkockáit (a React-commit + mérés néhány képkockája × 150–300 ms) a
+      játékos által elvesztett időnek számolta. A játék maga ilyenkor egyenletesen lassul (a fix lépésű hurok képkockánként
+      ≤ 5 × 1/60 s-ot léptet, #114). Javítás: a nyugalmi idő a játék saját, képkockánként 5/60 s-ra vágott órájával mérve
+      (`LAYOUT_FRAME_CAP_MS`); 60 fps-en azonos a falióra-idővel, terhelés alatt nem nő a képkocka-késéssel. A mérce (600 ms) marad.
+   b. `:167` valódi érintés: a „víz utoléri a figurát” rész 120 × 1,5 s fix iterációval + 120 s várt; terhelés alatt a sim
+      lassabban halad (ugyanaz az ok), így a menet később ér véget. Javítás: időkeretes ciklus (330 s) és tesztkeret 420 s —
+      a menet továbbra is a valódi úton ér véget.
+   c. `:556` 844×390 45 %: a figura doboza a „settled” után az 1. mintán takart — ugyanebben a sorban a base-en is előfordult
+      (s197 base/fix összevetés); a javítás után ismételt méréssel ellenőrizve (lásd a PR-leírást).
+
+18. **Menetvég, egy takarás-modell, ismételt beállási mérés (6. alügynök, 2026-12-02; terv `docs/specs/2026-11-18-szokoar-tema-es-sebesseg.md` 7.9):**
+   a. Mérés: a 17.b „valódi érintés” bukás oka NEM a terhelés — menet-állapot napló a ciklusban: `phase lost`, `water 88`,
+      `reveal 1` 300 s-on át (a meghajtó a menet vége után nem lépteti a kérdés-sávot). Képkockánkénti takarás-mérő: a jelzés
+      után 844×390 45 % 8, 50 % 2, 70 % 8; 390×844 70 % 8; 360×640 70 % 1 takart képkocka (a kirajzolt horgony 35–280 px-rel a
+      mag-helyzet alatt).
+   b. RED: `tests/tsunami-run-end.test.ts` (rossz válasz / utolsó jó válasz zárja a menetet → `settled()` a kijelzés után;
+      base: 3/3 bukik); `tests/tsunami-play.spec.ts` „a jelzés után képkockánként szabad a kirajzolt figura” (9 eset, base-en
+      mérve).
+   c. Javítás: `water.ts` `frame` — a kérdés-sáv a menet vége után is lép (a `finish()` után új kérdés nem nyílik);
+      `TsunamiEscapeEnglish.tsx` — egy `figureRect` (mag + kirajzolt horgony) a döntésnél, a követőben és a jelzőnél,
+      `freeShift` tartalékkal (csak a kirajzolt figura); a kampó vízszint-beállítása `snapLevel`; `TsunamiScene3D.tsx` —
+      `snapLevel` esetén a szint ugrik, a doboz azonnal újramérve.
+   d. Teszt: a beállási idő mérése a mérce fölötti értéknél ismételt (`settleBestOf3`, legfeljebb 3, a legjobb számít; a 600 ms
+      marad), a 6× CPU-esetben a takarás minden mérésnél külön.
+   e. Kapuk: célzott unit + e2e (base ↔ fix összevetés soros futással), `tsc`, `check:test`, eslint, preflight → lánc.

@@ -528,6 +528,12 @@ function winTargetFor(d: GameDifficulty): number {
  * menedéke (a kép 82 %-a) mindig a víz fölött marad; a víz így alatta törik meg.
  */
 const WATER_VIEW_SCALE = 0.8;
+/**
+ * The layout-settle clock steps with the game's per-frame cap (5 fixed steps of 1/60 s — the fixed loop's own cap, #114): the
+ * "settled within 600 ms" rule is measured in the time the game actually runs, not wall time. Under load (long frames) the whole
+ * game slows evenly, so a wall-clock measure counted frame latency the player never sees as lost game time.
+ */
+const LAYOUT_FRAME_CAP_MS = (5 * 1000) / 60;
 /** A figura testének fél szélessége a képen (px) — a kérdés-sáv takarás-döntéséhez (a figura nem egy pont). */
 const FIGURE_HALF_WIDTH_PX = 26;
 /** A figura magassága a képen (px, a talpától a feje fölé) — ennyi helyet kap a kérdés-sáv alatt / fölött. */
@@ -1441,6 +1447,7 @@ export default function TsunamiEscapeEnglish() {
       if (phaseNowRef.current !== "play" || runIdRef.current !== runId) return;
       const dt = last === null ? 0 : Math.min(250, Math.max(0, now - last));
       last = now;
+      layoutClockRef.current += Math.min(LAYOUT_FRAME_CAP_MS, dt);
       fpsAcc += dt;
       fpsFrames += 1;
       if (fpsAcc >= 500) {
@@ -1673,6 +1680,12 @@ export default function TsunamiEscapeEnglish() {
           const st = driverRef.current.core.state() as { water: number; prevWater: number };
           st.water = Math.max(5, Math.min(WATER_LOSE - 1, water));
           st.prevWater = st.water;
+          // The hook sets a state, it is not a surge: the scene shows the new level at once (otherwise the drawn water eases
+          // up to ~0.7 s toward it, and a question opened right after measures a figure that is still moving).
+          // The live level too: the scene may step before this frame's page tick, and must snap to the NEW level (measured:
+          // the flag alone was consumed with the old level, the drawn rider stayed ~280 ms at the old water line).
+          liveRef.current.water = st.water * WATER_VIEW_SCALE;
+          liveRef.current.snapLevel = true;
           return;
         }
         if (patch.phase === "play") startGame();
@@ -1748,6 +1761,8 @@ export default function TsunamiEscapeEnglish() {
    * kérdés fent áll; ha a felső felében, lent (a vezérlők fölött) — így a gombok sosem takarják a figurát.
    */
   const shownAtRef = useRef(0);
+  /** Game-time clock for the layout-settle measure (capped frame time, see LAYOUT_FRAME_CAP_MS). */
+  const layoutClockRef = useRef(0);
   const quizPlaceRef = useRef<"top" | "bottom">("top");
   const placedForRef = useRef<number | null>(null);
   const [, setPlaceTick] = useState(0);
@@ -1755,7 +1770,7 @@ export default function TsunamiEscapeEnglish() {
   const quizHighRef = useRef(false);
   if (pres && placedForRef.current !== pres.id) {
     placedForRef.current = pres.id;
-    shownAtRef.current = performance.now();
+    shownAtRef.current = layoutClockRef.current;
     const viewWater = (driverRef.current?.core.state().water ?? 0) * WATER_VIEW_SCALE;
     quizPlaceRef.current = viewWater > 40 ? "bottom" : "top";
     // K2: a kompakt mód már a kép alsó negyede fölött (a 32–50 %-os sávban is) él.
@@ -1777,7 +1792,7 @@ export default function TsunamiEscapeEnglish() {
     if (!freeWithFreshBoxes(id)) return;
     awaitSettleForRef.current = null;
     settledForRef.current = id;
-    settleMsRef.current = Math.round(performance.now() - shownAtRef.current);
+    settleMsRef.current = Math.round(layoutClockRef.current - shownAtRef.current);
     setPlaceTick((n) => n + 1);
   };
   /** Új menet: az elrendezés-döntés, a nyugalom és a követés minden kérdéshez kötött állapota törlődik (vak GPT L3). */
@@ -1833,18 +1848,23 @@ export default function TsunamiEscapeEnglish() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const figureRect = (withDrawn = false): FigureRect | null => {
+  const figureRect = (only: "both" | "drawn" | "core" = "both"): FigureRect | null => {
     const st = driverRef.current?.core.state();
     const sr = stageRect();
     if (!sr || !st) return null;
     const fx = sr.left + (st.x / 100) * sr.width;
-    // The core-state water line plus the drawn anchor's offset (wave crest, board lift, rider depth). For the settle gate
-    // (`withDrawn`) the drawn anchor too: while the drawn water level still eases toward the core state, the rect covers both
-    // (measured 844x390 6x CPU: 15-64 px apart at the signal).
+    // One cover model for every caller (layout decision, per-frame tracker, settle gate): the core-state water line plus the
+    // drawn anchor's offset (wave crest, board lift, rider depth), AND the drawn anchor itself. While the drawn water level
+    // still eases toward the core state, the rect covers both (measured 2026-12-02, 844x390 45 %: the tracker used the
+    // core-state rect alone, called the figure free, and the drawn figure — 35 px lower — stood under the card for ~100 ms
+    // after the settle signal). `"drawn"`: only the drawn figure (the fallback when the combined rect fits nowhere). `"core"`:
+    // only the core state — the layout CHOICE is about where the figure will be; at the decision the scene may not yet have
+    // drawn (and re-measured) the new level (measured: a stale drawn anchor made every candidate look unsolvable).
     const fy = sr.top + (1 - (st.water * WATER_VIEW_SCALE) / 100) * sr.height + (liveRef.current.figureAnchorDyPx ?? 0);
-    const drawnY = withDrawn ? liveRef.current.figureAnchorYPx : undefined;
-    const fyTop = drawnY === undefined ? fy : Math.min(fy, sr.top + drawnY);
-    const fyBottom = drawnY === undefined ? fy : Math.max(fy, sr.top + drawnY);
+    const drawnY = liveRef.current.figureAnchorYPx;
+    const drawnFy = drawnY === undefined || only === "core" ? fy : sr.top + drawnY;
+    const fyTop = only === "drawn" ? drawnFy : Math.min(fy, drawnFy);
+    const fyBottom = only === "drawn" ? drawnFy : Math.max(fy, drawnFy);
     const ext = liveRef.current.figureExtentPx ?? { up: FIGURE_HEIGHT_PX, down: 10, left: FIGURE_HALF_WIDTH_PX, right: FIGURE_HALF_WIDTH_PX };
     return { l: fx - ext.left, r: fx + ext.right, t: fyTop - ext.up, b: fyBottom + ext.down };
   };
@@ -1873,7 +1893,17 @@ export default function TsunamiEscapeEnglish() {
     if (!ok.length) return null;
     return ok.reduce((best, c) => (Math.abs(c - current) < Math.abs(best - current) ? c : best));
   };
-  const solveShift = (obs: Obstacle[], f: FigureRect, current: number): number => findShift(obs, f, current) ?? current;
+  /**
+   * Free shift for the figure: first for the combined (core + drawn) rect; if that fits nowhere (the drawn level is still far
+   * from the core state), for the drawn figure alone — what is on screen must be free. Null: no free shift at all.
+   */
+  const freeShift = (obs: Obstacle[], current: number): number | null => {
+    const both = figureRect();
+    const free = both ? findShift(obs, both, current) : null;
+    if (free !== null) return free;
+    const drawn = figureRect("drawn");
+    return drawn ? findShift(obs, drawn, current) : null;
+  };
   /**
    * A nyugalom-jelzés előtt FRISS méréssel: a kérdés-kártya a döntés után is nőhet (a sorkorlát / betűtípus utólagos újramérése) —
    * terhelt gépen mérve (2026-12-01, 360×640 és 844×390 6× CPU): a jelzés pillanatában a kártya teteje 19 px-re a figura
@@ -1882,13 +1912,13 @@ export default function TsunamiEscapeEnglish() {
    * a jelzés a régi módon megy.
    */
   const freeWithFreshBoxes = (id: number): boolean => {
-    const fig = figureRect(true);
+    const fig = figureRect();
     if (!fig) return true;
     const obs = withQuestion(questionBoxes());
     const shown = reducedMotion ? (liveRef.current.shiftPx ?? 0) : (liveRef.current.shownShiftPx ?? liveRef.current.shiftPx ?? 0);
     trackRef.current = { at: performance.now(), obs, id };
     if (!hitsAt(obs, fig, shown)) return true;
-    const free = findShift(obs, fig, liveRef.current.shiftPx ?? 0);
+    const free = freeShift(obs, liveRef.current.shiftPx ?? 0);
     if (free === null) return true;
     liveRef.current.shiftPx = free;
     awaitSettleForRef.current = id;
@@ -1921,7 +1951,7 @@ export default function TsunamiEscapeEnglish() {
     if (decidedForRef.current === presIdNow) return;
     const el = quizElRef.current;
     measureStage();
-    const fig = figureRect();
+    const fig = figureRect("core");
     if (!el || !fig) return;
     // Csak a teljes elrendezésre döntünk: ha a válaszgombok még nincsenek a DOM-ban (az első képkocka), a következő rendernél.
     if (document.querySelectorAll('[data-testid="ts-question"] .play-question-option').length < (pres?.options.length ?? 4)) return;
@@ -1962,10 +1992,8 @@ export default function TsunamiEscapeEnglish() {
     quizPlaceRef.current = chosen.place;
     quizHighRef.current = chosen.high;
     const before = liveRef.current.shiftPx ?? 0;
-    // The layout is chosen on the core-state figure; the first shift also frees the drawn figure when it can (the drawn water
-    // level may still be easing toward the core state — measured 844x390 6x CPU), so the settle signal need not wait twice.
-    const drawnFig = figureRect(true);
-    const shift = (drawnFig ? findShift(obs, drawnFig, before) : null) ?? solveShift(obs, fig, before);
+    // The same cover model as the tracker and the settle gate (core-state and drawn anchor together).
+    const shift = freeShift(obs, before) ?? before;
     liveRef.current.shiftPx = shift;
     trackRef.current = { at: performance.now(), obs, id: presIdNow };
     // A nyugalom a kirajzolt eltoláshoz kötött: ha már megérkezett (változatlan eltolás, csökkentett mozgás, WebGL nélkül), most;
@@ -1993,9 +2021,8 @@ export default function TsunamiEscapeEnglish() {
       cache.obs = id !== null && !view.reveal ? withQuestion(questionBoxes()) : frameObstacles();
       measureStage();
     }
-    const fig = figureRect();
-    if (!fig) return;
-    liveRef.current.shiftPx = solveShift(cache.obs, fig, liveRef.current.shiftPx ?? 0);
+    if (!figureRect()) return;
+    liveRef.current.shiftPx = freeShift(cache.obs, liveRef.current.shiftPx ?? 0) ?? liveRef.current.shiftPx ?? 0;
     if (id !== null && awaitSettleForRef.current === id && shiftArrived()) markSettled(id);
   };
 

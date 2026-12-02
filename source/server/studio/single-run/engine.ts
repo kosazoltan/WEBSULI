@@ -73,10 +73,11 @@ import { cleanModelText, sanitizeSourceVisuals, sourceVisualsContract, splitPage
 import { adminConceptProblem, dropAdminConcepts } from "../../../shared/source-teaching-scope";
 import { SOURCE_SCOPE_RULE } from "../../../shared/practice-rules";
 import { lessonFractionOperationProblems } from "../tools/fraction-operation-claims";
+import { RUN_ROUND_LIMITS } from "../../../shared/run-budget";
 
 export const SINGLE_RUN_VERSION = "single-run-1";
 /** Állomásonként ennyi javító forduló jár a determinisztikus visszajelzés után. */
-export const SINGLE_RUN_FIX_ROUNDS = 3;
+export const SINGLE_RUN_FIX_ROUNDS = RUN_ROUND_LIMITS.stationFixRounds;
 /**
  * Spec 2026-10-16-parhuzamos-bank: ennyi bankegység épül egyszerre (friss beszélgetésenként). Mért a régi úton: soros 1795 s, 3 párhuzamos
  * 681–1134 s. A `STUDIO_BANK_CONCURRENCY` (1–5) felülírja; érvénytelen érték → az alap.
@@ -97,7 +98,7 @@ export function bankProgressText(label: string, p: { done: number; total: number
     : building.length > 1 ? ` — a ${building.join(", ")} fejezet csomagjai készülnek` : ""}…`;
 }
 /** A lektorálás legfeljebb ennyi kör (lektor → javítás → újra lektor). */
-export const SINGLE_RUN_REVIEW_ROUNDS = 2;
+export const SINGLE_RUN_REVIEW_ROUNDS = RUN_ROUND_LIMITS.reviewRounds;
 
 /** Review #311: a tudásbank-betöltés (S5/S6) határideje; utána a gyártás nélküle fut. `STUDIO_KNOWLEDGE_TIMEOUT_MS` felülírja. */
 export const KNOWLEDGE_LOAD_TIMEOUT_MS = 20_000;
