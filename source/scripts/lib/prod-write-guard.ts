@@ -12,9 +12,13 @@ export class ProdWriteRefused extends Error {
 }
 
 export function dbTarget(url: string): { kind: "local" | "remote"; maskedHost: string } {
-  let host: string;
-  try { host = new URL(url).hostname.toLowerCase(); } catch { host = ""; }
-  if (LOCAL_HOSTS.has(host)) return { kind: "local", maskedHost: host };
+  let parsed: URL | null;
+  try { parsed = new URL(url); } catch { parsed = null; }
+  // Review #786: pg-connection-string lets ?host= / ?hostaddr= override the URL authority (same rule as server/lib/e2e-mode.ts) —
+  // such a URL is never "local", and the effective (overriding) host is the one that is masked.
+  const override = parsed?.searchParams.get("hostaddr") ?? parsed?.searchParams.get("host") ?? null;
+  const host = (override ?? parsed?.hostname ?? "").toLowerCase();
+  if (override === null && LOCAL_HOSTS.has(host)) return { kind: "local", maskedHost: host };
   const labels = host.split(".").filter(Boolean);
   const first = labels[0] ?? "?";
   const prefix = first.includes("-") ? `${first.split("-")[0]}-***` : "***";

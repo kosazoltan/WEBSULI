@@ -49,3 +49,12 @@ test("withWriteTransaction: távoli címre token nélkül KAPCSOLÓDÁS ELŐTT d
     if (saved.token !== undefined) process.env.WEBSULI_PROD_WRITE = saved.token;
   }
 });
+
+test("review #786: a ?host= / ?hostaddr= felülíró paraméteres cím soha nem helyi — token nélkül elutasítva", () => {
+  for (const q of ["?host=remote-db.invalid", "?hostaddr=10.1.2.3", "?host=/var/run/postgresql"]) {
+    const url = `${pg("localhost")}${q}`;
+    assert.equal(dbTarget(url).kind, "remote", q);
+    assert.equal(prodWriteVerdict({ url, env: {}, script: "import", now: NOW }).ok, false, q);
+  }
+  assert.equal(dbTarget(`${pg("localhost")}?host=remote-db.invalid`).maskedHost, "remote-***.invalid");
+});
