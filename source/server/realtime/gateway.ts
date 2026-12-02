@@ -337,7 +337,10 @@ export function createGateway(httpServer: HttpServer, deps: GatewayDeps, opts: {
         case "result": {
           const v = resultView(room);
           if (v) for (const seat of seats) send(socketOfSeat(seat), "match:result", v);
-          if (v?.aborted) metrics.counters.matchesAborted++;
+          if (v?.aborted) {
+            metrics.counters.matchesAborted++;
+            metrics.fault("disconnect", `MATCH_ABORTED_${v.reason ?? "UNKNOWN"}`); // P-018 error log
+          }
           else metrics.counters.matchesFinished++;
           logger.info(v?.aborted ? "rt.match.aborted" : "rt.match.finished", { room: roomHash(room.code), players: room.match?.ids.length ?? 0, reason: v?.reason });
           break;

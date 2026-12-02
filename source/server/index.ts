@@ -636,6 +636,10 @@ app.use((req, res, next) => {
       // U4c: az összevont eredménylevél söprője (lejárt rész jelölt levele, kézbesítetlen pótlása) — kapcsolótól függetlenül, E2E-ben nem.
       const { startLessonResultSweeper } = await import("./lesson-result-sweeper");
       startLessonResultSweeper();
+      // P-018: a többjátékos hibanapló percenként egy UPSERT-tel ír az error_logs táblába (E2E-ben nem; megőrzés: P-054 J10B).
+      const { mpErrorLog, pgMpErrorWriter } = await import("./realtime/mp-error-log");
+      mpErrorLog.setWriter(pgMpErrorWriter(dbPool));
+      setInterval(() => void mpErrorLog.flush(), 60_000).unref();
       // Adventi naptár (terv E23, 16.6; végrehajtás S6): a régi névtelen / előnézeti sorok és a korábbi évadok értesítő-foglalásainak
       // takarítása induláskor és 24 óránként — a kapcsolótól függetlenül, E2E-ben nem.
       const adventStore = createAdventStore(dbPool);

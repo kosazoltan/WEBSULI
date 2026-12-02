@@ -16,6 +16,7 @@ import { logger as appLogger } from "../lib/logger";
 import { rtConfig, type RtConfig } from "./config";
 import type { Gateway } from "./gateway";
 import { createMetrics, createRoomHasher } from "./metrics";
+import { mpErrorLog } from "./mp-error-log";
 import { createRegistry } from "./registry";
 import { createTicketService, ticketSecret, type TicketService } from "./ticket";
 
@@ -45,7 +46,8 @@ export function createRealtimeService(opts: RealtimeOptions = {}) {
   const secret = opts.secret === undefined ? ticketSecret() : opts.secret;
   const tickets: TicketService | null = secret ? createTicketService({ secret, now }) : null;
   const roomHash = createRoomHasher(secret);
-  const metrics = createMetrics();
+  // P-018: every rejection / fault also goes to the multiplayer error log (aggregated; DB writer wired in production only).
+  const metrics = createMetrics({ onFault: (kind, code) => mpErrorLog.record("server", kind, code) });
   let activeRunCount = opts.activeRunCount ?? (() => 0);
   let gateway: Gateway | null = null;
   let draining = false;
@@ -60,8 +62,10 @@ export function createRealtimeService(opts: RealtimeOptions = {}) {
     roomConfig,
     now,
     onEffects: (room, effects) => gateway?.onEffects(room, effects),
-    onError: (where, room, error) =>
-      log.warn("rt.error", { where, room: room ? roomHash(room.code) : null, error: error instanceof Error ? error.message : String(error) }),
+    onError: (where, room, error) => {
+      mpErrorLog.record("server", "internal", `ROOM_${where}`);
+      log.warn("rt.error", { where, room: room ? roomHash(room.code) : null, error: error instanceof Error ? error.message : String(error) });
+    },
   });
 
   function runsPriorityActive(cfg: RtConfig): boolean {
