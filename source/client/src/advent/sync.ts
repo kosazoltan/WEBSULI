@@ -37,12 +37,14 @@ export async function clearAdventCache(queryClient: QueryClient): Promise<void> 
 /** L6 — a válasz alkalmazása: a teljes ablaklista (ha a szerver adja) az összesítéssel együtt cserélődik; régi válasznál a megválaszolt ablak. */
 export function applyAnswerResult<D extends { day: number }, T extends { doors: D[]; summary: unknown; closing: unknown }>(
   state: T,
-  result: { door: D; doors?: D[]; summary: T["summary"]; closing: T["closing"]; version?: number; asOf?: number },
+  result: { door: D; doors?: D[]; summary: T["summary"]; closing: T["closing"]; points?: number; version?: number; asOf?: number },
 ): T {
   const doors = Array.isArray(result.doors) && result.doors.length > 0 ? result.doors : state.doors.map((d) => (d.day === result.door.day ? result.door : d));
   // A válasz utáni szerververzió is átkerül (PR-C 3. vak L1): egy később kézbesített régebbi írás ehhez mérődik.
   return {
     ...state, doors, summary: result.summary, closing: result.closing,
+    // ADVENT-PONT: the server's point total after the answer (never counted on the client).
+    ...(typeof result.points === "number" ? { points: result.points } : {}),
     ...(typeof result.version === "number" ? { version: result.version } : {}),
     // A válasz szerverpillanata is (S5/S6 1. vak L4): egyenlő verziónál ez dönti el, melyik a frissebb nézet.
     ...(typeof result.asOf === "number" ? { asOf: result.asOf } : {}),
