@@ -92,6 +92,7 @@ import {
   sfxPickup,
   sfxWarning,
   sfxClick,
+  useAudioPrewarm,
 } from "@/lib/audioEngine";
 
 import {
@@ -289,6 +290,8 @@ function initialProgress(): TornadoProgress {
 }
 
 export default function TornadoHunter200() {
+  // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
+  useAudioPrewarm();
   const [progress, setProgress] = useState<TornadoProgress>(initialProgress);
   const [screen, setScreen] = useState<Screen>("menu");
   const [newlyUnlocked, setNewlyUnlocked] = useState<Achievement[]>([]);
