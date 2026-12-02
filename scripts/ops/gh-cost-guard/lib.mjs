@@ -83,11 +83,14 @@ export function renderGateSection({ headSha, mode, source, rows, e2e, browserSte
 export function upsertGateSection(body, section) {
   const nl = body.includes('\r\n') ? '\r\n' : '\n';
   let text = body.replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim() !== AGENT_MARKER).join('\n');
-  const start = text.indexOf(SECTION_TITLE);
+  // Only a heading LINE is the section — the title quoted inside other text (e.g. an acceptance item) must stay (review #843).
+  const all = text.split('\n');
+  const start = all.findIndex((l) => l.trim() === SECTION_TITLE);
   if (start >= 0) {
-    const rest = text.slice(start + SECTION_TITLE.length);
-    const m = rest.search(/\n(## |Független ellenőr:)/);
-    text = text.slice(0, start) + (m >= 0 ? rest.slice(m + 1) : '');
+    let end = start + 1;
+    while (end < all.length && !/^(## |Független ellenőr:)/.test(all[end])) end += 1;
+    all.splice(start, end - start);
+    text = all.join('\n');
   }
   text = text.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
   const lines = text.split('\n');

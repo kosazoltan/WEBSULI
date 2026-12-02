@@ -67,7 +67,7 @@ export function writeBodySection({ bodyFile, root, head, mode, gateResults = [],
 }
 
 export function bodyComplete(body, head) {
-  return body.includes(SECTION_TITLE) && body.includes(`head_sha: \`${head}\``) && body.includes(AGENT_MARKER);
+  return body.split(/\r?\n/).some((l) => l.trim() === SECTION_TITLE) && body.includes(`head_sha: \`${head}\``) && body.includes(AGENT_MARKER);
 }
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
