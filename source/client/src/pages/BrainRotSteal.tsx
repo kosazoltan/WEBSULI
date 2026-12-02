@@ -37,6 +37,7 @@ import {
   CAGE_DWELL_MS,
   CAGE_LABEL_FONT_LONG,
   CLEAR_CATCHES,
+  brainRotWon,
   cageLabelFont,
   cageLabelsFit,
   cageWidthU,
@@ -48,6 +49,7 @@ import {
   type BrainRotTuning,
   type Cage,
 } from "@/lib/brainRot/core";
+import { RIVAL_RADIUS } from "@/lib/brainRot/rival";
 import { baseWindowMs, paceBrainRotDirector } from "@/lib/brainRot/pacing";
 import {
   GameHud,
@@ -143,9 +145,11 @@ type HudSnap = {
   carrying: boolean;
   /** 0: nincs; 1: futás; 2: „Állj meg a jó ketrecben!”; 3: a ketrec peremén áll, a sáv nem töltődik (review #485). */
   hint: 0 | 1 | 2 | 3;
+  /** J5b-1: creatures the rival stole so far. */
+  rival: number;
 };
 
-type RunResult = { score: number; caught: number; missed: number; lost: number; correct: number; total: number; wrong: number; bestStreak: number; maxMultiplier: number; seconds: number };
+type RunResult = { score: number; caught: number; rivalCaught: number; missed: number; lost: number; correct: number; total: number; wrong: number; bestStreak: number; maxMultiplier: number; seconds: number };
 
 /* --- Konstansok --- */
 const ROUND_LIMIT = ROUND_MS / 1000;
@@ -161,7 +165,7 @@ const ESCAPE_MERGE_MS = 450;
 const FLOAT_LANE_PX = 26;
 /** A joystick oldala (K.4/16 balkezes tükrözés). */
 const HAND_KEY = "websuli.brainrot.hand";
-const EMPTY_HUD: HudSnap = { score: 0, caught: 0, combo: 0, multiplier: 1, timeLeft: ROUND_LIMIT, creatures: [], arena: [], carrying: false, hint: 1 };
+const EMPTY_HUD: HudSnap = { score: 0, caught: 0, combo: 0, multiplier: 1, timeLeft: ROUND_LIMIT, creatures: [], arena: [], carrying: false, hint: 1, rival: 0 };
 
 /* --- Quiz bank --- */
 
@@ -497,6 +501,8 @@ export default function BrainRotSteal() {
       reducedMotion,
       // D5-módosítás: a kérdés alatt a régi ablaknyi menet-idő fogy (a hosszabbítás és az előjelzés alatt áll).
       questionRoundMs: baseWindowMs,
+      // J5b-1: the rival thief runs on the page (the sim measures the same driver with `rival: true`).
+      rival: true,
     });
   };
   const driverRef = useRef<BrainRotDriver | null>(null);
@@ -588,6 +594,7 @@ export default function BrainRotSteal() {
   const fpsRef = useRef(60);
   const creatureEls = useRef(new Map<number, HTMLDivElement>());
   const playerElRef = useRef<HTMLDivElement>(null);
+  const rivalElRef = useRef<HTMLDivElement>(null);
   const cageRingRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const registerCreature = useCallback((id: number, el: HTMLDivElement | null) => {
     if (el) creatureEls.current.set(id, el);
@@ -678,6 +685,10 @@ export default function BrainRotSteal() {
         // ketrecnél a felirat a ketrec FÖLÖTT (ne a vadászra és a ketrec feliratára essen).
         pushArenaBurst(x, y, "escape");
         addFloat(x, e.type === "lost" ? y - 0.17 * u : y - 18, "Elszökött!", "#fdba74", "escape");
+      } else if (e.type === "rivalSteal") {
+        // J5b-1: the float sits at the RIVAL (not at the cage) so it never covers the "Elszökött!" label of a wrong cage.
+        const rv = driverRef.current?.core.state().rival;
+        if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "escape");
       } else if (e.type === "dazed") {
         addFloat(x, y - 34, "Elfáradt!", "#67e8f9", "info");
       }
@@ -736,6 +747,7 @@ export default function BrainRotSteal() {
     setResult({
       score: st.score,
       caught: Math.max(st.caught, forcedCorrect ?? 0),
+      rivalCaught: st.rival?.caught ?? 0,
       missed: st.missed,
       lost: st.lost,
       correct,
@@ -835,6 +847,9 @@ export default function BrainRotSteal() {
           cageArmed: st.cages.slice(0, st.cageCount).map((c) => (c.armed ? 1 : 0)).join(""),
           cageAgeMs: st.cageAgeMs,
           playerXY: `${st.player.x.toFixed(3)},${st.player.y.toFixed(3)}`,
+          // J5b-1: the rival thief.
+          rivalCaught: st.rival?.caught ?? null,
+          rivalXY: st.rival ? `${st.rival.x.toFixed(3)},${st.rival.y.toFixed(3)}` : null,
         };
       },
       forceState: (patch: GameForcePatch) => {
@@ -949,6 +964,8 @@ export default function BrainRotSteal() {
     const u = unitRef.current;
     const pl = playerElRef.current;
     if (pl) pl.style.transform = `translate3d(${(st.player.x * u).toFixed(1)}px, ${(st.player.y * u).toFixed(1)}px, 0)`;
+    const rvEl = rivalElRef.current;
+    if (rvEl && st.rival) rvEl.style.transform = `translate3d(${(st.rival.x * u).toFixed(1)}px, ${(st.rival.y * u).toFixed(1)}px, 0)`;
     for (const c of st.creatures) {
       if (!c.active) continue;
       const el = creatureEls.current.get(c.id);
@@ -1046,6 +1063,7 @@ export default function BrainRotSteal() {
           arena,
           carrying: st.carry !== null,
           hint,
+          rival: st.rival?.caught ?? 0,
         };
       });
     }, 100);
@@ -1180,8 +1198,8 @@ export default function BrainRotSteal() {
       maxComboMultiplier: result.maxMultiplier,
       perfect: result.wrong === 0 && result.missed + result.lost === 0 && result.caught >= 5,
     });
-    // Daily: ha a játékos legalább 10 brain rot-ot megtartott → "teljesítve".
-    if (wasDailyAvailable && result.caught >= BRAIN_ROT_CLEAR_CATCHES) {
+    // Daily: a győzelem (J5b-1: 7 megtartott lény ÉS több a riválisnál) → "teljesítve".
+    if (wasDailyAvailable && brainRotWon(result.caught, result.rivalCaught)) {
       const daily = markDailyCompleted();
       if (daily.achievements.length > 0) newOnes.push(...daily.achievements);
     }
@@ -1190,12 +1208,14 @@ export default function BrainRotSteal() {
 
   // A sikeres futás (legalább 10 elkapás a kör végén) a következő pályát oldja fel; a menü azt ajánlja.
   const totalCaught = result?.caught ?? 0;
+  const rivalCaught = result?.rivalCaught ?? 0;
+  const won = brainRotWon(totalCaught, rivalCaught);
   useEffect(() => {
-    if (phase === "over" && totalCaught >= BRAIN_ROT_CLEAR_CATCHES && runLevelRef.current != null && !levelClearedRef.current) {
+    if (phase === "over" && won && runLevelRef.current != null && !levelClearedRef.current) {
       levelClearedRef.current = true;
       levels.complete(runLevelRef.current);
     }
-  }, [phase, totalCaught]);
+  }, [phase, won]);
 
   /* --- Legjobb eredmény: helyi mentés (névtelen látogatónál is működik), futásonként egyszer --- */
   useEffect(() => {
@@ -1209,7 +1229,6 @@ export default function BrainRotSteal() {
   const screenState: GameScreenState =
     phase === "menu" ? "start" : phase === "over" ? "result" : paused ? "paused" : "playing";
   const inRun = phase === "play";
-  const won = totalCaught >= BRAIN_ROT_CLEAR_CATCHES;
   const timeTone = hud.timeLeft <= ROUND_LIMIT * 0.15 ? "bad" : hud.timeLeft <= ROUND_LIMIT * 0.3 ? "warn" : "default";
   const view = q.state;
   const pres = view.presentation;
@@ -1220,6 +1239,7 @@ export default function BrainRotSteal() {
   const carriedKind = carried ? BRAIN_ROT_KINDS[carried.kind]! : null;
   const presCategory = categoryOf(pres?.question.subject);
   const playerSize = Math.round(Math.max(44, 0.075 * 2 * unitPx * 1.2));
+  const rivalSize = Math.round(Math.max(40, RIVAL_RADIUS * 2 * unitPx * 1.2));
   const hintText =
     hud.hint === 1
       ? touchCapable
@@ -1382,6 +1402,7 @@ export default function BrainRotSteal() {
                 tone: hud.combo >= STREAK_GOAL ? "good" : "default",
               },
               { id: "caught", label: "Elkapva", value: hud.caught },
+              { id: "rival", label: "Rivális", value: hud.rival, tone: hud.rival >= hud.caught && hud.rival > 0 ? "warn" : "default" },
             ]}
             progress={{ value: hud.timeLeft, max: ROUND_LIMIT, label: `${hud.timeLeft} mp`, tone: timeTone }}
           />
@@ -1430,6 +1451,17 @@ export default function BrainRotSteal() {
               >
                 <span className="br-player-ring" />
                 <span className="br-player-net">{"\u{1F945}"}</span>
+              </div>
+
+              {/* J5b-1: the rival thief (its position is written by the rAF) */}
+              <div
+                ref={rivalElRef}
+                className="br-rival"
+                data-testid="br-rival"
+                style={{ width: rivalSize, height: rivalSize, marginLeft: -rivalSize / 2, marginTop: -rivalSize / 2 }}
+                aria-hidden="true"
+              >
+                <span className="br-rival-face">{"\u{1F9B9}"}</span>
               </div>
 
               {/* Lebegő feliratok (+XP, Elszökött!) — sávokra osztva, a tábla szélén belül (kanban #64) */}
@@ -1567,7 +1599,12 @@ export default function BrainRotSteal() {
             <p className="px-1 text-sm font-bold text-amber-100" data-testid="br-next-goal">
               {won
                 ? `Következő cél: tarts meg ${totalCaught + 2} lényt egy vadászat alatt!`
-                : `${BRAIN_ROT_CLEAR_CATCHES} megtartott lény nyitja a következő pályát — még ${Math.max(0, BRAIN_ROT_CLEAR_CATCHES - totalCaught)}!`}
+                : totalCaught >= BRAIN_ROT_CLEAR_CATCHES
+                  ? `A rivális több lényt szerzett (${rivalCaught})! Előzd meg: tarts meg többet, mint ő.`
+                  : `${BRAIN_ROT_CLEAR_CATCHES} megtartott lény nyitja a következő pályát — még ${Math.max(0, BRAIN_ROT_CLEAR_CATCHES - totalCaught)}!`}
+            </p>
+            <p className="px-1 text-sm font-bold text-fuchsia-200" data-testid="br-rival-result">
+              {`A rivális zsákmánya: ${rivalCaught} lény`}
             </p>
             <ResultReview items={q.director?.wrongList() ?? []} />
             <p className="text-sm text-white/70">{syncEligibility?.eligible ? "Eredmény elküldve!" : syncBanner}</p>
@@ -1748,6 +1785,8 @@ const BRAIN_ROT_CSS = `
   .br-player { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; border-radius: 9999px; background: radial-gradient(circle at 35% 30%, #a5f3fc, #0891b2 60%, #164e63); box-shadow: 0 0 0 3px #ecfeff, 0 0 18px #22d3eecc, 0 6px 12px #0009; }
   .br-player-ring { position: absolute; inset: -9px; border-radius: 9999px; border: 2px dashed #a5f3fc99; }
   .br-player[data-carrying="true"] .br-player-ring { border-color: #fde047; border-style: solid; }
+  .br-rival { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; border-radius: 9999px; background: radial-gradient(circle at 35% 30%, #f5d0fe, #a21caf 60%, #4a044e); box-shadow: 0 0 0 3px #fdf4ff, 0 0 14px #e879f9aa, 0 6px 12px #0009; }
+  .br-rival-face { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px #0009); }
   .br-player-net { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px #0009); }
 
   /* A ketrec-felirat olvasható marad: a ketrecek a lények FÖLÖTT, a vadász alatt. */

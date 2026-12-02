@@ -40,6 +40,7 @@ import type { QuestionPresentation, QuestionResult } from "@/game-engine/play/ty
 
 import { stepBrainRotInPlace, type Bounds, type MovingRot } from "../brainRotPhysics";
 import type { brainRotAgeMs } from "../brainRotTuning";
+import { createRival, RIVAL_START_MS, stepRival, type Rival } from "./rival";
 
 export const BRAIN_ROT_GAME_ID = "brain-rot-steal" as const;
 
@@ -198,7 +199,8 @@ export type Cage = { x: number; y: number; w: number; h: number; armed: boolean;
 
 export type CarryMode = "waiting" | "question";
 
-export type BrainRotEventType = "spawn" | "catch" | "kept" | "direct" | "escape" | "lost" | "dazed" | "cageHit";
+/** `rivalSteal` (J5b-1): the rival took a creature (`n` = its new total). */
+export type BrainRotEventType = "spawn" | "catch" | "kept" | "direct" | "escape" | "lost" | "dazed" | "cageHit" | "rivalSteal";
 
 export type BrainRotEvent = {
   type: BrainRotEventType;
@@ -241,6 +243,8 @@ export type BrainRotState = {
   combo: ComboState;
   sinceCatchMs: number;
   nextSpawnMs: number;
+  /** J5b-1: the rival thief (null: run without a rival). */
+  rival: Rival | null;
 };
 
 export type BrainRotCore = {
@@ -497,7 +501,15 @@ function blankCreature(): Creature {
  * `directCatch`: kérdés nélküli menet (a meghajtó `questions: null`-lal) — az elkapás a LÉPÉSEN BELÜL közvetlenül megmarad,
  * így a mag állapota a képkocka-felosztástól független (K.6 determinizmus).
  */
-export function createBrainRotCore(opts: { seed: number | string; arenaW?: number; arenaH?: number; tuning?: BrainRotTuning; directCatch?: boolean }): BrainRotCore {
+/**
+ * J5b-1 win rule: at least `CLEAR_CATCHES` kept creatures AND (with a rival) more than the rival stole. Without a rival the
+ * J5a rule is unchanged.
+ */
+export function brainRotWon(caught: number, rivalCaught: number | null): boolean {
+  return caught >= CLEAR_CATCHES && (rivalCaught === null || caught > rivalCaught);
+}
+
+export function createBrainRotCore(opts: { seed: number | string; arenaW?: number; arenaH?: number; tuning?: BrainRotTuning; directCatch?: boolean; rival?: boolean }): BrainRotCore {
   const rng: Rng = createRng(seedFrom(BRAIN_ROT_GAME_ID, opts.seed, "world"));
   const random = rng.next;
   let tuning = opts.tuning ?? DEFAULT_TUNING;
@@ -525,7 +537,9 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
     combo: createCombo(),
     sinceCatchMs: 0,
     nextSpawnMs: FIRST_SPAWN_MS,
+    rival: null,
   };
+  if (opts.rival) st.rival = createRival(st.arenaW, st.arenaH);
   st.player.x = st.arenaW / 2;
   st.player.y = st.arenaH * 0.62;
   let nextId = 1;
@@ -695,6 +709,11 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
         c.x = clampX(c.x, c.r);
         c.y = clampY(c.y, c.r);
       }
+      const rv = st.rival;
+      if (rv) {
+        rv.x = clampX(rv.x, rv.r);
+        rv.y = clampY(rv.y, rv.r);
+      }
       if (st.cageCount > 0) relayoutCages();
     },
     setCageZone(top, compact) {
@@ -769,6 +788,16 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       if (st.worldMs >= st.nextSpawnMs) {
         if (freeCount() < MAX_FREE) spawn(st.worldMs <= FIRST_SPAWN_MS + 1);
         st.nextSpawnMs = st.worldMs + spawnEveryMs(st.worldMs, band);
+      }
+
+      /* ---- rivális (J5b-1): a tanító szakasz után a legközelebbi szabad lényt lopja ---- */
+      const rv = st.rival;
+      if (rv && st.worldMs > RIVAL_START_MS) {
+        const got = stepRival(rv, st.creatures, dtMs, band, st.arenaW, st.arenaH);
+        if (got) {
+          got.active = false;
+          emit("rivalSteal", got.x, got.y, got.id, rv.caught);
+        }
       }
 
       /* ---- lények ---- */
@@ -967,6 +996,11 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       const y = cage?.y ?? st.player.y;
       if (c) escape(c, x, y);
       emit("lost", x, y, c?.id ?? -1, 0);
+      // J5b-1 R3: the creature escaping from a wrong cage goes to the rival.
+      if (st.rival) {
+        st.rival.caught += 1;
+        emit("rivalSteal", x, y, c?.id ?? -1, st.rival.caught);
+      }
     },
     takeCageHit() {
       const i = st.hitCage;
@@ -1005,7 +1039,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       st.cagesOpen = false;
       st.carry = null;
     },
-    won: () => st.caught >= CLEAR_CATCHES,
+    won: () => brainRotWon(st.caught, st.rival?.caught ?? null),
     wonCount: () => st.caught,
     drainEvents(fn) {
       while (evCount > 0) {
@@ -1019,6 +1053,7 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       const r = (v: number) => Math.round(v * 1e6);
       const parts: (string | number)[] = [st.phase, r(st.worldMs), r(st.player.x), r(st.player.y), st.caught, st.direct, st.missed, st.lost, st.score, st.combo.best];
       for (const c of st.creatures) if (c.active) parts.push(c.id, c.state, r(c.x), r(c.y));
+      if (st.rival) parts.push("rv", r(st.rival.x), r(st.rival.y), st.rival.caught, r(st.rival.carryMs));
       return parts.join("|");
     },
   };
@@ -1085,8 +1120,10 @@ export function createBrainRotDriver(opts: {
    * menet-óra áll. Hiányában a kérdés egész ideje alatt áll.
    */
   questionRoundMs?: (p: QuestionPresentation) => number;
+  /** J5b-1: run with the rival thief (default: off). */
+  rival?: boolean;
 }): BrainRotDriver {
-  const core = createBrainRotCore({ seed: opts.seed, tuning: opts.tuning, arenaW: opts.arenaW, arenaH: opts.arenaH, directCatch: opts.questions === null });
+  const core = createBrainRotCore({ seed: opts.seed, tuning: opts.tuning, arenaW: opts.arenaW, arenaH: opts.arenaH, directCatch: opts.questions === null, rival: opts.rival });
   const pace = createIntensityDirector();
   const loop = createFixedLoop((dt) => {
     core.step(dt, opts.band(), loop.timeScale());

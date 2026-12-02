@@ -345,6 +345,12 @@ test("J5b-1 rivális: az erős játékos ≥ 17/20, az átlagos ≥ 50% győzele
 test("J5b-1 rivális: a gyengébb játékos ellen a rivális néha nyer (vereség a rivális miatt), kérdés nélkül is lop", () => {
   const weak = rivalRuns(SIM_WEAK);
   assert.ok(weak.runs.some((r) => !r.won), "elveszíthető a rivális ellen");
+  // Review #485 K2 a rivális mellett is: a gyengébb néha nyer (≥ 3/20), a 3–4. évfolyamos ≥ 12/20.
+  const ww = weak.runs.filter((r) => r.won).length;
+  assert.ok(ww >= 3, `gyengébb rivális mellett: ${ww}/20 (zsákmány: ${weak.steals.join(",")})`);
+  const young = rivalRuns(SIM_YOUNG, { grade: 4 });
+  const yw = young.runs.filter((r) => r.won).length;
+  assert.ok(yw >= 12, `3–4. évf. rivális mellett: ${yw}/20`);
   const noQ = rivalRuns(SIM_AVERAGE, { questions: false });
   assert.ok(noQ.runs.every((r) => Math.abs(r.durationSec - 90) < 0.05), "a kérdés nélküli menet a 90 mp végén zárul");
   assert.ok(noQ.steals.every((n) => n >= 1), `kérdés nélkül is lop: ${noQ.steals.join(",")}`);
