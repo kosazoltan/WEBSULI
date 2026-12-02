@@ -90,3 +90,13 @@ csökkenti. A > 300 perc / hó (R5.15) miatt a változás EMBERI jóváhagyást 
 - A G3-ág (`feat/gh-cost-guard-g3g4`, `renderGateSection`) jelenleg `- head_sha:` és `- e2e: <p>/<t> passed` sort ír, de
   `- result: PASS|FAIL` sort NEM, átmeneti módban pedig `e2e: n/a` — ezekre a „Playwright E2E” FAIL. Merge-sorrend:
   G2 evidence (E1) → G3 szakasz `result:` sorral → ez a PR.
+
+## Kiegészítés — E2E-LOCAL-MODEL-USE v1.0.0 (második kötelező spec, tulajdonos 2026-12-02)
+
+- S12: a beágyazott blokk szó szerint az `AGENTS.md`-be, a GH-COST-GUARD blokk után (+ `.hermes.md` tükör). A „Teljes spec:” sor
+  a repógyökérbeli `E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md`-re mutat — a fájlt a G2-alügynök teszi be. A 12 288 B-os keret a
+  „Review guidelines” rövidítésével (a teljes szöveg `docs/agent-szabalyok.md` azonos nevű fejezetében van), valamint két, a
+  kezelt Codex-blokkal duplikált Alapelvek-sor (célzott munka, titok) elhagyásával fér.
+- S2.2: a `gate:workflows` új `S2.2 E2E sehol` ellenőrzése az A13 (lépés / service) mellett a TELJES workflow-szöveget nézi
+  (megjegyzések és `name:` sorok nélkül): böngészős teszteszköz, E2E-szkript, böngésző-gyorsítótár vagy szelet-tervező hivatkozása
+  env-ben, `with:`-ben, mátrixban is FAIL.

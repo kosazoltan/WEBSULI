@@ -29,3 +29,4 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 - A DB-integrációs job is kikerült a CI-ből (R2.5); a helyi `gate:pr` futtatja.
 - A `ci-docs.yml` jobneve dinamikus (vegyes PR-on `docs-noop: …`), workflow-neve „CI (docs)” (közös concurrency-csoport elkerülése).
 - AGENTS.md: a terv szerinti „Lezárt csatornák / Git-higiénia” szakasz nem létezik; helyette a „Repó-szabályok” tömörítése.
+- Kiegészítés (E2E-LOCAL-MODEL-USE): S12 blokk az AGENTS.md-be + `.hermes.md`; `gate:workflows` S2.2 ellenőrzés RED → kód.
