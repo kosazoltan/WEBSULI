@@ -1,0 +1,23 @@
+{
+  "$comment": "GH-COST-GUARD v2.1 + tulajdonosi döntés 2026-12-02: ezek CSAK helyben futnak (gate:push / gate:full / ci-local) — a ci.yml már nem futtatja őket, ezért a helyi lánc forrása ez a fájl, NEM a ci.yml (audit 2026-12-02 9. pont). Bővítés: ide; a scripts/qa/local-suite.test.mjs őrzi.",
+  "qaTests": [
+    "scripts/qa/*.test.mjs",
+    "scripts/qa/gates/*.test.mjs",
+    "scripts/qa/hooks/*.test.mjs",
+    "scripts/ops/*.test.mjs"
+  ],
+  "staticChecks": [
+    "node scripts/qa/gates/skills-sync-check.mjs",
+    "node scripts/qa/gate-workflows.mjs"
+  ],
+  "unit": "(cd source) node --import tsx --test \"tests/*.test.ts\"",
+  "integration": "(cd source) npm run test:learning-db",
+  "e2eExtraConfigs": [
+    "playwright.html-persistence.config.ts",
+    "playwright.lesson-arbiter.config.ts",
+    "playwright.service-worker.config.ts",
+    "playwright.learning-flow.config.ts",
+    "playwright.lesson-practice.config.ts",
+    "playwright.lesson-variety.config.ts"
+  ]
+}

@@ -112,6 +112,9 @@ test('prevention wiring: trivy + overrides jobs in gate:full, trivy step in gate
   assert.match(readFileSync(join(root, 'scripts', 'qa', 'gates', 'pre-pr-gate.mjs'), 'utf8'), /scripts\/security\/trivy-gate\.mjs/);
   assert.match(readFileSync(join(root, 'scripts', 'qa', 'gate-commit.mjs'), 'utf8'), /run\('gitleaks', \['git', '--staged'/);
   const dep = readFileSync(join(root, '.github', 'dependabot.yml'), 'utf8');
-  for (const want of ['package-ecosystem: npm', 'package-ecosystem: github-actions', 'applies-to: security-updates', 'version-update:semver-major', 'open-pull-requests-limit']) assert.ok(dep.includes(want), want);
+  // Owner 2026-12-03: security updates only (version updates off), weekly, grouped per ecosystem.
+  for (const want of ['package-ecosystem: npm', 'package-ecosystem: github-actions', 'applies-to: security-updates', 'interval: weekly']) assert.ok(dep.includes(want), want);
+  assert.equal((dep.match(/^\s+open-pull-requests-limit: 0$/gm) || []).length, 2, 'version updates must stay disabled');
+  assert.ok(!/applies-to: version-updates/.test(dep), 'no version-update group');
   assert.ok(existsSync(join(root, 'docs', 'security', 'FUGGOSEG-BIZTONSAGI-UTMUTATO.md')));
 });
