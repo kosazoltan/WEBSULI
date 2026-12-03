@@ -1,0 +1,117 @@
+// Dependency-security tools (docs/security/README.md, guide docs/security/FUGGOSEG-BIZTONSAGI-UTMUTATO.md 2.2 / 5).
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { trivyArgs, findings, ignoreFileProblems, runTrivy, SKIP_DIRS } = await import('./trivy-gate.mjs');
+const { flattenOverrides, inventoryNames, lockView, resolveFrom, judge, auditOverrides } = await import('./overrides-audit.mjs');
+const { summarize, verdict } = await import('./daily-scan.mjs');
+const { sbomStats } = await import('./sbom.mjs');
+
+test('trivy gate: fixable HIGH/CRITICAL only, worktrees and node_modules skipped', () => {
+  const a = trivyArgs('.');
+  for (const flag of ['--ignore-unfixed', '--exit-code', 'HIGH,CRITICAL', 'vuln']) assert.ok(a.includes(flag), flag);
+  for (const d of ['.claude', 'node_modules', 'source/node_modules']) {
+    assert.ok(SKIP_DIRS.includes(d));
+    assert.ok(a.join(' ').includes(`--skip-dirs ${d}`), d);
+  }
+  assert.equal(a.at(-1), '.');
+});
+
+test('trivy gate: findings from the JSON report; missing trivy is an environment error (exit 2 path)', () => {
+  const report = { Results: [{ Target: 'source/package-lock.json', Vulnerabilities: [
+    { PkgName: 'ws', InstalledVersion: '8.21.3', FixedVersion: '8.23.0', Severity: 'HIGH', VulnerabilityID: 'CVE-1' }] }, { Target: 'x' }] };
+  assert.deepEqual(findings(report), [{ target: 'source/package-lock.json', pkg: 'ws', installed: '8.21.3', fixed: '8.23.0', severity: 'HIGH', id: 'CVE-1' }]);
+  assert.deepEqual(findings({}), []);
+  const missing = runTrivy('.', () => ({ error: Object.assign(new Error('spawn trivy ENOENT'), { code: 'ENOENT' }), status: null }));
+  assert.match(missing.env, /trivy not runnable \(ENOENT\)/);
+  const garbage = runTrivy('.', () => ({ status: 1, stdout: 'not json', stderr: 'boom' }));
+  assert.match(garbage.env, /no JSON/);
+  const clean = runTrivy('.', () => ({ status: 0, stdout: JSON.stringify({ Results: [] }), stderr: '' }));
+  assert.deepEqual(clean, { status: 0, items: [] });
+});
+
+test('trivy gate: a .trivyignore.yaml rule needs a statement and an unexpired expired_at', () => {
+  const good = 'vulnerabilities:\n  - id: CVE-1\n    statement: no fixed version upstream\n    expired_at: 2027-01-01\n';
+  assert.deepEqual(ignoreFileProblems(good, '2026-12-03'), []);
+  assert.equal(ignoreFileProblems(good, '2027-02-01').length, 1, 'expired');
+  assert.equal(ignoreFileProblems('vulnerabilities:\n  - id: CVE-2\n', '2026-12-03').length, 2, 'no statement, no expiry');
+});
+
+const semver = (() => { try { return createRequire(join(root, 'source', 'package.json'))('semver'); } catch { return null; } })();
+
+test('overrides: nested and selector keys flatten to package names with their parent chain', () => {
+  assert.deepEqual(flattenOverrides({ axios: '1.20.0', 'engine.io-client': { ws: '^8.23.1' }, 'foo@^1': '1.2.3', '@x/y@2': '2.0.1' }), [
+    { name: 'axios', spec: '1.20.0', path: [] },
+    { name: 'ws', spec: '^8.23.1', path: ['engine.io-client'] },
+    { name: 'foo', spec: '1.2.3', path: [] },
+    { name: '@x/y', spec: '2.0.1', path: [] },
+  ]);
+  assert.deepEqual([...inventoryNames('| `axios` | `1.20.0` | x | y |\n| tar | gone |\n|---|')], ['axios']);
+});
+
+test('overrides: resolution walks from the nested copy up to the hoisted one', () => {
+  const lock = { packages: { 'node_modules/ws': { version: '8.23.1' }, 'node_modules/a/node_modules/ws': { version: '7.5.10' }, 'node_modules/a': {}, 'node_modules/b': {} } };
+  assert.equal(resolveFrom(lock, 'node_modules/a', 'ws'), 'node_modules/a/node_modules/ws');
+  assert.equal(resolveFrom(lock, 'node_modules/b', 'ws'), 'node_modules/ws');
+  assert.equal(resolveFrom(lock, 'node_modules/b', 'nope'), null);
+});
+
+test('overrides: a pin below the parent floor or holding back a major line fails; orphan and missing inventory fail', { skip: !semver && 'semver not installed' }, () => {
+  const inv = new Set(['x']);
+  const lock = (v, range) => ({ packages: { '': { dependencies: { p: '1' } }, 'node_modules/x': { version: v }, 'node_modules/p': { dependencies: { x: range } } } });
+  const j = (spec, v, range, inventory = inv) => judge({ name: 'x', spec, path: [] }, lockView(lock(v, range), 'x'), semver, inventory);
+  assert.deepEqual(j('^2.1.0', '2.1.0', '^2.0.0').fail, [], 'within the parent range');
+  assert.match(j('1.4.0', '1.4.0', '^2.0.0').fail.join(), /holds back a major line/, 'BOM-style major downgrade');
+  assert.match(j('~2.0.1', '2.0.1', '^2.3.0').fail.join(), /below .* floor 2\.3\.0/, 'stale CVE pin under the parent');
+  assert.match(j('^2.0.0', '2.1.0', '^2.0.0', new Set()).fail.join(), /missing from docs\/security\/dependency-overrides\.md/);
+  assert.match(judge({ name: 'gone', spec: '^7', path: [] }, { copies: [], parents: [] }, semver, new Set(['gone'])).fail.join(), /orphan pin/);
+  assert.match(j('3.0.0', '3.0.0', '^2.0.0').warn.join(), /exact pin/);
+  assert.match(j('^3.0.0', '3.0.0', '^2.0.0').warn.join(), /upward pin past node_modules\/p/);
+});
+
+test('overrides: the committed manifests, lockfile and inventory agree (no blocking item)', { skip: !semver && 'semver not installed' }, () => {
+  const manifests = ['package.json', 'source/package.json'].map((file) => ({ file, json: JSON.parse(readFileSync(join(root, file), 'utf8')) }));
+  const r = auditOverrides({ manifests, lock: JSON.parse(readFileSync(join(root, 'source', 'package-lock.json'), 'utf8')), semver,
+    inventoryMd: readFileSync(join(root, 'docs', 'security', 'dependency-overrides.md'), 'utf8') });
+  assert.deepEqual(r.fail, []);
+  assert.ok(r.count >= 1);
+});
+
+test('daily scan: summary numbers and the findings verdict', () => {
+  const s = summarize({
+    trivy: { Results: [{ Target: 'l', Vulnerabilities: [{ PkgName: 'a', InstalledVersion: '1', Severity: 'CRITICAL' }, { PkgName: 'a', InstalledVersion: '1', Severity: 'HIGH' }] }] },
+    osv: { results: [{ packages: [{ package: { name: 'a', ecosystem: 'npm' }, vulnerabilities: [{ id: 'GHSA-1' }, { id: 'GHSA-2' }] }] }] },
+    auditFull: { metadata: { vulnerabilities: { high: 3, critical: 0, total: 9 } } },
+    auditProd: { metadata: { vulnerabilities: { high: 1, critical: 0 } } },
+    leaks: [{}, {}],
+  });
+  assert.equal(s.trivyFixableHighCritical, 2);
+  assert.equal(s.trivyCritical, 1);
+  assert.deepEqual(s.trivyPackages, ['a@1']);
+  assert.equal(s.osvVulnerabilities, 2);
+  assert.deepEqual(s.osvEcosystems, ['npm']);
+  assert.equal(verdict(s).length, 3);
+  assert.deepEqual(verdict(summarize({ trivy: {}, osv: {}, auditFull: {}, auditProd: { metadata: { vulnerabilities: { moderate: 4 } } }, leaks: [] })), []);
+});
+
+test('sbom: only a non-empty CycloneDX document is accepted', () => {
+  assert.equal(sbomStats({ bomFormat: 'CycloneDX', specVersion: '1.5', components: [{}, {}] }).components, 2);
+  assert.equal(sbomStats({ bomFormat: 'CycloneDX', components: [] }).ok, false);
+  assert.equal(sbomStats({ spdxVersion: 'SPDX-2.3' }).ok, false);
+});
+
+test('prevention wiring: trivy + overrides jobs in gate:full, trivy step in gate:pr, gitleaks in G1, dependabot grouped', () => {
+  const ci = readFileSync(join(root, 'scripts', 'qa', 'ci-local.mjs'), 'utf8');
+  assert.match(ci, /id: 'trivy'.*scripts\/security\/trivy-gate\.mjs/);
+  assert.match(ci, /id: 'overrides'.*scripts\/security\/overrides-audit\.mjs/);
+  assert.match(readFileSync(join(root, 'scripts', 'qa', 'gates', 'pre-pr-gate.mjs'), 'utf8'), /scripts\/security\/trivy-gate\.mjs/);
+  assert.match(readFileSync(join(root, 'scripts', 'qa', 'gate-commit.mjs'), 'utf8'), /run\('gitleaks', \['git', '--staged'/);
+  const dep = readFileSync(join(root, '.github', 'dependabot.yml'), 'utf8');
+  for (const want of ['package-ecosystem: npm', 'package-ecosystem: github-actions', 'applies-to: security-updates', 'version-update:semver-major', 'open-pull-requests-limit']) assert.ok(dep.includes(want), want);
+  assert.ok(existsSync(join(root, 'docs', 'security', 'FUGGOSEG-BIZTONSAGI-UTMUTATO.md')));
+});
