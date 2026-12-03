@@ -35,7 +35,9 @@ export function auditProblems(items, exceptions, today = new Date().toISOString(
 }
 
 if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
-  const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['audit', '--omit=dev', '--json'],
+  // --package-lock-only: the lockfile is what production installs; a worktree's node_modules may be stale or a junction to
+  // another checkout's tree (measured 2026-12-03: 3 phantom items from a stale node_modules after #813).
+  const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['audit', '--package-lock-only', '--omit=dev', '--json'],
     { cwd: join(root, 'source'), encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
   let audit;
   try { audit = JSON.parse(r.stdout); } catch { console.error(`audit: npm audit produced no JSON (exit ${r.status})`); process.exit(2); }
