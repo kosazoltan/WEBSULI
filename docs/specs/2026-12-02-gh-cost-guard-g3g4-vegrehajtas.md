@@ -52,3 +52,9 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-g3g4.md
 3. Kód: `lib.mjs` (SPEC import, `prSection`), `pre-pr.mjs` (`bodyComplete`), `pre-merge.mjs` (detach a merge-eredményre,
    `--no-fix --no-status`, PR-fej env), `gate-evidence.mjs` (`g4Fields`).
 4. Ellenőrzés: célzott tesztek, `npm run gate:full` a fejen, `npm run gate:evidence`, PR-leírás szakasza a fejre.
+
+## Review-szálak (#843, 2026-12-03)
+
+1. RED: `gh-cost-guard.test.mjs` — RV1 (késő `clock`), RV2 (meglévő draft PR → ready), RV3 (átnevezett workflow-fájl).
+2. Kód: `pre-merge.mjs` (`clock`, `previous_filename`), `pre-pr.mjs` (`finishDraft`).
+3. Célzott tesztek, `npm run gate:full` + `gate:evidence` az új fejen, szálválasz + resolve.

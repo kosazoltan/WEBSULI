@@ -90,3 +90,16 @@ Mért eltérések a beolvadt E1-eszközökhöz (`scripts/qa/gate-evidence.mjs`, 
 - AMIKOR a G3.4 szakasz érvényes E1-ből íródik, a szöveg egyezik a `prSection(ev)`-vel, és tartalmaz `- result:` sort.
 - AMIKOR a G4.3 futó megkapja a munkafát, annak HEAD-je a merge_result_sha és a fa tiszta.
 - AMIKOR `GH_COST_GUARD_GATE=G4` és a merge-eredmény SHA ≠ a futás SHA-ja, a `gate:evidence` nem ír evidence-t (kilépés 1).
+
+## Review-szálak (#843, 2026-12-03)
+
+- RV1 (Codex P2, pre-merge.mjs): a G4.3 utáni E1-ellenőrzés a `simulateMerge` belépésekor rögzített időt használta → egy 5 percnél
+  hosszabb `gate:full` friss evidence-e „jövőbeli”-ként bukott (a valódi futás ~100 perc). Javítás: az ellenőrzés idejét a
+  futás UTÁN kérdezzük (`clock()`).
+- RV2 (Codex P2, pre-pr.mjs): ha a draft PR létrejött, de a lekérdezés / `gh pr ready` hibázott, az újrapróbálás a „meglévő PR”
+  ágon 0-val kilépett, a PR draft maradt. Javítás: meglévő, draft, ügynök-jelölésű PR-nál a G3.5 (fej + leírás ellenőrzése →
+  `gh pr ready`) újrafut; nem-draft meglévő PR → 0 (változatlan).
+- RV3 (Vercel, pre-merge.mjs): átnevezésnél a G4.5 csak az új útvonalat nézte (`previous_filename` elveszett) → védett fájl
+  átnevezése megkerülte a jóváhagyást. Javítás: a régi útvonal is bekerül a vizsgált listába.
+- Elfogadás: AMIKOR a G4.3 futás 30 percig tart, a friss evidence PASS; AMIKOR a meglévő PR draft és a fej / leírás rendben,
+  `gh pr ready` fut; AMIKOR `.github/workflows/ci.yml` → `docs/x.yml` átnevezés van a PR-ban, a G4.5 `JOVAHAGYAS-KELL`.
