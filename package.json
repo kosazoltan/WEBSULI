@@ -15,6 +15,7 @@
     "gate:push": "node scripts/qa/gates/pre-push-gate.mjs",
     "gate:pr": "node scripts/qa/gates/pre-pr-gate.mjs",
     "gate:merge": "node scripts/qa/gates/pre-merge-gate.mjs",
+    "gate:workflows": "node scripts/qa/gate-workflows.mjs",
     "pr:body": "node scripts/qa/gates/pr-body.mjs",
     "gate:full": "node scripts/qa/ci-local.mjs",
     "qa:ci-local": "npm run gate:full",

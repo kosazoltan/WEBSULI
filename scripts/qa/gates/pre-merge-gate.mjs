@@ -12,6 +12,7 @@ import {
 } from './lib.mjs';
 import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
+import { costGuardMergeSteps } from '../../ops/gh-cost-guard/pre-merge.mjs';
 
 /** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi számít). */
 export function requiredChecks(required, checkRuns = [], statuses = []) {
@@ -474,6 +475,13 @@ async function main() {
       // 1. vak kör L1: a kis javítás a REST fájllistából (státusz, az átnevezés régi útja, a bináris fájl `patch` nélkül jön).
       small: smallFromPullFiles(prFilesForSmall(exec, root, d?.pr?.number ?? n), cfg.smallFix),
     })) gate.add(r.name, r.status, r.note);
+    // GH-COST-GUARD G4 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): R7 HALT, G4.5 owner approval, G4.1–G4.3 merge simulation +
+    // full local gate on the merge result — the simulation / heavy run only when every other step above is green.
+    const prerequisitesOk = !gate.failed();
+    for (const s of costGuardMergeSteps({ exec, root, n, headSha: head, prerequisitesOk })) {
+      gate.add(s.name, s.status, s.note);
+      if (/^JOVAHAGYAS-KELL #/.test(s.note)) gate.log(s.note);
+    }
   } catch (e) {
     gate.add('adatgyűjtés (gh / hálózat)', STATUS.FAIL, String(e?.message ?? e).split('\n')[0]);
   }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { toEvidence, validateEvidence, checkRun, digest, prSection, REQUIRED_CHECKS } = await import('./gate-evidence.mjs');
+const { toEvidence, validateEvidence, checkRun, digest, prSection, REQUIRED_CHECKS, g4Fields } = await import('./gate-evidence.mjs');
 
 const sha = 'a'.repeat(40);
 function run(over = {}) {
@@ -60,4 +60,19 @@ test('G3.4: the PR section has head_sha, e2e passed/total and a result line (#84
   assert.match(s, new RegExp(`^- head_sha: ${sha}$`, 'm'));
   assert.match(s, /^- e2e: 9\/9 \(flaky 0\)$/m);
   assert.match(s, /^- result: PASS$/m);
+});
+
+test('G4.3 (gh-cost-guard #843): G4 mode from env binds merge_result_sha = run sha and head_sha = the PR head (a parent)', () => {
+  const m = 'c'.repeat(40);
+  const pr = 'd'.repeat(40);
+  assert.deepEqual(g4Fields({ env: {}, runSha: m, parents: [pr] }), { ok: true, fields: null });
+  const env = { GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: m, GH_COST_GUARD_PR_HEAD_SHA: pr };
+  assert.deepEqual(g4Fields({ env, runSha: m, parents: [pr, 'e'.repeat(40)] }), { ok: true, fields: { gate: 'G4', head_sha: pr, merge_result_sha: m } });
+  assert.equal(g4Fields({ env: { ...env, GH_COST_GUARD_PR_HEAD_SHA: m }, runSha: m, parents: [pr] }).ok, true, 'head already contains main');
+  assert.equal(g4Fields({ env: { ...env, GH_COST_GUARD_MERGE_RESULT_SHA: pr }, runSha: m, parents: [pr] }).ok, false);
+  assert.equal(g4Fields({ env: { ...env, GH_COST_GUARD_PR_HEAD_SHA: 'f'.repeat(40) }, runSha: m, parents: [pr] }).ok, false);
+  assert.equal(g4Fields({ env: { GH_COST_GUARD_GATE: 'G4' }, runSha: m, parents: [pr] }).ok, false);
+  const ev = toEvidence(run({ sha: m }), { g4: { gate: 'G4', head_sha: pr, merge_result_sha: m } });
+  assert.deepEqual([ev.gate, ev.head_sha, ev.merge_result_sha], ['G4', pr, m]);
+  assert.deepEqual(validateEvidence(ev), []);
 });

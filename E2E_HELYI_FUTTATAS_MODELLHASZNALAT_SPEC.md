@@ -1,7 +1,7 @@
 ---
 spec_id: E2E-LOCAL-MODEL-USE
-version: 1.1.0
-date: 2026-12-02
+version: 1.2.0
+date: 2026-12-03
 audience: ai_agents_only
 normative_language: RFC2119   # MUST / MUST NOT / SHOULD / MAY
 extends: GH-COST-GUARD/2.0.0  # GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md
@@ -89,10 +89,10 @@ S4.7  Repeated reads of the same RESULT within one iteration → FORBIDDEN.
 ## S5 — EXECUTION FLOW
 ```
 F1  ORCHESTRATOR: verify S0 (print OWN_REPO).
-F2  ORCHESTRATOR: acquire host lock (S6). Wait/queue if held.
+F2  ORCHESTRATOR: acquire the REPO lock of OWN_REPO (S6). Wait/queue only if THIS repo's lock is held; E2E runs of other repos MUST NOT block it.
 F3  RUNNER: install deps from lockfile (if changed), build, start app on free port, run E2E (retries ≤ 1, forbidOnly).
 F4  RUNNER: write RESULT, SUMMARY, EVIDENCE; release port; stop app.
-F5  ORCHESTRATOR: release host lock.
+F5  ORCHESTRATOR: release the repo lock.
 F6  ORCHESTRATOR: read exit code.
       exit 0 AND failed 0 AND flaky 0 → PASS → continue to push/PR/merge gate.
       else → FAIL → F7.
@@ -104,11 +104,23 @@ F10 iteration counter = 3 with same failing test id → HALT, REPORT, log TRAPS.
 
 ---
 
-## S6 — HOST CONCURRENCY
+## S6 — CONCURRENCY: PER-REPO LOCK + RESOURCE BUDGET  [changed in 1.2.0 — owner decision 2026-12-03]
 ```
-S6.1  Max concurrent E2E runs per host: 1 (MAY be 2 if host has ≥ 8 cores and ≥ 16 GB RAM free).
-S6.2  Lock: file lock in OS temp dir, name "e2e-host.lock", content {repo, agent, pid, started_utc}.
+S6.1  Max concurrent E2E runs PER REPO: 1. E2E runs of DIFFERENT repos MAY run in parallel on the same host.
+      There is NO host-wide (machine-wide) E2E lock and NO exclusive "nothing else may run" mode.
+S6.2  Lock: one file lock per repo, in the OS temp dir, name "e2e-<repo-slug>.lock" (repo-slug = lowercase
+      repo directory name; worktrees of the same repo share it), content {repo, worktree, agent, pid, started_utc}.
 S6.3  Stale lock (pid not alive OR age > 45 min) MAY be removed by RUNNER only.
+S6.7  Resource budget (so parallel repo runs and other programs fit on the host):
+      - workers = max(1, floor(0.5 × logical_cores / active_e2e_runs_on_host)), capped at 6;
+        active_e2e_runs_on_host = number of live e2e-*.lock files (stale ones ignored).
+      - RUNNER MUST keep ≥ 25% of logical cores and ≥ 16 GB RAM free for other programs; if free RAM < 16 GB
+        or CPU load > 75% at start, start with workers = 1 and log RESOURCE_LIMITED (not a failure).
+      - Heavy non-E2E steps (unit, build, DB integration) of OTHER repos MAY run concurrently; within the SAME
+        repo the orchestrator SHOULD NOT start another heavy step while its E2E runs.
+S6.8  Isolation between parallel runs (MUST): dynamic free port per run; per-run app DB / container named
+      with repo-slug + run id; per-run Playwright output/report dirs inside the worktree; no shared global
+      browser profile; cleanup only of resources carrying the run's own name/label.
 S6.4  Port: RUNNER MUST pick a free port dynamically; MUST NOT assume fixed port is free.
 S6.5  RUNNER MUST kill app process tree on exit, including on failure/timeout.
 S6.6  E2E run hard timeout: 30 min. Exceed → FAIL, kill, report.
@@ -205,7 +217,7 @@ E2E csak helyben, szkript/hook futtatja (0 token). PASS/FAIL = szkript exit kód
 Olcsó modell (low effort): csak indít, exit kódot olvas, dönt, jelent; kódot/tesztet nem módosít.
 Bukásnál: max 200 soros összefoglaló → erős modell javít; teljes napló tilos a modellnek.
 Copilot code review kérése tilos; helyi diff-review helyette.
-Gépenként max 1 E2E egyszerre (zárolás), dinamikus port, 30 perc limit. 3 azonos bukás → HALT.
+Repónként max 1 E2E egyszerre (repózár, nem gépszintű); más repók E2E-je és más programok párhuzamosan futhatnak (erőforrás-keret: ≥25% CPU és ≥16 GB RAM szabadon); dinamikus port, saját DB/konténer, 30 perc limit. 3 azonos bukás → HALT.
 Teljes spec: E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md
 <!-- E2E_LOCAL_MODEL_USE_END v1 -->
 ```
