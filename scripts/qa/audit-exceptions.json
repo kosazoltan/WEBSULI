@@ -2,20 +2,6 @@
   "leiras": "G2.6 audit exceptions (owner decision 2026-12-02, CI-SAJAT-FUTTATO): named package + advisory IDs, each expiring. Unfixable items may run to 2027-01-01; fixable ones only to 2026-12-31 (FUGGOSEG-AUDIT-FRISSITES). A new advisory, a new package or an expired entry fails the gate. Measured 2026-12-02 on the merged lock: every high/critical item has a fix (patch or major), none is fix-less.",
   "kivetelek": [
     {
-      "package": "nanoid",
-      "severity": "high",
-      "advisories": [
-        "GHSA-28wg-ghj8-5hjv",
-        "GHSA-2v37-7h3g-55p8",
-        "GHSA-mwcw-c2x4-8c55",
-        "GHSA-xwg4-73v4-xw9w"
-      ],
-      "fix": "major: hunspell-asm@0.0.8",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
       "package": "zod",
       "severity": "high",
       "advisories": [
@@ -24,7 +10,7 @@
       "fix": "major: zod@4.6.7",
       "lejarat": "2026-12-31",
       "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+      "ok": "fixable only by a major jump (zod 3 -> 4, SEC-04b-4 PR #797); removed by that PR — no other high/critical production item remains"
     }
   ]
 }
