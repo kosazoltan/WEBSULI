@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
 import {
   AGENT_LABEL, AGENT_MARKER, checkEvidence, decideOpenSlot, EXIT, guardMode, MAX_OPEN_AGENT_PRS, readPkg, renderGateSection,
-  rowsFromEvidence, rowsFromGate, SECTION_TITLE, upsertGateSection,
+  rowsFromGate, SECTION_TITLE, sectionFromEvidence, upsertGateSection,
 } from './lib.mjs';
 
 const msg = (e) => String(e?.message ?? e).split('\n')[0];
@@ -56,7 +56,7 @@ export function writeBodySection({ bodyFile, root, head, mode, gateResults = [],
   const valid = checkEvidence(ev, { headSha: head, now }).ok;
   let section;
   if (valid) {
-    section = renderGateSection({ headSha: head, mode, source: '.gate/evidence.json (E1)', ...rowsFromEvidence(ev), at: ev.timestamp_utc });
+    section = sectionFromEvidence(ev);
   } else {
     const push = (pushRecord?.steps ?? []).map((s) => ({ name: `push: ${s.name}`, status: s.status }));
     const g = rowsFromGate([...push, ...gateResults]);
@@ -67,7 +67,7 @@ export function writeBodySection({ bodyFile, root, head, mode, gateResults = [],
 }
 
 export function bodyComplete(body, head) {
-  return body.split(/\r?\n/).some((l) => l.trim() === SECTION_TITLE) && body.includes(`head_sha: \`${head}\``) && body.includes(AGENT_MARKER);
+  return body.split(/\r?\n/).some((l) => l.trim() === SECTION_TITLE) && new RegExp(`head_sha: \`?${head}\\b`).test(body) && body.includes(AGENT_MARKER);
 }
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

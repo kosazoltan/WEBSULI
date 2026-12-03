@@ -2,8 +2,10 @@
 // R7 agent limits. No I/O here except the small file helpers at the bottom — the gates and CLIs inject `exec`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { prSection, SPEC as E1_SPEC } from '../../qa/gate-evidence.mjs';
 
-export const SPEC = 'GH-COST-GUARD/2.0.0';
+// One source for the E1 version and the PR section format: the E1 writer (`npm run gate:evidence`, #846).
+export const SPEC = E1_SPEC;
 export const SECTION_TITLE = '## Helyi kapu eredmény';
 export const AGENT_MARKER = '<!-- gh-cost-guard:agent-pr -->';
 export const AGENT_LABEL = 'agent';
@@ -54,6 +56,9 @@ export function checkEvidence(ev, { headSha, now = Date.now(), maxAgeMs = EVIDEN
   return { ok: true, reason: `PASS, ${ev.checks.length} lépés, ${new Date(t).toISOString()}` };
 }
 
+/** G3.4 section from a valid E1 file: exactly the E1 writer's `.gate/pr-section.md` text (read by #844 verify-evidence). */
+export function sectionFromEvidence(ev) { return prSection(ev); }
+
 /** Rows for the PR-body section from an E1 file. */
 export function rowsFromEvidence(ev) {
   const rows = (ev.checks ?? []).map((c) => ({ name: c.name, status: c.exit === 0 ? 'PASS' : 'FAIL', seconds: c.duration_s ?? null }));
@@ -76,6 +81,8 @@ export function renderGateSection({ headSha, mode, source, rows, e2e, browserSte
     : `- e2e: n/a (E1 nélkül${browserSteps ? `; böngészős út lépések ${browserSteps.passed}/${browserSteps.total} PASS` : ''})`);
   lines.push('', '| Ellenőrzés | Eredmény | Idő |', '|---|---|---|');
   for (const r of rows) lines.push(`| ${String(r.name).replace(/\|/g, '/')} | ${r.status} | ${r.seconds == null ? '—' : `${r.seconds.toFixed(1)} s`} |`);
+  // `- result:` line as in the E1 section (#844 verify-evidence); the transition marker above still fails that check.
+  lines.push('', `- result: ${rows.length && rows.every((r) => r.status === 'PASS' || r.status === 'SKIP') ? 'PASS' : 'FAIL'}`);
   return lines.join('\n');
 }
 

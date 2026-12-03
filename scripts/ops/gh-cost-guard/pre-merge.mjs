@@ -43,11 +43,14 @@ const GIT_ID = { GIT_AUTHOR_NAME: 'gh-cost-guard', GIT_AUTHOR_EMAIL: 'gh-cost-gu
   // fixed dates → the merge-result sha is deterministic for the same head + base (the G4 evidence cache key)
   GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z' };
 
-/** Default G4.3 runner: full local gate + E1 writer in the merge-result worktree. */
-export function runFullGate({ exec, wt, mergeResultSha }) {
-  const env = { ...process.env, GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: mergeResultSha };
-  for (const s of ['gate:full', 'gate:evidence']) {
-    const r = exec('npm', ['run', s], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
+/**
+ * Default G4.3 runner: full local gate + E1 writer in the merge-result worktree (HEAD = merge result, clean tree — gate:full
+ * requires both). `--no-fix`: the eslint autofix must not touch the simulation; `--no-status`: the merge result is not pushed.
+ */
+export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
+  const env = { ...process.env, GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: mergeResultSha, GH_COST_GUARD_PR_HEAD_SHA: headSha };
+  for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status']], ['gate:evidence', []]]) {
+    const r = exec('npm', ['run', s, ...extra], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
     if (r.code !== 0) return { ok: false, note: `npm run ${s} kilépési kód ${r.code}` };
   }
   let ev = null;
@@ -83,6 +86,12 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       const tree = git(['write-tree'], wt).stdout.trim();
       sha = git(['commit-tree', tree, '-p', headSha, '-p', base, '-m', `gh-cost-guard G4 merge simulation #${n}`], wt, GIT_ID).stdout.trim();
     }
+    if (merging) {
+      // gate:full needs a clean tree whose HEAD is the commit it runs on (#846): leave the merge state, stand on the result.
+      git(['merge', '--abort'], wt);
+      const co = git(['checkout', '-q', '--detach', sha], wt);
+      if (co.code !== 0) { steps.push({ name: 'G4.2 merge-szimuláció', status: STATUS.FAIL, note: `checkout ${sha.slice(0, 12)}: ${(co.stderr || '').trim().split('\n')[0]}` }); return steps; }
+    }
     steps.push({ name: 'G4.2 merge-szimuláció', status: STATUS.PASS, note: `ütközésmentes; merge_result_sha ${sha.slice(0, 12)}${merging ? '' : ` (a PR-fej már tartalmazza a ${base}-t)`}` });
     if (mode !== 'strict') {
       steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.WARN, note: 'ÁTMENET: nincs gate:evidence szkript — a gate:full / E1 a szkript megjelenésekor kötelező' });
@@ -100,7 +109,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
-    const g = runGate({ exec, wt, mergeResultSha: sha });
+    const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
     if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
     const c = checkEvidence(g.ev, { headSha, gate: 'G4', mergeResultSha: sha, now });
     steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: c.ok ? STATUS.PASS : STATUS.FAIL, note: `E1 (G4): ${c.reason}` });
