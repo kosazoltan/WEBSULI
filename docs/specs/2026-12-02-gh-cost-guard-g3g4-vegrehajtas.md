@@ -43,3 +43,12 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-g3g4.md
   check|record`, `gh run rerun` előtt `--kind dispatch`, CI-bukásnál `ci-hiba record`, sikeres merge után `ci-hiba ok`.
 - A G4.3 nehéz futása csak akkor indul, ha a merge-kapu minden más lépése zöld, és a merge-eredményre (determinisztikus SHA)
   gyorsítótárazott — a `merge-one` 2 percenkénti `gate:merge`-ismétlése nem indít újabb teljes futást.
+
+## Igazítás a #846 utáni mainhez (2026-12-03)
+
+1. Merge `origin/main` (207fd687) → ütközés csak `.gitignore`-ban; a main sora (`/.gate/`) maradt.
+2. RED: `gh-cost-guard.test.mjs` (2.1.0-s E1 PASS; a G3.4 szakasz == `prSection`; ÁTMENET `- result:`; G4.3 futó tiszta,
+   merge-eredményen álló munkafát kap) + `gate-evidence.test.mjs` (G4-mód env-ből, eltérésnél BLOCK).
+3. Kód: `lib.mjs` (SPEC import, `prSection`), `pre-pr.mjs` (`bodyComplete`), `pre-merge.mjs` (detach a merge-eredményre,
+   `--no-fix --no-status`, PR-fej env), `gate-evidence.mjs` (`g4Fields`).
+4. Ellenőrzés: célzott tesztek, `npm run gate:full` a fejen, `npm run gate:evidence`, PR-leírás szakasza a fejre.

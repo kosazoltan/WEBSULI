@@ -67,3 +67,26 @@ Tulajdonosi utasítás (2026-12-02): „Kizárólag a WEBSULI repóban dolgozhat
 - AMIKOR a PR workflow-, migráció-, auth-, pénz- vagy deploy-fájlt érint és nincs `tulajdonos-jovahagyta` címke, a `gate:merge`
   G4.5 lépése FAIL `JOVAHAGYAS-KELL #N:` sorral.
 - AMIKOR a merge-szimuláció ütközik, a G4.2 FAIL.
+
+## Igazítás a #846 (G1/G2, 207fd687) utáni mainhez (2026-12-03)
+
+Mért eltérések a beolvadt E1-eszközökhöz (`scripts/qa/gate-evidence.mjs`, `npm run gate:full` / `gate:evidence`) képest:
+
+- I1 — spec-verzió: a `lib.mjs` `GH-COST-GUARD/2.0.0`-t várt, a main E1-je `GH-COST-GUARD/2.1.0`-t ír → minden valódi
+  evidence G3.1 FAIL lett volna. Javítás: a `SPEC` a `gate-evidence.mjs`-ből jön (egy forrás).
+- I2 — G3.4 szakasz: a PR-leírás szakasza érvényes E1-nél pontosan a `gate-evidence.mjs` `prSection()` kimenete (ugyanaz,
+  mint a `.gate/pr-section.md`: `- head_sha: <sha>`, `- e2e: p/t (flaky f)`, ellenőrzésenként `- <név>: PASS|FAIL`,
+  `- result: PASS|FAIL`) — ezt olvassa a #844 `verify-evidence.mjs`. Az ÁTMENET-szakasz is kap `- result:` sort; a
+  `bodyComplete` a backtick nélküli `head_sha:` sort is elfogadja.
+- I3 — G4.3: a `gate:full` tiszta fát és HEAD == futtatott commitot követel, a szimuláció viszont `merge --no-commit` állapotban
+  hagyta a fát. Javítás: a merge-eredmény commit-objektuma után `merge --abort` + `checkout --detach <merge_result_sha>`, a
+  `gate:full` `--no-fix --no-status`-szal fut. A `gate:evidence` G4-módja (env `GH_COST_GUARD_GATE=G4`,
+  `GH_COST_GUARD_MERGE_RESULT_SHA` == a futás SHA-ja, `GH_COST_GUARD_PR_HEAD_SHA` == a futás SHA-ja vagy a HEAD egyik szülője):
+  `gate: "G4"`, `merge_result_sha` = futás SHA, `head_sha` = PR-fej; eltérő / hiányzó env → E1 BLOCK, nem kézi mező.
+
+### Elfogadás (I1–I3)
+
+- AMIKOR a `.gate/evidence.json` a main `gate:evidence`-ével készült (spec 2.1.0, PASS, HEAD), a G3.1 PASS.
+- AMIKOR a G3.4 szakasz érvényes E1-ből íródik, a szöveg egyezik a `prSection(ev)`-vel, és tartalmaz `- result:` sort.
+- AMIKOR a G4.3 futó megkapja a munkafát, annak HEAD-je a merge_result_sha és a fa tiszta.
+- AMIKOR `GH_COST_GUARD_GATE=G4` és a merge-eredmény SHA ≠ a futás SHA-ja, a `gate:evidence` nem ír evidence-t (kilépés 1).
