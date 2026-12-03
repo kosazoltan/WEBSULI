@@ -36,3 +36,8 @@ várakozás és az állítás változatlan.
 
 Ugyanez a minta a `brainrot-play.spec.ts` „kampó nélkül” esetében (mért 1/30 bukás `--repeat-each=3`: a jó ketrecre bökéskor
 `data-armed="false"`): közös `waitArmed()` segéd a négy ketrec-bökés előtt (a „brainrot-play” időzítési flaky gyökéroka).
+
+Második mérés (`brainrot-play --repeat-each=10`): egy RÖGZÍTETT rossz ketrecre várva 5/220 bukás — az a ketrec sosem élesedett,
+mert a vadász közepe benne állt (`client/src/lib/brainRot/core.ts`: „csak ha a vadász kint áll”), majd a kérdés másként zárult
+(`dim`). Végleges szabály a tesztekben: egy MÁR élesített rossz ketrecet választunk (`[data-correct="false"][data-armed="true"]`),
+a jó ketrecre (egyetlen) az élesítést várjuk.
