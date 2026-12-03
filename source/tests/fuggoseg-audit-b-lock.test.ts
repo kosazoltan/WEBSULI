@@ -64,3 +64,17 @@ for (const [name, floors] of Object.entries(FLOORS)) {
     }
   });
 }
+
+/**
+ * C4 / SEC-04b-5 (FUGGOSEG-BIZTONSAG 2026-12-03): nanoid < 3.3.8 (GHSA-mwcw-c2x4-8c55 and three later advisories) is only
+ * brought in by hunspell-asm 4.0.2 (latest) and emscripten-wasm-loader, which call `require("nanoid")` as a function — the
+ * nanoid 3+ API cannot be overridden in. Those packages serve one spelling test, so every vulnerable copy must stay dev-only
+ * (outside `npm audit --omit=dev` and trivy's production tree).
+ */
+test("FUGGOSEG-AUDIT-B: every nanoid copy below 3.3.8 is dev-only", () => {
+  const lockAll = lock as { packages: Record<string, { version?: string; dev?: boolean }> };
+  const vulnerable = copies("nanoid").filter(([, info]) => cmp(parse(info.version ?? "0.0.0"), [3, 3, 8]) < 0);
+  for (const [path] of vulnerable) {
+    assert.equal(lockAll.packages[path]?.dev, true, `${path}@${lockAll.packages[path]?.version} reaches the production tree`);
+  }
+});
