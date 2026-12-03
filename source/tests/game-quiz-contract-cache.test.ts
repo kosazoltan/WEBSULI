@@ -41,24 +41,32 @@ test("(a) a gyorsítótárazott eredmény azonos a gyorsítótár nélkülivel, 
 });
 
 test("(b) a második szűrés ugyanazon objektumokon az első töredéke (< 5 %)", () => {
-  // FLAKE-GQ-CACHE-PERF (2026-11-28): a párhuzamos `npm test` terhelése alatt egyetlen mérés elcsúszhat. Mindkét oldal
-  // a legjobb több mérésből: az első szűrés 3 FRISS (gyorsítótár nélküli) mintán, a második 5 ismétlésen; a küszöb változatlan.
-  isPlayableQuestion(sample(1)[0]!); // JIT-bemelegítés, hogy az első mérés ne a fordítást mérje
-  let first = Infinity;
-  let items = sample(6000);
+  // FLAKE-GQ-CACHE-PERF (2026-12-03, measured): under 48 parallel test processes 1/48 runs failed with second ≈ 2.3 ms while
+  // the cached pass alone takes ≈ 0.1 ms and the first pass was NOT slower (44.9 ms). The extra time was not the cache path:
+  // `filter` allocates a result array on every pass, and V8 runs its allocation-driven incremental GC (marking) steps for the
+  // freshly allocated 6000-item samples inside the timed region. The timed loops therefore count without allocating, and each
+  // first/second pair is measured back to back on the same sample (same load), best pair wins; the threshold is unchanged.
+  const countPlayable = (items: readonly Item[]): number => {
+    let n = 0;
+    for (let i = 0; i < items.length; i++) if (isPlayableQuestion(items[i])) n++;
+    return n;
+  };
+  countPlayable(sample(50)); // JIT warm-up so the first measurement does not time compilation
+  let best = { first: 0, second: 0, ratio: Infinity };
   for (let r = 0; r < 3; r++) {
-    items = sample(6000);
+    const items = sample(6000);
     const t0 = performance.now();
-    items.filter(isPlayableQuestion);
-    first = Math.min(first, performance.now() - t0);
+    const kept = countPlayable(items);
+    const first = performance.now() - t0;
+    let second = Infinity;
+    for (let k = 0; k < 5; k++) {
+      const t1 = performance.now();
+      assert.equal(countPlayable(items), kept, "the cached pass keeps the same items");
+      second = Math.min(second, performance.now() - t1);
+    }
+    if (second / first < best.ratio) best = { first, second, ratio: second / first };
   }
-  let second = Infinity;
-  for (let r = 0; r < 5; r++) {
-    const t1 = performance.now();
-    items.filter(isPlayableQuestion);
-    second = Math.min(second, performance.now() - t1);
-  }
-  assert.ok(second < first * 0.05, `első ${first.toFixed(1)} ms, második ${second.toFixed(1)} ms`);
+  assert.ok(best.ratio < 0.05, `első ${best.first.toFixed(1)} ms, második ${best.second.toFixed(1)} ms`);
 });
 
 test("(c) őr: a helyben módosított prompt / options / correctIndex újra kiértékelődik", () => {

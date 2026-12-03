@@ -17,10 +17,12 @@ export function highItems(audit) {
       package: v.name,
       severity: v.severity,
       advisories: [...new Set(v.via.filter((x) => typeof x === 'object').map((x) => String(x.url || '').split('/').pop()))].sort(),
+      // npm audit: `fixAvailable` is false when no fixed version is reachable, otherwise true / { name, version, isSemVerMajor }.
+      fixable: Boolean(v.fixAvailable),
     }));
 }
 
-/** Problems (empty = PASS): uncovered package, new advisory, expired / over-long / malformed exception. */
+/** Problems (empty = PASS): uncovered package, fixable item under an exception, new advisory, expired / over-long / malformed exception. */
 export function auditProblems(items, exceptions, today = new Date().toISOString().slice(0, 10)) {
   const out = [];
   for (const it of items) {
@@ -28,6 +30,8 @@ export function auditProblems(items, exceptions, today = new Date().toISOString(
     if (!e) { out.push(`${it.severity} ${it.package} (${it.advisories.join(', ') || 'transitive'}) has no exception`); continue; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.lejarat || '') || e.lejarat > MAX_LEJARAT) { out.push(`${it.package}: exception without a valid lejarat ≤ ${MAX_LEJARAT}`); continue; }
     if (e.lejarat < today) { out.push(`${it.package}: exception expired on ${e.lejarat}`); continue; }
+    // Dependency guide 0.4 (docs/security/FUGGOSEG-BIZTONSAGI-UTMUTATO.md): suppress only what has NO fixed version.
+    if (it.fixable) { out.push(`${it.package}: a fix exists (npm audit fixAvailable) — exception not allowed, upgrade instead`); continue; }
     const fresh = it.advisories.filter((a) => !(e.advisories || []).includes(a));
     if (fresh.length) out.push(`${it.package}: new advisory ${fresh.join(', ')} not in the exception`);
   }

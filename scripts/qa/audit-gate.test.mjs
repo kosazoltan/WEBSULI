@@ -16,8 +16,8 @@ const audit = { vulnerabilities: {
 
 test('only high/critical items, with their advisory IDs', () => {
   assert.deepEqual(highItems(audit), [
-    { package: 'zod', severity: 'high', advisories: ['GHSA-a'] },
-    { package: 'ws', severity: 'high', advisories: ['GHSA-b'] },
+    { package: 'zod', severity: 'high', advisories: ['GHSA-a'], fixable: false },
+    { package: 'ws', severity: 'high', advisories: ['GHSA-b'], fixable: false },
   ]);
 });
 
