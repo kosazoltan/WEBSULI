@@ -98,3 +98,17 @@ test('main: --check unit / unknown check', () => {
   assert.match(out.join('\n'), /verify-evidence unit/);
   assert.equal(main(['--event', 'pull_request', '--head', SHA, '--check', 'lint'], () => {}), 1);
 });
+
+test('#846 contract: the E1 writer\'s PR section (gate-evidence.mjs prSection, .gate/pr-section.md) passes both checks', async () => {
+  const { digest, prSection, toEvidence } = await import('./gate-evidence.mjs');
+  const job = (ms, extra = {}) => ({ status: 'PASS', exit: 0, ms, cmd: 'x', ...extra });
+  const r = { tool: 'gate:full', sha: SHA, tree: OTHER, startedAt: '2026-12-03T05:00:00.000Z', finishedAt: '2026-12-03T06:00:00.000Z',
+    jobs: { lint: job(1), typecheck: job(1), 'unit-tests': job(1, { counts: { passed: 5, failed: 0, skipped: 0 } }), build: job(1),
+      e2e: job(1, { counts: { passed: 602, failed: 0, flaky: 0 } }), audit: job(1), secrets: job(1), 'learning-db': job(1) } };
+  const section = prSection(toEvidence({ ...r, run_digest: digest(r) }, { host: 'h', agent: 'a' }));
+  const pr = `Summary.\n\n${section}\n\nFüggetlen ellenőr: IGEN (${SHA.slice(0, 12)})\n`;
+  for (const check of ['e2e', 'unit']) assert.equal(verifyEvidence({ event: 'pull_request', body: pr, headSha: SHA, check }).ok, true, check);
+  const failed = { ...r, jobs: { ...r.jobs, e2e: job(1, { counts: { passed: 600, failed: 2, flaky: 0 } }) } };
+  const bad = prSection(toEvidence({ ...failed, run_digest: digest(failed) }, {}));
+  assert.equal(verifyEvidence({ event: 'pull_request', body: `x\n\n${bad}\n`, headSha: SHA, check: 'e2e' }).ok, false);
+});
