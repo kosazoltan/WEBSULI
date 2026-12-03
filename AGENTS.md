@@ -25,7 +25,7 @@ E2E csak helyben, szkript/hook futtatja (0 token). PASS/FAIL = szkript exit kód
 Olcsó modell (low effort): csak indít, exit kódot olvas, dönt, jelent; kódot/tesztet nem módosít.
 Bukásnál: max 200 soros összefoglaló → erős modell javít; teljes napló tilos a modellnek.
 Copilot code review kérése tilos; helyi diff-review helyette.
-Gépenként max 1 E2E egyszerre (zárolás), dinamikus port, 30 perc limit. 3 azonos bukás → HALT.
+Repónként max 1 E2E egyszerre (repózár, nem gépszintű); más repók E2E-je és más programok párhuzamosan futhatnak (erőforrás-keret: ≥25% CPU és ≥16 GB RAM szabadon); dinamikus port, saját DB/konténer, 30 perc limit. 3 azonos bukás → HALT.
 Teljes spec: E2E_HELYI_FUTTATAS_MODELLHASZNALAT_SPEC.md
 <!-- E2E_LOCAL_MODEL_USE_END v1 -->
 
@@ -112,10 +112,8 @@ módosítása nélkül — így minden repo a saját AGENTS.md-tiltásait kódol
 ## Repó-szabályok (teljes szöveg: `docs/agent-szabalyok.md`)
 
 - **Befejezési mandátum:** félbehagyás tilos; tételes teljességellenőrzés; blokkolónál NOT DONE + ok + kockázat; hibából csapda-sor.
-- **Minőségkapuk** (`docs/minosegkapuk.md`): `gate:stage` → `gate:push` → `local-review.mjs` → `gate:pr`
-  → zöld CI → `gate:merge`. Megkerülés tilos; előbb az olcsó helyi ellenőrzés.
-- **Git:** feature branch → PR → zöld CI → merge; push / merge csak kifejezett kérésre.
-- Windows x64, verifikáció, aktív követés, csapdák, folytonosság, Codex-protokoll: a fenti dokumentumban.
+- **Kapuk** (`docs/minosegkapuk.md`): `gate:stage` → `gate:push` → `local-review.mjs` → `gate:pr` → CI → `gate:merge`;
+  megkerülés tilos. Git: ág → PR → merge; push / merge csak kérésre. Windows x64, verifikáció, csapdák, Codex: a szabálydoksiban.
 
 ## Review guidelines (AI-reviewerek: Codex, Copilot, Vercel Agent)
 

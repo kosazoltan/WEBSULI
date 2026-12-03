@@ -39,3 +39,6 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 - Integráció a #846 után (2026-12-03): merge `origin/main` (ütközés: `package.json` scriptek — a main sorai + `gate:workflows`);
   RED: `ci-local.test.mjs` (three-phase a `local-suite.json`-ból, ci.yml nélkül) + `local-suite.test.mjs` (E2E-konfiglisták
   egyezése) → kód: `ci-local.mjs` `localSuiteSteps`. Utána `npm run gate:full` + `gate:evidence` a fejen.
+- Tulajdonosi utasítás 2026-12-03: E2E-spec 1.2.0 (S6 repónkénti zár `e2e-<repo-slug>.lock`, S6.7 erőforrás-keret, S6.8 izoláció)
+  — a gyökérbeli másolat 1.2.0; az AGENTS.md / `.hermes.md` S12-blokk E2E-sora az új szöveg; a 12 288 B-os keret a
+  „Repó-szabályok” kapu/Git/mutató sorainak tömörítésével marad (12 272 B). A megvalósítás (gate-e2e repózár) külön PR: E2E-REPO-ZAR.
