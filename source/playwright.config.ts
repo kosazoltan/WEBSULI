@@ -37,10 +37,16 @@ export default defineConfig({
             // A Playwrighthoz rögzített Chromium fut (docs/specs/2026-11-22-playwright-csomagolt-chromium.md): a gépre
             // telepített Chrome a Playwrighttól függetlenül frissül (Chrome 158 + Playwright 1.57: összeomlás sandboxolt
             // iframe-nél). Helyben egyszer: `npx.cmd playwright install chromium`; a CI a `playwright install` lépéssel tölti le.
-            // Software WebGL (SwiftShader) for the local gate (CI-SAJAT-FUTTATO, measured 2026-12-02): on this host the GPU is
-            // shared with the local LLM server, and the hardware WebGL context of the 3D games was lost mid-test ("A grafika
-            // megakadt." pause dialog, game-handedness.spec.ts:147, also at 2 workers). The Linux CI runners had no GPU either,
-            // so the suite was always green on software WebGL; this makes the local run deterministic the same way.
+            // Hardware WebGL for the suite (software WebGL slows the frame-bound game sims below their test waits: measured
+            // brain-rot M9 844x390 timeout even at 1 worker). Only game-handedness.spec.ts — whose space-asteroid case lost the
+            // shared GPU's WebGL context ("A grafika megakadt." pause dialog; the GPU is shared with the local LLM server) —
+            // runs on SwiftShader in its own project (measured 52/52, 1.3 min). CI-SAJAT-FUTTATO 2026-12-02.
+            testIgnore: /game-handedness\.spec\.ts$/,
+            use: { ...devices['Desktop Chrome'] },
+        },
+        {
+            name: 'chromium-swiftshader',
+            testMatch: /game-handedness\.spec\.ts$/,
             use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
         },
     ],

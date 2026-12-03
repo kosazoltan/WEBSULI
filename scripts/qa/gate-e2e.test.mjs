@@ -113,4 +113,7 @@ test('owner 2026-12-02: learning-db budget 600 s, run under the exclusive heavy 
 test('measured E2E fix: the local Chromium renders WebGL in software (SwiftShader), not on the shared GPU', () => {
   const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
   assert.match(cfg, /'--use-angle=swiftshader'/);
+  // only the spec whose GPU context was lost; the frame-bound game sims need hardware WebGL (brain-rot M9 timeout)
+  assert.match(cfg, /name: 'chromium-swiftshader',\s*testMatch: \/game-handedness/);
+  assert.match(cfg, /testIgnore: \/game-handedness/);
 });
