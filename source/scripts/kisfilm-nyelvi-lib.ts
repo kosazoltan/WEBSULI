@@ -4,7 +4,9 @@
  */
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 
-export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string };
+export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string;
+  /** The fix went through the focused marking call (its foreign words are marked). */
+  fixMarked?: boolean };
 export type AuditClip = {
   key: string; lessonId: string; sectionIndex: number; lessonTitle: string; subject: string; classroom: number; heading: string;
   kind: "code" | "video"; texts: string[];
@@ -92,12 +94,13 @@ export type RevoicePlan = { key: string; texts: string[]; foreignUnits: number; 
 
 /** The narration texts for the re-voice: the audit's marked text, with a valid text fix applied when allowed. Null: nothing to do. */
 export function planRevoice(clip: AuditClip, opts: { fixes: boolean }): RevoicePlan | null {
-  if (clip.error) return null;
+  // An unresolved mark (the model could not mark a unit without changing it) would leave foreign text with the Hungarian voice.
+  if (clip.error || clip.markProblems.length) return null;
   const lang = clipForeignLang(clip.subject);
   if (!lang) return null;
   let fixes = 0;
   const texts = clip.texts.map((say, i) => {
-    const fix = opts.fixes ? clip.issues.find((x) => x.i === i && x.fix)?.fix : undefined;
+    const fix = opts.fixes ? clip.issues.find((x) => x.i === i && x.fix && x.fixMarked)?.fix : undefined;
     if (fix && !("error" in parseLangMarks(fix, lang.code))) { fixes++; return fix; }
     return clip.marked[i] ?? say;
   });
@@ -106,4 +109,3 @@ export function planRevoice(clip: AuditClip, opts: { fixes: boolean }): RevoiceP
   const chars = texts.reduce((n, t) => n + t.replace(/\[\/?[a-z]{2}\]/g, "").length, 0);
   return { key: clip.key, texts, foreignUnits, fixes, estimateUsd: Math.round((chars * USD_PER_CHAR + texts.length * USD_PER_UNIT_CHECKS) * 10000) / 10000 };
 }
-

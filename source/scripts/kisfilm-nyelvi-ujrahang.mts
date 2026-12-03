@@ -9,7 +9,7 @@
  *   --dry                       plan + cost estimate, no paid call, no write
  *   --local <dir>               paid voice, NO DB write: per clip <dir>/<lesson>-<n>/uj.mp3 (+ regi.mp3, terv.json) — listening sample
  *   --write                     the live DB is written (only after the merge + go-live; the main session starts it)
- *   [--cap <USD, 15>] [--max <n>] [--only <lessonId prefix>] [--no-fixes] [--audit <audit.json>] [--out <dir>]
+ *   [--cap <USD, 15>] [--max <n>] [--only <lessonId[:fejezet] prefix>] [--no-fixes] [--audit <audit.json>] [--out <dir>]
  *
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-nyelvi-ujrahang.mts --dry
  */
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const opt = args();
   if ([opt.dry, opt.write, !!opt.local].filter(Boolean).length !== 1) { console.error("Pontosan egy mód: --dry | --local <mappa> | --write"); process.exit(2); }
   const audit = JSON.parse(readFileSync(opt.audit, "utf8")) as { clips: Record<string, AuditClip> };
-  const plans = Object.values(audit.clips).filter((c) => !opt.only || c.lessonId.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
+  const plans = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
   const estimate = plans.reduce((n, p) => n + p.plan.estimateUsd, 0);
   console.log(`[nyelvi-ujrahang] ${plans.length} kisfilm (kódos ${plans.filter((p) => p.clip.kind === "code").length}, videós ${plans.filter((p) => p.clip.kind === "video").length}), szövegjavítás ${plans.filter((p) => p.plan.fixes).length}; becsült költség ${estimate.toFixed(2)} USD (≈${(estimate / Math.max(1, plans.length)).toFixed(3)} USD / kisfilm; egységesítés esetén legfeljebb ×2)`);
   if (opt.dry) { for (const p of plans.slice(0, 20)) console.log(`  ${p.plan.key} ${p.clip.kind} idegen ${p.plan.foreignUnits}/${p.plan.texts.length} javítás ${p.plan.fixes} ≈${p.plan.estimateUsd} USD`); process.exit(0); }

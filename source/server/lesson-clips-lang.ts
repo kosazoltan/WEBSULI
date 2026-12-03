@@ -16,7 +16,7 @@ export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps:
     const { foreignSpeech, concat } = deps;
     if (!foreignSpeech || !concat) throw new Error(`natív hang (${lang.locale}): nincs natív hangszolgáltató — idegen szöveget magyar hang nem olvashat`);
     const segments = langSegments(text).flatMap((s): Array<{ lang: string | null; text: string }> => {
-      if (s.lang) return s.text.trim() ? [{ lang: s.lang, text: articulated(s.text) }] : [];
+      if (s.lang) return s.text.trim() ? [{ lang: s.lang, text: articulated(s.text, lang.code) }] : [];
       // A Hungarian rest without letters / digits (a lone "." after the foreign phrase) is not spoken.
       const hu = s.text.replace(/^[\s,;:.!?…–-]+/u, "").trim();
       return /[\p{L}\p{N}]/u.test(hu) ? [{ lang: null, text: hu }] : [];
@@ -44,8 +44,10 @@ export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps:
 }
 
 /** "Tagolva": the foreign phrase ends with a closing mark, so the native voice reads it as a complete, clearly ended unit. */
-export function articulated(text: string): string {
-  const t = text.trim();
+export function articulated(text: string, code = ""): string {
+  let t = text.trim();
+  // Measured (probe 2026-12-03): the English voice reads a lone "I." / "I" as the Roman numeral ("one"); "i." is the pronoun.
+  if (code === "en" && t === "I") t = "i";
   return /[.!?…]$/u.test(t) ? t : `${t}.`;
 }
 

@@ -33,7 +33,8 @@ const clip = (extra: Partial<AuditClip> = {}): AuditClip => ({
 });
 
 test("re-voice plan: marked texts, a valid fix applied (or not with --no-fixes), cost by characters; nothing to do → null", () => {
-  const p = planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]" }] }), { fixes: true });
+  const p = planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]", fixMarked: true }] }), { fixes: true });
+  assert.equal(planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: I am happy!" }] }), { fixes: true })!.fixes, 0, "an unchecked (possibly unmarked) fix is not applied");
   assert.ok(p);
   assert.deepEqual(p!.texts, ["Az alma angolul [en]apple[/en].", "Ez csak magyar mondat.", "Mondd: [en]I am happy![/en]"]);
   assert.equal(p!.fixes, 1);
@@ -45,6 +46,7 @@ test("re-voice plan: marked texts, a valid fix applied (or not with --no-fixes),
   assert.equal(planRevoice(clip({ marked: [null, null, null], foreignUnits: 0 }), { fixes: true }), null);
   assert.equal(planRevoice(clip({ subject: "Matematika" }), { fixes: true }), null, "only language lessons");
   assert.equal(planRevoice(clip({ error: "HTTP 500" }), { fixes: true }), null);
+  assert.equal(planRevoice(clip({ markProblems: ["2: a jelölt szöveg eltér az eredetitől"] }), { fixes: true }), null, "an unmarked foreign unit would stay Hungarian → skipped");
 });
 
 test("audit report: summary counts the clips the Hungarian voice read foreign text in", () => {

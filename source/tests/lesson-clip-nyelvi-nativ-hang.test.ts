@@ -9,6 +9,7 @@ import { codeClipSystemPrompt, makeChapterCodeClip } from "../server/lesson-clip
 import { speakChecked, unifyVoice, type ClipDeps } from "../server/lesson-clips";
 import { clipKeys, clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
 import { GEMINI_TTS_URL, MP3_CONCAT_ARGS, OPENAI_TTS_URL, OPENROUTER_TTS_URL } from "../server/lesson-clips-tts";
+import { articulated } from "../server/lesson-clips-lang";
 
 // Spec: docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md (KISFILM-NYELVI-NATIV-HANG) — owner bug report 2026-12-03: in the
 // language-lesson clips the English phrases were read by the Hungarian narrator. Only language lessons: the foreign segments
@@ -232,4 +233,12 @@ test("mp3 join: foreign parts get atempo + pause before/after, everything resamp
 test("type: ClipForeignLang is exported for the providers", () => {
   const l: ClipForeignLang = EN;
   assert.ok(l.openAiInstructions.length > 20);
+});
+
+test("articulated: a closing mark; a lone English \"I\" is sent as \"i.\" (measured: \"I.\" was read as the numeral one)", () => {
+  assert.equal(articulated("apple", "en"), "apple.");
+  assert.equal(articulated(" Does she play? ", "en"), "Does she play?");
+  assert.equal(articulated("I", "en"), "i.");
+  assert.equal(articulated("I am", "en"), "I am.");
+  assert.equal(articulated("I", "de"), "I.");
 });
