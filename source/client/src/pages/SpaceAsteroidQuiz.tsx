@@ -1892,6 +1892,14 @@ export default function SpaceAsteroidQuiz() {
       setPaused(true);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    // JATEKTESZT-STABIL: a natív vesztést (GPU-folyamat újraindulása) a böngésző a preventDefault után magától visszaállítja —
+    // ilyenkor a jelenet magától újraépül (mint a „Grafika újraindítása” gombbal), nem marad a felesleges gomb. A menet
+    // szünetben marad: a folytatásról a gyerek dönt (K.4/7).
+    const onContextRestored = () => {
+      setGfxLost(false);
+      setSceneEpoch((n) => n + 1);
+    };
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2("#050a2a", 0.012);
@@ -2125,6 +2133,7 @@ export default function SpaceAsteroidQuiz() {
       sceneDisposed = true;
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       window.removeEventListener("resize", handleResize);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
