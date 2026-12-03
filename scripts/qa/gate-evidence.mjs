@@ -36,7 +36,21 @@ export function checkRun(run, { head, tree, now = Date.now() }) {
   return p;
 }
 
-export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname(), agent = process.env.GATE_AGENT || 'hermes-subagent', now = new Date() } = {}) {
+/**
+ * G4.3 (gh-cost-guard pre-merge, #843): the merge-simulation runner sets GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA
+ * (must be the run's own sha) and GH_COST_GUARD_PR_HEAD_SHA (the run sha itself, or a parent of it). Mechanical only: any
+ * mismatch blocks, nothing is taken on trust.
+ */
+export function g4Fields({ env = process.env, runSha, parents = [] }) {
+  if (env.GH_COST_GUARD_GATE !== 'G4') return { ok: true, fields: null };
+  const m = String(env.GH_COST_GUARD_MERGE_RESULT_SHA ?? '');
+  const pr = String(env.GH_COST_GUARD_PR_HEAD_SHA ?? '');
+  if (m !== runSha) return { ok: false, reason: `G4: GH_COST_GUARD_MERGE_RESULT_SHA ${m.slice(0, 10) || '—'} != run ${String(runSha).slice(0, 10)}` };
+  if (!/^[0-9a-f]{40}$/.test(pr) || !(pr === runSha || parents.includes(pr))) return { ok: false, reason: `G4: GH_COST_GUARD_PR_HEAD_SHA ${pr.slice(0, 10) || '—'} is neither the run nor its parent` };
+  return { ok: true, fields: { gate: 'G4', head_sha: pr, merge_result_sha: m } };
+}
+
+export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname(), agent = process.env.GATE_AGENT || 'hermes-subagent', now = new Date(), g4 = null } = {}) {
   const checks = [];
   const add = (name, j) => {
     const c = { name, cmd: j?.cmd ?? '(not run)', exit: j ? (Number.isInteger(j.exit) ? j.exit : j.status === 'PASS' ? 0 : 1) : 1, duration_s: j ? Math.round(j.ms / 100) / 10 : 0 };
@@ -49,7 +63,7 @@ export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname()
   for (const [name, j] of Object.entries(byName)) if (!REQUIRED_CHECKS.includes(name)) add(name, j);
   const e2e = checks.find((c) => c.name === 'e2e');
   const pass = checks.every((c) => c.exit === 0) && e2e.failed === 0 && e2e.flaky === 0;
-  return { spec: SPEC, repo, gate: 'G2', head_sha: run.sha, merge_result_sha: null, timestamp_utc: now.toISOString(), host, agent, checks, result: pass ? 'PASS' : 'FAIL' };
+  return { spec: SPEC, repo, gate: g4?.gate ?? 'G2', head_sha: g4?.head_sha ?? run.sha, merge_result_sha: g4?.merge_result_sha ?? null, timestamp_utc: now.toISOString(), host, agent, checks, result: pass ? 'PASS' : 'FAIL' };
 }
 
 /** The PR-body section (G3.4) in the format #844's verify-evidence reads: head_sha, e2e p/t, result. */
@@ -77,7 +91,9 @@ if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(proce
   try { run = JSON.parse(readFileSync(join(root, '.gate', 'full-run.json'), 'utf8')); } catch { console.error('no .gate/full-run.json — run `npm run gate:full` first'); process.exit(1); }
   const problems = checkRun(run, { head: git(['rev-parse', 'HEAD']), tree: git(['rev-parse', 'HEAD^{tree}']) });
   if (problems.length) { for (const x of problems) console.error(`E1 BLOCK: ${x}`); process.exit(1); }
-  const ev = toEvidence(run);
+  const g4 = g4Fields({ runSha: run.sha, parents: git(['rev-list', '--parents', '-n', '1', 'HEAD']).split(/\s+/).slice(1) });
+  if (!g4.ok) { console.error(`E1 BLOCK: ${g4.reason}`); process.exit(1); }
+  const ev = toEvidence(run, { g4: g4.fields });
   const v = validateEvidence(ev);
   if (v.length) { console.error(`E1 schema: ${v.join(', ')}`); process.exit(1); }
   mkdirSync(join(root, '.gate'), { recursive: true });
