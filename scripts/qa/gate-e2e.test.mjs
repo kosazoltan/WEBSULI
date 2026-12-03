@@ -110,10 +110,10 @@ test('owner 2026-12-02: learning-db budget 600 s, run under the exclusive heavy 
   assert.ok(JSON.stringify(ld).includes('nehez.sh') || process.env.GATE_E2E_NO_NEHEZ === '1');
 });
 
-test('measured E2E fix: the local Chromium renders WebGL in software (SwiftShader), not on the shared GPU', () => {
+test('measured E2E fix: every spec runs on the explicit SwiftShader ANGLE backend (no startup WebGL context loss)', () => {
   const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
-  assert.match(cfg, /'--use-angle=swiftshader'/);
-  // only the spec whose GPU context was lost; the frame-bound game sims need hardware WebGL (brain-rot M9 timeout)
-  assert.match(cfg, /name: 'chromium-swiftshader',\s*testMatch: \/game-handedness/);
-  assert.match(cfg, /testIgnore: \/game-handedness/);
+  assert.match(cfg, /launchOptions: \{ args: \['--use-angle=swiftshader', '--enable-unsafe-swiftshader'\] \}/);
+  // one browser project: no spec is excluded from the deterministic backend (JATEKTESZT-STABIL)
+  assert.equal((cfg.match(/name: '/g) || []).length, 1);
+  assert.doesNotMatch(cfg, /testIgnore:/);
 });
