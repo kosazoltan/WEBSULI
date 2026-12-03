@@ -278,3 +278,43 @@ test('G2.8 owner decision: the default push agent for WEBSULI is the shared "web
   assert.equal(defaultAgent({ repo: 'kosazoltan/WEBSULI', env: { GH_COST_GUARD_AGENT: 'y' }, branch: () => 'feat/x' }), 'y');
   assert.equal(defaultAgent({ repo: 'o/other', env: {}, branch: () => 'feat/x' }), 'feat/x');
 });
+
+test('review #843 RV1: the G4.3 evidence check uses the time AFTER the long full run (a 30 min run is not "in the future")', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  let late = false;
+  const clock = () => Date.now() + (late ? 30 * 60e3 : 0);
+  const s = simulateMerge({ exec: realExec, root: d, n: 11, headSha: head, base: 'main', mode: 'strict', clock,
+    runGate: ({ mergeResultSha }) => { late = true; return { ok: null, ev: ev({ head_sha: head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date(Date.now() + 30 * 60e3).toISOString() }) }; } });
+  assert.equal(s[2].status, 'PASS', s[2].note);
+});
+
+test('review #843 RV2: a half-finished opening (existing draft agent PR) is completed on retry: verify → gh pr ready', () => {
+  const d = tmp();
+  execFileSync('git', ['init', '-q', d]);
+  const f = join(d, 'b.md');
+  writeFileSync(f, `body\n\n## Helyi kapu eredmény\n- head_sha: ${H}\n- result: PASS\n\n${AGENT_MARKER}\n`);
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify([pr(9, 'mine', { labels: [{ name: 'agent' }] })]), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ number: 9, headRefOid: H, body: readFileSync(f, 'utf8'), isDraft: true }), stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const base = { exec, root: d, head: H, branch: 'mine', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } };
+  assert.equal(openPr(base), 0);
+  assert.ok(calls.includes('pr ready 9'), calls.join(' | '));
+  assert.ok(!calls.some((c) => c.startsWith('pr create')), 'no second PR');
+  calls.length = 0;
+  const ready = (cmd, args) => (args[1] === 'view' ? { code: 0, stdout: JSON.stringify({ number: 9, headRefOid: H, body: '', isDraft: false }), stderr: '' } : exec(cmd, args));
+  assert.equal(openPr({ ...base, exec: (c, a) => { calls.push(a.join(' ')); return ready(c, a); } }), 0);
+  assert.ok(!calls.includes('pr ready 9'), 'an already ready PR is left alone');
+});
+
+test('review #843 RV3: renaming a protected file (previous_filename) still needs the owner approval', () => {
+  const exec = (cmd, args) => ({ code: 0, stderr: '', stdout: JSON.stringify(args[1] === '--paginate'
+    ? [[{ filename: 'docs/old-ci.yml', previous_filename: '.github/workflows/ci.yml', status: 'renamed' }]] : []) });
+  const a = approvalStep({ exec, root: '.', n: 12 });
+  assert.equal(a.status, 'FAIL');
+  assert.match(a.note, /JOVAHAGYAS-KELL #12: workflow-fájl: \.github\/workflows\/ci\.yml/);
+});
