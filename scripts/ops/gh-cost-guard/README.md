@@ -14,7 +14,10 @@ Terv: `docs/specs/2026-12-02-gh-cost-guard-g3g4.md`. Teszt: `node --test scripts
 
 Mód: SZIGORÚ, ha a `package.json`-ban van `gate:evidence` szkript; addig ÁTMENET (G3.1 / G4.3 WARN). Felülírás:
 `GH_COST_GUARD_MODE=strict|transition`. G4-nél a `gate:evidence` env-je: `GH_COST_GUARD_GATE=G4`,
-`GH_COST_GUARD_MERGE_RESULT_SHA=<sha>`; az E1 `gate: "G4"` és `merge_result_sha` mezője ehhez illeszkedjen.
+`GH_COST_GUARD_MERGE_RESULT_SHA=<sha>`, `GH_COST_GUARD_PR_HEAD_SHA=<PR-fej>`; a `gate:evidence` (`g4Fields`) ebből írja az E1
+`gate: "G4"`, `merge_result_sha` és `head_sha` mezőjét (eltérésnél BLOCK). A G4.3 a merge-eredményre detach-olt, tiszta
+munkafán fut (`gate:full -- --no-fix --no-status`). A G3.4 szakasz érvényes E1-nél = `.gate/pr-section.md` (`prSection`,
+`- result:` sorral — ezt olvassa a CI `verify-evidence.mjs`-e).
 
 Lánc-bekötés (fő session, Hermes-agent `scripts/websuli-lanc/`): `gh pr create` → `pre-pr.mjs --open --wait`; minden
 `git push` előtt `push-szamlalo.mjs check` és utána `record`; `gh run rerun` / `gh workflow run` előtt `--kind dispatch`;
