@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { lockState, summarize, classifyExit, e2eStats, harnessContainers, expiredExemptions, updateFailHistory, mergeReports, keepTests, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
 
-test('S6: host lock in the OS temp dir; dead pid or > 45 min is stale', () => {
-  assert.match(LOCK, /e2e-host\.lock$/);
+test('E2E-REPO-ZAR (S6 1.2.0): per-repo lock e2e-<slug>.lock in the OS temp dir (no host lock); 30 min part limit', () => {
+  assert.match(LOCK, /e2e-websuli\.lock$/);
+  assert.doesNotMatch(LOCK, /e2e-host\.lock/);
   assert.equal(STALE_MS, 45 * 60e3);
   assert.equal(HARD_LIMIT_MS, 30 * 60e3);
   const now = Date.parse('2026-12-02T12:00:00Z');
@@ -85,11 +86,14 @@ test('part reports merge into one report', () => {
   assert.deepEqual(m.suites, [1, 2]);
 });
 
-test('owner 2026-12-02: gate:e2e holds the nehez.sh lock exclusively (outer), then the host E2E lock', () => {
+test('E2E-REPO-ZAR: gate:e2e takes no machine-wide lock (no nehez.sh, no e2e-host.lock); workers from the resource budget', () => {
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
-  assert.match(src, /NEHEZ_KIZAR: '1'/);
-  assert.ok(src.indexOf('releaseNehez = await holdNehez()') < src.indexOf('release = await acquireLock()'));
+  assert.doesNotMatch(src, /NEHEZ_KIZAR|nehez\.sh|holdNehez|e2e-host\.lock/);
+  assert.match(src, /acquireRepoLock\(/);
+  assert.match(src, /budgetWorkers\(/);
+  assert.match(src, /RESOURCE_LIMITED|limited/);
 });
+
 
 test('measured E2E fix: WebGL / timing-sensitive specs run in the heavy group with ≤ 2 workers', () => {
   const cfg = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8'));
@@ -103,11 +107,14 @@ test('measured E2E fix: WebGL / timing-sensitive specs run in the heavy group wi
   assert.deepEqual(kept.suites[0].suites[0].specs.map((s) => s.file), ['game-y.spec.ts']);
 });
 
-test('owner 2026-12-02: learning-db budget 600 s, run under the exclusive heavy lock in gate:full', async () => {
+test('E2E-REPO-ZAR: learning-db budget 600 s, run under the REPO lock (not nehez.sh) in gate:full', async () => {
   assert.match(readFileSync(join(root, 'source', 'scripts', 'run-learning-db-tests.ts'), 'utf8'), /\}, 600_000\);/);
   const { buildPlan } = await import('./ci-local.mjs');
   const ld = buildPlan({ mode: 'full' }).find((j) => j.id === 'learning-db');
-  assert.ok(JSON.stringify(ld).includes('nehez.sh') || process.env.GATE_E2E_NO_NEHEZ === '1');
+  const flat = JSON.stringify(ld);
+  assert.ok(flat.includes('repo-lock.mjs') && flat.includes('"run"'), flat);
+  assert.doesNotMatch(flat, /nehez\.sh|NEHEZ_KIZAR/);
+  assert.doesNotMatch(readFileSync(join(root, 'scripts', 'qa', 'ci-local.mjs'), 'utf8'), /NEHEZ_KIZAR|heavyExclusive/);
 });
 
 test('measured E2E fix: the local Chromium renders WebGL in software (SwiftShader), not on the shared GPU', () => {
