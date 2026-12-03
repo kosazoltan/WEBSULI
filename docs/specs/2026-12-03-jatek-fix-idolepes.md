@@ -25,3 +25,11 @@ továbbra is eldobva). Eltérés a J0a / K.4/9 tervtől: az „alap 5 lépés”
 - A determinizmus-teszt (30/60/144 Hz, egyenetlen) változatlanul zöld.
 - `tests/brainrot-core.test.ts` lassú képkockás (250 ms) esetei: a játékidő és a kérdés-óra együtt halad.
 - A játékok egységtesztjei (`*-core`, `*-sim`) zöldek.
+
+## Kiegészítés — brain-rot M9 844×390: a teszt élesítés előtt bökött (mért 2026-12-03)
+A hurok-javítás után a `game-mobile-quality.spec.ts -g M9 --repeat-each=10 --workers=1` 5/10 bukást adott a brain-rot 844×390
+esetén. A bukás hívásnaplója: a rossz ketrecre bökés pillanatában `data-armed="false"`, utána végig `data-state="idle"` (az
+élesítés csak később jött). A játék szándékosan nem fogad el élesítés előtti bökést (review #485 B1, `CAGE_ARM_MS`) — a mérő
+esetfájlja (`tests/game-mobile-cases/brain-rot-steal.ts` `answerWrong`) ezt nem várta meg, a `brainrot-play.spec.ts` igen
+(`data-armed="true"` várakozás). Javítás a tesztben: a bökés előtt állapotra vár (`data-armed="true"`), nem időre; a 10 s-os
+várakozás és az állítás változatlan.
