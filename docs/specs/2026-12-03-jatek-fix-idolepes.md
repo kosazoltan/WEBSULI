@@ -41,3 +41,12 @@ Második mérés (`brainrot-play --repeat-each=10`): egy RÖGZÍTETT rossz ketre
 mert a vadász közepe benne állt (`client/src/lib/brainRot/core.ts`: „csak ha a vadász kint áll”), majd a kérdés másként zárult
 (`dim`). Végleges szabály a tesztekben: egy MÁR élesített rossz ketrecet választunk (`[data-correct="false"][data-armed="true"]`),
 a jó ketrecre (egyetlen) az élesítést várjuk.
+
+## Visszavonva (mért, 2026-12-03 18:05): a brainrot-play ketrec-várakozás
+A `brainrot-play.spec.ts` „kampó nélkül” esetén mindkét várakozó változat ROSSZABB lett (rögzített rossz ketrec: 5/10 futás
+bukott; élesített rossz ketrec + jó ketrec élesítésre várva: 6/10 — a jó ketrec `armed=true`, a bökés után `idle`, majd a
+ketrecek eltűnnek), az eredeti teszt 1/3. A mag szerint a nyitás után a ketrecbe bökés SZÁNDÉK, élesítéskor azonnal választ
+(`core.ts` „Kivétel”), tehát az élesítés előtti bökés nem hiba — a „kampó nélkül” bukásának oka más (jelölt: a jó válasz rövid
+`correct` állapota vs. a toHaveAttribute lekérdezési köze, vagy a vadász útja egy másik ketrecen át). A brainrot-play változtatás
+visszavonva; a tétel BLOKKOLT, további mérés kell (próba-napló a ketrec-eseményekről). Az M9-esetfájl első változata (a megbökött
+rossz ketrec élesítésére vár) mérten 210/210 — az marad.
