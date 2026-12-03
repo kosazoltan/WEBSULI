@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// GH-COST-GUARD R4.2 (docs/specs/2026-12-02-gh-g1g2-kapuk.md): the browser suite runs locally (`npm run gate:full`),
+// never on GitHub Actions.
+if (process.env.CI) {
+    throw new Error('GH-COST-GUARD R2.3: E2E must run locally, not in CI.');
+}
+
 // Az `npm run test:e2e` harness szabad portot ad (WEBSULI_E2E_PORT), hogy egy másik checkout 5000-es
 // szervere ne akadályozza a futást; közvetlen `playwright test` (CI) esetén marad az 5000.
 const port = process.env.WEBSULI_E2E_PORT || '5000';
@@ -13,10 +19,11 @@ export default defineConfig({
     // reporting zero tests from it.
     testMatch: '**/*.spec.ts',
     fullyParallel: true,
-    forbidOnly: !!process.env.CI,
-    retries: process.env.CI ? 2 : 0,
-    workers: process.env.CI ? 1 : undefined,
-    reporter: 'html',
+    forbidOnly: true,
+    retries: 1,
+    workers: undefined,
+    // E2E-LOCAL-MODEL-USE S4.5: list on the console + html that never opens (gate:e2e adds json via --reporter).
+    reporter: [['list'], ['html', { open: 'never' }]],
     use: {
         baseURL: `http://localhost:${port}`,
         trace: 'on-first-retry',
@@ -30,7 +37,17 @@ export default defineConfig({
             // A Playwrighthoz rögzített Chromium fut (docs/specs/2026-11-22-playwright-csomagolt-chromium.md): a gépre
             // telepített Chrome a Playwrighttól függetlenül frissül (Chrome 158 + Playwright 1.57: összeomlás sandboxolt
             // iframe-nél). Helyben egyszer: `npx.cmd playwright install chromium`; a CI a `playwright install` lépéssel tölti le.
+            // Hardware WebGL for the suite (software WebGL slows the frame-bound game sims below their test waits: measured
+            // brain-rot M9 844x390 timeout even at 1 worker). Only game-handedness.spec.ts — whose space-asteroid case lost the
+            // shared GPU's WebGL context ("A grafika megakadt." pause dialog; the GPU is shared with the local LLM server) —
+            // runs on SwiftShader in its own project (measured 52/52, 1.3 min). CI-SAJAT-FUTTATO 2026-12-02.
+            testIgnore: /game-handedness\.spec\.ts$/,
             use: { ...devices['Desktop Chrome'] },
+        },
+        {
+            name: 'chromium-swiftshader',
+            testMatch: /game-handedness\.spec\.ts$/,
+            use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
         },
     ],
 
