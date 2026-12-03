@@ -11,7 +11,7 @@ megvalósítás. Minden szkript helyben fut, CI-percet nem használ (GH-COST-GUA
 | napi szkennelés | `npm run security:daily` | cron (fő session állítja be), naponta ≤ 1× | 0 tiszta / már futott ma, 1 találat, 2 környezet |
 | SBOM (CycloneDX) | `npm run security:sbom -- --live` | kiadásonként (deploy után) | 0 / 2 |
 | titokszkennelés | `gitleaks` | G1 pre-commit (`gate-commit.mjs`), `gate:full` `secrets` job | — |
-| Dependabot | `.github/dependabot.yml` | GitHub, havonta, csoportosítva | — |
+| Dependabot | `.github/dependabot.yml` | GitHub, csak biztonsági, csoportosítva | — |
 
 ## trivy-kapu
 `scripts/security/trivy-gate.mjs` = `trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` a repó
@@ -42,6 +42,7 @@ fő session futtatja; a repóba nem kerül artefaktum (a lockból bármikor repr
 [`dependency-overrides.md`](dependency-overrides.md) + `scripts/security/overrides-audit.mjs`.
 
 ## Dependabot
-`.github/dependabot.yml`: npm (`/source`) és GitHub Actions, havonta, egy-egy csoportos PR minor+patch frissítésekre,
-biztonsági frissítés külön csoportban, legfeljebb 2 nyitott PR ökoszisztémánként; főverzió-ugrás nem jön csoportban
-(külön feladat, az útmutató 3.1/5 pontja). A Dependabot-PR-ok CI-t indítanak → a fájl tulajdonosi jóváhagyással olvad be.
+`.github/dependabot.yml` (tulajdonosi döntés 2026-12-03): CSAK biztonsági frissítés, npm (`/source`) és GitHub Actions,
+ökoszisztémánként egy csoportos PR, heti ütem; a verziófrissítések kikapcsolva (`open-pull-requests-limit: 0`), a többi
+frissítést helyben az ügynökök végzik. A biztonsági PR-t a GitHub az advisory megjelenésekor nyitja (nem a heti ütemre).
+A Dependabot-PR-ok olcsó CI-t indítanak (~4 perc/PR).
