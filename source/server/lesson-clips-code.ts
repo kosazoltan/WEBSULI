@@ -2,6 +2,8 @@ import { codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeC
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
+import { clipForeignLang, markLangSpans, parseLangMarks, type ClipForeignLang } from "../shared/clip-lang";
+import { nativeSegmentSpeech } from "./lesson-clips-lang";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
 import { mediaId } from "./lesson-clip-media";
@@ -68,7 +70,24 @@ const FAMILY_VOICE: Record<ClipFamily, string> = {
   cinema: "9–12. osztály: felnőttes, dokumentumfilmes, pontos szakszavak; állítás → indoklás → következmény.",
 };
 
-export function codeClipSystemPrompt(family: ClipFamily): string {
+export function codeClipSystemPrompt(family: ClipFamily, lang: ClipForeignLang | null = null): string {
+  return `${codeClipBasePrompt(family)}${lang ? codeClipLangBlock(lang) : ""}`;
+}
+
+/**
+ * KISFILM-NYELVI-NATIV-HANG: the extra block of a foreign-language lesson ONLY (every other prompt stays byte-identical): the foreign
+ * phrases are marked in `say` so a native voice reads them; the server strips the marks into `langSpans`.
+ */
+export function codeClipLangBlock(lang: ClipForeignLang): string {
+  const t = (s: string) => `[${lang.code}]${s}[/${lang.code}]`;
+  return `\n\nIDEGEN NYELVI LECKE (${lang.nameHu}): a mesélő magyarul magyaráz, de minden ${lang.nameHu} szót, kifejezést és mondatot a "say"-ben
+PONTOSAN így jelölj: ${t("…")} (pl. "Az alma: ${t(lang.sample)}.", "Így köszönünk reggel: ${t(lang.greeting)}"). A jelölt részt anyanyelvi
+(${lang.locale}) hang olvassa fel, lassan, tagoltan — ezért a címkén belül CSAK ${lang.nameHu} szöveg álljon, hibátlan ${lang.nameHu} helyesírással és
+nyelvtannal, magyar szó nélkül; a címkén kívül ne maradjon jelöletlen ${lang.nameHu} szó vagy mondat. A címke nem kerül a feliratra és az ábrára
+(az ábrán címke nélkül írd), a karakterkeretbe nem számít bele.`;
+}
+
+function codeClipBasePrompt(family: ClipFamily): string {
   return `Egy magyar iskolai tanulóoldal EGY leckefejezetéhez írsz rövid, TANÍTÓ magyarázó kisfilmet. A kisfilmet a saját programunk
 rajzolja: minden lépésben egy mesélő elmond egy-két mondatot, közben egy pontos ábra épül fel, a kimondott szavakhoz időzítve.
 Válaszod KIZÁRÓLAG egyetlen JSON-objektum, előtte és utána semmi (nincs kód, nincs markdown):
@@ -106,14 +125,34 @@ function parseJsonObject(text: string): unknown {
   try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
 }
 
-export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft: CodeClipDraft } | { problems: string[] } {
-  const checked = checkDraft(answer, family, input);
+/**
+ * KISFILM-NYELVI-NATIV-HANG: in place, every `say` of the raw answer loses its marks ([en]…[/en]) into `langSpans` (strict parser).
+ * A broken mark is a named repair-round problem. A step without marks keeps its stored `langSpans` (re-voice of a stored script).
+ */
+function unmarkSays(raw: unknown, lang: ClipForeignLang): string[] {
+  const steps = (raw as { steps?: unknown } | null)?.steps;
+  if (!Array.isArray(steps)) return [];
+  const problems: string[] = [];
+  steps.forEach((step: unknown, i) => {
+    const s = step as { say?: unknown; langSpans?: unknown } | null;
+    if (!s || typeof s.say !== "string") return;
+    const parsed = parseLangMarks(s.say, lang.code);
+    if ("error" in parsed) { problems.push(`A(z) ${i + 1}. lépés "say" szövegében ${parsed.error} — minden ${lang.nameHu} részt pontosan így jelölj: [${lang.code}]…[/${lang.code}].`); return; }
+    s.say = parsed.say;
+    if (parsed.spans.length) s.langSpans = parsed.spans;
+  });
+  return problems;
+}
+
+export function checkCodeDraftAnswer(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">, lang: ClipForeignLang | null = null): { draft: CodeClipDraft } | { problems: string[] } {
+  const checked = checkDraft(answer, family, input, lang);
   return checked.problems.length ? { problems: checked.problems } : { draft: checked.draft! };
 }
 
 /** The checked answer; `draft` (role-sorted) is set whenever the schema passed — also when the structure gates still fail. */
-function checkDraft(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">): { draft?: CodeClipDraft; problems: string[] } {
+function checkDraft(answer: string, family: ClipFamily, input: Pick<ClipInput, "source" | "heading">, lang: ClipForeignLang | null = null): { draft?: CodeClipDraft; problems: string[] } {
   const raw = parseJsonObject(answer);
+  if (lang) { const markProblems = unmarkSays(raw, lang); if (markProblems.length) return { problems: markProblems }; }
   const parsed = codeClipDraftSchema.safeParse(raw);
   if (!parsed.success) {
     // KISFILM-POTLAS-BUKASOK (measured: 11/72 backfill failures): a schema failure (e.g. a visual text over its cap) skipped the
@@ -144,14 +183,15 @@ function lengthHint(answer: string, family: ClipFamily): string {
 }
 
 export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps: Pick<ClipDeps, "chat">): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
-  const system = codeClipSystemPrompt(family);
+  const lang = clipForeignLang(input.subject);
+  const system = codeClipSystemPrompt(family, lang);
   const brief = `Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
   let answer = await deps.chat(system, brief);
-  let result = checkDraft(answer, family, input);
+  let result = checkDraft(answer, family, input, lang);
   for (let round = 2; round <= CODE_DRAFT_ROUNDS && result.problems.length; round++) {
     logger.info(`[lesson-clips] kódos forgatókönyv javító kör (${round}.): ${result.problems.join(" | ").slice(0, 300)}`);
     answer = await deps.chat(system, `${brief}\n\nAz előző válaszod:\n${answer.slice(0, 6000)}\n\nEz nem felelt meg, javítsd ki, és add vissza a TELJES JSON-t:\n- ${result.problems.join("\n- ")}${lengthHint(answer, family)}`);
-    result = checkDraft(answer, family, input);
+    result = checkDraft(answer, family, input, lang);
   }
   if (!result.problems.length) return { draft: result.draft! };
   // KISFILM-POTLAS-BUKASOK (measured: a "7. lépés 135 > 130" stayed 135 after being named): when ONLY say lengths are left, one
@@ -191,10 +231,12 @@ JSON-objektum: {"say":["…", …]} — előtte és utána semmi. A számot szá
  * the validator and every text got no longer; otherwise null (the caller keeps the original).
  */
 export async function shortenCodeSays(draft: CodeClipDraft, limits: readonly number[], family: ClipFamily, input: Pick<ClipInput, "source" | "heading">, deps: Pick<ClipDeps, "chat">): Promise<CodeClipDraft | null> {
-  const list = draft.steps.map((s, i) => `${i + 1}. (legfeljebb ${Math.max(CODE_CLIP_LIMITS.sayMin, limits[i])} karakter): ${s.say}`).join("\n");
+  // KISFILM-NYELVI-NATIV-HANG: a language script is shortened WITH its marks (and read back by the same strict parser).
+  const code = draft.steps.flatMap((s) => s.langSpans ?? [])[0]?.lang;
+  const list = draft.steps.map((s, i) => `${i + 1}. (legfeljebb ${Math.max(CODE_CLIP_LIMITS.sayMin, limits[i])} karakter): ${markLangSpans(s.say, s.langSpans)}`).join("\n");
   const ask = `A kész kisfilm mesélő-szövegei ("say") túl hosszúak. Írd át őket RÖVIDEBBRE, a megadott karakterkereten belül: ugyanaz a
 tartalom, ugyanazok a számok számjeggyel (új tény, új szám nem lehet), az ábrán szereplő kulcsszavak maradjanak. A kimondott szám hosszabb,
-mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.
+mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.${code ? ` A [${code}]…[/${code}] jelölést tartsd meg.` : ""}
 ${list}`;
   logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés)`);
   let answer: string;
@@ -206,7 +248,9 @@ ${list}`;
   const said = parsed?.say;
   const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
   if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
-  const shorter = { ...draft, steps: draft.steps.map((s, i) => ({ ...s, say: (reply[i] as string).trim() })) };
+  const unmarked = (reply as string[]).map((r) => (code ? parseLangMarks(r, code) : { say: r.trim(), spans: [] }));
+  if (unmarked.some((u) => "error" in u)) return null;
+  const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
   if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
   if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;
   return shorter;
@@ -246,6 +290,9 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
   // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
   const voice = clipVoiceForClassroom(input.classroom);
+  // KISFILM-NYELVI-NATIV-HANG: a language lesson speaks its marked foreign segments with the native voice (other lessons unchanged).
+  const lang = clipForeignLang(input.subject);
+  const narration = (s: { say: string }) => (lang ? markLangSpans(s.say, (s as CodeClipStep).langSpans) : s.say);
   // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)
   // hang kerül — így nem marad árva köztes hang (a pótlásnál 2000+ fejezet: a médiakeret számít).
   const audioBytes = new Map<string, Buffer>();
@@ -256,9 +303,9 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     if (deps.speech) {
       // Lépésenként párhuzamosan (legfeljebb CODE_TTS_PARALLEL; a szolgáltatói korlát — Gemini 2 — ezen belül is érvényes):
       // a fejezetek sorban mennek, a fejezeten belüli hangok nem várnak egymásra (mérve: sorosan ~150 s / fejezet).
-      const speechDeps = deps.speech;
+      const speechDeps = lang ? nativeSegmentSpeech(deps.speech, deps, lang) : deps.speech;
       await inParallel(steps, CODE_TTS_PARALLEL, async (step) => {
-        const spoken = await speakChecked(step.say, voice, { speech: speechDeps, hear });
+        const spoken = await speakChecked(narration(step), voice, { speech: speechDeps, hear });
         stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1; stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
         if (spoken.distance) stats.audioImperfect++;
         step.tts = (spoken.bytes as Buffer & { tts?: string }).tts;
@@ -273,7 +320,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       });
       // Egy kisfilm = egy hang (KISFILM-HANG-EGYSEG): vegyes szolgáltatónál minden lépés a tartalékhangon készül újra.
       const before = steps.map((s) => s.audio);
-      await unifyVoice(steps, voice, { ...deps, hear }, put, stats, { tempo: false });
+      await unifyVoice(steps, voice, { ...deps, speech: speechDeps, hear }, put, stats, { tempo: false, text: narration });
       // Az újra felvett lépés szóidői a régi hangé voltak: elvetjük (a lejátszó a szópozícióból becsül).
       steps.forEach((s, i) => { if (s.audio !== before[i]) s.words = undefined; });
       // Mesélő-tempó (tulajdonosi döntés: Aoede ×1,05), és ha a hang így is 73 s fölött van, tovább gyorsul (atempo ≤ 1,18 — a v3 demó

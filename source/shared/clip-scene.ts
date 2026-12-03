@@ -58,6 +58,8 @@ const draftStep = z.object({
   /** Az elmondott mondat (sima magyar szöveg, számjegy megengedett — a hangmodell kiolvasva kapja) — egyben a felirat. */
   say: z.string().trim().min(CODE_CLIP_LIMITS.sayMin).max(SAY_HARD_MAX).refine((s) => !hasControl(s), "vezérlőkarakter"),
   visual: codeVisualSchema,
+  /** KISFILM-NYELVI-NATIV-HANG: foreign-language segments of `say` (character spans) — read by a native voice; language lessons only. */
+  langSpans: z.array(z.object({ from: z.number().int().min(0).max(SAY_HARD_MAX), to: z.number().int().min(1).max(SAY_HARD_MAX), lang: z.string().regex(/^[a-z]{2}$/) }).strict()).min(1).max(16).optional(),
 }).strict();
 
 /** A forgatókönyvíró (modell) kimenete: cím + 7–10 tanító lépés ábrával. Hang, időzítés, változat nélkül (azt a szerver adja). */
@@ -126,6 +128,10 @@ export function codeClipStructureProblems(clip: { steps: ReadonlyArray<{ role: C
     }
   });
   problems.push(...codeClipSayLengthProblems(steps, family));
+  steps.forEach((step, i) => {
+    const spans = (step as { langSpans?: ReadonlyArray<{ from: number; to: number }> }).langSpans ?? [];
+    if (spans.some((s, j) => s.from >= s.to || s.to > step.say.length || (j > 0 && s.from < spans[j - 1].to) || !step.say.slice(s.from, s.to).trim())) problems.push(`A(z) ${i + 1}. lépés idegen nyelvű szakaszai hibásak.`);
+  });
   return problems;
 }
 

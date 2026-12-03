@@ -1,3 +1,4 @@
+import { hasLangMarks, langSegments } from "./clip-lang";
 /**
  * Számok magyar kiolvasása a kisfilm hangjához (spec 2026-11-10-fejezet-kisfilmek-v2, 9e). A hangmodell a számjegyet bizonytalanul
  * olvassa, a forgatókönyvíró pedig elgépelheti a kiírt számot (mért eset: „Százthúsz”) — ezért a felolvasandó szövegben a számjegyeket
@@ -107,5 +108,10 @@ const minusHu = (text: string) => text.replace(/−\s?(?=\d)/g, "mínusz ").repl
 
 /** The spoken form of a narration: chemical formulas, units after a number, minus sign, then the digits as words. */
 export function spokenHu(text: string): string {
+  // KISFILM-NYELVI-NATIV-HANG: a marked foreign segment ([en]…[/en]) is read by a native voice — never Hungarianised.
+  if (hasLangMarks(text)) return langSegments(text).map((s) => (s.lang ? `[${s.lang}]${s.text}[/${s.lang}]` : spokenHuPlain(s.text))).join("");
+  return spokenHuPlain(text);
+}
+function spokenHuPlain(text: string): string {
   return numbersHu(minusHu(unitsHu(chemistryHu(text))));
 }

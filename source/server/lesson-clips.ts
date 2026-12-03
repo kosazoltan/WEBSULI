@@ -7,6 +7,7 @@ import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
+import { hasLangMarks, langSegments, type ClipForeignLang } from "../shared/clip-lang";
 import { servedClipSchema } from "../shared/clip-scene";
 import { logger } from "./lib/logger";
 import { chapterUsesCode, clipGenerationMode, codeClipCostUsd, CODE_CLIP_VERSION, makeChapterCodeClip, type ClipGenMode } from "./lesson-clips-code";
@@ -185,6 +186,10 @@ export type ClipDeps = {
   timings?: (audio: Buffer) => Promise<Array<{ w: string; t: number }>>;
   /** KISFILM-KODBOL K3: mp3 gyorsítása (hangmagasság változatlan), ha a kódos kisfilm hangja a 75 mp-es plafon fölött van. */
   tempo?: (mp3: Buffer, factor: number) => Promise<Buffer>;
+  /** KISFILM-NYELVI-NATIV-HANG: a foreign segment by a NATIVE voice of `lang` (never a Hungarian narrator); `tts`: the provider. */
+  foreignSpeech?: (text: string, lang: ClipForeignLang) => Promise<Buffer & { tts?: string; usd?: number }>;
+  /** KISFILM-NYELVI-NATIV-HANG: the segment mp3s joined into one (per part: atempo factor, pause before/after in ms). */
+  concat?: (parts: Array<{ bytes: Buffer; tempo?: number; padMs?: number }>) => Promise<Buffer>;
 };
 
 const OVERLAYS = `- {"kind":"title","text":"<legfeljebb 70 karakter>"} — a kisfilm címe; az ELSŐ jelenet ábrája mindig ez.
@@ -409,6 +414,16 @@ export function speechDistance(expected: string, heard: string): number {
   return row[b.length];
 }
 
+/**
+ * KISFILM-NYELVI-NATIV-HANG: with marked foreign segments the Hungarian recognizer hears the native words in its own way — only the
+ * Hungarian part counts: the distance to the Hungarian segments minus the letters the transcript has beyond them (≥ 0).
+ */
+export function heardDistance(say: string, heard: string): number {
+  if (!hasLangMarks(say)) return speechDistance(say, heard);
+  const hu = langSegments(say).filter((s) => !s.lang).map((s) => s.text).join(" ");
+  return Math.max(0, speechDistance(hu, heard) - Math.max(0, letters(heard).length - letters(hu).length));
+}
+
 /** Egy mondat hangja a hangkapuval: a betűre egyező változat, különben a próbálkozások közül a legpontosabb. */
 /** `alive`: minden hang- és hangkapuhívás ELŐTT; testvérjelenet hibájakor dob, így nem indul újabb fizetős hívás (Copilot-review #418). */
 export async function speakChecked(say: string, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear">, alive: () => void = () => undefined): Promise<{ bytes: Buffer; attempts: number; distance: number | null; usd: number }> {
@@ -423,7 +438,7 @@ export async function speakChecked(say: string, voice: ClipBandStyle["voice"], d
     if (!deps.hear) return { bytes, attempts: attempt, distance: null, usd };
     alive();
     let distance: number | null;
-    try { distance = speechDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null, usd }; }
+    try { distance = heardDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null, usd }; }
     if (!best || best.distance === null || distance < best.distance) best = { bytes, distance };
     if (distance === 0) return { bytes, attempts: attempt, distance: 0, usd };
   }
@@ -544,7 +559,7 @@ export async function narrationTempo(bytes: Buffer, deps: Pick<ClipDeps, "tempo"
  */
 export async function unifyVoice(
   scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder" | "tempo">,
-  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries" | "ttsUsd">, opts: { tempo?: boolean } = {},
+  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries" | "ttsUsd">, opts: { tempo?: boolean; text?: (scene: { say: string }) => string } = {},
 ): Promise<string | null> {
   const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
   const kinds = [...new Set(used)];
@@ -558,7 +573,8 @@ export async function unifyVoice(
   for (const scene of scenes) {
     if (!scene.tts || scene.tts === target) continue;
     try {
-      const spoken = await speakChecked(scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
+      // KISFILM-NYELVI-NATIV-HANG: `text` gives the marked narration (the foreign segments stay with the native voice).
+      const spoken = await speakChecked(opts.text ? opts.text(scene) : scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
       stats.speeches += spoken.attempts;
       stats.audioRetries += spoken.attempts - 1;
       stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;

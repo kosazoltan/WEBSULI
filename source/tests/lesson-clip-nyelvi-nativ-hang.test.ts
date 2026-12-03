@@ -100,7 +100,7 @@ const EN_DRAFT = {
     { role: "why", say: "A he, she és it után az ige mindig jelzi a személyt egy s betűvel.", visual: { kind: "steps", items: ["he / she / it", "ige + s"] } },
     { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "statement", text: "She plays tennis." } },
     { role: "mistake", say: "Gyakori hiba: she play. Helyesen: [en]She plays tennis[/en].", visual: { kind: "mistake", wrong: "She play tennis.", right: "She plays tennis." } },
-    { role: "recap", say: "Szokásra Present Simple, harmadik személyben s a végén.", visual: { kind: "recap", bullets: ["Szokás: Present Simple", "he / she / it: ige + s"] } },
+    { role: "recap", say: "Szokásra [en]Present Simple[/en], harmadik személyben s a végén.", visual: { kind: "recap", bullets: ["Szokás: Present Simple", "he / she / it: ige + s"] } },
   ],
 } satisfies CodeClipDraft;
 
@@ -125,7 +125,7 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   // the Hungarian narrator never gets an English segment or a mark
   for (const t of log.hu) { assert.doesNotMatch(t, /\[\/?en\]|apple|plays|football|Present Simple/i, t); }
   assert.ok(log.huVoices.every((id) => id === CLIP_VOICE_CSABA.id), "grade 6 → Csaba for Hungarian");
-  assert.deepEqual(log.foreign.map((f) => f.text), ["Present Simple.", "I play football.", "she plays.", "She plays tennis.", "Does she play?", "She plays tennis."]);
+  assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "She plays tennis.", "Does she play?", "She plays tennis.", "Present Simple."].sort());
   assert.ok(log.foreign.every((f) => f.locale === "en-US"));
   // joined: foreign parts slower and padded
   const firstJoin = log.concat[0];

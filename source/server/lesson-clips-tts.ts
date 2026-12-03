@@ -124,6 +124,50 @@ export async function mp3Tempo(mp3: Buffer, factor: number, opt: { ffmpeg?: stri
   return ffmpegConvert(mp3, "be.mp3", (input, output) => MP3_TEMPO_ARGS(input, output, factor), "tempó", opt);
 }
 
+/**
+ * KISFILM-NYELVI-NATIV-HANG: the segment mp3s of one step joined into one mono 44.1 kHz mp3 (like the tempo output). A native
+ * foreign part is slowed (`tempo`, atempo) and padded with `padMs` silence before and after ("tagolva").
+ */
+export type Mp3Part = { tempo?: number; padMs?: number };
+export const MP3_CONCAT_ARGS = (inputs: readonly string[], output: string, parts: readonly Mp3Part[]): string[] => {
+  const chains = parts.map((p, i) => {
+    const f = ["aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=mono"];
+    if (p.tempo && p.tempo !== 1) f.push(`atempo=${p.tempo.toFixed(3)}`);
+    if (p.padMs) f.push(`adelay=${Math.round(p.padMs)}`, `apad=pad_dur=${(p.padMs / 1000).toFixed(3)}`);
+    return `[${i}:a]${f.join(",")}[a${i}]`;
+  });
+  const filter = `${chains.join(";")};${parts.map((_, i) => `[a${i}]`).join("")}concat=n=${parts.length}:v=0:a=1[out]`;
+  return ["-y", "-v", "error", "-threads", "1", ...inputs.flatMap((input) => ["-i", input]), "-filter_complex", filter, "-map", "[out]", "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k", output];
+};
+export async function mp3Concat(parts: ReadonlyArray<Mp3Part & { bytes: Buffer }>, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+  if (!parts.length) throw new Error("hang-összefűzés: nincs rész");
+  if (opt.signal?.aborted) throw new Error("hang-összefűzés: megszakítva");
+  const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
+  try {
+    const inputs = parts.map((_, i) => path.join(dir, `r${i}.mp3`));
+    await Promise.all(parts.map((p, i) => writeFile(inputs[i], p.bytes)));
+    const output = path.join(dir, "ki.mp3");
+    await new Promise<void>((resolve, reject) => {
+      let onAbort: (() => void) | undefined;
+      const done = (error: Error | null) => {
+        if (onAbort) opt.signal?.removeEventListener("abort", onAbort);
+        if (error) reject(new Error(`hang-összefűzés: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
+      };
+      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", MP3_CONCAT_ARGS(inputs, output, parts), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
+      if (opt.signal) {
+        onAbort = () => { child.kill("SIGKILL"); };
+        opt.signal.addEventListener("abort", onAbort, { once: true });
+        if (opt.signal.aborted) onAbort();
+      }
+    });
+    const mp3 = await readFile(output);
+    if (!mp3.length) throw new Error("hang-összefűzés: üres kimenet");
+    return mp3;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 async function ffmpegConvert(bytes: Buffer, inName: string, argsFor: (input: string, output: string) => string[], label: string, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal }): Promise<Buffer> {
   if (opt.signal?.aborted) throw new Error(`${label}: megszakítva`);
   const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
