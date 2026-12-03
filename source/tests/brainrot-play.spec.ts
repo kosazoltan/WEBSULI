@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 
 /**
  * J5a — Brain Rot „Lény-aréna” a böngészőben (végrehajtás J5a; terv 5.5, J1, J4, J5, J16; K.4/14–18, 23–25).
@@ -59,6 +59,14 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const cages = (page: Page) => page.locator('[data-testid="br-cages"] [data-correct]');
 
+/**
+ * JATEKTESZT-STABIL (mért: 1/30 bukás a „kampó nélkül” esetben, a hívásnaplóban `data-armed="false"` a bökéskor): a ketrec csak
+ * élesítés után fogad bökést (review #485 B1) — a bökés előtt az állapotra várunk, nem időre.
+ */
+async function waitArmed(cage: Locator): Promise<void> {
+  await expect(cage).toHaveAttribute("data-armed", "true", { timeout: 10_000 });
+}
+
 /** A tábla legközelebbi lényére bök (a vadász oda fut) — amíg a ketrecek ki nem nyílnak. */
 async function chaseUntilCaught(page: Page): Promise<void> {
   const deadline = Date.now() + 30_000;
@@ -109,6 +117,7 @@ test.describe("valódi érintés", () => {
     await shot(page, "touch-question.jpg");
     const caughtBefore = Number(await page.locator('[data-hud-stat="caught"]').innerText().then((t) => t.replace(/\D/g, "")));
     const good = page.locator('[data-testid="br-cages"] [data-correct="true"]');
+    await waitArmed(good);
     const gb = (await good.boundingBox())!;
     await page.touchscreen.tap(gb.x + gb.width / 2, gb.y + gb.height / 2);
     await expect(good).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
@@ -120,6 +129,7 @@ test.describe("valódi érintés", () => {
     await expect(cages(page)).toHaveCount(0, { timeout: 6_000 });
     await chaseUntilCaught(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await waitArmed(bad);
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await expect(page.locator('[data-testid="br-cages"] [data-correct="true"]')).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
@@ -194,6 +204,7 @@ test.describe("kampóval mért szabályok", () => {
         }),
     );
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await waitArmed(bad);
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     const r = await measure;
@@ -218,6 +229,7 @@ test.describe("kampóval mért szabályok", () => {
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await waitArmed(bad);
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await page.getByTestId("play-why").tap({ timeout: 10_000 });
