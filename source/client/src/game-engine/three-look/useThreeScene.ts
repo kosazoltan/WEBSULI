@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 
-import { cancelGameFrame, requestGameFrame } from "../mobile/modalLayer";
+import { cancelGameFrame, cancelWhenFramesFlow, requestGameFrame, runWhenFramesFlow } from "../mobile/modalLayer";
 import { useReducedMotion } from "../useReducedMotion";
 import { disposeObjectTree } from "./dispose";
 import { createPostFx, type BloomOptions, type PostFx } from "./postfx";
@@ -94,7 +94,9 @@ export function useThreeScene(
       controller.resize?.(w, h);
     };
     handleResize();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(handleResize);
+    // Review G-7: during the pause the resize waits for the next real frame (setSize would clear the frozen frame).
+    const onResize = () => runWhenFramesFlow(handleResize);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onResize);
     if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
 
     let raf = 0;
@@ -125,6 +127,7 @@ export function useThreeScene(
     return () => {
       running = false;
       cancelGameFrame(raf);
+      cancelWhenFramesFlow(handleResize);
       ro?.disconnect();
       canvas.removeEventListener("webglcontextlost", onLost);
       try {
