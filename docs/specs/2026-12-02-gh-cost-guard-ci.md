@@ -131,3 +131,11 @@ Forrás: `D:/tmp/gh-spec-audit/JELENTES.md` (független audit) és a tulajdonos 
 7. **Review-szálak (#844):** a teljes helyi E2E és a DB-integráció kötelezősége a bizonyítékon át: `verify-evidence` elutasítja
    az átmeneti módú szakaszt (csak a G2 `gate:full` E1-bizonyítéka számít), a „Unit Tests” `unit` + `integration` PASS-t kér.
    A ci-docs átnevezésnél a régi útvonalat is nézi; az A7 az `include`-ot felső becslésként számolja.
+8. **Integráció a #846 (G1/G2, 207fd687) után (2026-12-03):** a mainen a `scripts/qa/ci-local.mjs` (`gate:full`) a háromfázis-job
+   `node --test` sorait még a `ci.yml`-ből olvassa — a szűkített `ci.yml`-ben ilyen sor nincs, így a helyi G2 csendben kihagyná a
+   kapuk saját tesztjeit (mért: `ci-local.test.mjs` „hooks” tű bukik a merge után). Javítás: a `three-phase` lépései a
+   `local-suite.json` `qaTests` (soronként `node --test <glob>`) és `staticChecks` listájából épülnek; a ci.yml nem forrás.
+   A kiegészítő E2E-konfigok forrása a mainen a `scripts/qa/e2e-local-configs.json` (`gate:e2e --extra`); a
+   `local-suite.json` `e2eExtraConfigs` listája ezzel azonos kell legyen (őr-teszt, eltérés = bukás).
+   Elfogadás: AMIKOR a `ci.yml` nem tartalmaz `node --test` sort, a `gate:full` terve akkor is minden `qaTests` mintát és
+   `staticChecks` parancsot futtat; AMIKOR a két E2E-konfiglista eltér, a `local-suite.test.mjs` bukik.

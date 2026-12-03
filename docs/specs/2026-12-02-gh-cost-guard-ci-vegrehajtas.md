@@ -36,3 +36,6 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-ci.md
 - Review-szálak (#844): Codex P1 ×2 → a bizonyíték-ellenőrző az átmeneti módú (`mód: ÁTMENET`, nincs E1 / gate:full) szakaszt
   elutasítja, a „Unit Tests” a `unit` mellett az `integration` (test:learning-db) PASS sort is megköveteli (Docker nélküli
   NOT RUN = bukás); Vercel ×2 → a ci-docs a `previous_filename`-t is besorolja; az A7 az `include` elemeket is számolja.
+- Integráció a #846 után (2026-12-03): merge `origin/main` (ütközés: `package.json` scriptek — a main sorai + `gate:workflows`);
+  RED: `ci-local.test.mjs` (three-phase a `local-suite.json`-ból, ci.yml nélkül) + `local-suite.test.mjs` (E2E-konfiglisták
+  egyezése) → kód: `ci-local.mjs` `localSuiteSteps`. Utána `npm run gate:full` + `gate:evidence` a fejen.
