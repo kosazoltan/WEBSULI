@@ -34,3 +34,8 @@ test('unit and integration are local commands; the CI runs neither tests nor dep
   assert.match(suite.integration, /test:learning-db/);
   assert.doesNotMatch(ci, /node --test|--import tsx|test:learning-db|playwright test/);
 });
+
+test('#846: the supplementary E2E configs equal scripts/qa/e2e-local-configs.json (gate:e2e --extra reads that list)', () => {
+  const e2e = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8'));
+  assert.deepEqual([...suite.e2eExtraConfigs].sort(), [...e2e.configs].sort());
+});
