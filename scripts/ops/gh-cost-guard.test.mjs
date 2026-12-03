@@ -9,7 +9,8 @@ import { realExec } from '../qa/gates/lib.mjs';
 import {
   AGENT_MARKER, approvalReasons, checkEvidence, decideApproval, decideOpenSlot, guardMode, SECTION_TITLE, upsertGateSection,
 } from './gh-cost-guard/lib.mjs';
-import { evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
+import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
+import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
 import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
@@ -19,12 +20,18 @@ const H = 'a'.repeat(40);
 const M = 'b'.repeat(40);
 const NOW = Date.parse('2026-12-02T12:00:00Z');
 const ev = (over = {}) => ({
-  spec: 'GH-COST-GUARD/2.0.0', repo: 'kosazoltan/WEBSULI', gate: 'G2', head_sha: H, merge_result_sha: null,
+  spec: 'GH-COST-GUARD/2.1.0', repo: 'kosazoltan/WEBSULI', gate: 'G2', head_sha: H, merge_result_sha: null,
   timestamp_utc: '2026-12-02T10:00:00Z', host: 'h', agent: 'a', result: 'PASS',
   checks: [{ name: 'lint', exit: 0, duration_s: 3 }, { name: 'e2e', exit: 0, passed: 40, failed: 0, flaky: 0, duration_s: 600 }],
   ...over,
 });
 const tmp = () => mkdtempSync(join(tmpdir(), 'gcg-test-'));
+
+test('#846 alignment (I1): the E1 spec version comes from gate-evidence.mjs (2.1.0)', () => {
+  assert.equal(E1_SPEC, 'GH-COST-GUARD/2.1.0');
+  assert.equal(checkEvidence(ev(), { headSha: H, now: NOW }).ok, true);
+  assert.match(checkEvidence(ev({ spec: 'GH-COST-GUARD/2.0.0' }), { headSha: H, now: NOW }).reason, /spec/);
+});
 
 test('mode: strict only when package.json has gate:evidence; env overrides', () => {
   assert.equal(guardMode({ pkg: { scripts: { 'gate:pr': 'x' } }, env: {} }), 'transition');
@@ -68,9 +75,13 @@ test('G3.4: the section is written once, before the reviewer line, with the agen
   assert.equal(body.split(SECTION_TITLE).length, 2);
   assert.equal(body.split(AGENT_MARKER).length, 2);
   assert.ok(body.indexOf(SECTION_TITLE) < body.indexOf('Független ellenőr:'));
-  assert.match(body, /e2e: 40\/40 passed/);
-  assert.match(body, /\| lint \| PASS \| 3\.0 s \|/);
-  assert.match(body, new RegExp(`head_sha: \`${H}\``));
+  // #846 alignment (I2): the section is exactly the E1 writer's prSection() — the format #844 verify-evidence reads.
+  assert.ok(body.replace(/\r\n/g, '\n').includes(prSection(ev())), 'section == prSection(ev)');
+  assert.match(body, /^- e2e: 40\/40 \(flaky 0\)\r?$/m);
+  assert.match(body, /^- lint: PASS \(3 s\)\r?$/m);
+  assert.match(body, /^- result: PASS\r?$/m);
+  assert.match(body, new RegExp(`^- head_sha: ${H}\\r?$`, 'm'));
+  assert.ok(bodyComplete(body, H));
   assert.ok(!/[^\r]\n/.test(body), 'CRLF kept');
 });
 
@@ -94,6 +105,7 @@ test('G3.4 transition: rows from the gate records, e2e n/a', () => {
   assert.match(b, /ÁTMENET/);
   assert.match(b, /\| push: unit \| PASS \| — \|/);
   assert.match(b, /böngészős út lépések 1\/1 PASS/);
+  assert.match(b, /^- result: PASS$/m, 'transition section carries a result line too');
 });
 
 const pr = (number, headRefName, extra = {}) => ({ number, headRefName, labels: [], body: '', ...extra });
@@ -211,7 +223,12 @@ test('G4.2: conflict → FAIL; G4.3 strict: the gate runner E1 must carry the me
   writeFileSync(join(r2.d, 'b.txt'), 'main\n'); r2.g('commit', '-qam', 'main moved');
   let seen;
   const good = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict',
-    runGate: ({ mergeResultSha }) => { seen = mergeResultSha; return { ok: null, ev: ev({ head_sha: r2.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; } });
+    runGate: ({ wt, mergeResultSha, headSha: prHead }) => {
+      // #846 alignment (I3): gate:full needs a clean tree whose HEAD is the commit it runs on.
+      assert.equal(realExec('git', ['rev-parse', 'HEAD'], { cwd: wt }).stdout.trim(), mergeResultSha);
+      assert.equal(realExec('git', ['status', '--porcelain'], { cwd: wt }).stdout.trim(), '');
+      assert.equal(prHead, r2.head);
+      seen = mergeResultSha; return { ok: null, ev: ev({ head_sha: r2.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; } });
   assert.equal(good[2].status, 'PASS'); assert.match(seen, /^[0-9a-f]{40}$/);
   const bad = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', runGate: () => ({ ok: false, note: 'npm run gate:full kilépési kód 1' }) });
   assert.equal(bad[2].status, 'FAIL');
