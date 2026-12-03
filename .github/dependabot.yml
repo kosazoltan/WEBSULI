@@ -1,0 +1,33 @@
+# CEL: grouped dependency update PRs (docs/security/FUGGOSEG-BIZTONSAGI-UTMUTATO.md 5) — security first, no PR flood.
+# TRIGGER: GitHub Dependabot, monthly; security updates as soon as an advisory appears (repo setting).
+# BECSULT_KOLTSEG: <= 4 PRs/month (2 ecosystems x 1 grouped PR + security groups) x one cheap PR-CI run (~4 min) = < 30 min/month.
+# FELELOS: owner approval needed before merge (GH-COST-GUARD R8: config that starts CI runs).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /source
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # Major jumps are separate tasks with their own PR and migration note (guide 3.1 step 5).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]

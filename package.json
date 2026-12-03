@@ -21,6 +21,10 @@
     "gate:evidence": "node scripts/qa/gate-evidence.mjs",
     "gate:e2e": "node scripts/qa/gate-e2e.mjs",
     "gate:commit": "node scripts/qa/gate-commit.mjs --staged",
-    "gate:hooks:install": "node scripts/qa/gate-hooks-install.mjs"
+    "gate:hooks:install": "node scripts/qa/gate-hooks-install.mjs",
+    "security:trivy": "node scripts/security/trivy-gate.mjs",
+    "security:overrides": "node scripts/security/overrides-audit.mjs",
+    "security:daily": "node scripts/security/daily-scan.mjs",
+    "security:sbom": "node scripts/security/sbom.mjs"
   }
 }

@@ -196,6 +196,15 @@ async function main() {
     return missing.length ? { status: STATUS.FAIL, note: `hiányzik (${from}): ${missing.join('; ')}` } : { status: STATUS.PASS, note: from };
   });
 
+  // Függőség-biztonsági útmutató 5 (docs/security/README.md): javítható HIGH/CRITICAL sebezhetőség a lockban -> nincs PR.
+  // Olcsó (~10 s), ezért a drága lépések előtt fut; kilépés 2 = a trivy hiányzik (környezeti hiba, szintén FAIL).
+  await gate.step('trivy: javítható HIGH/CRITICAL sebezhetőség', () => {
+    const r = exec(node, [join(root, 'scripts/security/trivy-gate.mjs')], { cwd: root, timeoutMs: 10 * 60_000 });
+    writeLog(ctx.evDir, 'pre-pr-gate', 'trivy', `${r.stdout}\n${r.stderr}`);
+    if (r.code === 2) return { status: STATUS.FAIL, note: 'környezeti hiba: a trivy nem futtatható (winget install AquaSecurity.Trivy)', detail: r.stderr };
+    return cmdResult(r, (r.stdout.match(/^trivy: .*$/m) || [''])[0]);
+  });
+
   // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A1, A2): kis javításnál (≤ 30 éles sor) az ítélet nem kötelező.
   const numstat = git.run(['diff', '--numstat', '-z', '--no-renames', `${ctx.base}...HEAD`]);
   const small = numstat.code === 0 ? prodLineStats(parseNumstatZ(numstat.stdout), cfg.smallFix) : null;

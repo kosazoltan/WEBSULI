@@ -12,7 +12,7 @@ const { tally, compare, byRule, BASELINE } = await import('./eslint-ratchet.mjs'
 test('full plan covers every ci.yml job with a local equivalent and the dependency graph', () => {
   const plan = buildPlan({ mode: 'full' });
   const ids = plan.map((j) => j.id).sort();
-  assert.deepEqual(ids, ['audit', 'build', 'e2e', 'e2e-kiegeszito', 'g1-full-tree', 'hygiene', 'learning-db', 'lint', 'lint-ratchet', 'native-arch', 'secrets', 'three-phase', 'typecheck', 'unit-tests']);
+  assert.deepEqual(ids, ['audit', 'build', 'e2e', 'e2e-kiegeszito', 'g1-full-tree', 'hygiene', 'learning-db', 'lint', 'lint-ratchet', 'native-arch', 'overrides', 'secrets', 'three-phase', 'trivy', 'typecheck', 'unit-tests']);
   const by = Object.fromEntries(plan.map((j) => [j.id, j]));
   assert.deepEqual(by['unit-tests'].needs, ['typecheck']);
   assert.deepEqual(by['learning-db'].needs, ['typecheck']);

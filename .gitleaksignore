@@ -1,0 +1,13 @@
+# gitleaks false positives, verified 2026-12-03 (docs/security/README.md): storage-key names and test fixtures, no real secret.
+# Historical SEC-01 findings (Hostinger API token, SSH private key, 2025-12/2026-01) are NOT listed here: rotation unconfirmed.
+114eaa638e3be01a616217f397f684c38210c8a1:source/tests/support-tamper.test.ts:generic-api-key:84
+17d9533336f124a18d90d5b2d0445a819aead2b2:source/client/src/pages/DuelArena.tsx:generic-api-key:75
+532b291f71d29838080a0185309cc851d11b9666:source/tests/design-assets.test.ts:generic-api-key:34
+5bb648caef49c2379349c6fae1b18144a1d31a34:source/client/src/lib/duel/session.ts:generic-api-key:267
+9f87c9426699aa89b624941d39868562d055977d:source/client/src/game-engine/vocab/seenHistory.ts:generic-api-key:10
+bf100e9f93e85d9ff14f25b7adfd9482d61bfcb5:docs/specs/2026-11-15-jatekok-mobil-szobank-vegrehajtas.md:generic-api-key:206
+e65e65ad341b9f86033cad61140fc5784c8f56eb:source/tests/learner-attribution.test.ts:generic-api-key:9
+f06c35dfdf0b8a332e56d39c7b5eba70d297e376:source/tests/support/rt-harness.ts:generic-api-key:54
+f15c8df5765cb42918fc2d7f414b8d10735e3203:scripts/kovetelmeny/test_feladat.py:generic-api-key:190
+f15c8df5765cb42918fc2d7f414b8d10735e3203:scripts/kovetelmeny/test_feladat.py:generic-api-key:419
+f15c8df5765cb42918fc2d7f414b8d10735e3203:scripts/kovetelmeny/test_feladat.py:generic-api-key:432

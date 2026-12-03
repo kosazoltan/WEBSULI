@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { releasePdfTask } from "./pdf-task";
+
 /**
  * D1H-3 (docs/specs/2026-11-25-d1h-kivagott-kep-vegrehajtas.md): egy PDF-oldal raszterizálása PNG-képpé a kivágáshoz — `pdfjs-dist`
  * (legacy) + `@napi-rs/canvas` (előre fordított natív vászon). A hosszabb oldal legfeljebb `PDF_RENDER_MAX_EDGE` px (a kivágás ebből
@@ -13,11 +15,23 @@ const require = createRequire(import.meta.url);
 type CanvasLike = { width: number; height: number; encode(format: "png"): Promise<Buffer>; getContext(type: "2d"): unknown };
 type CanvasAndContext = { canvas: CanvasLike; context: unknown };
 
+function pdfjsDistDir(): string {
+  return path.dirname(require.resolve("pdfjs-dist/package.json")).replace(/\\/g, "/");
+}
+
 let fontDir: string | undefined;
 function standardFontDataUrl(): string {
   // A pdfjs szabványos betűi (Helvetica, Times…) — nélkülük a szöveg nem rajzolódik ki Node-ban.
-  fontDir ??= `${path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts")}${path.sep}`;
+  // pdfjs-dist >= 5 requires a trailing "/" (not path.sep); Node's fs accepts forward slashes on Windows too.
+  fontDir ??= `${pdfjsDistDir()}/standard_fonts/`;
   return fontDir;
+}
+
+let wasmDir: string | undefined;
+function wasmUrl(): string {
+  // JPEG2000 / JBIG2 / ICC decoders of pdfjs-dist >= 5 (without them such images stay blank).
+  wasmDir ??= `${pdfjsDistDir()}/wasm/`;
+  return wasmDir;
 }
 
 export async function renderPdfPage(dataUrl: string, page: number): Promise<Buffer> {
@@ -32,14 +46,16 @@ export async function renderPdfPage(dataUrl: string, page: number): Promise<Buff
   // (csak ha hiányzik; így a rajzolás pontos, és nincs „Cannot polyfill” figyelmeztetés).
   const g = globalThis as Record<string, unknown>;
   for (const name of ["DOMMatrix", "Path2D", "ImageData"] as const) if (!g[name]) g[name] = (canvasModule as unknown as Record<string, unknown>)[name];
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.js");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const factory = {
     create: (w: number, h: number): CanvasAndContext => { const canvas = createCanvas(w, h) as unknown as CanvasLike; return { canvas, context: canvas.getContext("2d") }; },
     reset: (c: CanvasAndContext, w: number, h: number) => { c.canvas.width = w; c.canvas.height = h; },
     destroy: (c: CanvasAndContext) => { c.canvas.width = 0; c.canvas.height = 0; },
   };
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), canvasFactory: factory, disableFontFace: true, useSystemFonts: false,
-    isEvalSupported: false, verbosity: 0, standardFontDataUrl: standardFontDataUrl() } as never).promise;
+  // SEC-04b-3: pdfjs-dist 6 creates its own scratch canvases with @napi-rs/canvas in Node; the eval font path is gone.
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, useSystemFonts: false, enableXfa: false,
+    verbosity: 0, standardFontDataUrl: standardFontDataUrl(), wasmUrl: wasmUrl() } as never);
+  const doc = await task.promise.catch(async (error: unknown) => { await releasePdfTask(task); throw error; });
   try {
     if (!Number.isInteger(page) || page < 1 || page > doc.numPages) throw new Error(`nem létező oldal: ${page} (a PDF ${doc.numPages} oldalas)`);
     const p = await doc.getPage(page);
@@ -48,9 +64,9 @@ export async function renderPdfPage(dataUrl: string, page: number): Promise<Buff
     const scale = Math.min(4, PDF_RENDER_MAX_EDGE / Math.max(base.width, base.height, 1));
     const viewport = p.getViewport({ scale });
     const target = factory.create(Math.floor(viewport.width), Math.floor(viewport.height));
-    await p.render({ canvasContext: target.context, viewport, canvasFactory: factory } as never).promise;
+    await p.render({ canvas: target.canvas, canvasContext: target.context, viewport } as never).promise;
     return await target.canvas.encode("png");
   } finally {
-    await doc.destroy();
+    await releasePdfTask(task);
   }
 }
