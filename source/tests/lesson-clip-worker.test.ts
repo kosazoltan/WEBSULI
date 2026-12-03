@@ -735,7 +735,6 @@ test("naplóbiztos hibaleírás: URL-ből csak a host marad, hitelesítő címk�
 
 test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési cím nem kerül a hibába / naplóba (#529 vak kör 1 L1)", async () => {
   const realFetch = globalThis.fetch;
-  /* eslint-disable no-console -- a teszt a naplót fogja el és állítja vissza */
   const realWarn = console.warn;
   const warned: string[] = [];
   console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(" ")); };
@@ -775,7 +774,6 @@ test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési c�
     globalThis.fetch = realFetch;
     console.warn = realWarn;
   }
-  /* eslint-enable no-console */
 });
 
 test("mozgókép-modell és -felbontás: alapérték, érvényes felülírás, érvénytelen / üres érték → alapérték", () => {
