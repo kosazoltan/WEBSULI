@@ -1,0 +1,63 @@
+// GH-COST-GUARD E1 evidence guard (docs/specs/2026-12-02-gh-g1g2-kapuk.md).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const { toEvidence, validateEvidence, checkRun, digest, prSection, REQUIRED_CHECKS } = await import('./gate-evidence.mjs');
+
+const sha = 'a'.repeat(40);
+function run(over = {}) {
+  const jobs = {
+    lint: { status: 'PASS', exit: 0, ms: 1000, cmd: 'eslint' }, typecheck: { status: 'PASS', exit: 0, ms: 2000, cmd: 'tsc' },
+    'unit-tests': { status: 'PASS', exit: 0, ms: 3000, cmd: 'node --test', counts: { passed: 10, failed: 0, skipped: 1 } },
+    build: { status: 'PASS', exit: 0, ms: 4000, cmd: 'npm run build' },
+    e2e: { status: 'PASS', exit: 0, ms: 5000, cmd: 'playwright', counts: { passed: 9, failed: 0, flaky: 0 } },
+    audit: { status: 'PASS', exit: 0, ms: 100, cmd: 'npm audit' }, secrets: { status: 'PASS', exit: 0, ms: 100, cmd: 'gitleaks' },
+    'learning-db': { status: 'PASS', exit: 0, ms: 100, cmd: 'learning-db' },
+  };
+  const r = { tool: 'gate:full', sha, tree: 'b'.repeat(40), startedAt: '2026-12-02T10:00:00.000Z', finishedAt: '2026-12-02T10:40:00.000Z', jobs, ...over };
+  return { ...r, run_digest: digest(r) };
+}
+
+test('E1: exact schema, required checks first, counts on unit and e2e', () => {
+  const ev = toEvidence(run(), { repo: 'kosazoltan/WEBSULI', host: 'h', agent: 'a' });
+  assert.deepEqual(Object.keys(ev), ['spec', 'repo', 'gate', 'head_sha', 'merge_result_sha', 'timestamp_utc', 'host', 'agent', 'checks', 'result']);
+  assert.equal(ev.spec, 'GH-COST-GUARD/2.1.0');
+  assert.equal(ev.gate, 'G2');
+  assert.equal(ev.head_sha, sha);
+  assert.deepEqual(ev.checks.slice(0, REQUIRED_CHECKS.length).map((c) => c.name), REQUIRED_CHECKS);
+  const unit = ev.checks.find((c) => c.name === 'unit');
+  assert.deepEqual([unit.passed, unit.failed, unit.skipped], [10, 0, 1]);
+  assert.equal(ev.result, 'PASS');
+  assert.deepEqual(validateEvidence(ev), []);
+});
+
+test('E1.1: any non-zero exit, e2e failure or flaky makes the result FAIL', () => {
+  const flaky = run();
+  flaky.jobs.e2e.counts.flaky = 1;
+  assert.equal(toEvidence({ ...flaky, run_digest: digest({ ...flaky, run_digest: undefined }) }, {}).result, 'FAIL');
+  const bad = run();
+  bad.jobs.audit = { status: 'FAIL', exit: 1, ms: 1, cmd: 'npm audit' };
+  assert.equal(toEvidence(bad, {}).result, 'FAIL');
+  const missing = run();
+  delete missing.jobs.secrets;
+  assert.equal(toEvidence(missing, {}).result, 'FAIL');
+});
+
+test('E1.2: the run must match HEAD and its tree, be fresh, and not be edited', () => {
+  const r = run();
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  assert.deepEqual(checkRun(r, { head: sha, tree: 'b'.repeat(40), now }), []);
+  assert.ok(checkRun(r, { head: 'c'.repeat(40), tree: 'b'.repeat(40), now }).length);
+  assert.ok(checkRun(r, { head: sha, tree: 'd'.repeat(40), now }).length);
+  assert.ok(checkRun(r, { head: sha, tree: 'b'.repeat(40), now: now + 25 * 3600e3 }).length);
+  const edited = { ...r, jobs: { ...r.jobs, e2e: { ...r.jobs.e2e, status: 'PASS', counts: { passed: 9, failed: 0, flaky: 0 }, ms: 1 } } };
+  assert.ok(checkRun(edited, { head: sha, tree: 'b'.repeat(40), now }).some((p) => /digest/.test(p)));
+});
+
+test('G3.4: the PR section has head_sha, e2e passed/total and a result line (#844 verify-evidence format)', () => {
+  const s = prSection(toEvidence(run(), {}));
+  assert.match(s, /^## Helyi kapu eredmény$/m);
+  assert.match(s, new RegExp(`^- head_sha: ${sha}$`, 'm'));
+  assert.match(s, /^- e2e: 9\/9 \(flaky 0\)$/m);
+  assert.match(s, /^- result: PASS$/m);
+});
