@@ -5,12 +5,13 @@ import express, { type Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { mountTtsRateLimits } from "./tts/rate-limits";
 import { clientIpKeyGenerator } from "./lib/client-ip";
+import { createArbiterLimiters } from "./arbiter/limits";
 import compression from "compression";
 import helmet from "helmet";
 import cors, { type CorsOptionsDelegate } from "cors";
 import { flushPendingMaterialResults } from "./routes";
 import { runShutdownFlushes } from "./shutdown-flush";
-import { mountAppRoutes } from "./app-routes";
+import { bodyParsers, mountAppRoutes } from "./app-routes";
 import { beginRealtimeShutdown, drainWindowMsFromEnv, getRealtime } from "./realtime";
 import { mpMode } from "./realtime/config";
 import { ticketSecret } from "./realtime/ticket";
@@ -30,6 +31,7 @@ import { setupDailyReminders } from "./daily-reminder";
 import { setupNewsletters } from "./newsletter";
 import { syncLearners } from "./learners";
 import { setupLearnerReports } from "./learner-reports";
+import { mountResendWebhook } from "./email/resend-webhook";
 // import { initializeDatabase } from "./initDb"; // Not needed for Neon PostgreSQL
 import { startAutoBackupJob } from "./autoBackup";
 import { setupCleanupImprovedFiles } from "./cleanupImprovedFiles";
@@ -41,7 +43,6 @@ import { requestIdMiddleware } from "./middleware/request-id";
 import { getAllowedOrigins, isOriginAllowed, isSameOriginRequest } from "./lib/allowed-origins";
 import { logger } from "./lib/logger";
 import { isLessonRoute, lessonCspDirectives } from "./lib/csp-profiles";
-import { needsLargeBody } from "./lib/body-limits";
 import { describeE2eDatabase, isE2eMode } from "./lib/e2e-mode";
 
 // Hibavadászat B1: végső védőháló — egy kezeletlen elutasított ígéret ne állítsa le a szervert (naplóz, nem lép ki).
@@ -112,6 +113,9 @@ app.use(requestIdMiddleware);
 
 // Apply CORS middleware
 app.use(cors(corsOptions));
+
+// P-054 J3: the signed Resend webhook reads the RAW body (signature), so it is mounted before the JSON parsers.
+mountResendWebhook(app);
 
 // Handle OPTIONS preflight requests with SAME strict policy
 // SECURITY: Use corsOptions to prevent preflight bypass
@@ -296,35 +300,10 @@ app.use(
 // This ensures req.protocol is 'https' when accessed via HTTPS
 app.set("trust proxy", 1);
 
-// SECURITY: Body size limits are scoped by route.
-// Only the admin upload / AI paths need the huge limit (100MB PDFs are sent base64-encoded,
-// ~133MB). Applying 150MB to every endpoint let any anonymous client exhaust server memory
-// by POSTing giant bodies to cheap public routes (likes, comments, push subscribe, ...).
-// #162: the route list + cookie precheck live in lib/body-limits.ts (unit-tested).
-const LARGE_BODY_LIMIT = "150mb";
-const STANDARD_BODY_LIMIT = "1mb";
-
-const largeJsonParser = express.json({ limit: LARGE_BODY_LIMIT });
-const standardJsonParser = express.json({ limit: STANDARD_BODY_LIMIT });
-const largeUrlencodedParser = express.urlencoded({ extended: false, limit: LARGE_BODY_LIMIT });
-const standardUrlencodedParser = express.urlencoded({ extended: false, limit: STANDARD_BODY_LIMIT });
-
-// AUDIT 2026-09-01: a body-parser a session/auth és a rate-limiterek ELŐTT fut, ezért egy
-// bejelentkezés nélküli kliens is 150 MB-os JSON-t parseoltathatott (memória-DoS), mielőtt a
-// 401/403 megszületett volna. A session-middleware itt még nem elérhető, ezért olcsó
-// előszűrő: nagy body csak akkor, ha a kérés egyáltalán hordoz session-sütit — anélkül a
-// nagy-limitű útvonalak úgyis 401-et adnának. (needsLargeBody: lib/body-limits.ts)
-
-app.use((req, res, next) =>
-  needsLargeBody(req)
-    ? largeJsonParser(req, res, next)
-    : standardJsonParser(req, res, next),
-);
-app.use((req, res, next) =>
-  needsLargeBody(req)
-    ? largeUrlencodedParser(req, res, next)
-    : standardUrlencodedParser(req, res, next),
-);
+// SECURITY: Body size limits are scoped by route (#162, lib/body-limits.ts). SEC-02 (docs/specs/2026-12-02-sec-02-nagy-body-auth.md):
+// this EARLY stage runs before the session, so it never picks the 150 MB parser — upload/AI candidates stay unparsed here and
+// get their parser after setupAuth (app-routes.ts `bodyParsers.afterAuth`): large only for an authenticated admin.
+app.use(bodyParsers.early);
 
 // Smart caching strategy: Cache static assets, allow conditional GET for API
 app.use((req, res, next) => {
@@ -390,16 +369,6 @@ const loginLimiter = rateLimit({
   skipSuccessfulRequests: true, // Only count failed attempts
 });
 
-// Tételgyár T7.1 (tulajdonosi döntés 2026-10-15): a döntőbíró IP-nként 60 kérés / 15 perc (a napi 2000-es fizetett plafon a szolgáltatásban).
-const arbiterLimiter = rateLimit({
-  keyGenerator: clientIpKeyGenerator,
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  message: "Túl sok ellenőrzési kérés. Próbáld újra később!",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 // Rate limiter for public write endpoints (comments, likes, push subscriptions).
 // These are unauthenticated and write to the database — throttle spam/flooding.
 const publicWriteLimiter = rateLimit({
@@ -433,7 +402,8 @@ app.use("/api/push/unsubscribe", publicWriteLimiter);
 // LS-3a: a Próba-beküldés és a kupon-műveletek publikus írások, és valódi jutalmat
 // (képernyőidőt) osztanak — a szórásos újrapróbálkozást itt is fojtjuk. A GET
 // /coupons/active minden HUD-frissítéskor lefut, ezért az kimarad.
-app.use("/api/lessons/arbiter", arbiterLimiter);
+// Tételgyár T7.1 + SEC-03: a döntőbíró IP-nkénti 15 perces és napi korlátja (server/arbiter/limits.ts).
+app.use("/api/lessons/arbiter", ...createArbiterLimiters());
 // Review #268 (ismétlés: saját keret) és eredmény-e-mail B2 / #510 R46 (eredmény-POST: saját két keret) — a kivételek a közös kapuban:
 // server/lesson-result-limits.ts.
 app.use("/api/lessons", lessonsWriteGate(publicWriteLimiter));
@@ -644,6 +614,9 @@ app.use((req, res, next) => {
       // U4c: az összevont eredménylevél söprője (lejárt rész jelölt levele, kézbesítetlen pótlása) — kapcsolótól függetlenül, E2E-ben nem.
       const { startLessonResultSweeper } = await import("./lesson-result-sweeper");
       startLessonResultSweeper();
+      // EMAIL-FELBESZAKADT-DEPLOY: adopt the abandoned-quiz snapshots handed off by a stopping instance (RESULT_PARTIAL_EMAIL=on only).
+      const { resultPartialEmailEnabled, startPartialHandoffPoller } = await import("./lesson-result-email");
+      if (resultPartialEmailEnabled()) startPartialHandoffPoller();
       // Adventi naptár (terv E23, 16.6; végrehajtás S6): a régi névtelen / előnézeti sorok és a korábbi évadok értesítő-foglalásainak
       // takarítása induláskor és 24 óránként — a kapcsolótól függetlenül, E2E-ben nem.
       const adventStore = createAdventStore(dbPool);

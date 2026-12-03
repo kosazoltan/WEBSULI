@@ -8,6 +8,7 @@ import express from "express";
 import { csrfSync } from "csrf-sync";
 import { storage } from "./storage";
 import { registerAdminUserRoutes } from "./admin-users";
+import { buildDatabaseInfo } from "./admin-db-info";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
@@ -91,6 +92,7 @@ import { getRealtime } from "./realtime";
 import { createRtRouter } from "./routes/rt";
 import { ViewDedup } from "./lib/view-dedup";
 import { maskEmail } from "./lib/mask-email";
+import { createSubscribeEmailHandler } from "./subscribe-email";
 import { createGameScoreUserLimiter } from "./lib/game-score-limits";
 import { ScoreRunDedup } from "./lib/score-run-dedup";
 import { getMaterialOrigin } from "./utils/config";
@@ -1639,47 +1641,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // PUBLIC email subscription route (no authentication required)
   // Anyone can subscribe to email notifications
-  app.post("/api/subscribe-email", async (req, res) => {
-    try {
-      const { email, classrooms } = req.body;
-
-      if (!email || typeof email !== 'string') {
-        return res.status(400).json({ message: "Email cím megadása kötelező" });
-      }
-
-      if (!Array.isArray(classrooms) || classrooms.length === 0) {
-        return res.status(400).json({ message: "Legalább egy osztály kiválasztása kötelező" });
-      }
-
-      // Validate all classrooms are valid numbers 0-12 (0=Programming, 1-12=Grades)
-      if (!classrooms.every((c: unknown) => typeof c === 'number' && Number.isInteger(c) && c >= 0 && c <= 12)) {
-        return res.status(400).json({ message: "Minden osztálynak 0 és 12 között kell lennie" });
-      }
-
-      // Email validáció
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
-        return res.status(400).json({ message: "Érvénytelen email cím formátum" });
-      }
-
-      // Add email without authentication (no addedBy user)
-      await storage.addExtraEmail(email.trim(), classrooms, null);
-
-      logger.info(`[EMAIL SUBSCRIBE] Public subscription: ${maskEmail(email.trim())}`);
-
-      res.json({
-        success: true,
-        message: "Sikeresen feliratkoztál az email értesítésekre"
-      });
-    } catch (error: unknown) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      logger.error("Error subscribing email:", error);
-      if (err.message?.includes('duplicate') || err.message?.includes('unique')) {
-        return res.status(400).json({ message: "Ez az email cím már fel van iratkozva" });
-      }
-      res.status(500).json({ message: "Nem sikerült feliratkozni. Próbáld újra később." });
-    }
-  });
+  // SEC-06: no enumeration — a known address gets the same answer as a new one (server/subscribe-email.ts).
+  app.post("/api/subscribe-email", createSubscribeEmailHandler(storage));
 
   // PUBLIC HTML file routes (viewing)
   // Anyone can view materials without authentication
@@ -3811,8 +3774,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   adminRouter.get("/database/info", async (req, res) => {
     try {
 
-      const materialsCount = await storage.getAllHtmlFiles();
-      const usersCount = await db.select().from(users);
+      // P-053-A: count(*) instead of loading the whole users table / lesson list.
+      const countOf = async (table: typeof htmlFiles | typeof users) =>
+        (await db.select({ n: sql<number>`count(*)::int` }).from(table))[0]?.n ?? 0;
 
       // AUDIT 2026-09-01: az adatbázis Postgres (Drizzle pgTable), nem SQLite; a kliens
       // databaseUrl-t is vár — jelszó nélkül, csak host + adatbázisnév.
@@ -3827,13 +3791,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         databaseUrl = undefined;
       }
 
-      res.json({
-        materials: materialsCount.length,
-        users: usersCount.length,
-        tables: ['html_files', 'users', 'extra_email_addresses', 'material_views', 'email_subscriptions', 'tags', 'system_prompts', 'email_logs'],
-        databaseType: 'PostgreSQL',
+      res.json(await buildDatabaseInfo({
+        countMaterials: () => countOf(htmlFiles),
+        countUsers: () => countOf(users),
         databaseUrl,
-      });
+      }));
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
       res.status(500).json({ message: err.message });

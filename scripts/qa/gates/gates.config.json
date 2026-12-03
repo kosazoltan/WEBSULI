@@ -60,8 +60,8 @@
     },
     {
       "pattern": "^scripts/qa/",
-      "mainScope": ["^scripts/qa/", "^\\.claude/settings\\.json$", "^docs/specs/", "^render\\.yaml$", "^\\.agents/skills/", "^\\.claude/skills/", "^\\.github/workflows/"],
-      "why": "three-phase-check.mjs:38/:71 a docs/specs tartalmát olvassa; verify-render-settings.test.mjs:22 a render.yaml-t; skills-sync-check.test.mjs:33-34 és a CI skills-sync-check lépése (ci.yml:30) a valódi skill-fájlokat; a workflow (ci.yml:24/:28/:32) határozza meg, mi fut; hooks/settings-hooks.test.mjs a valódi .claude/settings.json-t futtatja."
+      "mainScope": ["^scripts/qa/", "^\\.claude/settings\\.json$", "^docs/specs/", "^render\\.yaml$", "^\\.agents/skills/", "^\\.claude/skills/", "^\\.hermes/skills/", "^\\.github/workflows/"],
+      "why": "three-phase-check.mjs:38/:71 a docs/specs tartalmát olvassa; verify-render-settings.test.mjs:22 a render.yaml-t; skills-sync-check.test.mjs:33-34 és a CI skills-sync-check lépése (ci.yml:30) a valódi skill-fájlokat (a .hermes/skills példányokat is, H-24); a workflow (ci.yml:24/:28/:32) határozza meg, mi fut; hooks/settings-hooks.test.mjs a valódi .claude/settings.json-t futtatja."
     },
     {
       "pattern": "^\\.github/workflows/",
@@ -83,6 +83,8 @@
   "hookGitTimeoutMs": 10000,
   "hookGhTimeoutMs": 15000,
   "hookBudgetMs": 45000,
+  "$externalReview": "Tulajdonosi döntés 2026-12-02 (FELADAT#273): a külső (Gemini) második vélemény KI — a pre-pr / pre-merge kapu lépése nem fut és nem jelenik meg, az external-review.mjs nem hív fizetős API-t. Csak true kapcsolja vissza; hiányzó kulcs = KI.",
+  "externalReview": false,
   "deployMode": "scheduled",
   "rtStatusUrl": "https://websuli.vip/api/rt/status",
   "$rtStatusFallbackUrls": "Ugyanaz a végpont az eredeten (source/vercel.json: /api/* → websuli-api-eu.onrender.com); csak hálózati hibánál (docs/specs/2026-11-29-lanc-gyokerok.md).",

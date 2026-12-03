@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -8,6 +9,9 @@ import {
   classifyHttp, estimateTokens, extractSections, fitBudget, isEnvFile, isExcludedPath, main, maskSecrets, parseArgs,
   readKeyFromEnvFile, scanSecrets, DEFAULT_THINKING,
 } from "./external-review.mjs";
+
+// Owner decision 2026-12-02 (FELADAT#273): the Gemini second opinion is OFF by config; the legacy tests run with it injected ON.
+const ON = { cfg: { externalReview: true } };
 
 // A teszt-kulcsokat darabokból rakjuk össze, hogy maga a forrás ne akassza meg a titok-szűrőket.
 const FAKE_KEY = ["AI", "za", "Sy", "X".repeat(33)].join("");
@@ -52,7 +56,7 @@ describe("titok-szűrés", () => {
     const ki = path.join(dir, "out.md");
     const origFetch = globalThis.fetch; let called = 0; globalThis.fetch = async () => { called++; throw new Error("nem hívható"); };
     try {
-      await assert.rejects(main(["--repo", dir, "--base", "HEAD~1", "--head", "HEAD", "--ki", ki]), (e) => e.code === "SECRET" && !e.message.includes(FAKE_KEY));
+      await assert.rejects(main(["--repo", dir, "--base", "HEAD~1", "--head", "HEAD", "--ki", ki], ON), (e) => e.code === "SECRET" && !e.message.includes(FAKE_KEY));
       assert.equal(called, 0);
     } finally { globalThis.fetch = origFetch; }
   });
@@ -86,9 +90,9 @@ describe("kulcs és maszkolás", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ke-")); const ki = path.join(dir, "o.md");
     const lista = path.join(dir, "l.md"); fs.writeFileSync(lista, "- pont\n");
     try {
-      assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki]), 0);
+      assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki], ON), 0);
       assert.match(fs.readFileSync(ki, "utf8"), /KIHAGYVA/);
-      assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki, "--strict"]), 2);
+      assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki, "--strict"], ON), 2);
     } finally { if (saved !== undefined) process.env.GEMINI_API_KEY = saved; }
   });
 });
@@ -136,7 +140,7 @@ describe("bizonyíték (--record) és a kapuk figyelmeztetése (K4)", () => {
     delete process.env.GEMINI_API_KEY; process.env.WEBSULI_QA_EVIDENCE_DIR = ev;
     try {
       const ki = path.join(dir, "o.md");
-      assert.equal(await main(["--repo", dir, "--base", "HEAD", "--head", "HEAD", "--ki", ki, "--record"]), 0);
+      assert.equal(await main(["--repo", dir, "--base", "HEAD", "--head", "HEAD", "--ki", ki, "--record"], ON), 0);
       const head = g("rev-parse", "HEAD");
       const rec = JSON.parse(fs.readFileSync(path.join(ev, `external-${head}.json`), "utf8"));
       assert.equal(rec.status, "skipped");
@@ -175,7 +179,7 @@ describe("független review B1 / J-a / J-d", () => {
     fs.writeFileSync(path.join(dir, "a.txt"), "kulcs=<környezeti változó>\n"); g("commit", "-q", "-am", "b");
     const saved = process.env.GEMINI_API_KEY; process.env.GEMINI_API_KEY = FAKE_KEY;
     try {
-      await assert.rejects(main(["--repo", dir, "--base", base, "--head", "HEAD", "--ki", path.join(dir, "o.md")]), (e) => e.code === "SECRET" && !e.message.includes(tok));
+      await assert.rejects(main(["--repo", dir, "--base", base, "--head", "HEAD", "--ki", path.join(dir, "o.md")], ON), (e) => e.code === "SECRET" && !e.message.includes(tok));
     } finally { if (saved !== undefined) process.env.GEMINI_API_KEY = saved; else delete process.env.GEMINI_API_KEY; }
   });
   it("Render / Neon kulcs-alak is titok", () => {
@@ -378,5 +382,33 @@ describe("elővágás (külső ellenőr)", () => {
     await assert.rejects(generate({ model: "m", key: FAKE_KEY, systemText: "s", userText: "u", thinking: "high", retries: 1, log: (s) => logs.push(s), transport: t, sleep: async () => {} }));
     assert.equal(logs.length, 1);
     assert.equal(leak6(logs[0], FAKE_KEY), null, logs[0]);
+  });
+});
+
+describe("owner decision 2026-12-02: Gemini second opinion disabled (FELADAT#273)", () => {
+  it("with the real config main() makes no network call, writes no report and exits 0", async () => {
+    const saved = process.env.GEMINI_API_KEY; process.env.GEMINI_API_KEY = FAKE_KEY;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ke-off-")); const ki = path.join(dir, "o.md");
+    const lista = path.join(dir, "l.md"); fs.writeFileSync(lista, "- pont\n");
+    // The client talks to Gemini through node:https (request), so spy there — and on fetch for good measure.
+    const orig = { request: https.request, get: https.get, fetch: globalThis.fetch }; let called = 0;
+    const deny = () => { called++; throw new Error("must not be called"); };
+    https.request = deny; https.get = deny; globalThis.fetch = async () => deny();
+    const origErr = process.stderr.write; let err = "";
+    process.stderr.write = (c, ...r) => { err += String(c); return true; };
+    let onCalls = 0;
+    try {
+      assert.equal(await main(["--no-diff", "--extra", lista, "--ki", ki, "--strict"]), 0);
+      assert.equal(called, 0, "no network call while disabled");
+      // Control: switched on with a key the same run does reach the network spy — the spy really watches the client path.
+      await main(["--no-diff", "--extra", lista, "--ki", path.join(dir, "on.md")], ON).catch(() => {});
+      onCalls = called;
+    } finally {
+      process.stderr.write = origErr; https.request = orig.request; https.get = orig.get; globalThis.fetch = orig.fetch;
+      if (saved !== undefined) process.env.GEMINI_API_KEY = saved; else delete process.env.GEMINI_API_KEY;
+    }
+    assert.ok(onCalls > 0, "control run must hit the https spy");
+    assert.equal(fs.existsSync(ki), false, "no report when disabled");
+    assert.match(err, /kikapcsolva \(tulajdonosi döntés 2026-12-02\)/);
   });
 });

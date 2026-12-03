@@ -53,6 +53,11 @@ terhelésétől függően ±50%.
 
 ### Külső (Gemini) ellenőr — második vélemény
 
+**KIKAPCSOLVA (tulajdonosi döntés 2026-12-02, FELADAT#273):** `scripts/qa/gates/gates.config.json` `externalReview: false`
+(hiányzó kulcs = KI). A `pre-pr-gate` és a `pre-merge-gate` lépése nem fut és nem jelenik meg; az `external-review.mjs` fizetős
+hívás és jelentés nélkül, 0-val kilép (terv: `docs/specs/2026-12-02-gemini-masodik-velemeny-ki.md`). Az alábbi leírás csak
+visszakapcsolt (`true`) állapotra érvényes.
+
 `scripts/qa/gates/external-review.mjs` (terv: `docs/specs/2026-11-17-kulso-ellenor.md`; menet: `websuli-fejlesztesi-ellenor` skill
 4/b). A Claude-alügynökös ellenőr MELLETT, ugyanarra a fejre; kulcs csak `GEMINI_API_KEY` / `--env-file`; titok-szűrés a küldés előtt;
 `--record` → `external-<fej>.json`. A `pre-pr-gate` és a `pre-merge-gate` „külső (Gemini) ellenőr” lépése csak `WARN` / `PASS` —

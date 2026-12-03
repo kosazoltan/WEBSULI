@@ -34,7 +34,7 @@ node scripts/qa/gates/local-review.mjs --refuted a1b2c3d4 --refuted-reason "a gu
 ## 3. Felhős második vélemény — csak kockázatos fájlnál, egyszer
 
 A jelentés „Kockázatos fájlok” szakasza (migráció / séma, auth / token, fizetés, e-mail, CI-workflow) esetén EGY felhős vélemény
-ajánlott (Gemini `external-review.mjs`, vagy egy Claude-alügynök a 4. pont listájával). Visszaellenőrző / újra-vak kör nincs; nem kapu.
+ajánlott (egy Claude-alügynök a 4. pont listájával; a Gemini `external-review.mjs` KIKAPCSOLVA — tulajdonosi döntés 2026-12-02). Visszaellenőrző / újra-vak kör nincs; nem kapu.
 
 ## 4. Kötelező ellenőrzőlista (a mért hibatípusokból)
 
@@ -76,6 +76,10 @@ ajánlott (Gemini `external-review.mjs`, vagy egy Claude-alügynök a 4. pont li
     `git checkout`-tal (C-70).
 
 ## 4/b. Második, más rendszerű vélemény — külső (Gemini) ellenőr
+
+**KIKAPCSOLVA (tulajdonosi döntés 2026-12-02, FELADAT#273):** a `gates.config.json` `externalReview: false` mellett a
+kapuk ezt a lépést nem futtatják és nem mutatják, az `external-review.mjs` fizetős hívás nélkül 0-val kilép. Ne futtasd, ne ajánld;
+visszakapcsolni csak új tulajdonosi döntéssel lehet. Az alábbi leírás csak a visszakapcsolt állapotra vonatkozik.
 
 A Claude-alügynökös ellenőr MELLETT (nem helyette) fut, ugyanarra a fejre (tulajdonosi kiegészítés 2026-11-17). A döntő ítélet
 továbbra is a Claude-alügynökös ellenőré + az orkesztrátoré; a külső jelentés hiánya nem bukás.
