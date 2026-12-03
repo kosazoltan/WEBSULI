@@ -37,7 +37,11 @@ export default defineConfig({
             // A Playwrighthoz rögzített Chromium fut (docs/specs/2026-11-22-playwright-csomagolt-chromium.md): a gépre
             // telepített Chrome a Playwrighttól függetlenül frissül (Chrome 158 + Playwright 1.57: összeomlás sandboxolt
             // iframe-nél). Helyben egyszer: `npx.cmd playwright install chromium`; a CI a `playwright install` lépéssel tölti le.
-            use: { ...devices['Desktop Chrome'] },
+            // Software WebGL (SwiftShader) for the local gate (CI-SAJAT-FUTTATO, measured 2026-12-02): on this host the GPU is
+            // shared with the local LLM server, and the hardware WebGL context of the 3D games was lost mid-test ("A grafika
+            // megakadt." pause dialog, game-handedness.spec.ts:147, also at 2 workers). The Linux CI runners had no GPU either,
+            // so the suite was always green on software WebGL; this makes the local run deterministic the same way.
+            use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
         },
     ],
 

@@ -109,3 +109,8 @@ test('owner 2026-12-02: learning-db budget 600 s, run under the exclusive heavy 
   const ld = buildPlan({ mode: 'full' }).find((j) => j.id === 'learning-db');
   assert.ok(JSON.stringify(ld).includes('nehez.sh') || process.env.GATE_E2E_NO_NEHEZ === '1');
 });
+
+test('measured E2E fix: the local Chromium renders WebGL in software (SwiftShader), not on the shared GPU', () => {
+  const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
+  assert.match(cfg, /'--use-angle=swiftshader'/);
+});
