@@ -1,5 +1,7 @@
-import { hasLangMarks, langSegments, type ClipForeignLang } from "../shared/clip-lang";
-import { CLIP_UNIT_USD, type ClipDeps } from "./lesson-clips";
+import { hasLangMarks, langSegments, stripLangMarks, type ClipForeignLang } from "../shared/clip-lang";
+import { clip2Schema, type Clip2 } from "../shared/lesson-clip";
+import type { ClipBandStyle } from "../shared/clip-style";
+import { CLIP_UNIT_USD, narrationTempo, speakChecked, unifyVoice, type ClipDeps, type PutMedia } from "./lesson-clips";
 
 /**
  * KISFILM-NYELVI-NATIV-HANG (spec docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md): the narration of a language-lesson step
@@ -45,4 +47,35 @@ export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps:
 export function articulated(text: string): string {
   const t = text.trim();
   return /[.!?…]$/u.test(t) ? t : `${t}.`;
+}
+
+/**
+ * KISFILM-NYELVI-NATIV-HANG re-voice of a stored VIDEO (v2) language clip: the shots / videos / overlays stay, every scene gets a
+ * new narration from `texts` (the marked say — foreign segments native, the rest the Hungarian narrator), the narrator tempo,
+ * and one voice for the whole clip (KISFILM-HANG-EGYSEG). The stored `say` is the plain text (subtitle).
+ */
+export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string[], voice: ClipBandStyle["voice"], lang: ClipForeignLang, deps: ClipDeps, putMedia: PutMedia, only?: string): Promise<{ clip: Clip2; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number } } | { problems: string[]; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number } }> {
+  const stats = { speeches: 0, audioRetries: 0, ttsUsd: 0, bytes: 0 };
+  if (!deps.speech) return { problems: ["hang: nincs hangszolgáltató"], stats };
+  if (texts.length !== clip.scenes.length) return { problems: ["a jelenetszám eltér"], stats };
+  const base = deps.speech;
+  const pinned: NonNullable<ClipDeps["speech"]> = (text, v, opts) => base(text, v, { ...opts, only: opts?.only ?? only });
+  const speech = nativeSegmentSpeech(pinned, deps, lang);
+  const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
+  const scenes: Array<Clip2["scenes"][number] & { tts?: string; marked: string }> = [];
+  try {
+    for (const [i, scene] of clip.scenes.entries()) {
+      const spoken = await speakChecked(texts[i], voice, { speech, hear: deps.hear });
+      stats.speeches += spoken.attempts; stats.audioRetries += spoken.attempts - 1; stats.ttsUsd += spoken.usd;
+      const bytes = await narrationTempo(spoken.bytes, deps);
+      const ms = deps.audioMs(bytes);
+      scenes.push({ ...scene, say: stripLangMarks(texts[i]).trim(), audio: await put("audio", "audio/mpeg", bytes), ms: ms >= 500 ? Math.min(60_000, ms) : undefined, tts: (spoken.bytes as Buffer & { tts?: string }).tts, marked: texts[i] });
+    }
+    await unifyVoice(scenes, voice, { ...deps, speech }, put, stats, { text: (s) => (s as { say: string; marked?: string }).marked ?? s.say });
+  } catch (error) {
+    return { problems: [`hang: ${error instanceof Error ? error.message : String(error)}`], stats };
+  }
+  const parsed = clip2Schema.safeParse({ ...clip, scenes: scenes.map(({ tts: _tts, marked: _marked, ...s }) => s) });
+  if (!parsed.success) return { problems: parsed.error.issues.slice(0, 6).map((x) => `${x.path.join(".")}: ${x.message}`), stats };
+  return { clip: parsed.data, stats };
 }

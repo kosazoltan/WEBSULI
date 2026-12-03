@@ -1,0 +1,130 @@
+/**
+ * KISFILM-NYELVI-NATIV-HANG audit (docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md; owner 12-03: „ellenőrizd hogy az elkészült
+ * nyelvi filmek helyesek-e és javítsd”). READ-ONLY: every ready clip of a foreign-language lesson (subject → `clipForeignLang`,
+ * not a regex on the text). One cheap model call per clip (OpenRouter, the clip text model; cost from the provider's usage):
+ *   1. foreign segments in the narration (→ the Hungarian voice read them = WRONG), marked [en]…[/en] — the re-voice input;
+ *   2. foreign-language correctness (grammar, spelling) and content correctness for the lesson topic;
+ *   3. screen text ↔ narration agreement.
+ * Resumable (<out>/audit.json), cost cap, concurrency 4. Output: <out>/audit.json + <out>/AUDIT.md.
+ *
+ *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-nyelvi-audit.mts [--cap 3] [--max n] [--out D:/tmp/kisfilm-nyelvi]
+ *   npx tsx scripts/kisfilm-nyelvi-audit.mts --report-only   (AUDIT.md from audit.json, no DB / model)
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { clipForeignLang } from "../shared/clip-lang";
+import { auditReport, checkAudit, clipUnits, type AuditFile } from "./kisfilm-nyelvi-lib";
+
+const SYSTEM = `You audit short narrated lesson clips for Hungarian school children learning a foreign language. The narration is
+Hungarian and was read ENTIRELY by a Hungarian text-to-speech voice. Answer with ONE JSON object only, no prose:
+{"units":[{"i":<unit index>,"marked":"<the unit's narration with EVERY foreign-language word, phrase or sentence wrapped as [xx]…[/xx]>"}],
+ "issues":[{"i":<unit index>,"type":"nyelvhelyesseg|tartalom|kepernyo-elteres|egyeb","detail":"<short, in Hungarian>","fix":"<corrected full narration of that unit, foreign parts marked; omit if no text fix>"}]}
+Rules:
+- xx is the given language code. List in "units" ONLY the units that contain at least one foreign-language word (a grammar term
+  that is a Hungarian word is NOT foreign; English example words, phrases, sentences, and English grammar names like "Present Simple" ARE).
+- "marked" must be the unit's narration CHARACTER FOR CHARACTER, only with the [xx] and [/xx] tags inserted. Never change, add or drop text there.
+- Mark only the foreign text itself; Hungarian words and punctuation between foreign parts stay outside the tags.
+- "issues": real errors only — wrong foreign-language grammar or spelling ("nyelvhelyesseg"), a wrong or misleading explanation of the
+  lesson's grammar / vocabulary ("tartalom"), the screen text contradicting or not matching the narration ("kepernyo-elteres").
+  Do not report style. Keep "fix" within the same length (±15%) and keep the screen words spoken.`;
+
+function args() {
+  const a = process.argv.slice(2);
+  const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
+  return { cap: Number(get("--cap") ?? 3), max: Number(get("--max") ?? Infinity), out: get("--out") ?? "D:/tmp/kisfilm-nyelvi", reportOnly: a.includes("--report-only"), only: get("--only") };
+}
+
+function parseJsonObject(text: string): unknown {
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
+}
+
+async function chat(model: string, key: string, user: string): Promise<{ text: string; usd: number }> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST", signal: AbortSignal.timeout(120_000),
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli clip language audit" },
+      body: JSON.stringify({ model, max_tokens: 3000, temperature: 0, usage: { include: true }, messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }] }),
+    });
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) { await new Promise((r) => setTimeout(r, 3000 * attempt)); continue; }
+    if (!res.ok) throw new Error(`audit-modell: HTTP ${res.status}`);
+    const json = await res.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { cost?: number } };
+    return { text: json.choices?.[0]?.message?.content ?? "", usd: Number(json.usage?.cost ?? 0) };
+  }
+}
+
+async function main(): Promise<void> {
+  const opt = args();
+  mkdirSync(opt.out, { recursive: true });
+  const file = path.join(opt.out, "audit.json");
+  const audit: AuditFile = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { updatedAt: "", totalUsd: 0, clips: {} };
+  const save = () => { audit.updatedAt = new Date().toISOString(); writeFileSync(file, JSON.stringify(audit, null, 2)); writeFileSync(path.join(opt.out, "AUDIT.md"), auditReport(audit)); };
+  if (opt.reportOnly) { save(); console.log(`[audit] AUDIT.md kész (${Object.keys(audit.clips).length} kisfilm)`); return; }
+  const key = process.env.OPENROUTER_API_KEY?.trim();
+  if (!key) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
+  const { sql } = await import("drizzle-orm");
+  const { db } = await import("../server/db");
+  const { lessonSchema } = await import("../shared/lesson-schema");
+  const { clipSource } = await import("../shared/lesson-clip");
+  const { CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
+  const { rows: lessons } = await db.execute(sql`SELECT id, json FROM lessons`);
+  const langLessons = (lessons as Array<{ id: unknown; json: unknown }>).flatMap((r) => {
+    const parsed = lessonSchema.safeParse(r.json);
+    if (!parsed.success) return [];
+    const lang = clipForeignLang(parsed.data.subject);
+    return lang && (!opt.only || String(r.id).startsWith(opt.only)) ? [{ id: String(r.id), lesson: parsed.data, lang }] : [];
+  });
+  const todo: Array<{ l: (typeof langLessons)[number]; idx: number; clip: Record<string, unknown> }> = [];
+  for (const l of langLessons) {
+    const { rows } = await db.execute(sql`SELECT section_index, clip FROM lesson_clips WHERE lesson_id = ${l.id} AND status = 'ready' ORDER BY section_index`);
+    for (const r of rows as Array<{ section_index: unknown; clip: unknown }>) {
+      const k = `${l.id}:${Number(r.section_index)}`;
+      if (audit.clips[k] && !audit.clips[k].error) continue;
+      todo.push({ l, idx: Number(r.section_index), clip: r.clip as Record<string, unknown> });
+    }
+  }
+  console.log(`[audit] ${langLessons.length} nyelvi lecke, ${todo.length} vizsgálandó kisfilm (eddig ${Object.keys(audit.clips).length}, ${audit.totalUsd.toFixed(3)} USD)`);
+  let n = 0, stopped = "";
+  const work = async (item: (typeof todo)[number]) => {
+    const { l, idx, clip } = item;
+    const { kind, units } = clipUnits(clip);
+    const heading = l.lesson.sections[idx]?.heading ?? "";
+    const source = (clipSource(l.lesson, idx) ?? "").slice(0, 1800);
+    const user = `Language code: ${l.lang.code} (${l.lang.locale}). Lesson: ${l.lesson.title} — grade ${l.lesson.classroom}, subject ${l.lesson.subject}.
+Chapter: ${heading}
+Chapter text (the lesson's source):
+${source}
+
+Clip units (i: narration | screen texts):
+${units.map((u, i) => `${i}: ${u.say} | ${u.screen.join(" · ") || "-"}`).join("\n")}`;
+    const k = `${l.id}:${idx}`;
+    const base = { key: k, lessonId: l.id, sectionIndex: idx, lessonTitle: l.lesson.title, subject: l.lesson.subject, classroom: l.lesson.classroom, heading, kind, texts: units.map((u) => u.say), model: CLIP_TEXT_MODEL };
+    try {
+      const { text, usd } = await chat(CLIP_TEXT_MODEL, key, user);
+      const checked = checkAudit(parseJsonObject(text), units, l.lang.code);
+      audit.clips[k] = { ...base, marked: checked.marked, foreignUnits: checked.marked.filter(Boolean).length, issues: checked.issues, markProblems: checked.problems, usd };
+      audit.totalUsd = Math.round((audit.totalUsd + usd) * 10000) / 10000;
+    } catch (error) {
+      audit.clips[k] = { ...base, marked: [], foreignUnits: 0, issues: [], markProblems: [], usd: 0, error: error instanceof Error ? error.message : String(error) };
+    }
+    n++;
+    if (n % 10 === 0) { save(); console.log(`[audit] ${n}/${todo.length} — ${audit.totalUsd.toFixed(3)} USD`); }
+  };
+  const queue = [...todo];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (queue.length) {
+      if (n >= opt.max) { stopped = `--max ${opt.max}`; return; }
+      // reserve the worst seen clip cost (min 0.02 USD) before the next call
+      const worst = Math.max(0.02, ...Object.values(audit.clips).map((c) => c.usd));
+      if (audit.totalUsd + worst > opt.cap) { stopped = `költségplafon (${opt.cap} USD)`; return; }
+      await work(queue.shift()!);
+    }
+  }));
+  save();
+  const clips = Object.values(audit.clips);
+  console.log(`[audit] vége: ${clips.length} kisfilm, idegen szegmenses ${clips.filter((c) => c.foreignUnits).length}, hibás vizsgálat ${clips.filter((c) => c.error).length}, ${audit.totalUsd.toFixed(3)} USD${stopped ? `, megállt: ${stopped}` : ""}`);
+  process.exit(0);
+}
+
+if (process.argv[1] && /kisfilm-nyelvi-audit\.mts$/.test(process.argv[1].replace(/\\/g, "/"))) void main().catch((error) => { console.error("[audit] hiba:", error instanceof Error ? error.message : String(error)); process.exit(1); });

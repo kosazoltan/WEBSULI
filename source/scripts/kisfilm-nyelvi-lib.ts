@@ -1,0 +1,109 @@
+/**
+ * KISFILM-NYELVI-NATIV-HANG: pure helpers of the language-clip audit (`kisfilm-nyelvi-audit.mts`) and re-voice
+ * (`kisfilm-nyelvi-ujrahang.mts`) — tested without DB / network (tests/kisfilm-nyelvi-lib.test.ts).
+ */
+import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
+
+export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string };
+export type AuditClip = {
+  key: string; lessonId: string; sectionIndex: number; lessonTitle: string; subject: string; classroom: number; heading: string;
+  kind: "code" | "video"; texts: string[];
+  /** Per narration unit (step / scene): the say with foreign segments marked; null = no foreign segment. */
+  marked: Array<string | null>;
+  foreignUnits: number; issues: AuditIssue[]; markProblems: string[]; usd: number; model: string; error?: string;
+};
+
+export type AuditFile = { updatedAt: string; totalUsd: number; clips: Record<string, AuditClip> };
+
+export function visualTexts(v: unknown): string[] {
+  const out: string[] = [];
+  const walk = (x: unknown, key = "") => {
+    if (typeof x === "string") { if (key !== "kind") out.push(x); }
+    else if (Array.isArray(x)) x.forEach((y) => walk(y, key));
+    else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) walk(y, k);
+  };
+  walk(v);
+  return out;
+}
+
+/** Narration units + screen texts of a stored clip (code: steps, video: scenes). */
+export function clipUnits(clip: Record<string, unknown>): { kind: "code" | "video"; units: Array<{ say: string; screen: string[] }> } {
+  if (clip.kind === "code") return { kind: "code", units: (clip.steps as Array<{ say: string; visual: unknown }>).map((s) => ({ say: s.say, screen: visualTexts(s.visual) })) };
+  return { kind: "video", units: (clip.scenes as Array<{ say: string; overlay?: unknown }>).map((s) => ({ say: s.say, screen: s.overlay ? visualTexts(s.overlay) : [] })) };
+}
+
+/** The model answer checked: a "marked" that is not the original text with tags is rejected (never a guessed text change). */
+export function checkAudit(answer: unknown, units: ReadonlyArray<{ say: string }>, code: string): { marked: Array<string | null>; issues: AuditIssue[]; problems: string[] } {
+  const marked: Array<string | null> = units.map(() => null);
+  const problems: string[] = [];
+  const a = answer as { units?: Array<{ i?: unknown; marked?: unknown }>; issues?: Array<Record<string, unknown>> } | null;
+  for (const u of a?.units ?? []) {
+    const i = Number(u.i);
+    if (!Number.isInteger(i) || i < 0 || i >= units.length || typeof u.marked !== "string") { problems.push(`hibás egység: ${JSON.stringify(u).slice(0, 80)}`); continue; }
+    const parsed = parseLangMarks(u.marked, code);
+    if ("error" in parsed) { problems.push(`${i}: ${parsed.error}`); continue; }
+    if (parsed.say !== units[i].say.trim()) { problems.push(`${i}: a jelölt szöveg eltér az eredetitől`); continue; }
+    if (parsed.spans.length) marked[i] = u.marked.trim();
+  }
+  const types = new Set(["nyelvhelyesseg", "tartalom", "kepernyo-elteres", "egyeb"]);
+  const issues: AuditIssue[] = (a?.issues ?? []).flatMap((x) => {
+    const i = Number(x.i);
+    if (!Number.isInteger(i) || i < 0 || i >= units.length || typeof x.detail !== "string") return [];
+    const type = (types.has(String(x.type)) ? x.type : "egyeb") as AuditIssue["type"];
+    let fix = typeof x.fix === "string" && x.fix.trim() ? x.fix.trim() : undefined;
+    if (fix && "error" in parseLangMarks(fix, code)) { problems.push(`${i}: a javítás jelölése hibás`); fix = undefined; }
+    return [{ i, type, detail: x.detail.slice(0, 400), ...(fix ? { fix } : {}) }];
+  });
+  return { marked, issues, problems };
+}
+
+export function auditReport(file: AuditFile): string {
+  const clips = Object.values(file.clips).sort((a, b) => a.lessonTitle.localeCompare(b.lessonTitle, "hu") || a.sectionIndex - b.sectionIndex);
+  const done = clips.filter((c) => !c.error);
+  const wrongVoice = done.filter((c) => c.foreignUnits > 0);
+  const byType = new Map<string, number>();
+  for (const c of done) for (const t of new Set(c.issues.map((x) => x.type))) byType.set(t, (byType.get(t) ?? 0) + 1);
+  const lines = [
+    "# Nyelvi kisfilmek auditja (KISFILM-NYELVI-NATIV-HANG)", "",
+    `Frissítve: ${file.updatedAt} — modellköltség: ${file.totalUsd.toFixed(3)} USD`, "",
+    "## Összesítő", "",
+    `- Vizsgált kisfilm: ${done.length} (kódos ${done.filter((c) => c.kind === "code").length}, videós ${done.filter((c) => c.kind === "video").length}); sikertelen vizsgálat: ${clips.length - done.length}`,
+    `- (1) Idegen nyelvű szegmens a narrációban → MAGYAR hang olvasta (HIBÁS, újrahangosítandó): **${wrongVoice.length}** kisfilm, ${wrongVoice.reduce((n, c) => n + c.foreignUnits, 0)} lépés/jelenet`,
+    `- (2) Nyelvhelyességi hiba: ${byType.get("nyelvhelyesseg") ?? 0} kisfilm; tartalmi hiba: ${byType.get("tartalom") ?? 0} kisfilm`,
+    `- (3) Képernyő ↔ narráció eltérés: ${byType.get("kepernyo-elteres") ?? 0} kisfilm; egyéb: ${byType.get("egyeb") ?? 0}`,
+    `- Szöveg-javítási javaslattal: ${done.filter((c) => c.issues.some((x) => x.fix)).length} kisfilm; jelölési probléma (modellválasz elutasítva): ${done.filter((c) => c.markProblems.length).length}`,
+    "", "## Kisfilmenként", "",
+    "| Lecke | Fejezet | Típus | Idegen szegmenses egység | Hibák | Javaslat |", "|---|---|---|---|---|---|",
+  ];
+  for (const c of clips) {
+    const issues = c.error ? `VIZSGÁLAT SIKERTELEN: ${c.error}` : c.issues.map((x) => `${x.i + 1}. ${x.type}: ${x.detail}`).join("<br>") || "—";
+    const fix = c.issues.filter((x) => x.fix).map((x) => `${x.i + 1}.: ${x.fix}`).join("<br>") || (c.foreignUnits ? "újrahangosítás natív szegmensekkel" : "—");
+    const esc = (s: string) => s.replace(/\|/g, "/").replace(/\n/g, " ");
+    lines.push(`| ${esc(c.lessonTitle)} (${c.classroom}. o.) | ${c.sectionIndex + 1}. ${esc(c.heading)} | ${c.kind} | ${c.foreignUnits}/${c.texts.length} | ${esc(issues)} | ${esc(fix)} |`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** ElevenLabs via OpenRouter: 40 USD / 1M characters; per unit one recognition (hear) and, for code clips, one word-timing call. */
+const USD_PER_CHAR = 40 / 1_000_000;
+const USD_PER_UNIT_CHECKS = 0.001;
+
+export type RevoicePlan = { key: string; texts: string[]; foreignUnits: number; fixes: number; estimateUsd: number };
+
+/** The narration texts for the re-voice: the audit's marked text, with a valid text fix applied when allowed. Null: nothing to do. */
+export function planRevoice(clip: AuditClip, opts: { fixes: boolean }): RevoicePlan | null {
+  if (clip.error) return null;
+  const lang = clipForeignLang(clip.subject);
+  if (!lang) return null;
+  let fixes = 0;
+  const texts = clip.texts.map((say, i) => {
+    const fix = opts.fixes ? clip.issues.find((x) => x.i === i && x.fix)?.fix : undefined;
+    if (fix && !("error" in parseLangMarks(fix, lang.code))) { fixes++; return fix; }
+    return clip.marked[i] ?? say;
+  });
+  const foreignUnits = texts.filter((t) => /\[[a-z]{2}\]/.test(t)).length;
+  if (!foreignUnits && !fixes) return null;
+  const chars = texts.reduce((n, t) => n + t.replace(/\[\/?[a-z]{2}\]/g, "").length, 0);
+  return { key: clip.key, texts, foreignUnits, fixes, estimateUsd: Math.round((chars * USD_PER_CHAR + texts.length * USD_PER_UNIT_CHECKS) * 10000) / 10000 };
+}
+
