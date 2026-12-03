@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   PDFJS_STANDARD_FONTS_URL,
+  PDFJS_WASM_URL,
   PDFJS_WORKER_URL,
   pdfjsAssetList,
   pdfjsAssetsPlugin,
@@ -18,7 +19,7 @@ const pdfjsDist = path.join(root, "node_modules", "pdfjs-dist");
 
 test("P1: the asset list holds the JS worker and every standard font under pdfjs/", () => {
   const list = pdfjsAssetList(pdfjsDist);
-  const worker = list.find((a) => a.fileName === "pdfjs/pdf.worker.min.js");
+  const worker = list.find((a) => `/${a.fileName}` === PDFJS_WORKER_URL);
   assert.ok(worker, "worker in the list");
   const head = readFileSync(worker.source, "utf8").trimStart();
   assert.notEqual(head[0], "<", "the worker is JavaScript, not HTML");
@@ -67,6 +68,7 @@ test("P3: vite.config wires the plugin, the viewer URLs match, the dead express 
   const viewer = readFileSync(path.join(root, "client", "src", "components", "ReactPdfViewer.tsx"), "utf8");
   assert.ok(viewer.includes(PDFJS_WORKER_URL), "viewer worker URL");
   assert.ok(viewer.includes(PDFJS_STANDARD_FONTS_URL), "viewer standard font URL");
+  assert.ok(viewer.includes(`"${PDFJS_WASM_URL}"`), "viewer wasm URL");
   const serverIndex = readFileSync(path.join(root, "server", "index.ts"), "utf8");
   assert.equal(serverIndex.includes("public/pdfjs"), false, "no handler for the non-existent public/pdfjs dir");
 });
