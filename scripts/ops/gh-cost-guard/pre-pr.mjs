@@ -70,6 +70,25 @@ export function bodyComplete(body, head) {
   return body.split(/\r?\n/).some((l) => l.trim() === SECTION_TITLE) && new RegExp(`head_sha: \`?${head}\\b`).test(body) && body.includes(AGENT_MARKER);
 }
 
+/**
+ * Review #843 (Codex P2): an earlier attempt may have created the draft PR and then failed on `gh pr view` / `gh pr ready`.
+ * A draft agent PR on this branch is completed (G3.5: head + body verified → ready); a ready PR is left alone.
+ */
+export function finishExisting({ exec, root, head, branch, dryRun = false, log = console.log }) {
+  const v = exec('gh', ['pr', 'view', branch, '--json', 'number,headRefOid,body,isDraft,labels'], { cwd: root, timeoutMs: 60_000 });
+  if (v.code !== 0) { log(`[gh-cost-guard] meglévő PR nem olvasható: ${(v.stderr || '').trim().split('\n')[0]}`); return 1; }
+  const pr = JSON.parse(v.stdout || 'null');
+  if (!pr?.isDraft) { log(`[gh-cost-guard] meglévő PR${pr ? ` #${pr.number}` : ''} — nyitás nincs (a leírást a lánc frissíti)`); return 0; }
+  if (pr.headRefOid !== head || !bodyComplete(pr.body ?? '', head)) {
+    log(`[gh-cost-guard] G3.5: a meglévő draft #${pr.number} draft marad — fej / leírás nem egyezik`);
+    return 1;
+  }
+  if (dryRun) { log(`[gh-cost-guard] DRY: gh pr ready ${pr.number}`); return 0; }
+  const r = exec('gh', ['pr', 'ready', String(pr.number)], { cwd: root, timeoutMs: 60_000 });
+  log(`PR #${pr.number} ${r.code === 0 ? 'ready_for_review (félbeszakadt nyitás befejezve)' : 'DRAFT (gh pr ready bukott)'}`);
+  return r.code === 0 ? 0 : 1;
+}
+
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export function openPr({ exec = realExec, root, head, branch, base = 'main', title, bodyFile, wait = false, waitMaxMin = 360,
@@ -88,7 +107,7 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
     }
     sleep(pollS * 1000);
   }
-  if (slot.decision?.action === 'existing') { log('[gh-cost-guard] meglévő PR — nyitás nincs (a leírást a lánc frissíti)'); return 0; }
+  if (slot.decision?.action === 'existing') return finishExisting({ exec, root, head, branch, dryRun, log });
   const ev = evidenceStep({ root, head, mode });
   log(`[gh-cost-guard] G3.1 ${ev.status} — ${ev.note}`);
   if (ev.status === STATUS.FAIL) return 21;

@@ -30,7 +30,9 @@ export function haltStep({ n, dir = counterDir() }) {
 export function approvalStep({ exec, root, n }) {
   try {
     const pages = ghJson(exec, root, ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${n}/files?per_page=100`]);
-    const files = (Array.isArray(pages?.[0]) ? pages.flat() : pages ?? []).map((f) => ({ path: f.filename, patch: f.patch }));
+    // Review #843 (Vercel): a rename keeps its old path too — moving a protected file out must not bypass G4.5.
+    const files = (Array.isArray(pages?.[0]) ? pages.flat() : pages ?? []).flatMap((f) => [{ path: f.filename, patch: f.patch },
+      ...(f.previous_filename ? [{ path: f.previous_filename, patch: f.patch }] : [])]);
     const labels = (ghJson(exec, root, ['api', `repos/{owner}/{repo}/issues/${n}/labels`]) ?? []).map((l) => l.name);
     const d = decideApproval({ n, reasons: approvalReasons(files), labels });
     return { status: d.ok ? STATUS.PASS : STATUS.FAIL, note: d.note };
@@ -62,7 +64,7 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
  * G4.1–G4.3. Detached temporary worktree at the PR head, `merge --no-commit --no-ff <base>`, merge-result SHA as an unreferenced
  * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed).
  */
-export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, now = Date.now(), cacheDir = null }) {
+export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null }) {
   const git = (args, cwd = root, env) => exec('git', args, { cwd, timeoutMs: 600_000, env: env ? { ...process.env, ...env } : undefined });
   const steps = [];
   const wt = mkdtempSync(join(tmpdir(), `g4-${n}-`));
@@ -105,13 +107,14 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
     if (cached && existsSync(cached)) {
       let cev = null;
       try { cev = JSON.parse(readFileSync(cached, 'utf8')); } catch { /* corrupt cache → rerun */ }
-      const cc = checkEvidence(cev, { headSha, gate: 'G4', mergeResultSha: sha, now });
+      const cc = checkEvidence(cev, { headSha, gate: 'G4', mergeResultSha: sha, now: clock() });
       if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
     if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
-    const c = checkEvidence(g.ev, { headSha, gate: 'G4', mergeResultSha: sha, now });
+    // Review #843 (Codex P2): the time AFTER the (≈100 min) full run — the entry time would make fresh evidence look future.
+    const c = checkEvidence(g.ev, { headSha, gate: 'G4', mergeResultSha: sha, now: clock() });
     steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: c.ok ? STATUS.PASS : STATUS.FAIL, note: `E1 (G4): ${c.reason}` });
     if (c.ok && cached) { mkdirSync(cacheDir, { recursive: true }); writeFileSync(cached, `${JSON.stringify(g.ev, null, 2)}
 `); }
