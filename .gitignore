@@ -77,6 +77,5 @@ source/.catalog/
 # A pre-pr-gate csomagoló Playwright-konfigját (source/playwright.gate.local.mts) a fenti *.local.mts minta fedi.
 qa-evidence/
 .qa-evidence/
-
-# GH-COST-GUARD E1 evidence (.gate/evidence.json) — local only, never committed (docs/specs/2026-12-02-gh-cost-guard-g3g4.md)
-.gate/
+# GH-COST-GUARD local gate output (evidence is produced by runs, never committed)
+/.gate/
