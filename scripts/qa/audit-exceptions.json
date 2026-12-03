@@ -11,108 +11,6 @@
       "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
     },
     {
-      "package": "body-parser",
-      "severity": "high",
-      "advisories": [
-        "GHSA-27r3-jxmh-p828",
-        "GHSA-v422-hmwv-36x6"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "brace-expansion",
-      "severity": "high",
-      "advisories": [
-        "GHSA-3jxr-9vmj-r5cp",
-        "GHSA-6j4f-fj2g-mc7p",
-        "GHSA-f886-m6hf-6m8v",
-        "GHSA-mh99-v99m-4gvg",
-        "GHSA-q2hr-2g5m-vwhr",
-        "GHSA-qhr7-859c-m2p7",
-        "GHSA-rgw5-rvv9-x895"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "compression",
-      "severity": "high",
-      "advisories": [
-        "GHSA-vc2v-76pw-4v95"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "cross-spawn",
-      "severity": "critical",
-      "advisories": [
-        "GHSA-ghv9-86vm-4v8m"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "engine.io",
-      "severity": "high",
-      "advisories": [
-        "GHSA-v775-f652-7rv6"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "follow-redirects",
-      "severity": "high",
-      "advisories": [
-        "GHSA-8r9p-f939-6h3c",
-        "GHSA-mrwp-f3q8-3g9p",
-        "GHSA-q3jh-wrc6-jgq8"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "lodash",
-      "severity": "high",
-      "advisories": [
-        "GHSA-f23m-r3pf-42rh",
-        "GHSA-r5fr-rjxr-66jc"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "minimatch",
-      "severity": "high",
-      "advisories": [
-        "GHSA-23c5-xmqv-rm74",
-        "GHSA-3ppc-4f35-3m26",
-        "GHSA-7r86-cg39-jmmj",
-        "GHSA-c859-jr93-m5j4",
-        "GHSA-g3hv-75wg-m249"
-      ],
-      "fix": "major: archiver@8.0.0",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
       "package": "nanoid",
       "severity": "high",
       "advisories": [
@@ -127,54 +25,12 @@
       "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
     },
     {
-      "package": "path-to-regexp",
-      "severity": "high",
-      "advisories": [
-        "GHSA-37ch-88jc-xwx2"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
       "package": "pdfjs-dist",
       "severity": "high",
       "advisories": [
         "GHSA-wgrm-67xf-hhpq"
       ],
       "fix": "major: pdfjs-dist@6.5.438",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "proxy-addr",
-      "severity": "critical",
-      "advisories": [
-        "GHSA-jqcg-44mw-7w3h"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "socket.io-adapter",
-      "severity": "high",
-      "advisories": [],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "source-map-js",
-      "severity": "high",
-      "advisories": [
-        "GHSA-68fv-2mgg-jv7q"
-      ],
-      "fix": "npm audit fix",
       "lejarat": "2026-12-31",
       "feladat": "FUGGOSEG-AUDIT-FRISSITES",
       "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
@@ -203,17 +59,6 @@
         "GHSA-rgjp-p5j7-w36x",
         "GHSA-wpwg-r92p-fjjh",
         "GHSA-xm6h-2993-3ch9"
-      ],
-      "fix": "npm audit fix",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "ws",
-      "severity": "high",
-      "advisories": [
-        "GHSA-37g9-w4hg-h9qr"
       ],
       "fix": "npm audit fix",
       "lejarat": "2026-12-31",
