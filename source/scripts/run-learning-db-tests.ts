@@ -153,7 +153,8 @@ try {
     // legrosszabb esettel) ~50 s-ot adnak hozzá → 300 s → 480 s. Mérve 2026-11-18 (S2b 2. visszanézés után, terheletlen gépen):
     // 226 teszt 300 s (a teljes parancs 306 s) → 37% tartalék. Ha a tartalék 15% alá megy, a teszteket kell gyorsítani
     // (kevesebb kliens azonos fedéssel, párhuzamos kérések), NEM a korlátot emelni.
-    const timeout = setTimeout(() => { child.kill(); reject(new Error("Database integration tests timed out")); }, 480_000);
+    // Owner decision 2026-12-02 (CI-SAJAT-FUTTATO): 480 → 600 s; gate:full runs it under the exclusive nehez.sh lock.
+    const timeout = setTimeout(() => { child.kill(); reject(new Error("Database integration tests timed out")); }, 600_000);
     child.once("error", error => { clearTimeout(timeout); reject(error); });
     child.once("exit", status => { clearTimeout(timeout); resolve(status ?? 1); });
   });
