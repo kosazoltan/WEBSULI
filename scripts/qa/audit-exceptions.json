@@ -219,17 +219,6 @@
       "lejarat": "2026-12-31",
       "feladat": "FUGGOSEG-AUDIT-FRISSITES",
       "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
-    },
-    {
-      "package": "zod",
-      "severity": "high",
-      "advisories": [
-        "GHSA-mrhx-c7xc-m3w5"
-      ],
-      "fix": "major: zod@4.6.7",
-      "lejarat": "2026-12-31",
-      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
-      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
     }
   ]
 }
