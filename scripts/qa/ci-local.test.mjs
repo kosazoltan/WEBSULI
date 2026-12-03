@@ -142,3 +142,13 @@ test('.gate/ is gitignored and lefthook.yml wires G1 + G2', () => {
   const lh = readFileSync(join(root, 'lefthook.yml'), 'utf8');
   for (const s of ['pre-commit:', 'commit-msg:', 'pre-push:', 'gate:commit', 'gate:full', 'gate:evidence']) assert.ok(lh.includes(s), s);
 });
+
+test('#844 + #846: the three-phase job is built from scripts/qa/local-suite.json, not from ci.yml (no node --test there)', () => {
+  const suite = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'local-suite.json'), 'utf8'));
+  const tp = buildPlan({ mode: 'full' }).find((j) => j.id === 'three-phase');
+  const lines = tp.steps.map((st) => (st.args || []).join(' '));
+  for (const g of suite.qaTests) assert.ok(lines.includes(`--test ${g}`), `qaTests: ${g}`);
+  for (const c of suite.staticChecks) assert.ok(lines.includes(c.replace(/^node /, '')), `staticChecks: ${c}`);
+  assert.ok(lines.some((l) => l.startsWith('scripts/qa/three-phase-check.mjs --base')));
+  assert.doesNotMatch(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), /node --test/);
+});
