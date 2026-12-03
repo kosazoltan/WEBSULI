@@ -33,3 +33,6 @@ esetén. A bukás hívásnaplója: a rossz ketrecre bökés pillanatában `data-
 esetfájlja (`tests/game-mobile-cases/brain-rot-steal.ts` `answerWrong`) ezt nem várta meg, a `brainrot-play.spec.ts` igen
 (`data-armed="true"` várakozás). Javítás a tesztben: a bökés előtt állapotra vár (`data-armed="true"`), nem időre; a 10 s-os
 várakozás és az állítás változatlan.
+
+Ugyanez a minta a `brainrot-play.spec.ts` „kampó nélkül” esetében (mért 1/30 bukás `--repeat-each=3`: a jó ketrecre bökéskor
+`data-armed="false"`): közös `waitArmed()` segéd a négy ketrec-bökés előtt (a „brainrot-play” időzítési flaky gyökéroka).
