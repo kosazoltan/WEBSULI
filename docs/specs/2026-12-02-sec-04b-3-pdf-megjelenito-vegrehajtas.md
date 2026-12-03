@@ -18,3 +18,8 @@ Terv: docs/specs/2026-12-02-sec-04b-3-pdf-megjelenito.md
   slash”) → `/`-es útvonal; ezután a document-source / pdf-page-render / web-document tesztek zöldek.
 - `npm audit --omit=dev`: a pdfjs-dist tétel eltűnt.
 - Kiesett (SEC-04b-3c, feladat-DB-ben): keresés, bélyegképek, könyvjelző/melléklet-oldalsáv, teljes képernyő, téma-váltó.
+
+## FUGGOSEG-AUDIT-FRISSITES (2026-12-03, #846 után)
+- main (207fd687, #846) beolvasztva; a `scripts/qa/audit-exceptions.json`-ból a megjelenítő-csere által megszüntetett 3 kivétel
+  törölve (pdfjs-dist, @mapbox/node-pre-gyp, tar — a pdfjs 3 opcionális canvas-láncával együtt tűnnek el).
+  `node scripts/qa/audit-gate.mjs` → 0 blokkoló.
