@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // E2E-LOCAL-MODEL-USE S8 runner = `npm run gate:e2e` (deterministic, no LLM; docs/specs/2026-12-02-gh-g1g2-kapuk.md).
-//  - host lock `e2e-host.lock` in the OS temp dir ({repo, agent, pid, started_utc}); stale = dead pid or > 45 min; max 1 E2E
-//    per host. Never takes a nehez.sh slot itself, so a caller already inside nehez.sh cannot deadlock with it.
+//  - REPO lock `e2e-<repo-slug>.lock` in the OS temp dir (scripts/qa/repo-lock.mjs; E2E spec 1.2.0 S6, E2E-REPO-ZAR): max 1
+//    E2E per repo, other repos run in parallel; stale = dead pid or no heartbeat for 45 min. No host-wide / exclusive lock.
+//  - worker count = min(configured, S6.7 resource budget); low RAM / busy CPU → 1 worker + RESOURCE_LIMITED log line.
 //  - free port per run (the harness passes WEBSULI_E2E_PORT to playwright.config.ts webServer/baseURL), 30 min hard limit,
 //    the whole process tree is killed on exit / failure / timeout, retries 1, forbidOnly (config).
 //  - .gate/e2e-results.json (json reporter), .gate/e2e-summary.txt (≤ 200 lines), .gate/e2e-stats.json (for E1 "e2e").
@@ -9,90 +10,22 @@
 //   node scripts/qa/gate-e2e.mjs [--workers N]   the full non-quarantined list (normal + heavy groups, weighted parts) + counter
 //   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acquireRepoLock, currentBudget, lockPath, lockState, repoSlug, STALE_MS } from './repo-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const source = join(root, 'source');
 const gate = join(root, '.gate');
-export const LOCK = join(tmpdir(), 'e2e-host.lock');
-export const STALE_MS = 45 * 60 * 1000;
+export const LOCK = lockPath(repoSlug(root));
+export { lockState, STALE_MS };
 export const HARD_LIMIT_MS = 30 * 60 * 1000;
 const ENV_PATTERNS = [/EADDRINUSE/, /Executable doesn't exist/i, /browserType\.launch/i, /heap out of memory/i, /ENOMEM/,
   /Disposable PostgreSQL did not become ready/, /docker.*(not found|cannot connect|error during connect)/i, /Migrations failed/, /E2E seed failed/];
 
-/** 'free' | 'held' | 'stale' for a lock file content (S6.3). */
-export function lockState(content, now = Date.now(), isAlive = pidAlive) {
-  if (!content) return 'free';
-  let l;
-  try { l = JSON.parse(content); } catch { return 'stale'; }
-  if (!isAlive(l.pid)) return 'stale';
-  if (!(now - Date.parse(l.started_utc) <= STALE_MS)) return 'stale';
-  return 'held';
-}
-
-function pidAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
-}
-
-// Owner decision 2026-12-02: while E2E runs nothing else heavy may run on the host → the machine-wide nehez.sh lock is held
-// EXCLUSIVELY (NEHEZ_KIZAR=1) for the whole gate:e2e. Order: nehez (outer) → e2e-host.lock (inner). gate:e2e must NOT be
-// wrapped in nehez.sh itself (it would wait for its own slot); GATE_E2E_NO_NEHEZ=1 skips this (e.g. on a host without it).
-export const NEHEZ_SH = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
-
-async function holdNehez(log = console.log) {
-  if (process.env.GATE_E2E_NO_NEHEZ === '1' || !existsSync(NEHEZ_SH)) {
-    log(`gate:e2e: nehez.sh exclusive lock skipped (${existsSync(NEHEZ_SH) ? 'GATE_E2E_NO_NEHEZ=1' : `${NEHEZ_SH} missing`})`);
-    return () => {};
-  }
-  const flag = join(gate, 'nehez-held.flag');
-  rmSync(flag, { force: true });
-  // Git for Windows bash explicitly: a bare `bash` from node may resolve to WSL's System32\\bash.exe.
-  const gitBash = 'C:/Program Files/Git/bin/bash.exe';
-  const holder = spawn(process.platform === 'win32' && existsSync(gitBash) ? gitBash : 'bash', [NEHEZ_SH, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)],
-    { cwd: root, env: { ...process.env, NEHEZ_KIZAR: '1' }, stdio: 'ignore', windowsHide: true });
-  const t0 = Date.now();
-  const waitMs = Number(process.env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3;
-  let logged = 0;
-  while (!(existsSync(flag) && readFileSync(flag, 'utf8').startsWith('held'))) {
-    if (holder.exitCode !== null) throw Object.assign(new Error(`nehez.sh holder exited (${holder.exitCode})`), { env: true });
-    if (Date.now() - t0 > waitMs) { killTree(holder.pid); throw Object.assign(new Error('nehez.sh exclusive lock not granted in time'), { env: true }); }
-    if (Date.now() - logged > 300e3) { log('gate:e2e: waiting for the exclusive nehez.sh lock (other heavy steps must finish)'); logged = Date.now(); }
-    await new Promise((r) => setTimeout(r, 2000));
-  }
-  log(`gate:e2e: nehez.sh exclusive lock held after ${Math.round((Date.now() - t0) / 1000)} s`);
-  return () => { rmSync(flag, { force: true }); setTimeout(() => killTree(holder.pid), 5000).unref(); };
-}
-
-/** `--hold <flag> <parent pid>`: runs inside nehez.sh; holds the slots until the flag is removed or the parent dies. */
-async function hold(flag, parent) {
-  writeFileSync(flag, `held ${process.pid}`);
-  while (existsSync(flag) && pidAlive(Number(parent))) await new Promise((r) => setTimeout(r, 2000));
-  rmSync(flag, { force: true });
-  return 0;
-}
-
-export async function acquireLock({ agent = process.env.GATE_AGENT || 'hermes', waitMs = Number(process.env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 15e3, log = console.log } = {}) {
-  const t0 = Date.now();
-  for (;;) {
-    try {
-      const fd = openSync(LOCK, 'wx');
-      writeSync(fd, JSON.stringify({ repo: 'kosazoltan/WEBSULI', agent, pid: process.pid, started_utc: new Date().toISOString() }));
-      closeSync(fd);
-      return () => { try { if (JSON.parse(readFileSync(LOCK, 'utf8')).pid === process.pid) rmSync(LOCK); } catch { /* already gone */ } };
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let content = '';
-      try { content = readFileSync(LOCK, 'utf8'); } catch { continue; }
-      const st = lockState(content);
-      if (st === 'stale') { log(`gate:e2e: removing stale ${LOCK}: ${content.slice(0, 200)}`); try { rmSync(LOCK); } catch { /* raced */ } continue; }
-      if (Date.now() - t0 > waitMs) throw Object.assign(new Error(`host E2E lock held too long: ${content.slice(0, 200)}`), { env: true });
-      log(`gate:e2e: waiting for the host E2E lock (${content.slice(0, 160)})`);
-      await new Promise((r) => setTimeout(r, pollMs));
-    }
-  }
+export function acquireLock({ log = console.log } = {}) {
+  return acquireRepoLock({ slug: repoSlug(root), worktree: root, repo: 'kosazoltan/WEBSULI', kind: 'e2e', log });
 }
 
 function killTree(pid) {
@@ -219,7 +152,6 @@ function node(args, opts = {}) {
 }
 
 async function main(argv) {
-  if (argv[0] === '--hold') return hold(argv[1], argv[2]);
   const t0 = Date.now();
   mkdirSync(gate, { recursive: true });
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -228,11 +160,12 @@ async function main(argv) {
   const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
   writeFileSync(logFile, '');
   let release;
-  let releaseNehez = () => {};
   try {
-    releaseNehez = await holdNehez();
     release = await acquireLock();
-  } catch (e) { releaseNehez(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
+  } catch (e) { console.log(`gate:e2e ENV: ${e.message}`); return 2; }
+  // S6.7: the worker budget is measured with our own lock already held (it counts as one active run).
+  const budget = await currentBudget();
+  console.log(`gate:e2e: repo lock ${LOCK}; budget ${budget.workers} worker(s) (${budget.cores} cores, ${budget.active} active E2E run(s))${budget.limited ? ` — ${budget.limited}` : ''}`);
   try {
     const list = join(gate, 'e2e-list.json');
     const qList = join(gate, 'e2e-quarantine.txt');
@@ -293,8 +226,8 @@ async function main(argv) {
     const cfg = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8'));
     const heavyRe = new RegExp(cfg.heavy.pattern);
     const groups = [
-      { name: 'normal', keep: (f) => !heavyRe.test(f), parts: cfg.normal.parts, workers: wi >= 0 ? Number(workers) : cfg.normal.workers },
-      { name: 'heavy', keep: (f) => heavyRe.test(f), parts: cfg.heavy.parts, workers: cfg.heavy.workers },
+      { name: 'normal', keep: (f) => !heavyRe.test(f), parts: cfg.normal.parts, workers: Math.min(wi >= 0 ? Number(workers) : cfg.normal.workers, budget.workers) },
+      { name: 'heavy', keep: (f) => heavyRe.test(f), parts: cfg.heavy.parts, workers: Math.min(cfg.heavy.workers, budget.workers) },
     ];
     const r = { code: 0, timedOut: false, out: '' };
     const reports = [];
@@ -371,7 +304,6 @@ async function main(argv) {
     return code;
   } finally {
     release();
-    releaseNehez();
   }
 }
 

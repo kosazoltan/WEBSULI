@@ -6,7 +6,7 @@
 //   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b]
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,13 +32,10 @@ function kiegeszitoConfigs(yml) {
 /**
  * @param {{ mode: 'full'|'docs-only', guardTests?: string[], workers?: number, base?: string, work?: string }} o
  */
-const NEHEZ_SH = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
-const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe';
-
-/** A step that holds the machine-wide nehez.sh lock exclusively (NEHEZ_KIZAR=1); plain run where nehez.sh is absent. */
-export function heavyExclusive(cmdArgs, cwd) {
-  if (process.env.GATE_E2E_NO_NEHEZ === '1' || !existsSync(NEHEZ_SH)) return { cmd: cmdArgs[0], args: cmdArgs.slice(1), cwd };
-  return { cmd: process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash', args: [NEHEZ_SH, ...cmdArgs], cwd, env: { NEHEZ_KIZAR: '1' } };
+/** E2E-REPO-ZAR: a heavy same-repo step under the REPO lock (scripts/qa/repo-lock.mjs) — never parallel with this repo's E2E,
+ * never waiting for other repos (E2E spec 1.2.0 S6.7; the machine-wide nehez.sh exclusive lock is gone). */
+export function repoLocked(cmdArgs, cwd) {
+  return { cmd: NODE, args: [join(root, 'scripts', 'qa', 'repo-lock.mjs'), 'run', '--kind', 'heavy', '--', ...cmdArgs], cwd };
 }
 
 export function buildPlan(o) {
@@ -79,8 +76,8 @@ export function buildPlan(o) {
     { id: 'audit', ci: 'G2.6: npm audit --omit=dev high/critical (named, expiring exceptions only)', needs: [], steps: [n(['scripts/qa/audit-gate.mjs'])] },
     { id: 'secrets', ci: 'secret scan (gitleaks) on the PR commits', needs: [], steps: [{ cmd: 'gitleaks', args: ['git', '--log-opts', `${base}..HEAD`, '--redact', '--no-banner'], cwd: 'root' }] },
     { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
-    // Owner decision 2026-12-02: 600 s budget, under the EXCLUSIVE nehez.sh lock (measured 483.8 s timeout on a loaded host).
-    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [heavyExclusive([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
+    // Owner decision 2026-12-02: 600 s budget; E2E-REPO-ZAR (12-03): under the REPO lock, not the machine-wide nehez.sh lock.
+    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [repoLocked([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
     { id: 'native-arch', ci: 'Natív futás (Windows x64)', needs: [], steps: [
       n(['-e', "if (process.platform !== 'win32' || process.arch !== 'x64') process.exit(1); console.log(process.platform, process.arch)"], 'source'),
       n(['scripts/check-native-arch.mjs'], 'source'),

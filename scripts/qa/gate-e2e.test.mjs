@@ -90,7 +90,7 @@ test('E2E-REPO-ZAR: gate:e2e takes no machine-wide lock (no nehez.sh, no e2e-hos
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
   assert.doesNotMatch(src, /NEHEZ_KIZAR|nehez\.sh|holdNehez|e2e-host\.lock/);
   assert.match(src, /acquireRepoLock\(/);
-  assert.match(src, /budgetWorkers\(/);
+  assert.match(src, /currentBudget\(/); // repo-lock.mjs budgetWorkers() over live locks, cores, free RAM, CPU
   assert.match(src, /RESOURCE_LIMITED|limited/);
 });
 
