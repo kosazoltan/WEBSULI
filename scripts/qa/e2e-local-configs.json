@@ -14,8 +14,8 @@
   },
   "heavy": {
     "pattern": "^(tests/)?(support/game-mobile|blockcraft|game-|brainrot|space-|tornado|tsunami|duel|word-ladder|joystick|szokoar|matek|home-mascot)",
-    "parts": 2,
-    "workers": 2,
-    "why": "measured 2026-12-02: WebGL context loss ('A grafika megakadt' pause dialog, game-handedness:147) and timer misses (brainrot-play:889) with 4+ parallel browsers"
+    "parts": 4,
+    "workers": 1,
+    "why": "measured 2026-12-02: WebGL context loss ('A grafika megakadt' pause dialog, game-handedness:147) and timer misses (brainrot-play:889) with 4+ parallel browsers; with SwiftShader (software WebGL) 2 workers still missed a 10 s game-state wait (brain-rot M9 844x390, 2/2) → 1 worker × 4 parts (~19 min each)"
   }
 }
