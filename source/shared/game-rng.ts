@@ -124,6 +124,18 @@ export function seedFrom(...parts: ReadonlyArray<string | number>): string {
     .join(":");
 }
 
+const BUDAPEST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Budapest", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/**
+ * A játékok napi seedjének napja: az Europe/Budapest szerinti naptári nap `ÉÉÉÉ-HH-NN` alakban (P-021 / G-15a). A téli / nyári
+ * időt a zóna adja; az UTC-nap (`toISOString`) Budapesten éjfél után 1–2 óráig még a tegnap lenne.
+ */
+export function gameDayKey(now: Date = new Date()): string {
+  const parts: Record<string, string> = {};
+  for (const part of BUDAPEST_DAY.formatToParts(now)) if (part.type !== "literal") parts[part.type] = part.value;
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 /** A `state()`-tel elmentett állapotból folytatja a sorozatot (visszajátszás, újracsatlakozás). */
 export function restoreRng(state: readonly [number, number, number, number]): Rng {
   if (state.length !== 4 || state.some((word) => !Number.isInteger(word))) {

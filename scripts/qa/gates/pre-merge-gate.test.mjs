@@ -39,8 +39,10 @@ test('decideMerge: minden zöld → nincs FAIL; a source/ változás „telepít
   const res = decideMerge(base());
   assert.ok(!res.some((r) => r.status === STATUS.FAIL), JSON.stringify(res.filter((r) => r.status === STATUS.FAIL)));
   assert.match(res.find((r) => r.name === 'telepítés').note, /TELEPÍTÉST INDÍT/);
-  assert.equal(st(res, 'külső (Gemini)'), STATUS.WARN, 'a külső jelentés hiánya csak figyelmeztetés');
-  assert.equal(st(decideMerge(base({ external: { head: HEAD, status: 'ok', model: 'm' } })), 'külső (Gemini)'), STATUS.PASS);
+  assert.equal(st(res, 'külső (Gemini)'), undefined, 'owner decision 2026-12-02: the Gemini step is off by default');
+  const on = (over) => decideMerge(base({ externalReview: true, ...over }));
+  assert.equal(st(on(), 'külső (Gemini)'), STATUS.WARN, 'switched on: a missing report is only a warning');
+  assert.equal(st(on({ external: { head: HEAD, status: 'ok', model: 'm' } }), 'külső (Gemini)'), STATUS.PASS);
 });
 
 test('decideMerge: nem CLEAN / piszkozat / zárt → FAIL', () => {
@@ -510,4 +512,14 @@ test('fetchRtWithFallback: hálózati hiba → tartalék hoszt (jegyzetben), HTT
   assert.equal(c.json, undefined);
   const d = decideMerge(base({ rt: { json: { mode: 'on', activeMatches: 0 }, via: 'websuli-api-eu.onrender.com' } }));
   assert.match(d.find((r) => r.name.includes('rt/status')).note, /websuli-api-eu\.onrender\.com/);
+});
+
+test('FELADAT#273: with the committed config the merge gate neither runs nor shows the Gemini second opinion', () => {
+  assert.equal(cfg.externalReview, false, 'gates.config.json externalReview must be false (owner decision 2026-12-02)');
+  const b = base();
+  const res = mergeSteps({
+    data: { pr: { ...b.pr, files: [{ path: 'source/server/a.ts' }] }, required: b.required, checkRuns: b.checkRuns, statuses: [], threads: b.threads, mainSha: MAIN, ciBaseSha: MAIN },
+    evidence: null, external: { head: HEAD, status: 'ok', model: 'm' }, guard: b.guard, rt: b.rt, cfg,
+  });
+  assert.equal(res.some((r) => /Gemini|második vélemény/.test(r.name)), false, JSON.stringify(res.map((r) => r.name)));
 });
