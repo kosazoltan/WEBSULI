@@ -79,3 +79,87 @@ test('S6.7: active runs = live e2e-*.lock files (stale ones ignored)', async () 
   assert.equal(liveLocks(d, { isAlive: (p) => p === process.pid }).length, 1);
   rel();
 });
+
+// E2E-REPO-ZAR kiegészítés (owner #320, #321, 2026-12-04): the `test:e2e` path (source/scripts/run-e2e-tests.ts) takes the SAME
+// repo lock unless its parent (gate:e2e / repo-lock run) already holds it and says so via GATE_E2E_LOCK_HELD=<holder pid>.
+const lockMod = await import('./repo-lock.mjs');
+const root = join(import.meta.dirname, '..', '..');
+
+test('TEST-E2E-ZAR: inherit only when GATE_E2E_LOCK_HELD names the live holder of the lock file', () => {
+  const now = Date.parse('2026-12-04T07:00:00Z');
+  const iso = (min) => new Date(now - min * 60e3).toISOString();
+  const held = JSON.stringify({ pid: 4242, started_utc: iso(90), heartbeat_utc: iso(1) });
+  const alive = () => true;
+  const inh = (env, content = held, isAlive = alive) => lockMod.lockInheritance({ env, content, now, isAlive }).inherit;
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: '4242' }), true, 'parent holds it → inherit');
+  assert.equal(inh({}), false, 'no env → acquire');
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: 'yes' }), false, 'not a pid → acquire');
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: '4243' }), false, 'another pid → acquire (wait for the real holder)');
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: '4242' }, ''), false, 'no lock file → acquire');
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: '4242' }, held, () => false), false, 'dead holder → acquire');
+  assert.equal(inh({ GATE_E2E_LOCK_HELD: '4242' }, JSON.stringify({ pid: 4242, started_utc: iso(90), heartbeat_utc: iso(50) })), false,
+    'stale heartbeat → acquire');
+  assert.match(lockMod.lockInheritance({ env: { GATE_E2E_LOCK_HELD: '4243' }, content: held, now, isAlive: alive }).reason, /4242/);
+});
+
+test('TEST-E2E-ZAR: waiting log line — first at once, then at most every 5 minutes', () => {
+  const now = 10_000_000;
+  assert.equal(lockMod.WAIT_LOG_MS, 5 * 60e3);
+  assert.equal(lockMod.waitLogDue(now, 0), true, 'first wait logs immediately');
+  assert.equal(lockMod.waitLogDue(now, now - 299e3), false);
+  assert.equal(lockMod.waitLogDue(now, now - 300e3), true);
+});
+
+test('TEST-E2E-ZAR: a short wait logs exactly one waiting line (with the waited minutes)', async () => {
+  const d = dir();
+  const holder = await acquireRepoLock({ slug: 'eps', dir: d });
+  const lines = [];
+  await assert.rejects(acquireRepoLock({ slug: 'eps', dir: d, waitMs: 80, pollMs: 5, log: (l) => lines.push(l) }), /lock/);
+  holder();
+  assert.equal(lines.filter((l) => /waiting/.test(l)).length, 1, lines.join('\n'));
+  assert.match(lines[0], /waiting .* \(0 min\)/);
+});
+
+test('TEST-E2E-ZAR: acquireOrInheritRepoLock — inherits under the holder (no-op release), otherwise waits / acquires', async () => {
+  const d = dir();
+  const lines = [];
+  const log = (l) => lines.push(l);
+  const outer = await acquireRepoLock({ slug: 'gamma', dir: d });
+  const rel = await lockMod.acquireOrInheritRepoLock({ slug: 'gamma', dir: d, env: { GATE_E2E_LOCK_HELD: String(process.pid) }, waitMs: 0, log });
+  rel();
+  assert.ok(existsSync(lockPath('gamma', d)), 'inherited release must not remove the parent lock');
+  assert.ok(lines.some((l) => /inherit/.test(l)), lines.join('\n'));
+  await assert.rejects(lockMod.acquireOrInheritRepoLock({ slug: 'gamma', dir: d, env: {}, waitMs: 0, pollMs: 5, log }), /lock/);
+  await assert.rejects(lockMod.acquireOrInheritRepoLock({ slug: 'gamma', dir: d, env: { GATE_E2E_LOCK_HELD: '1' }, waitMs: 0, pollMs: 5, log }), /lock/);
+  outer();
+  const own = await lockMod.acquireOrInheritRepoLock({ slug: 'gamma', dir: d, env: {}, waitMs: 0, log });
+  assert.equal(JSON.parse(readFileSync(lockPath('gamma', d), 'utf8')).pid, process.pid);
+  own();
+  assert.ok(!existsSync(lockPath('gamma', d)));
+});
+
+test('TEST-E2E-ZAR: a child process inherits only with GATE_E2E_LOCK_HELD=<holder pid> (real pids)', async () => {
+  const d = dir();
+  const outer = await acquireRepoLock({ slug: 'delta', dir: d });
+  const mod = new URL('./repo-lock.mjs', import.meta.url).href;
+  const code = `const m = await import(${JSON.stringify(mod)}); const r = await m.acquireOrInheritRepoLock({ slug: 'delta', dir: ${JSON.stringify(d)}, waitMs: 0, pollMs: 5, log: () => {} }); r(); console.log('got');`;
+  const runChild = (env) => {
+    try { return execFileSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch { return 'refused'; }
+  };
+  const base = { ...process.env };
+  delete base.GATE_E2E_LOCK_HELD;
+  assert.equal(runChild({ ...base, GATE_E2E_LOCK_HELD: String(process.pid) }), 'got');
+  assert.equal(runChild(base), 'refused');
+  assert.ok(existsSync(lockPath('delta', d)), 'the child never removes the parent lock');
+  outer();
+});
+
+test('TEST-E2E-ZAR: wiring — run-e2e-tests.ts locks before the container and releases; holders hand GATE_E2E_LOCK_HELD down', () => {
+  const harness = readFileSync(join(root, 'source', 'scripts', 'run-e2e-tests.ts'), 'utf8');
+  const lockAt = harness.indexOf('acquireOrInheritRepoLock(');
+  assert.ok(lockAt > 0, 'run-e2e-tests.ts must take the repo lock');
+  assert.ok(lockAt < harness.indexOf('"run", "--rm"'), 'lock before the disposable database starts');
+  assert.ok((harness.match(/releaseLock\(\)/g) || []).length >= 2, 'released in finally and on SIGINT/SIGTERM');
+  assert.match(readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8'), /GATE_E2E_LOCK_HELD/);
+  assert.match(readFileSync(join(root, 'scripts', 'qa', 'repo-lock.mjs'), 'utf8'), /GATE_E2E_LOCK_HELD: String\(process\.pid\)/);
+});
