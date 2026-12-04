@@ -37,7 +37,9 @@ test("V29: a két új fajta a sémában és a szigorú paraméter-sémában; hat
   assert.deepEqual(visualParamProblems("decisionTree", big(2)), [], "13 csomópont rendben");
   assert.notDeepEqual(visualParamProblems("decisionTree", big(3)), [], "14 csomópont");
   assert.notDeepEqual(visualParamProblems("pictureCards", { cards: Array.from({ length: 9 }, (_, i) => ({ label: `k${i}`, svg: SVG(`k${i}`) })) }), [], "9 kártya");
-  assert.notDeepEqual(visualParamProblems("pictureCards", { cards: [cards.cards[0]] }), [], "1 kártya");
+  // P-028 SK1c (eltérés az S2b 2..8 határától): az 1 kártyás / 1 képes forrástétel is kirajzolható; 0 kártya továbbra is hiba.
+  assert.deepEqual(visualParamProblems("pictureCards", { cards: [cards.cards[0]] }), [], "1 kártya");
+  assert.notDeepEqual(visualParamProblems("pictureCards", { cards: [] }), [], "0 kártya");
   assert.notDeepEqual(visualParamProblems("pictureCards", { cards: [{ label: "x", svg: "nem svg" }, cards.cards[1]] }), [], "hibás svg");
   // A szkriptes / eseménykezelős SVG ártalmatlan: vagy elutasított, vagy a tisztító után nincs benne végrehajtható rész.
   const hostile = { cards: [{ label: "x", svg: SVG("x").replace("<circle", '<script>window.__p=1</script><circle onclick="window.__p=1"') }, cards.cards[1]] };

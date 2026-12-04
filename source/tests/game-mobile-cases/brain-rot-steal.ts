@@ -28,7 +28,10 @@ async function openCages(page: Page): Promise<void> {
 
 async function answerWrong(page: Page): Promise<void> {
   await openCages(page);
-  await page.locator('[data-testid="br-cages"] [data-correct="false"]').first().click();
+  // JATEKTESZT-STABIL (mért 5/10): a ketrec csak élesítés után fogad bökést (review #485 B1) — állapotra várunk, nem időre.
+  const wrong = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+  await expect(wrong).toHaveAttribute("data-armed", "true", { timeout: 10_000 });
+  await wrong.click();
   // A vadász befut a rossz ketrecbe → a helyes ketrec zölden; „Miért?” → a kártya.
   await expect(page.locator('[data-testid="br-cages"] [data-correct="true"]')).toHaveAttribute("data-state", "correct", { timeout: 10_000 });
   await page.getByTestId("play-why").click();

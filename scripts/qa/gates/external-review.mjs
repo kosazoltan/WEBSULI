@@ -25,7 +25,7 @@ import https from "node:https";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { evidenceDir, isCutRunChar, writeEvidence } from "./lib.mjs";
+import { EXTERNAL_REVIEW_OFF_NOTE, evidenceDir, externalReviewEnabled, isCutRunChar, loadConfig, writeEvidence } from "./lib.mjs";
 
 export const DEFAULT_MODEL = "gemini-4-carbon";
 // generateContent REST: ThinkingConfig.thinkingLevel enum (MINIMAL/LOW/MEDIUM/HIGH/XHIGH). Tulajdonosi döntés: sima HIGH.
@@ -543,10 +543,15 @@ function record(o, head, status, usage, report, reason = "") {
 // A futás kulcsa a legfelső hibaág maszkolásához (K1: az --env-file kulcsa nincs a process.env-ben).
 let activeKey = null;
 
-export async function main(argv) {
+export async function main(argv, { cfg = loadConfig() } = {}) {
+  const log = (m) => process.stderr.write(`[external-review] ${m}\n`);
+  // FELADAT#273: owner decision 2026-12-02 — no paid Gemini call unless gates.config.json sets externalReview: true.
+  if (!externalReviewEnabled(cfg)) {
+    log(`${EXTERNAL_REVIEW_OFF_NOTE} — gates.config.json externalReview=false, nincs hívás, nincs jelentés`);
+    return 0;
+  }
   const o = parseArgs(argv);
   const started = Date.now();
-  const log = (m) => process.stderr.write(`[external-review] ${m}\n`);
   let key = process.env.GEMINI_API_KEY || null;
   if (!key && o["env-file"]) key = readKeyFromEnvFile(o["env-file"]);
   activeKey = key;

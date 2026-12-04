@@ -27,8 +27,11 @@ export const FORBIDDEN_PATTERNS: ReadonlyArray<{ id: string; re: RegExp; why: st
   { id: "empty-cell", re: /\|[ \t]*\|/u, why: "üres táblacella (hiányzó adat) a szöveges táblázatban" },
 ];
 const UNDERSCORES = /_{3,}/u;
-/** A kitöltendő hely (`___`) a kérdés-mezőkben szándékos (kiegészítős kérdés). */
-const BLANK_KEYS = /\.(question|q|prompt|stem|sentence)$/u;
+/**
+ * A kitöltendő hely (`___`) a kérdés-mezőkben szándékos (kiegészítős kérdés). P-033 SK5c (SK5b élő mérés: 23 / 268 kiadott lecke
+ * csak emiatt bukott): a kidolgozott példa feladata (`problem`) és a válaszlehetőség (`options[N]`) is kiegészítős feladat lehet.
+ */
+const BLANK_KEYS = /\.(question|q|prompt|stem|sentence|problem)$|\.options\[\d+\]$/u;
 
 export type TextHit = { pattern: string; path: string; sample: string };
 

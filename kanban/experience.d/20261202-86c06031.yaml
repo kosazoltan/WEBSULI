@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-86c06031"
+    status: rule
+    date: "2026-12-02"
+    observed: "Gemini második vélemény minden kapu-futásban WARN-nal futtatásra ösztönzött"
+    fix: "config-kapcsoló externalReview=false, RED teszt a kapukra és a CLI-re"
+    rule: "külső fizetős ellenőrt csak config-kapcsoló engedhet, alapérték KI"
