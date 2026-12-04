@@ -168,11 +168,11 @@ test('G4.5: workflow / migration / auth / money / deploy need the owner label', 
   assert.equal(approvalStep({ exec: () => ({ code: 1, stdout: '', stderr: 'net' }), root: '.', n: 7 }).status, 'FAIL');
 });
 
-test('G2.8 / R7: push ≤ 20/day/repo/agent → 76; dispatch ≤ 5/day/repo → 77', () => {
+test('G2.8 / R7: push ≤ 30/day/repo/agent (owner 2026-12-04; was 20) → 76; dispatch ≤ 5/day/repo → 77', () => {
   const dir = tmp();
-  for (let i = 0; i < 20; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
   const r = counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' });
-  assert.equal(r.code, 76); assert.equal(r.count, 20);
+  assert.equal(r.code, 76); assert.equal(r.count, 30);
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'y', day: 'd' }).code, 0, 'other agent');
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd2' }).code, 0, 'next day');
   for (let i = 0; i < 5; i += 1) counterRecord({ dir, kind: 'dispatch', repo: 'o/r', agent: `a${i}`, day: 'd' });
@@ -254,21 +254,21 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
 });
 
-test('G2.8 owner decision: shared websuli push budget; over 20 only with a written owner permit (limit 20 + N)', () => {
+test('G2.8 owner decision: shared websuli push budget; over 30 only with a written owner permit (limit 30 + N)', () => {
   const dir = tmp(); const permitDir = tmp();
   const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
-  for (let i = 0; i < 20; i += 1) assert.equal(counterRecord(base).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord(base).code, 0);
   const blocked = counterCheck(base);
-  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 20); assert.equal(blocked.permit, 0);
-  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 20\/20 /);
+  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 30); assert.equal(blocked.permit, 0);
+  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 30\/30 /);
   assert.equal(readPermit({ permitDir, day: 'd' }), 0, 'no file = no permit');
   writeFileSync(join(permitDir, 'd.txt'), 'engedély: +2 push, tulajdonos űrlap 2026-12-02 21:10\nmegjegyzés: nem számít\nengedély: +1 push, tulajdonos űrlap 21:30\n');
   assert.equal(readPermit({ permitDir, day: 'd' }), 3);
   const allowed = counterCheck(base);
-  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 23);
+  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 33);
   for (let i = 0; i < 3; i += 1) assert.equal(counterRecord(base).code, 0);
   assert.equal(counterRecord(base).code, 76, 'the permit is used up');
-  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 20, 'a permit is per day');
+  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 30, 'a permit is per day');
   for (let i = 0; i < 5; i += 1) counterRecord({ ...base, kind: 'dispatch' });
   assert.equal(counterCheck({ ...base, kind: 'dispatch' }).code, 77, 'the permit does not raise the dispatch limit');
 });
