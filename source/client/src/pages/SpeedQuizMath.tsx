@@ -40,7 +40,7 @@ import {
   type QuestionProvider,
   type ShakeOffset,
 } from "@/game-engine/play";
-import { createRng, seedFrom } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom } from "@shared/game-rng";
 import { LOOK_BUDGET, detectLookTier } from "@/game-engine/three-look/tier";
 import {
   DRONE_ENTER_MS,
@@ -1639,7 +1639,7 @@ export default function SpeedQuizMath() {
     }),
     [],
   );
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(SPEED_MATH_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(SPEED_MATH_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string | number>(seedFrom(seedBase, 0));
   const directorConfig = useMemo(() => towerDirectorConfig(grade), [grade]);

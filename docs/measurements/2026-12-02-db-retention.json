@@ -1,0 +1,730 @@
+{
+ "measuredAt": "2026-12-02T07:19:46.732Z",
+ "mode": "read-only",
+ "summary": {
+  "nő-szabály-nélkül": 18,
+  "nő-csak-mezőürítés": 1,
+  "nagy-szabály-nélkül": 0,
+  "növekedés-ismeretlen": 12,
+  "szabály": 8,
+  "tartalom": 8,
+  "álló": 20
+ },
+ "tables": [
+  {
+   "table": "studio_jobs",
+   "rows": 286,
+   "bytes": 147488768,
+   "new7d": 28,
+   "new30d": 71,
+   "oldestDays": 87,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "lesson_workflow_runs",
+   "rows": 376,
+   "bytes": 31891456,
+   "new7d": 34,
+   "new30d": 96,
+   "oldestDays": 81,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "material_improvement_backups",
+   "rows": 355,
+   "bytes": 18849792,
+   "new7d": 173,
+   "new30d": 177,
+   "oldestDays": 42,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "material_views",
+   "rows": 5112,
+   "bytes": 2187264,
+   "new7d": 3,
+   "new30d": 6,
+   "oldestDays": 378,
+   "timeColumn": "viewed_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "ai_generation_requests",
+   "rows": 37,
+   "bytes": 1155072,
+   "new7d": 0,
+   "new30d": 13,
+   "oldestDays": 81,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "lesson_skill_audits",
+   "rows": 390,
+   "bytes": 524288,
+   "new7d": 34,
+   "new30d": 97,
+   "oldestDays": 80,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "one_step_runs",
+   "rows": 377,
+   "bytes": 442368,
+   "new7d": 30,
+   "new30d": 82,
+   "oldestDays": 87,
+   "timeColumn": "started_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "error_logs",
+   "rows": 130,
+   "bytes": 368640,
+   "new7d": 33,
+   "new30d": 108,
+   "oldestDays": 43,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "lesson_attempts",
+   "rows": 9,
+   "bytes": 360448,
+   "new7d": 2,
+   "new30d": 9,
+   "oldestDays": 78,
+   "timeColumn": "started_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "email_logs",
+   "rows": 1087,
+   "bytes": 319488,
+   "new7d": 183,
+   "new30d": 558,
+   "oldestDays": 378,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "scheduled_jobs",
+   "rows": 454,
+   "bytes": 270336,
+   "new7d": 148,
+   "new30d": 276,
+   "oldestDays": 42,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "learner_newsletters",
+   "rows": 176,
+   "bytes": 253952,
+   "new7d": 28,
+   "new30d": 120,
+   "oldestDays": 43,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "lesson_result_emails",
+   "rows": 136,
+   "bytes": 139264,
+   "new7d": 93,
+   "new30d": 129,
+   "oldestDays": 42,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "task_results",
+   "rows": 106,
+   "bytes": 139264,
+   "new7d": 75,
+   "new30d": 104,
+   "oldestDays": 42,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "concept_results",
+   "rows": 11,
+   "bytes": 81920,
+   "new7d": 11,
+   "new30d": 11,
+   "oldestDays": 48,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "arbiter_verdicts",
+   "rows": 61,
+   "bytes": 73728,
+   "new7d": 42,
+   "new30d": 57,
+   "oldestDays": 47,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "review_events",
+   "rows": 1,
+   "bytes": 65536,
+   "new7d": 1,
+   "new30d": 1,
+   "oldestDays": 3,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "games_catalog",
+   "rows": 1,
+   "bytes": 32768,
+   "new7d": 1,
+   "new30d": 1,
+   "oldestDays": 249,
+   "timeColumn": "created_at",
+   "verdict": "nő-szabály-nélkül"
+  },
+  {
+   "table": "lesson_result_pending",
+   "rows": 20,
+   "bytes": 229376,
+   "new7d": 17,
+   "new30d": 20,
+   "oldestDays": 7,
+   "timeColumn": "created_at",
+   "verdict": "nő-csak-mezőürítés",
+   "rule": {
+    "rule": "a kézbesített sorok graded / learner mezője ürül (söprő); sorkorlát nincs (a párosítás csak a lecserélt nyitott sort törli)",
+    "source": "server/lesson-result-sweeper.ts",
+    "kind": "mezőürítés"
+   }
+  },
+  {
+   "table": "subject_memory_events",
+   "rows": 1069,
+   "bytes": 360448,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "lesson_skill_lessons",
+   "rows": 492,
+   "bytes": 286720,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "subject_memory_cards",
+   "rows": 195,
+   "bytes": 172032,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "catalog_lessons",
+   "rows": 0,
+   "bytes": 163840,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "coupons",
+   "rows": 1,
+   "bytes": 98304,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "arbiter_daily_usage",
+   "rows": 6,
+   "bytes": 57344,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "reward_policy",
+   "rows": 0,
+   "bytes": 49152,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "_drizzle_migrations",
+   "rows": 14,
+   "bytes": 40960,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "material_stats",
+   "rows": 1,
+   "bytes": 32768,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "review_states",
+   "rows": 1,
+   "bytes": 32768,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "catalog_item_outcomes",
+   "rows": 25,
+   "bytes": 24576,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "weekly_email_reports",
+   "rows": 0,
+   "bytes": 16384,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "növekedés-ismeretlen"
+  },
+  {
+   "table": "lesson_clip_media",
+   "rows": 11601,
+   "bytes": 1580204032,
+   "new7d": 11297,
+   "new30d": 11601,
+   "oldestDays": 9,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "a lecserélt kisfilm-média törlődik",
+    "source": "server/lesson-clips-db.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "improved_html_files",
+   "rows": 177,
+   "bytes": 19431424,
+   "new7d": 177,
+   "new30d": 177,
+   "oldestDays": 5,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "az alkalmazott javítás 7 nap után törlődik",
+    "source": "server/cleanupImprovedFiles.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "session",
+   "rows": 185,
+   "bytes": 770048,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "szabály",
+   "rule": {
+    "rule": "lejárt munkamenetek takarítása (connect-pg-simple prune)",
+    "source": "npm:connect-pg-simple",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "learner_activity",
+   "rows": 226,
+   "bytes": 172032,
+   "new7d": 63,
+   "new30d": 182,
+   "oldestDays": 41,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "a 365 napnál régebbi sorok törlődnek — napi cron 03:30, csak NODE_ENV=production",
+    "source": "server/learner-reports.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "player_auth_codes",
+   "rows": 0,
+   "bytes": 98304,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "kódrekord-takarítás (címtelenítés, törlés)",
+    "source": "server/player/account-store.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "advent_progress",
+   "rows": 4,
+   "bytes": 65536,
+   "new7d": 4,
+   "new30d": 4,
+   "oldestDays": 0,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "eszközsorok lejárata (DEVICE_ROW_RETENTION_DAYS), előnézet törlése",
+    "source": "server/advent/store.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "advent_announcements",
+   "rows": 0,
+   "bytes": 24576,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "a korábbi évadok értesítő-foglalásai törlődnek (advent-söprő, induláskor és naponta)",
+    "source": "server/advent/store.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "player_ban_fingerprints",
+   "rows": 0,
+   "bytes": 8192,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "szabály",
+   "rule": {
+    "rule": "a banRetentionMonths() (alap 12) hónapnál régebbi ujjlenyomatok törlődnek — csak élesben vagy PLAYER_BAN_MAINTENANCE=on mellett (player-söprő)",
+    "source": "server/player/account-store.ts",
+    "kind": "sortörlés"
+   }
+  },
+  {
+   "table": "design_assets",
+   "rows": 662,
+   "bytes": 67477504,
+   "new7d": null,
+   "new30d": null,
+   "oldestDays": null,
+   "timeColumn": null,
+   "verdict": "tartalom"
+  },
+  {
+   "table": "lessons",
+   "rows": 274,
+   "bytes": 20635648,
+   "new7d": 20,
+   "new30d": 61,
+   "oldestDays": 87,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "html_files",
+   "rows": 273,
+   "bytes": 9035776,
+   "new7d": 18,
+   "new30d": 59,
+   "oldestDays": 405,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "km_concepts",
+   "rows": 10939,
+   "bytes": 8814592,
+   "new7d": 958,
+   "new30d": 2414,
+   "oldestDays": 87,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "knowledge_maps",
+   "rows": 355,
+   "bytes": 6668288,
+   "new7d": 27,
+   "new30d": 78,
+   "oldestDays": 87,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "lesson_clips",
+   "rows": 1441,
+   "bytes": 4964352,
+   "new7d": 1400,
+   "new30d": 1441,
+   "oldestDays": 9,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "lesson_source_images",
+   "rows": 18,
+   "bytes": 737280,
+   "new7d": 18,
+   "new30d": 18,
+   "oldestDays": 5,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "users",
+   "rows": 13,
+   "bytes": 65536,
+   "new7d": 0,
+   "new30d": 1,
+   "oldestDays": 401,
+   "timeColumn": "created_at",
+   "verdict": "tartalom"
+  },
+  {
+   "table": "catalog_items",
+   "rows": 0,
+   "bytes": 16039936,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 57,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "lektor_notes",
+   "rows": 245,
+   "bytes": 925696,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 87,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "game_quiz_items",
+   "rows": 0,
+   "bytes": 172032,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 249,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "material_likes",
+   "rows": 0,
+   "bytes": 114688,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 398,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "ocr_transcripts",
+   "rows": 0,
+   "bytes": 114688,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "backups",
+   "rows": 0,
+   "bytes": 106496,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "material_comments",
+   "rows": 0,
+   "bytes": 98304,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "player_accounts",
+   "rows": 0,
+   "bytes": 57344,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "extra_email_addresses",
+   "rows": 1,
+   "bytes": 49152,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 401,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "system_prompts",
+   "rows": 0,
+   "bytes": 49152,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 395,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "tags",
+   "rows": 0,
+   "bytes": 49152,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 390,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "daily_reminder_emails",
+   "rows": 18,
+   "bytes": 49152,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 44,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "learners",
+   "rows": 0,
+   "bytes": 49152,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": 44,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "material_tags",
+   "rows": 0,
+   "bytes": 40960,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "material_ratings",
+   "rows": 0,
+   "bytes": 32768,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "game_scores",
+   "rows": 0,
+   "bytes": 32768,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "email_subscriptions",
+   "rows": 0,
+   "bytes": 24576,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "push_subscriptions",
+   "rows": 0,
+   "bytes": 24576,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "lesson_tts_audio",
+   "rows": 0,
+   "bytes": 24576,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  },
+  {
+   "table": "track_assignments",
+   "rows": 0,
+   "bytes": 16384,
+   "new7d": 0,
+   "new30d": 0,
+   "oldestDays": null,
+   "timeColumn": "created_at",
+   "verdict": "álló"
+  }
+ ]
+}

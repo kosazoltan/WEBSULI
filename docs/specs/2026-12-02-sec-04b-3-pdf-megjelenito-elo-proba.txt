@@ -1,0 +1,4 @@
+# Élő próba ehhez a PR-hez (konvenció: docs/specs/<slug>-elo-proba.txt). Sorok: URL|várt részszöveg  vagy  LOG|regex|N
+# SEC-04b-3: a pdf.js 6 worker ESM (.mjs) a frontendről; a régi pdf.worker.min.js már nem létezik.
+/api/health|"status":"ok"
+https://websuli.vip/pdfjs/pdf.worker.min.mjs|@licstart

@@ -3,7 +3,6 @@ import { Strategy as LocalStrategy } from "passport-local";
 import express, { Express, RequestHandler } from "express";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
-import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { dbPool } from "./db";
 import { User } from "@shared/schema";
@@ -11,6 +10,7 @@ import { enforceOriginAllowlist } from "./lib/origin-guard";
 import { sanitizeReturnTo, resolvePostLoginRedirect } from "./lib/return-to";
 import { logger } from "./lib/logger";
 import { maskEmail } from "./lib/mask-email";
+import { verifyPassword } from "./lib/password-check";
 
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { isPlayerState, registerPlayerGoogle } from "./player/google";
@@ -145,12 +145,12 @@ export function setupAuth(app: Express) {
             logger.info(`[AUTH] Login attempt for ${maskEmail(email)}`);
             const user = await storage.getUserByEmail(email);
 
+            // SEC-07: the same bcrypt work for an unknown e-mail / password-less account (no timing enumeration).
+            const isValid = await verifyPassword(password, user?.password);
             if (!user || !user.password) {
                 logger.info(`[AUTH] User not found or no password`);
                 return done(null, false, { message: "Hibás email vagy jelszó" });
             }
-
-            const isValid = await bcrypt.compare(password, user.password);
             if (!isValid) {
                 logger.info(`[AUTH] Invalid password`);
                 return done(null, false, { message: "Hibás email vagy jelszó" });

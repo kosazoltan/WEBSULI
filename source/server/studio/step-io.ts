@@ -20,7 +20,7 @@ import { effectiveLessonVariety, runOpeningForm, runVarietyAxes } from "./lesson
 import { varietyAxesContract, varietyAxesLektorLine } from "../../shared/lesson-variety-axes";
 import { VISUAL_WORLD_IDS, type VisualWorld } from "../../shared/lesson-visuals";
 import { evaluateOpenAnswer, missingAnswerConcepts } from "../../shared/lesson-experience-score";
-import { ownerInstructionPromptBlock, type OwnerInventory } from "../../shared/owner-instruction";
+import { ownerInstructionPromptBlock, type OwnerInventory, type OwnerRequestRole } from "../../shared/owner-instruction";
 import { lektorLessonView } from "./lektor-view";
 import { correctionPromptLines, type SourceCorrection } from "./source-corrections";
 import { blindSolutionsPromptBlock, type BlindSolutions } from "./blind-solver";
@@ -171,6 +171,8 @@ export const lektorReportSchema = z.object({
   solutionsTruncated: z.number().int().min(0).optional(),
   /** U5 (H45): üres notes csak kimondott teljes bejárással érvényes. */
   reviewedAll: z.boolean().optional(),
+  /** GYARTAS-KEZDO-KERES: the reviewer's verdict on the owner's request (required by the single-run engine when a request exists). */
+  ownerRequest: z.object({ met: z.boolean(), unmet: z.array(z.string().trim().min(1).max(300)).max(10).default([]) }).optional(),
   notes: z
     .array(
       z.object({
@@ -291,8 +293,8 @@ export const TRANSCRIPTION_RULE_TEXT =
   "visszakövetelni tilos. Tényt, számot, dátumot ez a szabály nem ír felül.";
 
 export type OwnerContext = { instruction?: string; corrections?: SourceCorrection[]; /** U3 (C14): a kérés pontjegyzéke azonosítókkal. */ inventory?: OwnerInventory };
-function ownerLines(owner?: OwnerContext): string[] {
-  return [...ownerInstructionPromptBlock(owner?.instruction, owner?.inventory), ...correctionPromptLines(owner?.corrections)];
+function ownerLines(owner?: OwnerContext, role?: OwnerRequestRole): string[] {
+  return [...ownerInstructionPromptBlock(owner?.instruction, owner?.inventory, role), ...correctionPromptLines(owner?.corrections)];
 }
 
 export type PromptMap = {
@@ -447,7 +449,7 @@ export function buildPedagoguePrompt(map: PromptMap, visual?: VisualWorld, owner
     `Tanuló: ${map.classroom}. osztály, tantárgy: ${map.subject}.`,
     "",
     ...(visual ? [...visualPlanningLines(visual), ""] : []),
-    ...ownerLines(owner),
+    ...ownerLines(owner, "plan"),
     // U3 (C14): az igazolt pontokat a tervező rendeli fejezethez — a szerző csak ezeket mondja ki, a kapu azonosítónként méri.
     ...(owner?.inventory ? ["PONTJEGYZÉK → FEJEZET: minden IGAZOLT pontot pontosan egy fejezet `instructionPointIds` mezőjébe tegyél (azonosítóval); a nem igazolt pontot ne tervezd be. Igazolt pont fejezet nélkül = hiányos terv.", ""] : []),
     "A válasz CSAK JSON legyen, a következő alakban:",
@@ -604,7 +606,7 @@ export function buildAuthorPrompt(
     TRANSCRIPTION_RULE_TEXT,
     SOURCE_REVIEW_RULES,
     "",
-    ...ownerLines(owner),
+    ...ownerLines(owner, "author"),
     ...instructionPointLines(sections, owner),
     // U4 (H13): a szerző mérhető szabályai EGY helyen (TEACHING_CONTRACT); a minőségi szerződést a runbook és a
     // LESSON_METHOD_CONTRACT adja — itt nem ismételjük.
@@ -753,7 +755,7 @@ export function buildLektorPrompt(lesson: Lesson, map: PromptMap, previousBlocke
     // Review #534 (Copilot): a lektor a szerzőnek ténylegesen kiosztott formát kapja (a futás hatóköréből); forma nélkül nem állít kiosztást.
     ...(lessonOpenerEnabled() ? [lessonOpenerLektorChecklist(effectiveLessonVariety(), runOpeningForm())] : []),
     ...(effectiveLessonVariety() && runVarietyAxes() ? [varietyAxesLektorLine(runVarietyAxes()!)] : []),
-    ...ownerLines(owner),
+    ...ownerLines(owner, "lektor"),
     "Minden eltéréshez adj konkrét blockPath értéket és ellenőrizhető indokot. A forrásszámok cseréje vagy hibás levezetés source_conflict/contradicts_source; valóban hiányzó tanítás coverage_gap. A látható feladatot és minden válaszhoz tartozó magyarázatot is ellenőrizd.",
     "Az algebrai egyezés mellett az adatok együttes megvalósíthatóságát is vizsgáld. Például a háromszög egyik oldalához tartozó magasság nem lehet nagyobb bármelyik másik oldalnál, és két oldalból T ≤ a·b/2. Ha a lehetetlen adatok már a kurált forrásban is így szerepelnek, konkrét számolással source_conflict/book_probably_wrong adminjegyzetet adj; a forrást és a tanuló leckéjét nem írhatod át. Ha a szerző találta ki az ellentmondást, az contradicts_source hiba.",
     "",

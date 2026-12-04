@@ -2,6 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "node:net";
+import { sql } from "drizzle-orm";
 import { knowledgeMaps, lessons } from "../shared/schema";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 
@@ -54,13 +55,17 @@ const post = async (roundId: string, body: Record<string, unknown>) => {
 const partialMails = () => sent.filter(m => /félbehagyva/.test(m.subject));
 const finalMails = () => sent.filter(m => !/félbehagyva/.test(m.subject));
 
-test("B6 / R14 (E29): leállításkor a várakozó pillanatkép a 60 s-os késleltetés kivárása nélkül kimegy", async () => {
+// EMAIL-FELBESZAKADT-DEPLOY (docs/specs/2026-12-02-eredmeny-email-atadas.md, owner decision A): B6 / R14 superseded for the
+// abandoned-quiz mail — on shutdown the waiting snapshot is handed off to the database (another instance sends it), not sent now.
+test("EMAIL-FELBESZAKADT-DEPLOY: leállításkor a várakozó pillanatkép nem megy ki, hanem a késleltetés kivárása nélkül átadódik", async () => {
   await post("s-wait", { picks: picksOf(3), partial: true, lastAnsweredAt: Date.now() });
   assert.equal(pendingPartialCount(), 1);
   const t0 = Date.now();
   const result = await flushLessonResults(5000);
   assert.ok(Date.now() - t0 < 4000, "nem várta ki a késleltetést");
-  assert.equal(partialMails().length, 2);
+  assert.equal(partialMails().length, 0, "átadva, nem küldve");
+  const rows = (await db.execute(sql`SELECT status FROM lesson_result_partial_handoff WHERE round_id = 's-wait'`)).rows as Array<{ status: string }>;
+  assert.deepEqual(rows.map(r => r.status), ["pending"]);
   assert.equal(pendingPartialCount(), 0);
   assert.equal(result.left, 0);
 });
@@ -109,7 +114,10 @@ test("B6 / R41: a küldés alatt álló kísérletet az ürítés megvárja", as
 
 test("B6: a határidőn túl függő küldésnél az ürítés a határidő után visszatér, a függők számával", async () => {
   holdMs = 3000;
+  // review #811 T5: an in-flight ABANDONED mail (already due — the 20 ms delay elapsed), not a handed-off one
+  setPartialDelay(20);
   await post("s-slow", { picks: picksOf(5), partial: true });
+  await waitFor(() => attempts >= 1);
   const t0 = Date.now();
   const result = await flushLessonResults(300);
   assert.ok(Date.now() - t0 < 1500, `határidő: ${Date.now() - t0} ms`);
@@ -117,11 +125,13 @@ test("B6: a határidőn túl függő küldésnél az ürítés a határidő utá
   await sleep(3200);
 });
 
-test("B6 / R41: az ürítés UTÁN érkező pillanatkép nem vár 60 s-ot (azonnal megy)", async () => {
+test("EMAIL-FELBESZAKADT-DEPLOY: az ürítés UTÁN érkező pillanatkép sem megy ki azonnal — átadódik", async () => {
   await flushLessonResults(1000);
   await post("s-after", { picks: picksOf(2), partial: true });
-  await waitFor(() => partialMails().length === 2);
-  assert.equal(partialMails().length, 2);
+  const rowsOf = async () => (await db.execute(sql`SELECT status FROM lesson_result_partial_handoff WHERE round_id = 's-after'`)).rows as Array<{ status: string }>;
+  for (let i = 0; i < 40 && !(await rowsOf()).length; i++) await sleep(50);
+  assert.deepEqual((await rowsOf()).map(r => r.status), ["pending"]);
+  assert.equal(partialMails().length, 0);
   assert.equal(pendingPartialCount(), 0);
 });
 

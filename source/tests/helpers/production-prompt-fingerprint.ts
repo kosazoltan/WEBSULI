@@ -87,7 +87,7 @@ export async function productionPromptRun(engine: Engine, Conversation: Conversa
           ? { sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps: ["Mérd meg az oldalakat.", "Szorozd össze őket."] }, caption: "A terület kiszámításának lépései.", coversConceptIds: ["area"], sourceVisualId: "v2" }] }] }
           : { patches: "nem érvényes ábrafolt" };
       else if (station === "5") json = structuredClone(fixture.experience);
-      else if (station === "6") json = { solutions: [], notes: [], reviewedAll: true };
+      else if (station === "6") json = { solutions: [], notes: [], reviewedAll: true, ownerRequest: { met: true, unmet: [] } };
       const override = options.reply?.(station, json, t);
       if (override !== undefined) json = override;
       return { text: JSON.stringify(json), model: "claude-opus-5-5", truncated: false, usage: { input: 1000, cachedInput: 600, output: 100 } };

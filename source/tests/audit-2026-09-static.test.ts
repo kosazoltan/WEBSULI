@@ -43,14 +43,16 @@ test("improveAsync: a stream 'error' chunk hibát dob (csonka HTML nem mentődik
   assert.match(src, /improvedHtml\.replace\(jsContent, \(\) => fixedJs\)/);
 });
 
-test("index.ts: SSE válasz nincs tömörítve; nagy body csak session-sütivel", () => {
+test("index.ts: SSE válasz nincs tömörítve; nagy body csak hitelesített adminnak (SEC-02)", () => {
   const src = read("server/index.ts");
   assert.match(src, /text\/event-stream/);
-  // #162: a session-cookie előszűrő a lib/body-limits.ts-be költözött (unit-tesztelt);
-  // az index.ts a needsLargeBody-n keresztül használja — a védelem változatlan.
-  assert.match(src, /needsLargeBody\(req\)/);
+  // SEC-02 (docs/specs/2026-12-02-sec-02-nagy-body-auth.md): a hamisítható süti-előszűrő helyett a korai szakasz a nagy-body
+  // útvonalak testét halasztja, a késői szakasz (a setupAuth után) csak adminnak ad nagy parsert.
+  assert.match(src, /app\.use\(bodyParsers\.early\)/);
+  const routes = read("server/app-routes.ts");
+  assert.match(routes, /setupAuth\(app\);[\s\S]{0,400}?app\.use\(bodyParsers\.afterAuth\)/);
   const lib = read("server/lib/body-limits.ts");
-  assert.match(lib, /hasSessionCookie\(req\)/);
+  assert.doesNotMatch(lib, /hasSessionCookie\(req\)/);
 });
 
 test("migrate.ts: a TLS-tanúsítvány ellenőrzés prod-ban nincs kikapcsolva", () => {

@@ -82,10 +82,11 @@ test("késleltetett írás: az elismerő felirat időzítője feliratonként él
   has(code, /if \(!achievement\) return;\s*const id = window\.setTimeout\(\(\) => setAchievement\(null\), 2500\);\s*return \(\) => window\.clearTimeout\(id\);/, "nincs feliratonkénti, takarított időzítő");
 });
 
-test("kétujjas vezérlés: a körbenézés csak a vászon jobb 60%-án indul", () => {
+test("kétujjas vezérlés: a körbenézés a joystickkal szemben, a vászon 60%-án indul (balkezesnél tükrözve)", () => {
   const code = pageCode();
-  has(code, /const LOOK_ZONE_START = 0\.4;/, "a körbenézés-zóna nem a jobb 60%");
-  has(code, /isLookZone\(e\.clientX - rect\.left, rect\.width\)/, "a vászon-érintés nem nézi a zónát");
+  has(code, /import \{[^}]*\bisLookZone\b[^}]*\} from "@\/game-engine\/handedness"/, "a zóna nem a közös, kézfüggő predikátum");
+  has(code, /isLookZone\(e\.clientX - rect\.left, rect\.width, hand\)/, "a vászon-érintés nem a választott kéz szerinti zónát nézi");
+  has(code, /\[phase, paused, startMine, tryPlaceLook, hand\]/, "a pointerkezelő függőségei közül hiányzik a kéz");
   has(code, /if \(!tl\.look \|\| pausedRef\.current/, "a bal oldali érintés is forgat");
 });
 

@@ -9,6 +9,8 @@
  * Only HTTPS endpoints on the browser vendors' real push services are accepted.
  */
 
+import { ECDH } from "node:crypto";
+
 /** Hostname suffixes operated by the browser push services. */
 const ALLOWED_PUSH_HOST_SUFFIXES = [
   "push.services.mozilla.com", // Firefox
@@ -50,9 +52,15 @@ export function validatePushEndpoint(endpoint: unknown): string | null {
   return url.toString();
 }
 
+/** RFC 8291: the auth secret is 16 bytes; p256dh is an uncompressed P-256 public key (65 bytes, 0x04 prefix). */
+const AUTH_SECRET_BYTES = 16;
+const P256_UNCOMPRESSED_BYTES = 65;
+
 /**
  * Web Push requires the `p256dh` and `auth` keys; both are base64url strings.
- * Rejects anything else so malformed rows can never reach web-push.
+ * Rejects anything else so malformed rows can never reach web-push. P-054 J8 review #791: the decoded lengths and the
+ * curve point are checked too — a non-empty but unusable pair (e.g. `{ p256dh: "AA", auth: "AA" }`) would otherwise pass,
+ * fail at encryption time on every notification and never be cleaned up.
  */
 export function validatePushKeys(keys: unknown): { p256dh: string; auth: string } | null {
   if (!keys || typeof keys !== "object") return null;
@@ -61,5 +69,13 @@ export function validatePushKeys(keys: unknown): { p256dh: string; auth: string 
     typeof v === "string" && v.length > 0 && v.length <= max && /^[A-Za-z0-9_-]+=*$/.test(v);
 
   if (!isBase64Url(p256dh, 200) || !isBase64Url(auth, 100)) return null;
+  if (Buffer.from(auth, "base64url").length !== AUTH_SECRET_BYTES) return null;
+  const point = Buffer.from(p256dh, "base64url");
+  if (point.length !== P256_UNCOMPRESSED_BYTES || point[0] !== 0x04) return null;
+  try {
+    ECDH.convertKey(point, "prime256v1"); // throws when the bytes are not a point on the curve
+  } catch {
+    return null;
+  }
   return { p256dh, auth };
 }

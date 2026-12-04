@@ -37,6 +37,10 @@ export type ThreeSceneSetup = (ctx: ThreeSceneContext) => ThreeSceneController;
  * WebGL is unavailable — the caller then keeps its DOM visuals (spec E7).
  *
  * `setup` runs once per `deps` change; keep it free of per-frame props.
+ *
+ * A natively lost context (GPU-process restart, driver reset) is restored by the browser after `preventDefault`; the
+ * `webglcontextrestored` event rebuilds the scene on the same canvas, so the game returns from the DOM fallback to 3D
+ * instead of staying flat for the rest of the session (JATEKTESZT-STABIL, docs/specs/2026-12-03-jatek-webgl-helyreallitas.md).
  */
 export function useThreeScene(
   canvasRef: RefObject<HTMLCanvasElement | null>,
@@ -49,6 +53,8 @@ export function useThreeScene(
   const [tier] = useState<LookTier>(detectLookTier);
   const setupRef = useRef(setup);
   setupRef.current = setup;
+  /** Bumped by `webglcontextrestored`: rebuilds the scene on the restored context. */
+  const [glEpoch, setGlEpoch] = useState(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -121,12 +127,15 @@ export function useThreeScene(
       setSupported(false);
     };
     canvas.addEventListener("webglcontextlost", onLost);
+    const onRestored = () => setGlEpoch((n) => n + 1);
+    canvas.addEventListener("webglcontextrestored", onRestored);
 
     return () => {
       running = false;
       cancelGameFrame(raf);
       ro?.disconnect();
       canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
       try {
         controller.dispose?.();
       } finally {
@@ -140,7 +149,7 @@ export function useThreeScene(
       }
     };
     // `setup` is read through a ref; callers control rebuilds with `deps`.
-  }, [canvasRef, tier, reducedMotion, ...deps]);
+  }, [canvasRef, tier, reducedMotion, glEpoch, ...deps]);
 
   return { supported, tier };
 }

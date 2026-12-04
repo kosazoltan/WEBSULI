@@ -19,6 +19,13 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/dev/:path*",
+      "destination": "https://websuli-api-eu.onrender.com/dev/:path*",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
@@ -27,10 +34,6 @@
     {
       "source": "/auth/:path*",
       "destination": "https://websuli-api-eu.onrender.com/auth/:path*"
-    },
-    {
-      "source": "/dev/:path*",
-      "destination": "https://websuli-api-eu.onrender.com/dev/:path*"
     },
     {
       "source": "/sitemap.xml",
@@ -58,6 +61,15 @@
     }
   ],
   "headers": [
+    {
+      "source": "/((?!api/|auth/|dev/).*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
     {
       "source": "/lesson-interactions.js",
       "headers": [

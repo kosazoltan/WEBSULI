@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// GH-COST-GUARD R4.2 (docs/specs/2026-12-02-gh-g1g2-kapuk.md): the browser suite runs locally (`npm run gate:full`),
+// never on GitHub Actions.
+if (process.env.CI) {
+    throw new Error('GH-COST-GUARD R2.3: E2E must run locally, not in CI.');
+}
+
 // Az `npm run test:e2e` harness szabad portot ad (WEBSULI_E2E_PORT), hogy egy másik checkout 5000-es
 // szervere ne akadályozza a futást; közvetlen `playwright test` (CI) esetén marad az 5000.
 const port = process.env.WEBSULI_E2E_PORT || '5000';
@@ -13,10 +19,11 @@ export default defineConfig({
     // reporting zero tests from it.
     testMatch: '**/*.spec.ts',
     fullyParallel: true,
-    forbidOnly: !!process.env.CI,
-    retries: process.env.CI ? 2 : 0,
-    workers: process.env.CI ? 1 : undefined,
-    reporter: 'html',
+    forbidOnly: true,
+    retries: 1,
+    workers: undefined,
+    // E2E-LOCAL-MODEL-USE S4.5: list on the console + html that never opens (gate:e2e adds json via --reporter).
+    reporter: [['list'], ['html', { open: 'never' }]],
     use: {
         baseURL: `http://localhost:${port}`,
         trace: 'on-first-retry',
@@ -30,7 +37,13 @@ export default defineConfig({
             // A Playwrighthoz rögzített Chromium fut (docs/specs/2026-11-22-playwright-csomagolt-chromium.md): a gépre
             // telepített Chrome a Playwrighttól függetlenül frissül (Chrome 158 + Playwright 1.57: összeomlás sandboxolt
             // iframe-nél). Helyben egyszer: `npx.cmd playwright install chromium`; a CI a `playwright install` lépéssel tölti le.
-            use: { ...devices['Desktop Chrome'] },
+            // JATEKTESZT-STABIL (docs/specs/2026-12-03-jatek-webgl-helyreallitas.md), measured 2026-12-03: the headless
+            // Chromium renders WebGL in software (SwiftShader) here anyway — it never used the shared NVIDIA GPU — but without an
+            // explicit ANGLE backend its GPU process restarts ~0.6-0.9 s after the browser's first WebGL context, losing that
+            // context (10/10 fresh browsers; restored ~1 s later). A game started in that window showed its "graphics lost" layer
+            // over the controls (blockcraft-two-finger, game-handedness). With the explicit SwiftShader backend — the same
+            // renderer — no startup loss (0/10). The games' own recovery from a real loss is tested with WEBGL_lose_context.
+            use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
         },
     ],
 
