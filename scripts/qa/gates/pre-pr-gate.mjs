@@ -10,11 +10,13 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  STATUS, argValue, cmdResult, createGate, externalResult, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog, parseNumstatZ, prodLineStats,
+  STATUS, argValue, cmdResult, createGate, externalResult, externalReviewEnabled, isMain, makeContext, readEvidence, resolveVerdict, verdictResult, writeEvidence, writeLog, parseNumstatZ, prodLineStats,
 } from './lib.mjs';
 import { evidenceRecord, freshMainStep, runPrePushSteps } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
 import { stemOf } from './stage-gate.mjs';
+import { evidenceStep, slotStep, writeBodySection } from '../../ops/gh-cost-guard/pre-pr.mjs';
+import { guardMode, MAX_OPEN_AGENT_PRS, readPkg } from '../../ops/gh-cost-guard/lib.mjs';
 
 export const WRAPPER_CONFIG = 'playwright.gate.local.mts';
 
@@ -154,6 +156,12 @@ export async function prePushOrReuse({ gate, ctx, head, slice = false }) {
   return { changed: git.changedFiles(ctx.base, ctx.root) };
 }
 
+/** FELADAT#273: the Gemini second opinion runs only when gates.config.json switches it on (off by owner decision 2026-12-02). */
+export async function externalSecondOpinion({ gate, ctx, head }) {
+  if (!externalReviewEnabled(ctx.cfg)) return;
+  await gate.step('külső (Gemini) ellenőr — második vélemény', () => externalResult(readEvidence(ctx.evDir, `external-${head}`), head));
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const strict = args.includes('--strict');
@@ -190,13 +198,23 @@ async function main() {
     return missing.length ? { status: STATUS.FAIL, note: `hiányzik (${from}): ${missing.join('; ')}` } : { status: STATUS.PASS, note: from };
   });
 
+  // GH-COST-GUARD G3.6 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): ≤ 2 open agent PRs for a NEW PR — checked before the expensive
+  // steps; over the limit the gate stops here (PR-NYITAS-VAR) and the chain waits (`pre-pr.mjs --open --wait`).
+  const slot = await gate.step(`GH-COST-GUARD G3.6 nyitott ügynök-PR (≤${MAX_OPEN_AGENT_PRS})`, () => (gh
+    ? slotStep({ exec, root, branch: git.branch() })
+    : { status: STATUS.FAIL, note: 'nincs gh — a nyitott ügynök-PR-ok száma nem ellenőrizhető (fail-closed)' }));
+  if (slot.status === STATUS.FAIL) {
+    gate.log('GH-COST-GUARD PR-NYITAS-VAR — a drága lépések nem futnak; a lánc várjon, a központi merge fogyasztja a nyitott ügynök-PR-okat');
+    process.exit(gate.finish());
+  }
+
   // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A1, A2): kis javításnál (≤ 30 éles sor) az ítélet nem kötelező.
   const numstat = git.run(['diff', '--numstat', '-z', '--no-renames', `${ctx.base}...HEAD`]);
   const small = numstat.code === 0 ? prodLineStats(parseNumstatZ(numstat.stdout), cfg.smallFix) : null;
   await gate.step('független ellenőr ítélete a fejre', () => verdictResult(
     prVerdict({ head, evidence: readEvidence(ctx.evDir, `review-${head}`) }), head, small));
 
-  await gate.step('külső (Gemini) ellenőr — második vélemény', () => externalResult(readEvidence(ctx.evDir, `external-${head}`), head));
+  await externalSecondOpinion({ gate, ctx, head });
 
   // 2) A push előtti kapu lépései — A5: ha ugyanerre a fejre zöld push-bizonyíték van, nem ismételjük (csak fetch + C-61).
   const { changed } = await prePushOrReuse({ gate, ctx, head, slice: args.includes('--slice') });
@@ -241,7 +259,16 @@ async function main() {
     return cmdResult(r);
   });
 
+  // GH-COST-GUARD G3.1: the E1 evidence of the worktree is bound to HEAD (strict once `gate:evidence` exists; until then WARN).
+  const guard = guardMode({ pkg: readPkg(root) });
+  await gate.step(`GH-COST-GUARD G3.1 evidence == HEAD (${guard === 'strict' ? 'szigorú' : 'átmenet'})`, () => evidenceStep({ root, head, mode: guard }));
+
   const code = gate.finish();
+  // GH-COST-GUARD G3.4: a green gate writes the „## Helyi kapu eredmény” section + the agent-PR footer into the body file.
+  if (code === 0 && bodyFile) {
+    writeBodySection({ bodyFile, root, head, mode: guard, gateResults: gate.results, pushRecord: readEvidence(ctx.evDir, `pre-push-${head}`) });
+    gate.log(`[pre-pr-gate] PR-leírás: „## Helyi kapu eredmény” szakasz + ügynök-PR lábléc beírva (${basename(bodyFile)})`);
+  }
   const rec = evidenceRecord('pre-pr', head, gate);
   writeEvidence(ctx.evDir, `pre-pr-${head}`, rec);
   // A pre-push bizonyítékot csak zöld esetben írjuk felül (egy korábbi zöld push-kaput egy bukott PR-kapu ne töröljön).

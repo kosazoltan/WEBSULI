@@ -300,6 +300,32 @@ test.describe("grafika", () => {
     expect(info.drawCalls as number, "rajzolási hívások (medium tier ≤ 200)").toBeLessThanOrEqual(200);
     expect(errors.filter((e) => !/401|Failed to fetch|WebGL|context/i.test(e))).toEqual([]);
   });
+
+  test("natív (a böngésző által visszaállított) vesztés: a jelenet magától újraépül, gomb nélkül; a menet szünetben vár (JATEKTESZT-STABIL)", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").tap();
+    await expect(page.getByTestId("sa-touch-controls")).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    // A böngésző natív vesztés + visszaállítás sorrendje: loseContext → (preventDefault) → restoreContext.
+    const lost = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas")!;
+      const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext;
+      const ext = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { __restoreGl: () => void }).__restoreGl = () => ext.restoreContext();
+      ext.loseContext();
+      return gl.isContextLost();
+    });
+    expect(lost).toBe(true);
+    await expect(page.getByTestId("sa-gfx-lost")).toBeVisible({ timeout: 5_000 });
+    await page.evaluate(() => (window as unknown as { __restoreGl: () => void }).__restoreGl());
+    // a böngésző visszaadta a környezetet: a „megakadt” jelzés és a gomb magától eltűnik, a menet szünetben marad
+    await expect(page.getByTestId("sa-gfx-lost")).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.getByTestId("game-pause-menu")).toBeVisible();
+    const t1 = (await probe(page)).simTime as number;
+    await page.getByTestId("game-resume").tap();
+    await expect.poll(async () => ((await probe(page)).simTime as number) - t1, { timeout: 5_000 }).toBeGreaterThan(500);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -679,6 +705,52 @@ test.describe("a kör végén nyomva tartott tűzgomb (közös HoldButton, kanba
     await page.waitForTimeout(500);
     expect((await probe(page)).firing, "az új kör nem tüzel magától").toBe(0);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+});
+
+test.describe("G-15a kétujjas érintés: mozgás + tűz egyszerre (kanban #85 K.4)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  type Pt = { x: number; y: number; id: number };
+  async function twoFingerRun(page: Page, fireFirst: boolean): Promise<void> {
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").tap();
+    await expect(page.getByTestId("sa-touch-controls")).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    await force(page, { noEnemies: true, shipX: 0 }); // world units: 0 = the middle (120 would clamp to the right wall)
+    const joy = (await page.getByRole("application", { name: "Hajó irányítása" }).boundingBox())!;
+    const fire = (await page.getByRole("button", { name: "Tűz" }).boundingBox())!;
+    const stick: Pt = { x: joy.x + joy.width / 2, y: joy.y + joy.height / 2, id: 1 };
+    const trigger: Pt = { x: fire.x + fire.width / 2, y: fire.y + fire.height / 2, id: 2 };
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Pt[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    if (fireFirst) {
+      await send("touchStart", [trigger]);
+      await send("touchStart", [trigger, stick]);
+    } else {
+      await send("touchStart", [stick]);
+      await send("touchStart", [stick, trigger]);
+    }
+    const x0 = Number((await probe(page)).shipX);
+    // a bal ujj jobbra húzza a joystickot, a jobb ujj közben a Tűz gombon marad
+    for (let i = 1; i <= 6; i++) await send("touchMove", [{ ...stick, x: stick.x + i * 8 }, trigger]);
+    await expect.poll(async () => Number((await probe(page)).shipX), { timeout: 5_000, message: "a hajó jobbra mozog" }).toBeGreaterThan(x0 + 0.5);
+    expect((await probe(page)).firing, "mozgás közben a tűz aktív").toBe(1);
+    // R3: a joystick felengedése a tüzet nem engedi el
+    // CDP: touchEnd must carry no points (it releases all); one finger is lifted by a touchMove that omits it.
+    await send("touchMove", [trigger]);
+    await page.waitForTimeout(200);
+    expect((await probe(page)).firing, "a joystick felengedése után a tűz marad").toBe(1);
+    await send("touchEnd", []);
+    await expect.poll(async () => (await probe(page)).firing, { timeout: 3_000 }).toBe(0);
+  }
+
+  test("előbb joystick, utána tűz: a hajó mozog és közben tüzel; az egyik ujj felengedése a másikat nem engedi el", async ({ page }) => {
+    await twoFingerRun(page, false);
+  });
+
+  test("előbb tűz, utána joystick: ugyanaz", async ({ page }) => {
+    await twoFingerRun(page, true);
   });
 });
 

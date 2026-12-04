@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createECDH, randomBytes } from "node:crypto";
 
 import {
   MAX_PUSH_ENDPOINT_LENGTH,
@@ -62,10 +63,12 @@ test("rejects non-strings, empty values and oversized URLs", () => {
 });
 
 test("push keys must be a well-formed p256dh/auth pair", () => {
-  assert.deepEqual(validatePushKeys({ p256dh: "BEl62iUYgUivx", auth: "k8JV6sjd7" }), {
-    p256dh: "BEl62iUYgUivx",
-    auth: "k8JV6sjd7",
-  });
+  // P-054 J8 review #791: a real P-256 public key (65-byte uncompressed point) + a 16-byte auth secret.
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const p256dh = ecdh.getPublicKey().toString("base64url");
+  const auth = randomBytes(16).toString("base64url");
+  assert.deepEqual(validatePushKeys({ p256dh, auth }), { p256dh, auth });
 
   assert.equal(validatePushKeys(null), null);
   assert.equal(validatePushKeys("nope"), null);
@@ -74,4 +77,20 @@ test("push keys must be a well-formed p256dh/auth pair", () => {
   assert.equal(validatePushKeys({ p256dh: "has spaces", auth: "k8JV" }), null);
   assert.equal(validatePushKeys({ p256dh: "a".repeat(201), auth: "k8JV" }), null);
   assert.equal(validatePushKeys({ p256dh: "BEl6", auth: "a".repeat(101) }), null);
+});
+
+test("#791 review: non-empty but invalid keys are rejected (auth must be 16 bytes, p256dh a valid P-256 point)", () => {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const p256dh = ecdh.getPublicKey().toString("base64url");
+  const auth = randomBytes(16).toString("base64url");
+  assert.equal(validatePushKeys({ p256dh: "AA", auth: "AA" }), null);
+  assert.equal(validatePushKeys({ p256dh, auth: "AA" }), null);
+  assert.equal(validatePushKeys({ p256dh, auth: randomBytes(15).toString("base64url") }), null);
+  assert.equal(validatePushKeys({ p256dh: "AA", auth }), null);
+  const offCurve = Buffer.alloc(65, 1); offCurve[0] = 4;
+  assert.equal(validatePushKeys({ p256dh: offCurve.toString("base64url"), auth }), null);
+  assert.equal(validatePushKeys({ p256dh: ecdh.getPublicKey(undefined, "compressed").toString("base64url"), auth }), null);
+  // Standard base64 padding is still accepted for the same bytes.
+  assert.deepEqual(validatePushKeys({ p256dh, auth: `${auth}==` }), { p256dh, auth: `${auth}==` });
 });

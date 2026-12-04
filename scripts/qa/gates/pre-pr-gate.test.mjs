@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from './lib.mjs';
-import { checkPrBody, classifyChanges, prVerdict, E2E_EXEC_TIMEOUT_MS, E2E_HARNESS_TIMEOUT_MIN, e2eArgs, prePushOrReuse, mentionsStem, pickE2eSpecs, wrapperConfigSource, WRAPPER_CONFIG } from './pre-pr-gate.mjs';
+import { externalSecondOpinion, checkPrBody, classifyChanges, prVerdict, E2E_EXEC_TIMEOUT_MS, E2E_HARNESS_TIMEOUT_MIN, e2eArgs, prePushOrReuse, mentionsStem, pickE2eSpecs, wrapperConfigSource, WRAPPER_CONFIG } from './pre-pr-gate.mjs';
 
 const cfg = loadConfig();
 const SPECS = ['coupon-expired-all-games.spec.ts', 'game-meta-quality.spec.ts', 'game-mobile-quality.spec.ts', 'tornado-j7a.spec.ts',
@@ -174,4 +174,19 @@ test('W4 (SQL #399, merge-kapu V1): a PR előtti kapu ítélete CSAK a helyi biz
   const src = readFileSync(new URL('./pre-pr-gate.mjs', import.meta.url), 'utf8');
   assert.match(src, /verdictResult\(\s*prVerdict\(/, 'a kapu lépése a prVerdict-et használja');
   assert.doesNotMatch(src, /texts: prTexts/);
+});
+
+test('FELADAT#273: the pre-PR gate skips the Gemini second opinion when the config switch is off', async () => {
+  const { fakeCtx } = await import('./_fake.mjs');
+  const head = 'f'.repeat(40);
+  const off = fakeCtx({ changed: ['docs/a.md'] });
+  await externalSecondOpinion({ gate: off.gate, ctx: { ...off.ctx, cfg: { ...off.ctx.cfg, externalReview: false } }, head });
+  assert.equal(off.gate.results.some((r) => /Gemini/.test(r.name)), false);
+  const missing = fakeCtx({ changed: ['docs/a.md'] });
+  const { externalReview: _drop, ...noKey } = missing.ctx.cfg;
+  await externalSecondOpinion({ gate: missing.gate, ctx: { ...missing.ctx, cfg: noKey }, head });
+  assert.equal(missing.gate.results.some((r) => /Gemini/.test(r.name)), false, 'a missing key means OFF');
+  const on = fakeCtx({ changed: ['docs/a.md'] });
+  await externalSecondOpinion({ gate: on.gate, ctx: { ...on.ctx, cfg: { ...on.ctx.cfg, externalReview: true } }, head });
+  assert.equal(on.gate.results.some((r) => /Gemini/.test(r.name)), true, 'switched on it still runs');
 });

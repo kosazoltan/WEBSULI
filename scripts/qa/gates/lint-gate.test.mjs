@@ -67,6 +67,12 @@ test('runLintSteps --fast: a változott lintelhető fájlra fut ESLint, a teljes
   assert.equal(gate.finish(), 1);
 });
 
+test('runLintSteps: a .hermes/skills-only change runs the skill mirror check locally too (review #763)', async () => {
+  const { ctx, calls, gate } = fakeCtx({ changed: ['.hermes/skills/websuli-lint-ellenor/SKILL.md'] });
+  await runLintSteps({ gate, ctx, mode: 'fast' });
+  assert.ok(calls.some((c) => c.cmd === 'node' && c.args.some((a) => String(a).endsWith('skills-sync-check.mjs'))), 'skill-tükör fut');
+});
+
 test('runLintSteps --full: minden lépés külön fut (diff --check, teljes lint, két tsc, e-mail-őr)', async () => {
   const { ctx, calls, gate } = fakeCtx({ changed: ['docs/a.md'] });
   await runLintSteps({ gate, ctx, mode: 'full' });

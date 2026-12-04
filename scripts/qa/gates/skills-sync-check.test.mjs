@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkSkills } from './skills-sync-check.mjs';
+import { checkSkills, discoverSkillNames } from './skills-sync-check.mjs';
 import { GATES_DIR, loadConfig } from './lib.mjs';
 
 const SKILL = '---\nname: proba\ndescription: Mikor: teszt.\n---\n\n# Próba\n';
@@ -28,6 +28,38 @@ test('checkSkills: azonos (CRLF-fel is) → OK; eltérő / hiányzó tükör →
 test('checkSkills: frontmatter nélküli forrás → hiba', () => {
   const root = repo({ '.agents/skills/x/SKILL.md': '# nincs frontmatter\n' });
   assert.match(checkSkills({ root, names: ['x'] })[0].problem, /frontmatter/);
+});
+
+test('H-24: forrás nélküli .claude tükör → hiba; --fix a tükörből hozza létre a forrást (egyszeri átvétel)', () => {
+  const root = repo({ '.claude/skills/arva/SKILL.md': SKILL });
+  assert.deepEqual(discoverSkillNames(root, []), ['arva']);
+  assert.match(checkSkills({ root, names: ['arva'] })[0].problem, /hiányzik a forrás/);
+  assert.equal(checkSkills({ root, names: ['arva'], fix: true })[0].problem, null);
+  assert.equal(readFileSync(join(root, '.agents/skills/arva/SKILL.md'), 'utf8'), SKILL);
+  assert.equal(checkSkills({ root, names: ['arva'] })[0].problem, null);
+});
+
+test('H-24: a .hermes/skills példány is a forráshoz mérve; a forrás nélküli Hermes-saját skill nem tükör', () => {
+  const root = repo({ '.agents/skills/proba/SKILL.md': SKILL, '.claude/skills/proba/SKILL.md': SKILL, '.hermes/skills/proba/SKILL.md': `${SKILL}régi\n`,
+    '.hermes/skills/csak-hermes/SKILL.md': SKILL });
+  assert.deepEqual(discoverSkillNames(root, ['proba']), ['proba']);
+  assert.match(checkSkills({ root, names: ['proba'] })[0].problem, /eltér a Hermes-példány: \.hermes\/skills\/proba\/SKILL\.md/);
+  checkSkills({ root, names: ['proba'], fix: true });
+  assert.equal(readFileSync(join(root, '.hermes/skills/proba/SKILL.md'), 'utf8'), SKILL);
+  assert.equal(checkSkills({ root, names: ['proba'] })[0].problem, null);
+});
+
+test('H-24: a felfedezés a konfigurált lista ∪ minden .claude tükör ∪ a forrásos .hermes példányok', () => {
+  const root = repo({ '.agents/skills/a/SKILL.md': SKILL, '.claude/skills/a/SKILL.md': SKILL, '.claude/skills/b/SKILL.md': SKILL,
+    '.agents/skills/c/SKILL.md': SKILL, '.hermes/skills/c/SKILL.md': SKILL, '.agents/skills/csak-codex/SKILL.md': SKILL });
+  assert.deepEqual(discoverSkillNames(root, ['a']), ['a', 'b', 'c']);
+});
+
+test('H-24: a valódi repón a felfedezett minden pár (tükör + Hermes-példány) azonos', () => {
+  const root = resolve(GATES_DIR, '..', '..', '..');
+  const names = discoverSkillNames(root, loadConfig().mirroredSkills);
+  assert.ok(names.includes('websuli-gyartas-analitika'), names.join(','));
+  assert.deepEqual(checkSkills({ root, names }).filter((r) => r.problem), []);
 });
 
 test('a repó tükrözött skilljei (öt minőségkapu + követelmény-revízió + feladat-nyilvántartás) mindkét helyen azonosak (a valódi fájlokon)', () => {

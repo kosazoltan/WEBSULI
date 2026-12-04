@@ -19,6 +19,13 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/dev/:path*",
+      "destination": "https://websuli-api-eu.onrender.com/dev/:path*",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
@@ -27,10 +34,6 @@
     {
       "source": "/auth/:path*",
       "destination": "https://websuli-api-eu.onrender.com/auth/:path*"
-    },
-    {
-      "source": "/dev/:path*",
-      "destination": "https://websuli-api-eu.onrender.com/dev/:path*"
     },
     {
       "source": "/sitemap.xml",
