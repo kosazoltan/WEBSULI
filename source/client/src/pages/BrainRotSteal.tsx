@@ -1,5 +1,5 @@
 import { isPlayableQuestion } from "@shared/game-quiz-contract";
-import { createRng, seedFrom } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom } from "@shared/game-rng";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useLocation } from "wouter";
 import CollectibleAvatar from "@/components/CollectibleAvatar";
@@ -78,6 +78,7 @@ import { correctDataAttrs, installGameTestApi, readGameSeed, type GameForcePatch
 import VirtualJoystick from "@/game-engine/VirtualJoystick";
 import { shapeJoystick } from "@/game-engine/joystick";
 import BrainRotArena3D, { type ArenaBurst, type ArenaRot } from "@/game-engine/scenes/BrainRotArena3D";
+import { useHandedness } from "@/game-engine/handedness";
 import {
   InlineQuestion,
   ResultReview,
@@ -363,7 +364,7 @@ export default function BrainRotSteal() {
   vocabRef.current = vocab;
 
   /** A menet seedje (K.4/13): a tétel-sorsolás és a világ is ebből — azonos seed, azonos menet. */
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(BRAIN_ROT_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(BRAIN_ROT_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string>(seedFrom(seedBase, 0));
   const pickRngRef = useRef<() => number>(createRng(seedFrom(BRAIN_ROT_GAME_ID, runSeedRef.current, "pick")).next);
@@ -603,21 +604,10 @@ export default function BrainRotSteal() {
   const [legendTop, setLegendTop] = useState<{ top: number; left: number; width: number } | null>(null);
   const legendRef = useRef<HTMLDivElement>(null);
   /** K.4/16: balkezes tükrözés — a joystick a jobb hüvelykujjhoz kerül (helyben tárolva, tárolóhiba esetén alapérték). */
-  const [leftHanded, setLeftHanded] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(HAND_KEY) === "left";
-    } catch {
-      return false;
-    }
-  });
-  const chooseHand = useCallback((left: boolean) => {
-    setLeftHanded(left);
-    try {
-      window.localStorage.setItem(HAND_KEY, left ? "left" : "right");
-    } catch {
-      /* privát mód / megtelt tároló: a választás a menetre érvényes marad */
-    }
-  }, []);
+  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): a közös kezesség-preferencia; a régi játékkulcs tartalék, és tovább íródik.
+  const [hand, setHand] = useHandedness(HAND_KEY);
+  const leftHanded = hand === "left";
+  const chooseHand = useCallback((left: boolean) => setHand(left ? "left" : "right"), [setHand]);
 
   // Unmountkor az összes pending timeout törlése (beragadó state megelőzése)
   useEffect(() => () => { timeoutsRef.current.forEach(clearTimeout); }, []);
@@ -1730,6 +1720,10 @@ const BRAIN_ROT_CSS = `
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] .br-board { width: auto; flex: 1 1 auto; }
     .br-controls { flex-direction: column-reverse; justify-content: space-between; padding: 4px 0; width: auto; max-width: 30vw; }
     .br-controls-side { align-items: center; flex: 0 1 auto; }
+    /* JK (review #745): in the narrow landscape side column the quiz pause would sit on the joystick side — pin it to the
+       opposite bottom corner of the screen (mirrored for left-handed). */
+    [data-game="BrainRotSteal"] .br-controls .br-quiz-pause { position: fixed; z-index: 6; bottom: max(10px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
   }
 
   .brainrot-creature { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; }

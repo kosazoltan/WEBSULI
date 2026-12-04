@@ -9,6 +9,10 @@ rövid szabálysorát is igazítsd.
 - Tananyaggyártás vagy -javítás előtt olvasd el a `docs/lesson-improvement.md` folyamatot. Az évfolyamot a program a forrásból állapítja meg. A javításnál forrásellenőrzés, mentés, séma/fedettség, valódi böngészős próba és alkalmazás utáni visszaolvasás szükséges.
 
 - A felhasználó konkrét feladatából és az érintett forrásfájlokból indulj ki.
+- **ChatGPT/Codex programozási protokoll:** [`docs/agent-szabalyok-codex-protokoll.md`](agent-szabalyok-codex-protokoll.md).
+- **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); az `AGENTS.md` méretkorlátjának őre: `source/tests/context-diet-guard.test.ts`.
+- **GH-COST-GUARD v2** (`GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md`, az `AGENTS.md` beágyazott blokkja): minden teszt, E2E is, helyben; a CI
+  csak olcsó megerősítés (`.github/workflows/`, audit: `npm run gate:workflows`, `docs/specs/2026-12-02-gh-cost-guard-ci.md`).
 - Kód, teszt, build és célzott ellenőrzés előnyt élvez a széles audittal szemben.
 - **Háromfázisú munka kötelező** (tulajdonosi utasítás 2026-09-09): először terv (`docs/specs/`), utána mesterséges intelligencia számára olvasható végrehajtási utasítás (`*-vegrehajtas.md`), majd a javítás / módosítás / bővítés. A 1–2. fázis átugrása tilos. Ha a tulajdonos már kérte a munkát, a 2. fázis után azonnal a 3. következik — ne várj második „mehet” üzenetre. Részletek: `docs/agent-haromfazisu-munka.md`.
 - Titkot (API-kulcs, jelszó, token) soha ne írj chatbe, kódba vagy commitba —
@@ -58,7 +62,7 @@ Spec, végrehajtási utasítás, javítás, fejlesztés vagy implementáció **f
   `-vegrehajtas.md` vagy `review`-ban ragadt jegy félbehagyott munka gyanúja: a saját
   végrehajtási utasítása szerint be kell fejezni.
 - **Önfejlesztési hurok (tulajdonosi utasítás 2026-11-03):** minden hibából, tévedésből, rossz
-  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](docs/agent-csapdak.md)
+  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](agent-csapdak.md)
   katalógusban, és ha kell, javul a skill / runbook / kanban-leírás / memória. Várakozás (háttérfolyamat,
   CI, alügynök) alatt ez a kitöltő munka — passzív várakozás helyett.
 - **Windows fejlesztés: kizárólag x64.** A `source/` mappában gépenként `npm.cmd ci`; a `node_modules` másolása tilos. Gyanús natív hibánál `npm run doctor:arch`. A CI `native-arch` jobja x64-en ténylegesen betölti a natív kötéseket, tesztel és buildel.
@@ -86,12 +90,12 @@ blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 6. **API-költség elve:** előbb az olcsó helyi ellenőrzés; a független ellenőr (és a CI) csak zöld helyi kapuk után indul — ne a
    drága kör fogja meg az olcsó hibát.
 
-Kockázatos fájloknál (migráció, auth, fizetés, e-mail, CI) második véleményként a külső (Gemini) ellenőr is futtatható
-(`scripts/qa/gates/external-review.mjs`, kulcs csak `GEMINI_API_KEY`-ből); a jelentését az orkesztrátor a kódból visszaellenőrzi, a
-hiánya nem bukás.
+A külső (Gemini) „második vélemény” KIKAPCSOLVA (tulajdonosi döntés 2026-12-02, FELADAT#273): `gates.config.json`
+`externalReview: false` — a kapuk nem futtatják és nem mutatják, az `external-review.mjs` nem hív fizetős API-t. Ne futtasd, ne
+ajánld; visszakapcsolni csak új tulajdonosi döntéssel lehet.
 
 Skillek (`.agents/skills/` forrás, `.claude/skills/` tükör): `websuli-lint-ellenor`, `websuli-fejlesztesi-ellenor`,
-`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](docs/minosegkapuk.md).
+`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](minosegkapuk.md).
 A kezelt `agentic-qa-kit` blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 
 ## Verifikáció
