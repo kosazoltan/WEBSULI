@@ -15,6 +15,17 @@ const name = `websuli-e2e-${randomBytes(6).toString("hex")}`;
 const password = randomBytes(24).toString("hex");
 const env: NodeJS.ProcessEnv = { ...process.env, POSTGRES_PASSWORD: password };
 delete env.DATABASE_URL; delete env.DEV_DATABASE_URL; delete env.NEON_DATABASE_URL;
+// E2E-REPO-ZAR (owner #320/#321, docs/specs/2026-12-03-e2e-repo-zar.md): every test:e2e run takes the per-repo E2E lock, so a
+// manual / sub-agent run queues behind the gate's E2E instead of running beside it (measured 12-04: a parallel targeted run made
+// an admin page miss its 5 s load). Under gate:e2e the harness inherits the lock (GATE_E2E_LOCK_HELD = the holder's pid).
+const repoLock = await import("../../scripts/qa/repo-lock.mjs");
+let releaseLock: () => void;
+try {
+  releaseLock = await repoLock.acquireOrInheritRepoLock({ slug: repoLock.repoSlug(cwd), kind: "test-e2e", worktree: cwd, log: (line) => console.log(`[E2E-HARNESS] ${line}`) });
+} catch (error) {
+  console.error(`[E2E-HARNESS] repo lock: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(2);
+}
 function command(file: string, args: string[]) {
   return execFileSync(file, args, { cwd, env, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -67,6 +78,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     console.error(`[E2E-HARNESS] ${signal} — a saját konténer leállítása…`);
     cleanup();
+    releaseLock();
     process.exit(130);
   });
 }
@@ -99,4 +111,5 @@ try {
 } finally {
   await pool?.end();
   cleanup();
+  releaseLock();
 }

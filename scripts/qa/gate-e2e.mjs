@@ -13,7 +13,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireRepoLock, currentBudget, lockPath, lockState, repoSlug, STALE_MS } from './repo-lock.mjs';
+import { acquireOrInheritRepoLock, currentBudget, lockPath, lockState, repoSlug, STALE_MS } from './repo-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const source = join(root, 'source');
@@ -25,7 +25,7 @@ const ENV_PATTERNS = [/EADDRINUSE/, /Executable doesn't exist/i, /browserType\.l
   /Disposable PostgreSQL did not become ready/, /docker.*(not found|cannot connect|error during connect)/i, /Migrations failed/, /E2E seed failed/];
 
 export function acquireLock({ log = console.log } = {}) {
-  return acquireRepoLock({ slug: repoSlug(root), worktree: root, repo: 'kosazoltan/WEBSULI', kind: 'e2e', log });
+  return acquireOrInheritRepoLock({ slug: repoSlug(root), worktree: root, repo: 'kosazoltan/WEBSULI', kind: 'e2e', log });
 }
 
 function killTree(pid) {
@@ -163,6 +163,8 @@ async function main(argv) {
   try {
     release = await acquireLock();
     releaseGpu();
+    // The harness children (run-e2e-tests.ts) inherit this lock instead of waiting for it (test:e2e takes the same lock).
+    if (!release.inherited) env.GATE_E2E_LOCK_HELD = String(process.pid);
   } catch (e) { release?.(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
   // S6.7: the worker budget is measured with our own lock already held (it counts as one active run).
   const budget = await currentBudget();
