@@ -6,7 +6,7 @@
 //   node push-szamlalo.mjs ci-hiba record --pr N --sig "<failing checks>"   exit 78 + HALT file + TRAP candidate at the 3rd same in a row
 //   node push-szamlalo.mjs ci-hiba ok --pr N                                  success: history + HALT cleared
 //   node push-szamlalo.mjs ci-hiba status --pr N                              exit 78 when halted
-// push = max 20/day/repo/agent (owner 2026-12-03; was 10) (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
+// push = max 30/day/repo/agent (owner 2026-12-04; was 20; before 2026-12-03: 10) (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
 // WEBSULI system, owner decision 2026-12-02 | current branch elsewhere); dispatch (workflow run / rerun) = max 5/day/repo.
 // Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”): over the daily limit only with a written owner permit:
 // <GH_COST_GUARD_PERMIT_DIR|D:/tmp/gh-push-engedely>/<YYYY-MM-DD>.txt, lines `engedély: +N push, tulajdonos űrlap <time>` → limit
