@@ -333,42 +333,17 @@ test('main: --quarantine — plan kihagyja, check nem várja, quarantine-list / 
 
 const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');
 
-/** Egy job blokkja a `jobs:` alatt (a következő, két szóközzel behúzott kulcsig). */
-function jobBlock(id) {
-  const m = new RegExp(`\\n  ${id}:\\n([\\s\\S]*?)(?=\\n  [A-Za-z0-9_-]+:\\n|$)`).exec(ci);
-  assert.ok(m, `nincs ${id} job a ci.yml-ben`);
-  return m[1];
-}
-
-test('ci.yml: a mátrix számozott részei 1…E2E_SHARDS, plusz a kiegészítő rész', () => {
-  const total = Number(/\n  E2E_SHARDS: (\d+)\n/.exec(ci)?.[1]);
-  assert.ok(Number.isInteger(total) && total >= 2, 'workflow-szintű env.E2E_SHARDS kell');
-  const parts = /\n        part: \[([^\]]+)\]/.exec(jobBlock('e2e-parts'))?.[1].split(',').map((s) => s.trim().replace(/^'|'$/g, ''));
-  assert.deepEqual(parts, [...Array.from({ length: total }, (_, i) => String(i + 1)), 'kiegeszito']);
-  assert.match(jobBlock('e2e-parts'), /fail-fast: false/);
-});
-
-test('ci.yml: pontosan egy „Playwright E2E” nevű job van, always() feltétellel, a részekre várva, a rész-eredményt ellenőrizve', () => {
+// GH-COST-GUARD v2 (docs/specs/2026-12-02-gh-cost-guard-ci.md, R2.3 / R5.16): a böngészős kör NEM fut Actionsben — a szeletelő
+// (e2e-shards.mjs) a helyi futásé maradt; a kötelező „Playwright E2E” check a helyi kapu bizonyítékát ellenőrzi (R5.17).
+test('ci.yml: nincs böngészős szelet-mátrix, nincs E2E_SHARDS, nincs Playwright-futás; a „Playwright E2E” a verify-evidence', () => {
+  assert.doesNotMatch(ci, /\n  e2e-parts:\n|\n  e2e-tests:\n|E2E_SHARDS|playwright (?:test|install)|e2e-shards\.mjs/);
   assert.equal(ci.match(/^\s+name: Playwright E2E\s*$/gm)?.length, 1);
-  const summary = jobBlock('e2e-tests');
-  assert.match(summary, /^    name: Playwright E2E$/m);
-  assert.match(summary, /^    needs: \[lint-typecheck, e2e-parts, native-arch\]$/m);
-  assert.match(summary, /^    if: \$\{\{ always\(\) \}\}$/m);
-  assert.match(summary, /PARTS_RESULT: \$\{\{ needs\.e2e-parts\.result \}\}/);
-  assert.match(summary, /test "\$PARTS_RESULT" = "success"/);
-  assert.match(summary, /e2e-shards\.mjs check .*--total "\$E2E_SHARDS"/);
-  assert.doesNotMatch(jobBlock('e2e-parts'), /name: Playwright E2E/);
-});
-
-test('ci.yml: a részek a szeletet a felosztóval jelölik ki, és ennek a tesztfájlnak a futtatása a CI része', () => {
-  const parts = jobBlock('e2e-parts');
-  assert.match(parts, /e2e-shards\.mjs plan .*--total "\$E2E_SHARDS" --part "\$E2E_PART"/);
-  assert.match(parts, /npx playwright test --test-list "\$RUNNER_TEMP\/e2e-shard\.txt" --reporter=dot,html,json/);
-  // Újrafuttatásnál elavult (korábbi kísérletből maradt) jelentés ne kerülhessen az ellenőrbe: hiányzó jelentés → a rész bukik.
-  const upload = /- name: Upload the part's JSON report[\s\S]*?retention-days/.exec(parts)?.[0] ?? '';
-  assert.match(upload, /if-no-files-found: error/);
-  assert.match(upload, /overwrite: true/);
-  assert.match(jobBlock('three-phase'), /node --test .*scripts\/qa\/e2e-shards\.test\.mjs/);
+  assert.match(ci, /\n  verify-evidence:\n    name: Playwright E2E\n/);
+  assert.match(ci, /node scripts\/qa\/verify-evidence\.mjs/);
+  // Owner decision 2026-12-02: the gate / guard self-tests run only locally (scripts/qa/local-suite.json), not in the CI.
+  const suite = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'local-suite.json'), 'utf8'));
+  assert.ok(suite.qaTests.includes('scripts/qa/*.test.mjs'));
+  assert.doesNotMatch(ci, /node --test/);
 });
 
 test('a valódi súlyfájl érvényes, és a bontható fájlok súlya ismert', () => {
