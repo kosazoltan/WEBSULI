@@ -632,7 +632,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
   sprintStart,
   sprintEnd,
 }: {
-  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a tárcsa jobbra, az Ugrás balra (`.game-touch-layer[data-hand]`). */
+  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a tárcsa jobbra, a Sprint balra (`.game-touch-layer[data-hand]`). */
   hand: Hand;
   joyReset: number;
   onJoystick: (v: JoystickVector) => void;
@@ -1876,7 +1876,7 @@ export default function TsunamiEscapeEnglish() {
     return { l: fx - ext.left, r: fx + ext.right, t: fyTop - ext.up, b: fyBottom + ext.down };
   };
   /*
-   * A takarás-döntés a figura TESTÉRE szól (C-76): a figura téglalapja és az akadály metszi-e egymást. A kérdés-felület álló
+   * A takarás-döntés a figura TESTÉRE szól (C-77): a figura téglalapja és az akadály metszi-e egymást. A kérdés-felület álló
    * nézetben a teljes szélességet foglalja (a figura alatta oldalra mozog), ezért ott csak a magasság dönt. A dobozok teteje
    * 12 px ráhagyást kap: a kártya belépő animációja (10 px) alatt mérünk, a végleges hely ennyivel feljebb van.
    */
