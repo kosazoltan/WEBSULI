@@ -187,7 +187,9 @@ export const pictureCardsParamsSchema = z.object({
     svg: z.string().max(6000).refine((svg) => sanitizeIllustration(svg).ok, { message: "a rajz nem megy át az illusztráció-tisztítón" }),
     caption: label(120).optional(),
     example: label(160).optional(),
-  }).strict()).min(2).max(8),
+    // P-028 SK1c: a forrásleltár képes tétele és a feladat képe 1 kártyás is lehet (élő: 4 egyképes feladat) — a 2-es alsó határ miatt
+    // ezek soha nem jelenhettek meg (a lejátszó elrejtette, a kapu mégis „megjelent”-et mondott).
+  }).strict()).min(1).max(8),
 }).strict();
 // Fordítási idejű őr: a séma kimenete a megosztott szerződés alakja (ha a szerződés változik, ez a sor nem fordul le).
 type Assignable<A extends B, B> = A;

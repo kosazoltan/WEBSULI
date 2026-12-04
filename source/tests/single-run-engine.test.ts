@@ -595,6 +595,33 @@ const gatesOf = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.outp
 const visualDeps = (...args: Parameters<typeof deps>): SingleRunDeps => ({ ...deps(...args), sourceVisuals: true });
 const visualResumeDeps = (...args: Parameters<typeof resumeDeps>): SingleRunDeps => ({ ...resumeDeps(...args), sourceVisuals: true });
 
+// P-028 S3b-3 (docs/specs/2026-12-02-p028-s3b3-bank-forrastetel.md, E1): the engine hands the section's source table to the bank.
+test("S3b-3 (E1): a leckében forrásként hivatkozott tábla a bankcsomag kérésébe kerül; leltár nélkül nem", async () => {
+  const { experience: _bank, ...teaching } = structuredClone(fixture);
+  const table = { kind: "animate", animKind: "table", caption: "A terület mértékegységei", coversConceptIds: ["area"], sourceVisualId: "v1", params: VISUAL_TABLE.data };
+  const blocks = teaching.sections.at(-1)!.blocks as unknown[];
+  blocks.splice(blocks.length - 1, 0, table); // a recap marad az utolsó blokk
+  const bankTexts = async (withInventory: boolean) => {
+    const base = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(teaching) : null));
+    const texts: string[] = [];
+    const spy: ModelClient = { model: base.model, async complete(system, turns) {
+      const text = turns.map((x) => JSON.stringify(x)).join("\n");
+      if (/5\. ÁLLOMÁS/.test(text)) texts.push(`${system}\n${text}`);
+      return base.complete(system, turns);
+    } };
+    const mem = memoryStore();
+    if (withInventory) mem.saveVisuals([{ ...VISUAL_TABLE, sourceFile: "forras.txt", conceptIds: ["area"], verified: "text" } as SourceVisual]);
+    // Both runs with the flag ON (the table block needs the extended schema); the second has an empty inventory.
+    await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(spy, mem));
+    return texts;
+  };
+  const on = await bankTexts(true);
+  assert.ok(on.length >= 1, "volt bankkérés");
+  assert.ok(on.some((x) => x.includes("A FORRÁS SAJÁT FELADATAI ÉS TÁBLÁI")), "a forrástábla a bank kérésében");
+  const off = await bankTexts(false);
+  assert.ok(off.length >= 1 && off.every((x) => !x.includes("A FORRÁS SAJÁT FELADATAI ÉS TÁBLÁI")), "leltár nélkül nincs blokk");
+});
+
 test("S1a: a modell leltára a térképre kerül (fájlonként a source_files elemébe), a fogalom-hivatkozás megtisztítva", async () => {
   const client = withOverride(scriptedClient(), (station) => (station === "1" ? sourceReply([VISUAL_TABLE, VISUAL_STEPS]) : null));
   const mem = memoryStore();
