@@ -17,7 +17,7 @@ Feladat-DB: `KISFILM-NAPI-KERET-EHEZES` (szülő `KISFILM-KODBOL-POTLAS`, prio 1
 2. A gyártási ablak azonos a „friss” (kliensnek `pending`) ablakkal — a keret-éhezés miatt kimaradt lecke végleg kiesik.
 
 ## Javítás (egy PR)
-1. Új oszlop: `lesson_clips.producer` (`server` | `backfill` | `revoice`, NULL = régi sor) — migráció `0050`, Drizzle-séma.
+1. Új oszlop: `lesson_clips.producer` (`server` | `backfill` | `revoice`, NULL = régi sor) — migráció `0051` (a `0050` a mainen foglalt), Drizzle-séma.
 2. `ClipStore.upsert` kötelező `producer` mezőt kap; a `dbClipStore.upsert` írja. A szerver köre `server`, a pótló `backfill`,
    az újrahangosítás `revoice` jelöléssel ír (`makeAndStoreCodeClip` `job.producer`).
 3. `lessonsToday()` csak a `producer = 'server'` sorokat számolja. A régi (NULL) sorok nem számítanak — a telepítés napján a

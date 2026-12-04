@@ -82,7 +82,7 @@ test("KISFILM-NAPI-KERET-EHEZES: a napi keret csak a szerver saját mai gyártá
   assert.deepEqual((await dbClipStore.lessonsToday()).filter((id) => id.startsWith("clipday-")), []);
 });
 
-test("a 0050-es migráció és a Drizzle-séma egyezik: lesson_clips.producer", async () => {
+test("a 0051-es migráció és a Drizzle-séma egyezik: lesson_clips.producer", async () => {
   const { rows } = await db.execute(sql`SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_name = 'lesson_clips' AND column_name = 'producer'`);
   assert.deepEqual(rows, [{ data_type: "character varying", character_maximum_length: 8, is_nullable: "YES" }]);
 });
