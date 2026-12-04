@@ -1,5 +1,5 @@
 import { ATOM, EXPR, SIGN, atomValue, evaluateExpression, normalizeSignedParens } from "./arithmetic-expression";
-import { caseMatters, isSpellingPrompt } from "./option-key";
+import { caseMatters, isCaseContrastItem } from "./option-key";
 
 /**
  * Spec 2026-09-29 (docs/specs/2026-09-29-egy-helyes-valasz.md), döntés 1: determinisztikus egy-helyes-válasz őr.
@@ -10,7 +10,8 @@ import { caseMatters, isSpellingPrompt } from "./option-key";
  * esetben hallgat (üres lista) — a nem kiszámolható tartalmat a bank-ellenőr opciónkénti ítélete fedi.
  */
 
-export type SingleChoiceItem = { prompt: string; options: readonly string[]; correctIndex: number };
+/** `feedback`: the per-option explanations, when the item has them (STUDIO-OPCIO-NAGYBETU-DUP: they can prove letter case is the content). */
+export type SingleChoiceItem = { prompt: string; options: readonly string[]; correctIndex: number; feedback?: readonly string[] };
 
 const norm = (s: string) => s.normalize("NFC").toLocaleLowerCase("hu").replace(/\s+/g, " ").trim();
 const textKey = (s: string) => norm(s).replace(/[.!?;:,]+$/u, "").trim();
@@ -79,12 +80,12 @@ const NEGATED_EQUALITY = /(?:^|[^\p{L}])nem\s+(?:egyenlő|egyenértékű|ugyanan
 // ezért az érték-összehasonlításból magától kimarad, a többi opció összehasonlítása marad.
 const AGGREGATE_OPTION = /^(?:mind(?:egyik|en|három|kettő|négy)?\s+(?:helyes|igaz|jó)|mindegyik|mindhárom|mindkettő)/u;
 
-function duplicateProblems(prompt: string, options: readonly string[]): string[] {
+function duplicateProblems(prompt: string, options: readonly string[], feedback?: readonly string[]): string[] {
   const problems: string[] = [];
   const byText = new Map<string, number>();
   const byValue = new Map<number, number>();
   const byEquality = new Map<number, number>();
-  const spelling = isSpellingPrompt(prompt);
+  const spelling = isCaseContrastItem(prompt, feedback);
   const compareValues = !ABOUT_FORM.test(norm(prompt)) && !NEGATED_EQUALITY.test(norm(prompt)) && !options.some((o) => AGGREGATE_OPTION.test(norm(o)));
   options.forEach((option, i) => {
     const key = caseMatters(option, spelling) ? caseKey(option) : textKey(option);
@@ -305,7 +306,7 @@ function reverseArithmeticProblems(item: SingleChoiceItem): string[] {
 /** Every provable violation of "exactly one option is true and it is the key"; [] when not computable. */
 export function singleChoiceProblems(item: SingleChoiceItem): string[] {
   if (typeof item.prompt !== "string" || !Array.isArray(item.options) || !item.options.every((o) => typeof o === "string")) return [];
-  const duplicates = duplicateProblems(item.prompt, item.options);
+  const duplicates = duplicateProblems(item.prompt, item.options, item.feedback);
   if (duplicates.length) return duplicates.map((d) => `Egyválasztós tétel: ${d}`);
   // T5: a tiszta forma előnyt élvez — ha az ítél, a beágyazott/fordított nem ad második leletet.
   const pure = arithmeticProblems(item);
@@ -313,14 +314,15 @@ export function singleChoiceProblems(item: SingleChoiceItem): string[] {
   return [...divisibilityProblems(item), ...arithmetic].map((d) => `Egyválasztós tétel: ${d}`);
 }
 
-type ChoiceLike = { id?: string; question?: string; prompt?: string; options?: unknown; correctIndex?: unknown };
+type ChoiceLike = { id?: string; question?: string; prompt?: string; options?: unknown; correctIndex?: unknown; feedbackPerOption?: unknown };
 export type SingleChoiceFinding = { path: string; id?: string; problems: string[] };
 
 function asItem(raw: ChoiceLike, promptKey: "question" | "prompt"): SingleChoiceItem | null {
   const prompt = raw[promptKey];
   if (typeof prompt !== "string" || !Array.isArray(raw.options) || !Number.isInteger(raw.correctIndex)) return null;
   if (!raw.options.every((o): o is string => typeof o === "string")) return null;
-  return { prompt, options: raw.options, correctIndex: raw.correctIndex as number };
+  const feedback = Array.isArray(raw.feedbackPerOption) && raw.feedbackPerOption.every((f): f is string => typeof f === "string") ? raw.feedbackPerOption : undefined;
+  return { prompt, options: raw.options, correctIndex: raw.correctIndex as number, ...(feedback ? { feedback } : {}) };
 }
 
 /** A lecke minden egyválasztós tétele útvonallal: check blokkok, kvíz, választós módszerek. */
@@ -339,4 +341,15 @@ export function lessonSingleChoiceProblems(lesson: {
   lesson.experience?.quiz?.forEach((q, k) => add(`experience.quiz[${k}]`, asItem(q, "question"), q.id));
   lesson.experience?.methods?.forEach((m, k) => add(`experience.methods[${k}]`, asItem(m, "prompt"), m.id));
   return found;
+}
+
+/**
+ * STUDIO-OPCIO-NAGYBETU-DUP: the teaching `check` blocks' single-choice findings for the AUTHOR station validator — before this they were
+ * measured only at the final gate, where a deterministic check-block finding blocks publication without any repair round (the stored
+ * conversation of job 6667ebc4 never mentioned the duplicate). Each line names the block path and the exact repair.
+ */
+export function teachingChoiceProblems(lesson: { sections?: ReadonlyArray<{ blocks: ReadonlyArray<{ kind?: string } & ChoiceLike> }> }): string[] {
+  return lessonSingleChoiceProblems({ sections: lesson.sections }).flatMap((f) => f.problems.map((p) => `${f.path}: ${p}${/ugyanazt jelenti/u.test(p)
+    ? " Ha a kis/nagybetű a kérdés lényege, a betűméret-változat visszajelzése nevezze meg (pl. „A hónap neve nagy kezdőbetűs.”); különben cseréld másik, valóban eltérő tévesztésre."
+    : ""}`));
 }
