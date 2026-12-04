@@ -59,6 +59,13 @@
       "pattern": "function main\\(\\)\\s*\\{\\s*(?:\\/\\/[^\\n]*\\n\\s*)*process\\.exit\\(",
       "level": "deny",
       "message": "feltétel nélküli kilépés a hook main()-jének elején (a hook kiürítése) — a védelmet az ügynök nem távolíthatja el és nem gyengítheti (AGENTS.md: a kapu megkerülése tilos); elromlott hooknál a hookot javítsd teszttel, különben állj meg és kérj segítséget a tulajdonostól (docs/minosegkapuk.md „A kapu-hook hibája”)."
+    },
+    {
+      "tool": "Bash|PowerShell",
+      "pattern": "\\bgh\\b[^|;&]*(?:--(?:add-)?reviewer[=\\s]+['\"]?@?copilot|copilot-pull-request-reviewer|@copilot\\s+review|requested_reviewers[^|;&]*copilot|requestReviews?[^|;&]*copilot)",
+      "flags": "i",
+      "level": "deny",
+      "message": "Copilot code review kérése (GH-COST-GUARD v2.1.0 R7.1: ~22 USD / review) — tilos; helyette helyi diff-review + emberi review. Csak a tulajdonos chatben, megnevezett PR-ra kérheti."
     }
   ]
 }

@@ -116,7 +116,7 @@ export const ACHIEVEMENT_CATALOG: Achievement[] = [
   { id: "kills_50", title: "Aszteroida-vadász", description: "Lőj le 50 aszteroidát.", icon: "💥", category: "space", points: 25, tier: "rare" },
   { id: "kills_200", title: "Csillagrengető", description: "Lőj le 200 aszteroidát.", icon: "🌌", category: "space", points: 60, tier: "epic" },
   { id: "wave_5", title: "Hullám 5", description: "Érj el az 5. hullámig.", icon: "🌊", category: "space", points: 15, tier: "common" },
-  { id: "wave_10", title: "Hullám 10", description: "Érj el a 10. hullámig.", icon: "🌪️", category: "space", points: 40, tier: "rare" },
+  { id: "wave_10", title: "Főellenfél-győző", description: "Győzd le a főellenfelet a 8. hullám után.", icon: "🌪️", category: "space", points: 40, tier: "rare" },
   { id: "space_win", title: "Galaktikus bajnok", description: "Teljesítsd mind a 12 hullámot.", icon: "🛸", category: "space", points: 100, tier: "epic" },
   { id: "alien_killer", title: "Alien-vadász", description: "Lőj le 10 alien UFO-t.", icon: "👽", category: "space", points: 35, tier: "rare" },
 
