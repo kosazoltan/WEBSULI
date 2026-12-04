@@ -2,7 +2,7 @@ import { subjectKeyOf } from "./subject-key";
 
 /**
  * KISFILM-NYELVI-NATIV-HANG (owner bug report 2026-12-03, spec docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md): in a
- * foreign-language lesson clip the foreign phrases are read by a NATIVE voice of that language (English: American, en-US),
+ * foreign-language lesson clip the foreign phrases are read by a NATIVE voice of that language (English: American en-US, German de-DE, French fr-FR),
  * articulated (slower, with a short pause around), while the Hungarian narration stays with the Hungarian narrator.
  * Only foreign-language subjects have an entry — every other lesson is unchanged.
  */
@@ -33,8 +33,11 @@ const instructions = (language: string, locale: string) =>
 export const CLIP_FOREIGN_LANGS: Readonly<Partial<Record<string, ClipForeignLang>>> = {
   // Jessica: ElevenLabs premade American English voice (young, warm, clear) — child-friendly, native en-US.
   angol: { code: "en", locale: "en-US", nameHu: "angol", sample: "apple", greeting: "Good morning!", nativeVoice: { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica" }, openAiVoice: "coral", openAiInstructions: instructions("American English", "en-US"), tempo: 0.9, gapMs: 300 },
-  nemet: { code: "de", locale: "de-DE", nameHu: "német", sample: "Apfel", greeting: "Guten Morgen!", nativeVoice: null, openAiVoice: "coral", openAiInstructions: instructions("German", "de-DE"), tempo: 0.9, gapMs: 300 },
-  francia: { code: "fr", locale: "fr-FR", nameHu: "francia", sample: "pomme", greeting: "Bonjour !", nativeVoice: null, openAiVoice: "coral", openAiInstructions: instructions("French", "fr-FR"), tempo: 0.9, gapMs: 300 },
+  // KISFILM-NYELVI-DE-FR (owner form 2026-12-04 09:40): the account has no native German / French voice (measured: 11 Hungarian +
+  // 21 English premade); public ElevenLabs library voices work via OpenRouter and directly without adding them to the account.
+  // Lea: native de-DE (young, warm) — Anaïs: native fr-FR standard (instructor). Probe: D:/tmp/kisfilm-nyelvi/proba-defr/.
+  nemet: { code: "de", locale: "de-DE", nameHu: "német", sample: "Apfel", greeting: "Guten Morgen!", nativeVoice: { id: "pMrwpTuGOma7Nubxs5jo", name: "Lea" }, openAiVoice: "coral", openAiInstructions: instructions("German", "de-DE"), tempo: 0.9, gapMs: 300 },
+  francia: { code: "fr", locale: "fr-FR", nameHu: "francia", sample: "pomme", greeting: "Bonjour !", nativeVoice: { id: "5OnMHwgTFgvPVwE8jP6B", name: "Anaïs" }, openAiVoice: "coral", openAiInstructions: instructions("French", "fr-FR"), tempo: 0.9, gapMs: 300 },
 };
 
 /** The foreign language of a lesson subject (catalog key by `subjectKeyOf`, deterministic), or null for every other subject. */

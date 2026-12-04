@@ -21,7 +21,8 @@ Hungarian and was read ENTIRELY by a Hungarian text-to-speech voice. Answer with
  "issues":[{"i":<unit index>,"type":"nyelvhelyesseg|tartalom|kepernyo-elteres|egyeb","detail":"<short, in Hungarian>","fix":"<corrected full narration of that unit, foreign parts marked; omit if no text fix>"}]}
 Rules:
 - xx is the given language code. List in "units" ONLY the units that contain at least one foreign-language word (a grammar term
-  that is a Hungarian word is NOT foreign; English example words, phrases, sentences, and English grammar names like "Present Simple" ARE).
+  that is a Hungarian word is NOT foreign; foreign example words, phrases, sentences, and foreign grammar names like "Present Simple",
+  "Perfekt" or "passé composé" ARE).
 - "marked" must be the unit's narration CHARACTER FOR CHARACTER, only with the [xx] and [/xx] tags inserted. Never change, add or drop text there.
 - Mark only the foreign text itself; Hungarian words and punctuation between foreign parts stay outside the tags.
 - "issues": real errors only — wrong foreign-language grammar or spelling ("nyelvhelyesseg"), a wrong or misleading explanation of the
