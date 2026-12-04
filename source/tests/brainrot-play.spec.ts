@@ -89,6 +89,27 @@ async function chaseUntilCaught(page: Page): Promise<void> {
 test.describe("valódi érintés", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("WebGL: a böngésző által visszaállított környezeten az aréna újra 3D, nem marad a lapos tartalékon (JATEKTESZT-STABIL)", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    const arena = page.locator('[data-testid="br-board"] canvas').first();
+    await expect(arena).toBeVisible({ timeout: 10_000 });
+    await arena.evaluate((c) => {
+      const canvas = c as HTMLCanvasElement;
+      const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext;
+      const ext = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { __restoreGl: () => void }).__restoreGl = () => ext.restoreContext();
+      ext.loseContext();
+    });
+    // vesztés: a DOM-tartalék látszik, a vászon rejtve
+    await expect(arena).toBeHidden({ timeout: 5_000 });
+    await page.evaluate(() => (window as unknown as { __restoreGl: () => void }).__restoreGl());
+    // visszaállítás: a jelenet újraépül ugyanazon a vásznon
+    await expect(arena).toBeVisible({ timeout: 5_000 });
+    expect(await arena.evaluate((c) => ((c as HTMLCanvasElement).getContext("webgl2") ?? (c as HTMLCanvasElement).getContext("webgl"))!.isContextLost())).toBe(false);
+  });
+
   test("kampó nélkül: futás böködéssel, elkapás, jó és rossz ketrec, „Miért?”, a 90 mp végén eredménylap", async ({ page }) => {
     test.setTimeout(240_000);
     const errors: string[] = [];
