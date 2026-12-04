@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const { selectSpecs, testFilter, estimate, loadTerkep, resolveImport } = await import('./e2e-erintett.mjs');
+const { selectSpecs, testFilter, estimate, loadTerkep, resolveImport, nameHasKey } = await import('./e2e-erintett.mjs');
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -124,4 +124,13 @@ test('the maintained map: smoke files exist, globals cover the runner and the co
     'scripts/qa/e2e-terkep.json', 'source/scripts/run-e2e-tests.ts', 'source/tests/e2e-seed.ts', 'source/migrations/0001_x.sql',
     'source/server/auth.ts', 'source/client/src/main.tsx', 'source/vite.config.ts']) assert.equal(real([f]).scope, 'teljes', f);
   assert.equal(readFileSync(join(root, 'scripts', 'qa', 'e2e-terkep.json'), 'utf8').includes('"smoke"'), true);
+});
+
+test('name keys match whole kebab-token runs only (no substring hits like core ~ game-score)', () => {
+  assert.equal(nameHasKey('blockcraft-play', 'block-craft'), true);
+  assert.equal(nameHasKey('block-craft-real-touch', 'blockcraft'), true);
+  assert.equal(nameHasKey('lesson-result-email-quiz', 'lesson-result-email'), true);
+  assert.equal(nameHasKey('jm0-game-score-privacy', 'core'), false);
+  assert.equal(nameHasKey('tornado-j7a', 'tornado'), true);
+  assert.equal(nameHasKey('home-layout', 'lay'), false);
 });
