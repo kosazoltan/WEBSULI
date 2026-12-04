@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, varchar, text, integer, smallint, index, uniqueIndex, boolean, timestamp, jsonb, real, primaryKey, date, char, customType, check } from "drizzle-orm/pg-core";
+import { pgTable, varchar, text, integer, bigint, smallint, index, uniqueIndex, boolean, timestamp, jsonb, real, primaryKey, date, char, customType, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1225,6 +1225,49 @@ export const lessonResultPending = pgTable(
     openUnique: uniqueIndex("lesson_result_pending_open_unique").on(table.lessonId, table.ownerKey, table.kind).where(sql`sent_at IS NULL`),
     openAge: index("lesson_result_pending_open_age").on(table.createdAt).where(sql`sent_at IS NULL`),
     undelivered: index("lesson_result_pending_undelivered").on(table.sentAt).where(sql`sent_at IS NOT NULL AND delivered_at IS NULL`),
+  }),
+);
+
+/**
+ * EMAIL-FELBESZAKADT-DEPLOY (migrations/0050, docs/specs/2026-12-02-eredmeny-email-atadas.md): the waiting "abandoned quiz" snapshot
+ * handed off on shutdown; another instance adopts it with the remaining delay. `payload` (learner content) is NULL once sent / dropped.
+ */
+export const lessonResultPartialHandoff = pgTable(
+  "lesson_result_partial_handoff",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    lessonId: varchar("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
+    roundId: varchar("round_id", { length: 128 }).notNull(),
+    ownerKey: char("owner_key", { length: 64 }).notNull(),
+    answered: integer("answered").notNull().default(0),
+    startedAt: bigint("started_at", { mode: "number" }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    payload: jsonb("payload"),
+    status: varchar("status", { length: 8 }).notNull().default("pending").$type<"pending" | "sent" | "dropped">(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    statusCheck: check("lesson_result_partial_handoff_status_check", sql`${table.status} IN ('pending', 'sent', 'dropped')`),
+    pendingHasPayload: check("lesson_result_partial_handoff_pending_has_payload", sql`${table.status} <> 'pending' OR ${table.payload} IS NOT NULL`),
+    pendingUnique: uniqueIndex("lesson_result_partial_handoff_pending_unique").on(table.lessonId, table.roundId).where(sql`status = 'pending'`),
+    pendingDue: index("lesson_result_partial_handoff_pending_due").on(table.dueAt).where(sql`status = 'pending'`),
+  }),
+);
+
+/** EMAIL-FELBESZAKADT-DEPLOY (0050): durable trace of a learner's final quiz round — suppresses their abandoned mail on any instance. */
+export const lessonResultLearnerFinals = pgTable(
+  "lesson_result_learner_finals",
+  {
+    ownerKey: char("owner_key", { length: 64 }).notNull(),
+    lessonId: varchar("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
+    roundId: varchar("round_id", { length: 128 }).notNull(),
+    startedAt: bigint("started_at", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.ownerKey, table.lessonId, table.roundId] }),
+    age: index("lesson_result_learner_finals_age").on(table.createdAt),
   }),
 );
 
