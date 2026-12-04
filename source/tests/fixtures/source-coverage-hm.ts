@@ -54,7 +54,8 @@ export const HM_ADMIN_SKIPS: SkippedSourceVisual[] = [
 type Block = Record<string, unknown>;
 export type HmLesson = { sections: Array<{ heading: string; blocks: Block[] }> };
 const covers = { coversConceptIds: ["mennyiseg"] };
-const SVG = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+// P-028 SK1c: a kapu a lejátszó sémáját alkalmazza — a rajznak át kell mennie az illusztráció-tisztítón (felirattal).
+const SVG = '<svg viewBox="0 0 100 60"><circle cx="30" cy="30" r="20"/><text x="55" y="35">kép</text></svg>';
 
 /**
  * A tétel HŰ megjelenítése a megjelenítők paraméter-szerződése szerint (`shared/source-visual-render.ts`). A képes feladat két
