@@ -1,0 +1,21 @@
+{
+  "leiras": "Local E2E extra Playwright configs run by `gate:e2e --extra` (the CI no longer runs E2E; GH-COST-GUARD R2).",
+  "configs": [
+    "playwright.html-persistence.config.ts",
+    "playwright.lesson-arbiter.config.ts",
+    "playwright.service-worker.config.ts",
+    "playwright.learning-flow.config.ts",
+    "playwright.lesson-practice.config.ts",
+    "playwright.lesson-variety.config.ts"
+  ],
+  "normal": {
+    "parts": 1,
+    "workers": 4
+  },
+  "heavy": {
+    "pattern": "^(tests/)?(support/game-mobile|blockcraft|block-art|block-craft|game-|games-|coupon-expired-all-games|brainrot|space-|speed-math|tornado|tsunami|duel|word-ladder|joystick|szokoar|matek|home-mascot|scene3d|play-lab|lesson-clips|workflow)",
+    "parts": 5,
+    "workers": 1,
+    "why": "measured 2026-12-02: WebGL context loss ('A grafika megakadt' pause dialog, game-handedness:147) and timer misses (brainrot-play:889) with 4+ parallel browsers; with SwiftShader (software WebGL) 2 workers still missed a 10 s game-state wait (brain-rot M9 844x390, 2/2) → 1 worker × 4 parts (~19 min each); speed-math-boss flaked at 4 workers (normal group) → every game / 3D / clip / workflow-diagram spec is heavy, 5 parts"
+  }
+}

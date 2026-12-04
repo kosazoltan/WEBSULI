@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import type { OwnerRequestView } from "@shared/owner-instruction";
+import { OwnerRequestCard } from "./OwnerRequestCard";
 import { apiRequest } from "@/lib/queryClient";
 import { LessonArtSummary } from "@/components/studio/LessonArtSummary";
 import { CameraCaptureDialog, type CameraPhoto } from "@/components/studio/CameraCaptureDialog";
@@ -258,6 +260,7 @@ export function SourceUploadForm({
     nextRecovery?: { strategy: string; reason: string };
     draftRunId?: string;
     ownerInstruction?: string;
+    ownerRequest?: OwnerRequestView;
   }>({
     queryKey: ["/api/studio/lessons/one-step", runId],
     queryFn: async () => {
@@ -554,6 +557,7 @@ export function SourceUploadForm({
                     : "Tananyag készül…"}
             </p>
             <CreationProgress run={run.data} />
+            {run.data.ownerRequest && <OwnerRequestCard view={run.data.ownerRequest} />}
             {(run.data.phase === "error" || run.data.phase === "draft") && run.data.draft && (
               <p className="text-sm text-muted-foreground" data-testid="one-step-draft">
                 Mentett piszkozat: {run.data.draft.teachingSections} fejezetnyi tananyag, {run.data.draft.savedBankPackets} kész gyakorlócsomag.
