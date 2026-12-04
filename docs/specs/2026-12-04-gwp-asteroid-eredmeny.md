@@ -30,6 +30,8 @@ A main fe160884-en `tests/game-win-paths.spec.ts:73` (`/games/space-asteroid-qui
   `git diff --check`.
 
 
+
+
 ## Nem-célok (review #849, Sourcery)
 - Nem változik a napi kihívás kiválasztása (`getTodaysPick`), a jelvény-szabályok és a pontozás.
 - Nem változik a `game-win-paths` mércéje (≥ 44 px gomb, alja ≤ viewport + 2, oldal-túlfolyás ≤ 2), és nincs timeout/retry/skip.
