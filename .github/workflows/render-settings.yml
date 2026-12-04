@@ -1,3 +1,7 @@
+# CEL: a Render-felület beállítása (gyökérmappa, build-szűrő, build-parancs) egyezzen a repó feltevéseivel; csak olvas.
+# TRIGGER: push a mainre (dokumentum / memória / kanban NEM), napi 1 ütemezés (05:17 UTC), kézi indítás; PR-ra NEM (titok).
+# BECSULT_KOLTSEG: ~1 számlázott perc × (~30 ütemezett + ~1 190 main-push) / hó ≈ 1 200 perc / hó (mért futás: 0,1–0,2 perc)
+# FELELOS: Kósa Zoltán
 name: Render-beállítás
 
 # docs/specs/2026-11-05-render-beallitas-ellenorzes.md (tulajdonosi döntés 2026-11-05): a Render-felület beállítása
@@ -7,9 +11,14 @@ name: Render-beállítás
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'memory/**', 'kanban/**', 'vault/**', 'TRAPS.md', '.gate/**']
   schedule:
     - cron: '17 5 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -17,6 +26,7 @@ permissions:
 jobs:
   render-settings:
     name: Render-beállítás
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

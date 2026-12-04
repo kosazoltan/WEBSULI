@@ -17,6 +17,7 @@ import { kindPlanLine, visualKindCounts, withKindShareNotes } from "../../../sha
 import { rebalanceVisualKinds } from "../visual-kind-rebalance";
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
+import { teachingChoiceProblems } from "../../../shared/single-choice-check";
 import { checkLessonArc } from "../../../shared/lesson-arc";
 import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim, relocateQuote } from "../verbatim";
@@ -34,6 +35,7 @@ import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, source
 const knownSourceImageIds = async (ids: string[]) => (await import("../../source-images")).existingSourceImageIds(ids);
 import { scoringRulesOf } from "../../../shared/scoring-rules";
 import { bankStaticPrefix, buildLessonExperience, PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS, resolveBankReview, RetryableBankCallError, teachingTextOf, type ExperienceBuildDeps, type ExperienceCheckpoint } from "../experience-builder";
+import { sectionBankSourceItems } from "../bank-source-items";
 import { answerKeysFor, answerKeyTestsEnabled, type AnswerKeyContext } from "../answer-key-writer";
 import { answerKeyNotes } from "../../../shared/answer-key-tests";
 import { quizBlindProblems } from "../quiz-blind-check";
@@ -1054,7 +1056,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
     // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
     const fractionOps = lessonFractionOperationProblems(parsed.data);
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps, ...varietyRepairProblems(parsed.data)];
+    // STUDIO-OPCIO-NAGYBETU-DUP: the teaching check blocks' single-choice findings get a repair round here (the final gate only blocks).
+    const choice = teachingChoiceProblems(parsed.data);
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps, ...choice, ...varietyRepairProblems(parsed.data)];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
@@ -1280,6 +1284,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       // Spec 2026-10-21-ciklus6 (review #357): a gyártási utasítás pontozási szabálya a banképítőhöz is eljut.
       ...(scoringRulesOf(instruction) ? { scoringRules: scoringRulesOf(instruction) } : {}),
       ...(instruction ? { ownerRequest: instruction } : {}),
+      // P-028 S3b-3: the section's source exercises / tables go to the bank as data (no inventory → nothing, byte-identical).
+      ...(visuals.length ? { sourceItems: sectionBankSourceItems(base, outline.sections, visuals) } : {}),
       onProgress: (p) => {
         progress = { done: p.done, total: p.total };
         // Review #264: a számláló bankcsomagot számol (egy sok fogalmas fejezet több csomag is lehet), a készülőnél a fejezetet nevezzük meg.

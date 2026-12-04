@@ -33,3 +33,17 @@ test('a core.hooksPath lekérdezése nem nyomja el a --no-verify tiltást; a szo
     assert.equal(run(c), null, c);
   }
 });
+
+// GH-COST-GUARD v2.1.0 R7.1 (docs/specs/2026-12-02-gh-cost-guard-ci.md): Copilot code review kérése gh-val tilos, bármely alakban.
+test('Copilot code review kérése tiltott (R7.1); a szokásos gh pr parancsok és a szöveges keresés szabadok', () => {
+  for (const c of ['gh pr create --reviewer copilot --title x --body y', 'gh pr edit 844 --add-reviewer copilot', 'gh pr edit 844 --add-reviewer @copilot',
+    'gh pr edit 1 --add-reviewer=Copilot', "gh pr comment 844 --body '@copilot review'",
+    "gh api repos/o/r/pulls/1/requested_reviewers -f 'reviewers[]=copilot-pull-request-reviewer'",
+    'gh api graphql -f query="mutation { requestReviews(input:{pullRequestId:\\"x\\", botIds:[\\"copilot\\"]}) { clientMutationId } }"']) {
+    assert.ok(denied(run(c)), c);
+  }
+  for (const c of ['gh pr create --draft --title x --body-file b.md', 'gh pr edit 844 --add-reviewer kosazoltan', 'gh pr view 844 --json reviews',
+    'grep -n "@copilot review" .github/copilot-instructions.md']) {
+    assert.equal(run(c), null, c);
+  }
+});
