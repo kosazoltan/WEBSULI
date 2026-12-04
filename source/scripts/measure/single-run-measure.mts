@@ -121,6 +121,14 @@ try {
   }
   process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ||= process.env.ANTHROPIC_API_KEY ?? "";
 
+  // P-054 J6: developer USD cap on every paid call (WEBSULI_USD_CAP, default 15 USD; the ledger survives a restart).
+  const { installUsdCap, usdCapFromEnv } = await import("../lib/usd-cap");
+  const { RUN_BUDGET_ALERT } = await import("../../shared/run-budget");
+  const usdCap = installUsdCap({ cap: usdCapFromEnv(process.env, 15), ledgerPath: join(outDir, "usd-ledger.json"), label: `single-run-measure ${label}` });
+  usdCap.setItem(label);
+  // Review #784: look ahead BEFORE the first paid call — a lesson cut off at the cap loses all its spending (and the checkpoint DB).
+  const lessonUpper = Number(process.env.WEBSULI_USD_LESSON_UPPER ?? RUN_BUDGET_ALERT.runUsd);
+  if (!usdCap.canStart(lessonUpper)) throw new Error(`USD-PLAFON előretekintés: eddig ${usdCap.spent().toFixed(2)} + lecke felső becslés ${lessonUpper} > plafon — nincs modellhívás.`);
   // 3) A motor az éles bekötéssel azonos függőségekkel (fő + friss beszélgetések, adattár); a telemetria a jobra kerül.
   const { createLessonConversation } = await import("../../server/studio/single-run/conversation");
   const { runSingleLesson, singleRunSystemPrompt } = await import("../../server/studio/single-run/engine");

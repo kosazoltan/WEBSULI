@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VirtualJoystick from "@/game-engine/VirtualJoystick";
+import { HandednessPicker } from "@/game-engine/HandednessPicker";
+import { saveHand, type Hand } from "@/game-engine/handedness";
 import { countRender, registerInputProbe } from "@/game-engine/inputProbe";
 import { Card, CardContent } from "@/components/ui/card";
 import { correctDataAttrs, installGameTestApi, readGameSeed, GAME_TEST_HOOKS_ENABLED } from "@/game-engine/game-test-hooks";
@@ -82,7 +84,7 @@ import {
   type PlayQuestion,
   type QuestionProvider,
 } from "@/game-engine/play";
-import { createRng, seedFrom, type Rng as SeededRng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng as SeededRng } from "@shared/game-rng";
 import {
   sfxSuccess,
   sfxError,
@@ -90,6 +92,7 @@ import {
   sfxPickup,
   sfxWarning,
   sfxClick,
+  useAudioPrewarm,
 } from "@/lib/audioEngine";
 
 import {
@@ -287,6 +290,8 @@ function initialProgress(): TornadoProgress {
 }
 
 export default function TornadoHunter200() {
+  // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
+  useAudioPrewarm();
   const [progress, setProgress] = useState<TornadoProgress>(initialProgress);
   const [screen, setScreen] = useState<Screen>("menu");
   const [newlyUnlocked, setNewlyUnlocked] = useState<Achievement[]>([]);
@@ -502,6 +507,11 @@ export default function TornadoHunter200() {
                 onHighscore={() => setScreen("highscore")}
                 onStats={() => setScreen("stats")}
                 onSettings={() => setScreen("settings")}
+                onHand={(h) => {
+                  // JK (review #745): the start-screen picker writes the shared preference AND the game's own setting.
+                  saveHand(h);
+                  setProgress((latest) => updateSettings(latest, { leftHanded: h === "left" }));
+                }}
               />
             }
           />
@@ -590,10 +600,12 @@ function MenuExtras(props: {
   onHighscore: () => void;
   onStats: () => void;
   onSettings: () => void;
+  onHand: (hand: Hand) => void;
 }) {
   const { progress, selectedVehicle } = props;
   return (
     <div className="flex flex-col gap-3">
+      <HandednessPicker hand={progress.settings.leftHanded ? "left" : "right"} onChange={props.onHand} />
       {props.levels.active && props.levels.level != null && props.levelWorld != null ? (
         <div className="rounded-xl border border-sky-400/30 bg-slate-900/60 p-3 flex flex-col gap-2" data-testid="tornado-grade-levels">
           <GradeLevelPicker
@@ -1108,7 +1120,11 @@ function LevelsScreen(props: { progress: TornadoProgress; onBack: () => void; on
 function SettingsScreen(props: { progress: TornadoProgress; commit: (p: TornadoProgress) => void; onBack: () => void }) {
   const { progress, commit } = props;
   const s = progress.settings;
-  const set = (patch: Partial<TornadoProgress["settings"]>) => commit(updateSettings(progress, patch));
+  const set = (patch: Partial<TornadoProgress["settings"]>) => {
+    // JK: a kezesség-váltás a játékok közös preferenciáját is írja.
+    if (patch.leftHanded !== undefined) saveHand(patch.leftHanded ? "left" : "right");
+    commit(updateSettings(progress, patch));
+  };
 
   // Spec 2026-09-29: a teljes általános és középiskola (7–12: közös évfolyam-bank).
   const schoolOptions: SchoolLevel[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "auto"];
@@ -1473,7 +1489,7 @@ function PlayScreen(props: {
   phaseRef.current = phase;
   /* ------- J7b: seed (K.4/12–13, KSZ-2/3) ------- */
   /** A menet seedje: `?seed=` (teszt-kampó) vagy a nap + a szint; menetenként `seedFrom(alap, futás)`. */
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(GAME_ID, new Date().toISOString().slice(0, 10), props.level), [props.level]);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(GAME_ID, gameDayKey(), props.level), [props.level]);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string>(seedFrom(seedBase, 0));
   /** A menet játékmenet-RNG-je (kérdés-sorsolás, a tölcsér kezdőszöge, a szél) és a kozmetikai `fxRng` (villám). */
@@ -3326,10 +3342,10 @@ function PlayScreen(props: {
           <div>
             <p className="text-sm font-bold uppercase tracking-wide text-white/70 mb-1.5">Irányítás</p>
             <div className="grid grid-cols-2 gap-2">
-              <ToggleChip active={!props.progress.settings.leftHanded} onClick={() => props.onProgress((latest) => updateSettings(latest, { leftHanded: false }))}>
+              <ToggleChip active={!props.progress.settings.leftHanded} onClick={() => { saveHand("right"); props.onProgress((latest) => updateSettings(latest, { leftHanded: false })); }}>
                 Jobbkezes
               </ToggleChip>
-              <ToggleChip active={props.progress.settings.leftHanded} onClick={() => props.onProgress((latest) => updateSettings(latest, { leftHanded: true }))}>
+              <ToggleChip active={props.progress.settings.leftHanded} onClick={() => { saveHand("left"); props.onProgress((latest) => updateSettings(latest, { leftHanded: true })); }}>
                 Balkezes
               </ToggleChip>
             </div>

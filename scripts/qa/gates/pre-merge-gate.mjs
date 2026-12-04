@@ -8,10 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  STATUS, createGate, externalResult, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence, prodLineStats,
+  STATUS, createGate, externalResult, externalReviewEnabled, isMain, listEvidence, makeContext, readEvidence, redact, redactFirstLine, resolveVerdict, transferReviewEvidence, verdictResult, writeEvidence, prodLineStats,
 } from './lib.mjs';
 import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
+import { costGuardMergeSteps } from '../../ops/gh-cost-guard/pre-merge.mjs';
 
 /** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi számít). */
 export function requiredChecks(required, checkRuns = [], statuses = []) {
@@ -97,7 +98,7 @@ export function smallFromPullFiles(files, smallFix) {
   })), smallFix);
 }
 
-export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null, deployMode = 'commit' }) {
+export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSha, ciBaseSha, files, verdict, external = null, guard, rt, repoWideScopes, mainFiles = null, mainFilesTruncated = false, small = null, deployMode = 'commit', externalReview = false }) {
   const out = [];
   const add = (name, status, note = '') => out.push({ name, status, note });
 
@@ -120,7 +121,8 @@ export function decideMerge({ pr, required, checkRuns, statuses, threads, mainSh
   add('main elmozdulása a PR CI-ja óta (C-61)', c61.status, c61.note);
 
   out.push({ name: 'független ellenőr ítélete a fejre', ...verdictResult(verdict, pr.headRefOid, small) });
-  out.push({ name: 'külső (Gemini) ellenőr — második vélemény', ...externalResult(external, pr.headRefOid) });
+  // FELADAT#273: the Gemini second opinion is off by owner decision (2026-12-02) — the step neither runs nor shows.
+  if (externalReview) out.push({ name: 'külső (Gemini) ellenőr — második vélemény', ...externalResult(external, pr.headRefOid) });
 
   // KAPU-VARAKOZAS S2 (docs/specs/2026-12-01-deploy-utemezo.md): ütemezett deploynál a merge NEM élesít — az élő futás csak a
   // deployt tartja vissza (scripts/ops/deploy-utemezo.mjs újra ellenőriz), ezért itt figyelmeztetés, nem bukás.
@@ -445,6 +447,7 @@ export function mergeSteps({ data, evidence, external, guard, rt, cfg, small = n
     // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A3): a kis javítást a GitHub fájllistájából számoljuk, a helyi bizonyítéktól függetlenül.
     small,
     deployMode: cfg?.deployMode ?? 'commit',
+    externalReview: externalReviewEnabled(cfg),
   });
 }
 
@@ -472,6 +475,13 @@ async function main() {
       // 1. vak kör L1: a kis javítás a REST fájllistából (státusz, az átnevezés régi útja, a bináris fájl `patch` nélkül jön).
       small: smallFromPullFiles(prFilesForSmall(exec, root, d?.pr?.number ?? n), cfg.smallFix),
     })) gate.add(r.name, r.status, r.note);
+    // GH-COST-GUARD G4 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): R7 HALT, G4.5 owner approval, G4.1–G4.3 merge simulation +
+    // full local gate on the merge result — the simulation / heavy run only when every other step above is green.
+    const prerequisitesOk = !gate.failed();
+    for (const s of costGuardMergeSteps({ exec, root, n, headSha: head, prerequisitesOk })) {
+      gate.add(s.name, s.status, s.note);
+      if (/^JOVAHAGYAS-KELL #/.test(s.note)) gate.log(s.note);
+    }
   } catch (e) {
     gate.add('adatgyűjtés (gh / hálózat)', STATUS.FAIL, String(e?.message ?? e).split('\n')[0]);
   }

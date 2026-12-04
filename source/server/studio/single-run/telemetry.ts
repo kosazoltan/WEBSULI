@@ -70,6 +70,9 @@ export class TelemetryRecorder {
     const output = reply.usage?.output ?? 0;
     s.turns++; if (opts.fix) s.fixTurns++;
     s.input += input; s.cached += cached; s.output += output; s.ms += Math.max(0, Math.round(ms));
+    // P-029 SK3a (review #757): the cache-creation tokens are priced separately (1.25× input) — kept only when present.
+    const cacheWrite = reply.usage?.cacheWrite ?? 0;
+    if (cacheWrite > 0) s.cacheWrite = (s.cacheWrite ?? 0) + cacheWrite;
     if (opts.fresh) { this.freshTotals.calls++; this.freshTotals.input += input; this.freshTotals.cached += cached; this.freshTotals.output += output; }
     this.models.add(reply.model);
   }

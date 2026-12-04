@@ -59,7 +59,7 @@ test("EARS 1 + 4: a kérés és a helyesbítés-lista a tervkészítő, a szerz�
   const outline = [{ heading: "Kódexek", conceptIds: ["c25"], plannedBlocks: ["explain" as const], animationSuggestions: [] as string[] }];
   const owner = { instruction, corrections };
   for (const prompt of [buildPedagoguePrompt(map, undefined, owner), buildAuthorPrompt(outline, map, [], undefined, owner), buildLektorPrompt(fusionFixture(), map, [], owner)]) {
-    assert.match(prompt, /A TANÁR KÉRÉSE/);
+    assert.match(prompt, /A MEGRENDELŐ KÉRÉSE — KÖTELEZŐEN FIGYELEMBE VEENDŐ/);
     assert.ok(prompt.includes(instruction));
     assert.match(prompt, /FORRÁS-HELYESBÍTÉSEK/);
     assert.match(prompt, /„bódex” → „kódex”/);
@@ -68,7 +68,7 @@ test("EARS 1 + 4: a kérés és a helyesbítés-lista a tervkészítő, a szerz�
   assert.ok(lektor.includes(D1_RULE_TEXT), "a D1 változatlanul benne van");
   assert.ok(lektor.includes(TRANSCRIPTION_RULE_TEXT));
   assert.match(lektor, /föld-változása – holdnaptár készítése/, "a mért hamis blokkoló kalibráló példa");
-  assert.doesNotMatch(lektor, /A TANÁR KÉRÉSE/, "kérés nélkül nincs kérés-blokk (régi prompt-hash)");
+  assert.doesNotMatch(lektor, /A MEGRENDELŐ KÉRÉSE — KÖTELEZŐEN FIGYELEMBE VEENDŐ/, "kérés nélkül nincs kérés-blokk (régi prompt-hash)");
   assert.match(ROLE_SKILLS.lektor, /Átírási hiba/);
   assert.match(ROLE_SKILLS.ocr, /Magyar kézírás/);
   assert.deepEqual(correctionPromptLines(undefined), []);

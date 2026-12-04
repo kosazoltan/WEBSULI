@@ -17,10 +17,12 @@ import { kindPlanLine, visualKindCounts, withKindShareNotes } from "../../../sha
 import { rebalanceVisualKinds } from "../visual-kind-rebalance";
 import { experienceProblems } from "../../../shared/lesson-experience-validation";
 import { verifyLessonSkillBank } from "../../../shared/lesson-skill-checks";
+import { teachingChoiceProblems } from "../../../shared/single-choice-check";
 import { checkLessonArc } from "../../../shared/lesson-arc";
 import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import { checkVerbatim, relocateQuote } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
+import { ownerInstructionPromptBlock } from "../../../shared/owner-instruction";
 import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
@@ -33,6 +35,7 @@ import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, source
 const knownSourceImageIds = async (ids: string[]) => (await import("../../source-images")).existingSourceImageIds(ids);
 import { scoringRulesOf } from "../../../shared/scoring-rules";
 import { bankStaticPrefix, buildLessonExperience, PACKET_ATTEMPTS, PACKET_RESCUE_ATTEMPTS, resolveBankReview, RetryableBankCallError, teachingTextOf, type ExperienceBuildDeps, type ExperienceCheckpoint } from "../experience-builder";
+import { sectionBankSourceItems } from "../bank-source-items";
 import { answerKeysFor, answerKeyTestsEnabled, type AnswerKeyContext } from "../answer-key-writer";
 import { answerKeyNotes } from "../../../shared/answer-key-tests";
 import { quizBlindProblems } from "../quiz-blind-check";
@@ -73,10 +76,11 @@ import { cleanModelText, sanitizeSourceVisuals, sourceVisualsContract, splitPage
 import { adminConceptProblem, dropAdminConcepts } from "../../../shared/source-teaching-scope";
 import { SOURCE_SCOPE_RULE } from "../../../shared/practice-rules";
 import { lessonFractionOperationProblems } from "../tools/fraction-operation-claims";
+import { RUN_ROUND_LIMITS } from "../../../shared/run-budget";
 
 export const SINGLE_RUN_VERSION = "single-run-1";
 /** Állomásonként ennyi javító forduló jár a determinisztikus visszajelzés után. */
-export const SINGLE_RUN_FIX_ROUNDS = 3;
+export const SINGLE_RUN_FIX_ROUNDS = RUN_ROUND_LIMITS.stationFixRounds;
 /**
  * Spec 2026-10-16-parhuzamos-bank: ennyi bankegység épül egyszerre (friss beszélgetésenként). Mért a régi úton: soros 1795 s, 3 párhuzamos
  * 681–1134 s. A `STUDIO_BANK_CONCURRENCY` (1–5) felülírja; érvénytelen érték → az alap.
@@ -97,7 +101,7 @@ export function bankProgressText(label: string, p: { done: number; total: number
     : building.length > 1 ? ` — a ${building.join(", ")} fejezet csomagjai készülnek` : ""}…`;
 }
 /** A lektorálás legfeljebb ennyi kör (lektor → javítás → újra lektor). */
-export const SINGLE_RUN_REVIEW_ROUNDS = 2;
+export const SINGLE_RUN_REVIEW_ROUNDS = RUN_ROUND_LIMITS.reviewRounds;
 
 /** Review #311: a tudásbank-betöltés (S5/S6) határideje; utána a gyártás nélküle fut. `STUDIO_KNOWLEDGE_TIMEOUT_MS` felülírja. */
 export const KNOWLEDGE_LOAD_TIMEOUT_MS = 20_000;
@@ -433,7 +437,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     ...files.map((file): TurnBlock => ({ type: "source", file })),
     text([
       "1. ÁLLOMÁS — A FORRÁS BEOLVASÁSA ÉS A TUDÁSBANK.",
-      instruction ? `A TANÁR KÉRÉSE (elsőbbséget élvez a terjedelemben, a fókuszban és az évfolyamban): ${instruction}` : "",
+      // GYARTAS-KEZDO-KERES: the same mandatory owner-request block as every other station (empty request → empty line, old hash).
+      ownerInstructionPromptBlock(instruction, undefined, "source").join("\n"),
       "Olvasd be a fenti forrást (képet / PDF-et betűhíven), értsd meg, és add vissza:",
       '{"title": string, "subject": string (magyar tantárgynév), "classroom": 0-12 egész, "transcript": string (a forrás teljes, betűhű átirata),',
       ' "concepts": [{"id": string (rövid, egyedi), "term": string, "definition": string (a forrás alapján), "quote": string (SZÓ SZERINT az átiratból),',
@@ -587,6 +592,48 @@ export function resumePointOf(output: Record<string, unknown> | null | undefined
   return outline ? { stage: "author", outline } : { stage: "plan" };
 }
 
+/**
+ * TGM S3a-2b (tt J8, docs/specs/2026-12-01-tgm-s3a2b-tesztek-visszakapcsolas.md): visszakapcsolás BE → KI. A BE alatt jóváhagyott /
+ * mentett terv `sections[].sourceVisualIds` / `skippedVisuals` mezője és a mentett lecke blokkjainak `sourceVisualId`-ja KI futásban
+ * lekerül — különben a leltár nélküli futás kérésébe és a közzétett leckébe is bekerülne. Mező nélkül ugyanazt az objektumot adja.
+ */
+export function outlineWithoutSourceVisualRefs(outline: unknown): unknown {
+  const cleaned = autofixOutlineVisuals(outline, new Set());
+  return cleaned.fixes.length || hasSourceVisualRefs(outline) ? cleaned.outline : outline;
+}
+function hasSourceVisualRefs(outline: unknown): boolean {
+  const o = outline as { sections?: unknown; skippedVisuals?: unknown } | null;
+  return !!o && typeof o === "object" && (o.skippedVisuals !== undefined || (Array.isArray(o.sections) && o.sections.some((sec) => !!sec && typeof sec === "object" && "sourceVisualIds" in sec)));
+}
+export function lessonWithoutSourceVisualIds(lesson: Lesson): Lesson {
+  let changed = false;
+  const sections = lesson.sections.map((section) => {
+    if (!section.blocks.some((b) => "sourceVisualId" in b)) return section;
+    changed = true;
+    return { ...section, blocks: section.blocks.map((b) => { if (!("sourceVisualId" in b)) return b; const { sourceVisualId: _dropped, ...rest } = b; return rest as typeof b; }) };
+  });
+  return changed ? { ...lesson, sections } : lesson;
+}
+// Review #756: the restored conversation of an ON run repeats the refs in its JSON turns (outline, lesson) — removed key by key, with the
+// neighbouring comma, so the remaining JSON stays valid and the rest of the text is byte-identical. JSON-string aware (escaped quotes).
+const JSON_STR = String.raw`"(?:[^"\\]|\\.)*"`;
+const SOURCE_VISUAL_REF_FIELDS = [
+  String.raw`"sourceVisualId"\s*:\s*${JSON_STR}`,
+  String.raw`"sourceVisualIds"\s*:\s*\[\s*(?:${JSON_STR}\s*,?\s*)*\]`,
+  String.raw`"skippedVisuals"\s*:\s*\[\s*(?:\{\s*(?:${JSON_STR}\s*:\s*${JSON_STR}\s*,?\s*)*\}\s*,?\s*)*\]`,
+];
+export function textWithoutSourceVisualRefs(text: string): string {
+  if (!/"(?:sourceVisualIds?|skippedVisuals)"/.test(text)) return text;
+  let out = text;
+  for (const field of SOURCE_VISUAL_REF_FIELDS) {
+    out = out.replace(new RegExp(String.raw`,\s*${field}`, "g"), "").replace(new RegExp(String.raw`${field}\s*,\s*`, "g"), "").replace(new RegExp(field, "g"), "");
+  }
+  return out;
+}
+function resumeWithoutSourceVisualRefs<R extends { outline?: unknown; lesson?: Lesson }>(point: R): R {
+  return { ...point, ...(point.outline !== undefined ? { outline: outlineWithoutSourceVisualRefs(point.outline) } : {}), ...(point.lesson ? { lesson: lessonWithoutSourceVisualIds(point.lesson) } : {}) };
+}
+
 /** J5: folytatható-e a job a mentett részeiből (egyfutásos, van mentett tananyagterv vagy tanítás, nincs közzétéve). */
 export function singleRunResumable(output: unknown): boolean {
   const o = (output ?? {}) as Record<string, unknown>;
@@ -660,12 +707,23 @@ export function seriesShapeSalt(signatureFor: (salt: number) => string, previous
   return 0;
 }
 
+/**
+ * GYARTAS-KEZDO-KERES: the run's owner request — the caller's value, or (on resume) the request saved in the job output, so no resume
+ * path can drop it silently.
+ */
+export function runInstructionOf(input: { instruction?: string; resume?: { output: Record<string, unknown> } }): string | undefined {
+  if (input.instruction?.trim()) return input.instruction;
+  const saved = input.resume?.output.ownerInstruction;
+  return typeof saved === "string" && saved.trim() ? saved : undefined;
+}
+
 export async function runSingleLesson(input: SingleRunInput, deps: SingleRunDeps): Promise<SingleRunResult> {
   const varietyOn = lessonVarietyForRun(input, deps.lessonVariety);
   return runWithLessonVariety(varietyOn, () => runSingleLessonScoped(input, deps, varietyOn));
 }
 
 async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps, varietyOn: boolean): Promise<SingleRunResult> {
+  const instruction = runInstructionOf(input);
   const { conversation, store } = deps;
   const log = (m: string) => deps.log?.(m);
   // Spec 2026-10-16-gyartas-haladas: az utolsó fázis megjegyezve — a bank és a javító forduló részletes jelzése ehhez tartozik.
@@ -675,10 +733,16 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // J3: futásonkénti telemetria (állomásonként forduló, token, idő; friss hívások; kapuk) — minden mentéskor a jobra kerül; folytatásnál
   // a megszakadt futás mentett telemetriája folytatódik.
   const telemetry = new TelemetryRecorder(input.resume ? telemetryOf(input.resume.output) : null);
-  const resumed = input.resume ? resumePointOf(input.resume.output) : null;
-  if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   // A leltár funkciókapcsolója EGYSZER, a futás elején dől el (befecskendezett érték, különben a környezet; alapból KI).
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
+  // TGM S3a-2b (tt J8): KI kapcsolónál a BE alatt mentett terv / lecke forrástétel-mezői lekerülnek (a kérések a főágéi).
+  const resumedRaw = input.resume ? resumePointOf(input.resume.output) : null;
+  const resumed = resumedRaw && !visualsOn ? resumeWithoutSourceVisualRefs(resumedRaw) : resumedRaw;
+  if (resumedRaw && !visualsOn) {
+    const rewritten = conversation.rewriteTexts(textWithoutSourceVisualRefs);
+    if (rewritten) log(`[EGYFUTÁS] KI kapcsoló: a mentett beszélgetés ${rewritten} szövegblokkjából a forrástétel-mezők elhagyva`);
+  }
+  if (input.resume && !input.mapId) throw new SingleRunError("folytatás", ["A folytatáshoz a job térképe szükséges."]);
   const station: StationDeps = { conversation, log: deps.log, telemetry, onFix, sourceVisuals: visualsOn, ...(deps.visualsValidator ? { visualsValidator: deps.visualsValidator } : {}) };
 
   // 1. Forrás + tudásbank (review #262: meglévő térképnél a gondozott térkép, stabil fogalomazonosítókkal).
@@ -690,7 +754,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     mapId = input.mapId;
   } else {
     phase("extract", "A forrás beolvasása és megértése…");
-    const read = await readSourceStation(station, input.files, input.instruction);
+    const read = await readSourceStation(station, input.files, instruction);
     await workflowPhase("knowledge");
     mapId = await deps.saveMap({ ...read, title: input.title?.trim() || read.title }, input.files);
   }
@@ -710,7 +774,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // A forrás hamis egyenlőségének helyesbítése a tanított fogalmakon (új térképnél már a mentés előtt megtörtént — ott ugyanaz az eredmény).
   const corrections: SourceCorrection[] = arithmeticSourceCorrections(map.concepts.map((c) => ({ localId: c.localId, term: c.term, definition: c.definition, quote: c.quote })));
   const concepts: MapConcept[] = applySourceCorrections(map.concepts, corrections);
-  const owner = ownerContextOf(input.instruction, corrections);
+  const owner = ownerContextOf(instruction, corrections);
   const promptMap = { title: map.meta.title, subject: map.meta.subject, classroom: map.meta.classroom, concepts, ...(visuals.length ? { visuals } : {}) };
   const jobId = input.resume ? input.resume.jobId
     : await store.createJob({ mapId, step: "pedagogue", status: "running", model: conversation.model, promptVersion: SINGLE_RUN_VERSION, inputHash: `${SINGLE_RUN_VERSION}:${mapId}` });
@@ -727,7 +791,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   deps.onJob?.(jobId, mapId);
   // J5: folytatásnál a mentett kimenet megmarad (a helyreállítási jelzők és a régi pillanatképek nélkül); a job újra fut.
   const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, ...kept } = input.resume?.output ?? {};
-  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(input.instruction ? { ownerInstruction: input.instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
+  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(instruction ? { ownerInstruction: instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
   const resumeStep = { plan: "pedagogue", author: "author", animator: "animator", bank: "animator", lektor: "lektor", bankRepair: "lektor" } as const;
   // A mentett bank (és benne az ábrák) már kész: a lektorálás vagy a félkész lektori bankjavítás folytatódik.
   const pastBank = resumed?.stage === "lektor" || resumed?.stage === "bankRepair";
@@ -811,7 +875,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // 2. Tananyagterv.
   await workflowPhase("pedagogue");
   phase("pedagogue", resumed?.outline ? "A mentett tananyagterv ellenőrzése…" : input.approvedOutline ? "A jóváhagyott tanulási terv ellenőrzése…" : "A tananyagterv készül…");
-  const planned = resumed?.outline ?? input.approvedOutline;
+  const planned = resumed?.outline ?? (input.approvedOutline !== undefined && !visualsOn ? outlineWithoutSourceVisualRefs(input.approvedOutline) : input.approvedOutline);
   const plannedOutline = planned !== undefined ? approvedOutlineOf(planned, concepts) : await runStation(station, "tananyagterv", withRoleRunbook([text(`2. ÁLLOMÁS — TANANYAGTERV.\n${withKnowledge(buildPedagoguePrompt(promptMap, undefined, owner), await knowledgeBlock("pedagogue"))}\nVálaszolj kizárólag a vázlat JSON-jával.`)], "pedagogue"), (json) => {
     // S1b: a forrás-vizuális hivatkozások tisztítása a fejezet-összevonás UTÁN (az összevont fejezet tételei megmaradnak).
     // P-029 S4b: a listán kívüli `visual.world` (a motor nem javasol világot) elhagyva — javító forduló helyett.
@@ -973,7 +1037,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     // P-029-TABLA-ARITMETIKA (mérve S10): a forrás „3/4 bővítve 3-mal: 9/16” hibája szó szerint a tananyagba került — a tanítás
     // szövegének és táblázat-blokkjainak törtművelet-hibája javító fordulót kap.
     const fractionOps = lessonFractionOperationProblems(parsed.data);
-    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps];
+    // STUDIO-OPCIO-NAGYBETU-DUP: the teaching check blocks' single-choice findings get a repair round here (the final gate only blocks).
+    const choice = teachingChoiceProblems(parsed.data);
+    const problems = [...(coverage.ok ? [] : coverage.reasons), ...(arc.ok ? [] : arc.reasons), ...card, ...fractionOps, ...choice];
     if (problems.length && dropNotes.length) {
       telemetry.gates.undrawableVisualsExplained = (telemetry.gates.undrawableVisualsExplained ?? 0) + dropNotes.length;
       log(`[EGYFUTÁS] A javító üzenet megnevezi a kivett ábrablokkot (${dropNotes.length}) — a kivétel után kapu bukott.`);
@@ -1046,8 +1112,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
     return { patched, lesson: patched && checked?.success && checkAnimatorResult(base, checked.data).ok ? checked.data : null };
   };
+  // GYARTAS-KEZDO-KERES: the figures station gets the owner request in its own request too (measured: it had none).
+  const animatorOwnerText = instruction ? `\n${ownerInstructionPromptBlock(instruction, undefined, "animator").join("\n")}` : "";
   if (!pastAnimator) try {
-    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap, kindPlan)}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
+    const request = withRoleRunbook([text(`4. ÁLLOMÁS — ÁBRÁK.\n${buildAnimatorPrompt(lesson, promptMap, kindPlan)}${animatorOwnerText}\nVálaszolj kizárólag az ábrafolt JSON-jával.`)], "animator");
     const reply = await timed(telemetry, "ábrák", () => conversation.send(request));
     const first = fitVisualPatch(lesson, parseModelJson(reply.text).json);
     if (first.patched) { runVisuals.proposed += first.patched.proposed; runVisuals.dropped = first.patched.dropped; }
@@ -1195,7 +1263,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       ...(catalogPool ? { catalog: catalogPool } : {}),
       ...(memoryBlock ? { memory: memoryBlock } : {}),
       // Spec 2026-10-21-ciklus6 (review #357): a gyártási utasítás pontozási szabálya a banképítőhöz is eljut.
-      ...(scoringRulesOf(input.instruction) ? { scoringRules: scoringRulesOf(input.instruction) } : {}),
+      ...(scoringRulesOf(instruction) ? { scoringRules: scoringRulesOf(instruction) } : {}),
+      ...(instruction ? { ownerRequest: instruction } : {}),
+      // P-028 S3b-3: the section's source exercises / tables go to the bank as data (no inventory → nothing, byte-identical).
+      ...(visuals.length ? { sourceItems: sectionBankSourceItems(base, outline.sections, visuals) } : {}),
       onProgress: (p) => {
         progress = { done: p.done, total: p.total };
         // Review #264: a számláló bankcsomagot számol (egy sok fogalmas fejezet több csomag is lehet), a készülőnél a fejezetet nevezzük meg.
@@ -1263,6 +1334,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     await save("lektor", output);
     startRound = resumed.bankRepair.round + 1;
   }
+  let ownerCheck: { met: boolean; unmet: string[]; round: number } | undefined;
   for (let round = startRound; round <= SINGLE_RUN_REVIEW_ROUNDS; round++) {
     phase("lektor", `Lektorálás (${round + 1}. kör)…`);
     const reviewer: StationDeps = { conversation: deps.fresh(freshSystemPrompt("lektor")), log: deps.log, telemetry, onFix };
@@ -1273,12 +1345,21 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       (json) => {
         const r = parseLektorResponse(json);
         if (!r.ok) return { ok: false, problems: [r.reason] };
+        // GYARTAS-KEZDO-KERES: with an owner request the reviewer must state whether it was fulfilled.
+        if (instruction && !r.report.ownerRequest) return { ok: false, problems: ["hiányzik az ownerRequest mező: mondd meg, teljesült-e a megrendelő kérése ({\"met\": true|false, \"unmet\": [\"…\"]})"] };
         // Review #260: megoldáseltérés blokkoló jegyzet nélkül önellentmondó jelentés — a lektor jelezze jegyzettel, vagy helyesbítsen.
         const mismatches = (r.report.solutions ?? []).filter((sol) => !sol.match);
         if (mismatches.length && !classifyNotes(r.report.notes).some((n) => n.blocking))
           return { ok: false, problems: mismatches.map((m) => `${m.task}: a saját megoldásod (${m.own}) eltér a leckétől (${m.lesson}), de nincs hozzá blokkoló jegyzet — adj blokkoló jegyzetet a hibás blokk útvonalával, vagy helyesbítsd a match értékét, ha mégis egyezik.`) };
         return { ok: true, value: r.report };
       }, { fresh: true });
+    if (instruction && report.ownerRequest) {
+      // Review #787: recorded at once — a later blocking stop must not discard the verdict (the next save carries it).
+      ownerCheck = { ...report.ownerRequest, round: round + 1 };
+      log(`[EGYFUTÁS] Kérés-ellenőrzés (lektor, ${ownerCheck.round}. kör): ${ownerCheck.met ? "teljesült" : `NEM teljesült — ${ownerCheck.unmet.join("; ") || "részletezés nélkül"}`}`);
+      output = { ...output, ownerRequestCheck: ownerCheck };
+      await save("lektor", output);
+    }
     const blocking = classifyNotes(report.notes).filter((n) => n.blocking);
     // Spec 2026-10-21-ciklus4: analitikai archívum — a lektor blokkoló jegyzetei körönként (a kivételek és javítókörök OKA eddig nem maradt
     // meg; a lektori kivétel 2,25 tétel / anyag volt, ok nélkül nem csökkenthető célzottan).
@@ -1324,6 +1405,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     output = { ...output, lesson, experienceCheckpoint: checkpoint };
     await save("lektor", output);
   }
+
+  // GYARTAS-KEZDO-KERES: the reviewer's verdict on the owner request is saved (the step card shows it); an unmet point is a warning.
+  if (ownerCheck && !ownerCheck.met) warnings.push(`A megrendelő kérése a lektor szerint nem teljesült teljesen: ${ownerCheck.unmet.join("; ")}`);
 
   // 7. Végellenőrzés (ugyanazok a determinisztikus kapuk, mint a régi végkapun) és közzététel.
   await workflowPhase("gate");

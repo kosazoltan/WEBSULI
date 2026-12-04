@@ -14,6 +14,8 @@ import {
 import { loadClassroomGrade, saveClassroomGrade } from "@/lib/classroomStore";
 import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
+import { HandednessPicker } from "@/game-engine/HandednessPicker";
+import { useHandedness } from "@/game-engine/handedness";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -124,9 +126,9 @@ import {
 } from "@/game-engine/play";
 import type { GradeQuizItem } from "@/data/gradeQuizBank/types";
 import { loadedGradeItems } from "@/data/gradeQuizBank/loader";
-import { createRng, seedFrom, type Rng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng } from "@shared/game-rng";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
-import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh } from "@/lib/audioEngine";
+import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh, useAudioPrewarm } from "@/lib/audioEngine";
 import { recordRun, type Achievement } from "@/lib/achievements";
 import { isTodaysGameAvailable, markDailyCompleted } from "@/lib/dailyChallenge";
 import AchievementToast from "@/components/AchievementToast";
@@ -939,7 +941,11 @@ type CrystalLook = "idle" | "correct" | "gone";
 
 
 export default function SpaceAsteroidQuiz() {
+  // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
+  useAudioPrewarm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a joystick jobbra, a bomba és a tűz balra (közös preferencia).
+  const [hand, setHand] = useHandedness();
   const sceneBoxRef = useRef<HTMLDivElement>(null);
   // S10 / terv 4.5: közös érintés-észlelés (any-pointer: coarse + valódi érintés) — érintős laptop is kap vezérlőt.
   const touchCapable = useTouchCapable();
@@ -1301,7 +1307,7 @@ export default function SpaceAsteroidQuiz() {
 
   /* ============== A menet meghajtója, a kérdés-sáv, a kristályok ============== */
 
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string | number>(seedFrom(seedBase, 0));
   const directorConfig = useMemo(() => asteroidDirectorConfig(grade), [grade]);
@@ -1886,6 +1892,14 @@ export default function SpaceAsteroidQuiz() {
       setPaused(true);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    // JATEKTESZT-STABIL: a natív vesztést (GPU-folyamat újraindulása) a böngésző a preventDefault után magától visszaállítja —
+    // ilyenkor a jelenet magától újraépül (mint a „Grafika újraindítása” gombbal), nem marad a felesleges gomb. A menet
+    // szünetben marad: a folytatásról a gyerek dönt (K.4/7).
+    const onContextRestored = () => {
+      setGfxLost(false);
+      setSceneEpoch((n) => n + 1);
+    };
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2("#050a2a", 0.012);
@@ -2119,6 +2133,7 @@ export default function SpaceAsteroidQuiz() {
       sceneDisposed = true;
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       window.removeEventListener("resize", handleResize);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
@@ -3478,9 +3493,9 @@ export default function SpaceAsteroidQuiz() {
       // „Tökéletes kör”: győzelem, legalább 3 helyes válasz, ZÉRÓ rossz válasz és ZÉRÓ kihagyás (a harci kombóból nem jön, L4)
       perfect: gameWon && runTotalsRef.current.correct >= 3 && runTotalsRef.current.wrong === 0 && runTotalsRef.current.timeouts === 0,
       fullClear: gameWon,
-      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a „Hullám 10” jelvény (`wave_10`, „érj el a 10. hullámig”) a hullámszámmal
-      // már nem lenne elérhető (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak. (A jelvény
-      // átnevezése / küszöbe orkesztrátor-kérés: az `L/achievements.ts` nem ennek a szeletnek a fájlja.)
+      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a `wave_10` jelvény a hullámszámmal már nem lenne elérhető
+      // (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak; a jelvény szövege ezt mondja
+      // („Főellenfél-győző”, G-15a-1).
       highestWave: gameWon ? WAVE_COUNT + 2 : waveRef.current,
     });
     if (wasDailyAvailable && gameWon) {
@@ -3650,6 +3665,7 @@ export default function SpaceAsteroidQuiz() {
               <div className="flex flex-col gap-3">
                 <p className="text-sm font-semibold text-cyan-100">Osztály</p>
                 {gradeButtons}
+                <HandednessPicker hand={hand} onChange={setHand} />
                 {levels.active && levels.level != null ? (
                   <GradeLevelPicker
                     value={levels.level}
@@ -3902,6 +3918,7 @@ export default function SpaceAsteroidQuiz() {
                   className="sa-controls"
                   data-testid="sa-touch-controls"
                   data-game-controls
+                  data-hand={hand}
                   style={{
                     touchAction: "none",
                     userSelect: "none",
@@ -4062,6 +4079,8 @@ export default function SpaceAsteroidQuiz() {
         }
         .sa-controls > * { flex: 0 0 auto; }
         .sa-actions { display: flex; align-items: flex-end; gap: 14px; }
+        /* JK: balkezesnél tükrözve — a joystick jobbra, az akciócsoport balra, a tűz a képernyő szélén. */
+        .sa-controls[data-hand="left"], .sa-controls[data-hand="left"] .sa-actions { flex-direction: row-reverse; }
         .sa-actions .sa-bomb { margin-bottom: calc(var(--game-action-size) * 0.55); flex-direction: column; }
         .sa-fire-wrap { --game-action-size: clamp(64px, 21vmin, 104px); }
         .sa-fire-wrap .sa-fire { display: inline-flex; }

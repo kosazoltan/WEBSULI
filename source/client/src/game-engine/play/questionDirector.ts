@@ -123,6 +123,11 @@ export type QuestionDirector = {
   intensity(): number;
   stats(simNowMs: number): RunStatsSnapshot;
   flow: FlowController;
+  /**
+   * G-5 (#134): a burkoló (Brain Rot, Szólétra) jelzi az aktív kérdés TÉNYLEGESEN mutatott óráját (később induló kezdet, hosszabb
+   * ablak). A flow-jel ezzel számol; a kimenet (`responseMs`, statisztika) változatlan.
+   */
+  pace?(id: number, startedAtSimMs: number, windowMs: number): void;
 };
 
 export const WINDOW_MIN_MS = 2500;
@@ -208,7 +213,7 @@ export function createQuestionDirector(opts: {
   let nextId = 0;
   /** A menetben eddig feltett kérdések száma = a következő kérdés sorszáma (az ismétlési sor `runIndex`-e). */
   let position = 0;
-  let active: { p: QuestionPresentation; position: number; inRunReturn: boolean } | null = null;
+  let active: { p: QuestionPresentation; position: number; inRunReturn: boolean; paced?: { startedAtSimMs: number; windowMs: number } } | null = null;
   let lastStartMs: number | null = null;
   let lastEndMs = warmupMs;
   let reviewsAsked = 0;
@@ -399,7 +404,7 @@ export function createQuestionDirector(opts: {
 
   function finish(result: QuestionOutcome["result"], picked: number | null, endMs: number): QuestionOutcome | null {
     if (!active) return null;
-    const { p, position: pos, inRunReturn } = active;
+    const { p, position: pos, inRunReturn, paced } = active;
     active = null;
     // P-010 (K6): a megszakított (kuponlejárat / kilépés) menetközi ismétlés nem visszatérés — a menetenkénti plafonba nem
     // számít bele, a tétel hibája és határideje megmarad (`review.record` az `aborted`-ot nem rögzíti).
@@ -418,7 +423,10 @@ export function createQuestionDirector(opts: {
     const recorded = config.grade !== null && p.question.grade === undefined ? { ...p.question, grade: config.grade } : p.question;
     if (!p.question.noReview) review.record(recorded, result, pos);
     if (result !== "aborted") {
-      flow.push({ kind: "answer", correct: result === "correct", responseMs: result === "timeout" ? p.windowMs : outcome.responseMs, windowMs: p.windowMs });
+      // G-5 (#134): a flow a látott órát kapja (a burkolt kezdettől mért válaszidő, a burkolt ablak), ha a burkoló jelezte.
+      const shownWindowMs = paced?.windowMs ?? p.windowMs;
+      const shownResponseMs = paced ? Math.max(0, endMs - paced.startedAtSimMs) : outcome.responseMs;
+      flow.push({ kind: "answer", correct: result === "correct", responseMs: result === "timeout" ? shownWindowMs : shownResponseMs, windowMs: shownWindowMs });
     }
     if (result === "wrong" || result === "timeout") {
       lastMissPos.set(p.question.key, pos);
@@ -451,6 +459,9 @@ export function createQuestionDirector(opts: {
       return present(reason, simNowMs);
     },
     active: () => active?.p ?? null,
+    pace(id, startedAtSimMs, windowMs) {
+      if (active && active.p.id === id) active.paced = { startedAtSimMs, windowMs };
+    },
     answer(id, optionIndex, simNowMs) {
       if (!active || active.p.id !== id) return null;
       const opt = active.p.options[optionIndex];
