@@ -117,6 +117,12 @@ function eachTest(report, fn) {
 }
 
 /** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
+/** E2E-ZAR-STALE-HIBA (measured 12-04, #849): the --extra hard limit starts when the repo lock is held — the lock wait
+ * (another chain's full E2E, up to hours) must not eat the 30 min budget of the run itself. */
+export function extraDeadline(lockedAt, limit = HARD_LIMIT_MS) {
+  return lockedAt + limit;
+}
+
 export function summarize(report, { head = '', durationS = 0, extra = [], exit } = {}, maxLines = 200) {
   const st = e2eStats(report);
   const verdict = exit === undefined ? (st.block ? 'FAIL' : 'PASS') : exit === 0 ? 'PASS' : exit === 2 ? 'ENV-FAIL' : 'FAIL';
@@ -160,11 +166,13 @@ async function main(argv) {
   const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
   writeFileSync(logFile, '');
   let release;
+  let lockedAt = Date.now();
   try {
     release = await acquireLock();
     releaseGpu();
     // The harness children (run-e2e-tests.ts) inherit this lock instead of waiting for it (test:e2e takes the same lock).
     if (!release.inherited) env.GATE_E2E_LOCK_HELD = String(process.pid);
+    lockedAt = Date.now();
   } catch (e) { release?.(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
   // S6.7: the worker budget is measured with our own lock already held (it counts as one active run).
   const budget = await currentBudget();
@@ -189,7 +197,7 @@ async function main(argv) {
       // Own list (the CI no longer runs E2E, so ci.yml is not a source for it — audit 2026-12-02).
       const configs = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
       let fail = 0;
-      const deadline = t0 + HARD_LIMIT_MS;
+      const deadline = extraDeadline(lockedAt);
       for (const c of configs) {
         const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(qInv) ? qInv : pInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
         console.log(`gate:e2e --extra ${c}: exit ${r.code}${r.timedOut ? ' (30 min limit)' : ''}`);
