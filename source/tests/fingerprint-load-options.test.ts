@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const libUrl = pathToFileURL(path.join(root, "node_modules", "@fingerprintjs", "fingerprintjs", "dist", "fp.esm.js")).href;
 
 type FpLib = { load(options?: Record<string, unknown>): Promise<unknown> };
-type LoadCalls = { opened: string[]; resourcesBefore: string[]; resourcesAfter: string[] };
+type LoadCalls = { opened: string[]; parked: number; resourcesBefore: string[]; resourcesAfter: string[] };
 
 function countOf(resources: string[], kind: string): number {
   return resources.filter((r) => r === kind).length;
@@ -22,12 +22,15 @@ function countOf(resources: string[], kind: string): number {
 // docs/specs/2026-12-04-flake-fp-teszt-beragadas.md — without a DOM, load() continues after its synchronous
 // monitor() call (setTimeout → source loading → MessageChannel loop breaks). That continuation ran after the
 // globals were restored and could leave a ref'd MessagePort open, so the test process never exited.
+// The spy window therefore offers a requestIdleCallback that parks the callback and never runs it: load() stops
+// right after monitor(), nothing is scheduled, and the pending promise keeps nothing alive.
 async function loadInSpyEnvironment(optionSets: Record<string, unknown>[]): Promise<LoadCalls> {
   const opened: string[] = [];
+  let parked = 0;
   class SpyXhr { open(_m: string, url: string) { opened.push(url); } send() {} }
   const g = globalThis as Record<string, unknown>;
   const saved = { window: g.window, XMLHttpRequest: g.XMLHttpRequest, random: Math.random };
-  g.window = {};
+  g.window = { requestIdleCallback: () => { parked += 1; } };
   g.XMLHttpRequest = SpyXhr;
   Math.random = () => 0; // the library samples 0.1% of loads — force the sampled branch
   try {
@@ -36,7 +39,7 @@ async function loadInSpyEnvironment(optionSets: Record<string, unknown>[]): Prom
     // load() fires the monitoring request synchronously, before any await; the rest needs a DOM, so its rejection is ignored.
     for (const options of optionSets) lib.load(options).catch(() => {});
     const resourcesAfter = process.getActiveResourcesInfo();
-    return { opened, resourcesBefore, resourcesAfter };
+    return { opened, parked, resourcesBefore, resourcesAfter };
   } finally {
     g.window = saved.window;
     g.XMLHttpRequest = saved.XMLHttpRequest;
@@ -62,6 +65,7 @@ test("F2: the installed library really skips the npm-monitoring request when mon
 
 test("F3: the spy load() schedules no asynchronous continuation that could outlive the test", async () => {
   const calls = await loadInSpyEnvironment([FP_LOAD_OPTIONS, {}]);
+  assert.equal(calls.parked, 2, "each load() parks its continuation in requestIdleCallback");
   for (const kind of ["Timeout", "MessagePort", "Immediate"]) {
     assert.equal(
       countOf(calls.resourcesAfter, kind),
