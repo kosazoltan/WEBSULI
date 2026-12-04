@@ -1,59 +1,113 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
+import express from "express";
 
-import { LARGE_BODY_PREFIXES, needsLargeBody } from "../server/lib/body-limits";
+import { createBodyParsers, isLargeBodyRoute, LARGE_BODY_PREFIXES, needsLargeBody } from "../server/lib/body-limits";
 
 /**
- * #162 — the 413 trap (measured from the prod screenshot: ERR_413 on
- * /api/studio/maps/extract). The large-body route list did NOT include
- * /api/studio/, so a 5-JPEG extract request (base64 data URLs, several MB)
- * hit the 1 MB standard limit and died before reaching the handler.
- * The model was never the problem: gpt-5.6-terra takes image input.
+ * #162 — the 413 trap (measured from the prod screenshot: ERR_413 on /api/studio/maps/extract): the large-body route list
+ * must include /api/studio/ (5 phone photos as base64 data URLs are several MB).
+ *
+ * SEC-02 (docs/specs/2026-12-02-sec-02-nagy-body-auth.md): the session-cookie precheck was forgeable — with
+ * `Cookie: connect.sid=forged` an anonymous client made the server parse up to 150 MB BEFORE the 401 (measured locally:
+ * 41,943,051 bytes parsed, +232 MB RSS for a 40 MB body). The large parser now runs only for an authenticated admin, after
+ * the session / Passport layer.
  */
 
-function req(path: string, cookie?: string) {
-  return { method: "POST", path, headers: cookie ? { cookie } : {} } as unknown as Parameters<typeof needsLargeBody>[0];
+type Req = Parameters<typeof needsLargeBody>[0];
+function reqM(method: string, path: string, cookie?: string): Req {
+  return { method, path, headers: cookie ? { cookie } : {} } as unknown as Req;
 }
+const ADMIN = () => true;
+const NOT_ADMIN = () => false;
 
-const SID = "connect.sid=abc123";
-
-test("a /api/studio/ útvonal session-sütivel NAGY limitet kap (extract képekkel)", () => {
-  assert.equal(needsLargeBody(req("/api/studio/maps/extract", SID)), true);
+test("a /api/studio/ útvonal adminnak NAGY limitet kap (extract képekkel)", () => {
+  assert.equal(needsLargeBody(reqM("POST", "/api/studio/maps/extract"), ADMIN), true);
 });
 
-test("a /api/studio/ session-süti NÉLKÜL standard limitet kap (DoS-védelem marad)", () => {
-  assert.equal(needsLargeBody(req("/api/studio/maps/extract")), false);
-});
-
-test("a korábbi nagy-body útvonalak változatlanul nagyok", () => {
-  for (const p of ["/api/html-files", "/api/admin/backup"]) {
-    assert.equal(needsLargeBody(req(p, SID)), true, p);
-  }
+test("a korábbi nagy-body útvonalak adminnak változatlanul nagyok", () => {
+  for (const p of ["/api/html-files", "/api/admin/backup"]) assert.equal(needsLargeBody(reqM("POST", p), ADMIN), true, p);
   // Spec 2026-10-18-legacy-maradvanyok: a /api/ai/ alatt nincs végpont — nem kap nagy limitet.
-  assert.equal(needsLargeBody(req("/api/ai/improve", SID)), false);
+  assert.equal(needsLargeBody(reqM("POST", "/api/ai/improve"), ADMIN), false);
 });
 
-test("publikus olcsó útvonal sütivel SEM kap nagy limitet", () => {
-  assert.equal(needsLargeBody(req("/api/materials/x/likes", SID)), false);
+test("publikus olcsó útvonal adminnak SEM kap nagy limitet", () => {
+  assert.equal(needsLargeBody(reqM("POST", "/api/materials/x/likes"), ADMIN), false);
 });
 
 test("a prefix-lista tartalmazza a /api/studio/-t (ratchet)", () => {
   assert.ok(LARGE_BODY_PREFIXES.includes("/api/studio/"));
 });
 
-/* Audit 2026-09-05 (szelet D): a süti-előszűrő hamisítható (`Cookie: connect.sid=x`) —
- * a nagy parser csak body-t hordozó metóduson futhat; GET/DELETE mindig standard. */
-function reqM(method: string, path: string, cookie?: string) {
-  return { method, path, headers: cookie ? { cookie } : {} } as unknown as Parameters<typeof needsLargeBody>[0];
-}
-
-test("GET a nagy-body prefixen hamis sütivel is standard limitet kap", () => {
-  assert.equal(needsLargeBody(reqM("GET", "/api/studio/maps", "connect.sid=forged")), false);
-  assert.equal(needsLargeBody(reqM("DELETE", "/api/admin/backups/1", SID)), false);
+test("GET/DELETE a nagy-body prefixen adminnak is standard limitet kap", () => {
+  assert.equal(needsLargeBody(reqM("GET", "/api/studio/maps"), ADMIN), false);
+  assert.equal(needsLargeBody(reqM("DELETE", "/api/admin/backups/1"), ADMIN), false);
+  assert.equal(isLargeBodyRoute(reqM("PATCH", "/api/admin/x")), true);
 });
 
-test("POST/PUT/PATCH a nagy-body prefixen sütivel nagy limitet kap", () => {
-  assert.equal(needsLargeBody(reqM("POST", "/api/studio/maps/extract", SID)), true);
-  assert.equal(needsLargeBody(reqM("PUT", "/api/html-files/1", SID)), true);
-  assert.equal(needsLargeBody(reqM("PATCH", "/api/admin/x", SID)), true);
+test("SEC-02: hamis session-sütivel, nem admin kérésre NINCS nagy limit", () => {
+  assert.equal(needsLargeBody(reqM("POST", "/api/admin/backups/import", "connect.sid=forged"), NOT_ADMIN), false);
+  assert.equal(needsLargeBody(reqM("PUT", "/api/html-files/1", "connect.sid=s%3Aabc.def"), NOT_ADMIN), false);
+});
+
+/** Valódi HTTP: a két szakasz úgy bekötve, mint élesben (korai = index.ts, késői = app-routes.ts a setupAuth után). */
+async function withApp(isAdmin: boolean, run: (base: string, seen: { bytes: number }) => Promise<void>): Promise<void> {
+  const app = express();
+  const parsers = createBodyParsers((req) => Boolean((req as unknown as { fakeAdmin?: boolean }).fakeAdmin));
+  app.use(parsers.early);
+  app.use((req, _res, next) => { (req as unknown as { fakeAdmin?: boolean }).fakeAdmin = isAdmin; next(); }); // the "session" layer
+  app.use(parsers.afterAuth);
+  const seen = { bytes: 0 };
+  app.post("/api/admin/backups/import", (req, res) => {
+    seen.bytes = JSON.stringify(req.body ?? {}).length;
+    res.status(isAdmin ? 200 : 401).json({ ok: isAdmin });
+  });
+  app.post("/api/materials/:id/likes", (req, res) => { seen.bytes = JSON.stringify(req.body ?? {}).length; res.json({ ok: true }); });
+  app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(err.status ?? 500).json({ message: "error" });
+  });
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen);
+  } finally {
+    server.close();
+  }
+}
+
+const TWO_MB = JSON.stringify({ blob: "x".repeat(2 * 1024 * 1024) });
+const post = (url: string, body: string, cookie?: string) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body });
+
+test("SEC-02 HTTP: hamis sütivel, nem admin → 413, a test nem dolgozódik fel", async () => {
+  await withApp(false, async (base, seen) => {
+    const res = await post(`${base}/api/admin/backups/import`, TWO_MB, "connect.sid=forged");
+    assert.equal(res.status, 413);
+    assert.equal(seen.bytes, 0);
+  });
+});
+
+test("SEC-02 HTTP: hitelesített admin → a 2 MB-os test feldolgozódik", async () => {
+  await withApp(true, async (base, seen) => {
+    const res = await post(`${base}/api/admin/backups/import`, TWO_MB, "connect.sid=real");
+    assert.equal(res.status, 200);
+    assert.ok(seen.bytes > 2 * 1024 * 1024);
+  });
+});
+
+test("SEC-02 HTTP: kis test nem admin kérésben továbbra is feldolgozódik (a 401 az őré)", async () => {
+  await withApp(false, async (base, seen) => {
+    const res = await post(`${base}/api/admin/backups/import`, JSON.stringify({ a: 1 }));
+    assert.equal(res.status, 401);
+    assert.equal(seen.bytes, 7);
+  });
+});
+
+test("SEC-02 HTTP: publikus útvonal a korai szakaszban kapja a standard parsert", async () => {
+  await withApp(false, async (base, seen) => {
+    assert.equal((await post(`${base}/api/materials/x/likes`, JSON.stringify({ a: 1 }))).status, 200);
+    assert.equal(seen.bytes, 7);
+    assert.equal((await post(`${base}/api/materials/x/likes`, TWO_MB)).status, 413);
+  });
 });
