@@ -39,7 +39,7 @@ const CALL_TIMEOUT_MS = 240_000;
 export const SKIP = [/(^|\/)package-lock\.json$/, /\.lock$/, /\.(png|jpe?g|gif|webp|mp4|woff2?|ico|pdf)$/i, /(^|\/)[a-z-]*banks?\/(.+\/)?((level|grade)-\d+\.ts|[^/]+\.json)$/i, /\.min\.js$/];
 export const LOCKFILE = /(^|\/)package-lock\.json$|\.lock$/;
 
-/** Kockázatos utak: itt egyszeri felhős (Claude / Gemini) második vélemény AJÁNLOTT — nem kapu. */
+/** Kockázatos utak: itt egyszeri felhős (Claude) második vélemény AJÁNLOTT — a Gemini kikapcsolva (tulajdonosi döntés 2026-12-02) — nem kapu. */
 export const RISK = [/migrations?\//i, /schema\.ts$/, /auth|session|csrf|password|token|secret/i, /payment|stripe|billing/i, /email|mailer/i, /\.github\/workflows\//];
 
 /**
