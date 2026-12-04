@@ -148,3 +148,10 @@ test('E2E-GPU-FELSZABADITAS: releaseGpu unloads only the local models, never fai
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
   assert.match(src, /release = await acquireLock\(\);\r?\n\s*releaseGpu\(\);/);
 });
+
+// E2E-ZAR-STALE-HIBA (measured 12-04, #849): the --extra 30 min hard limit counted the repo-lock wait too.
+test('extraDeadline: the --extra hard limit starts when the lock is held, not at process start', async () => {
+  const { extraDeadline, HARD_LIMIT_MS: L } = await import('./gate-e2e.mjs');
+  assert.equal(extraDeadline(5_000_000), 5_000_000 + L);
+  assert.equal(extraDeadline(5_000_000, 1000), 5_001_000);
+});
