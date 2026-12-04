@@ -16,17 +16,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NODE = process.execPath;
 const REPO = 'kosazoltan/WEBSULI';
 
-function ciYml() {
-  return readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');
-}
-
-// The three-phase job's own `node --test` lines and the kiegeszito configs are read from ci.yml, so the local chain
-// cannot drift from the cloud one.
-function threePhaseTestLines(yml) {
-  return [...yml.matchAll(/^\s+run: (node --test scripts\/qa\/[^\n]+)$/gm)].map((m) => m[1].split(/\s+/).slice(1));
-}
-function kiegeszitoConfigs(yml) {
-  return [...new Set([...yml.matchAll(/--config (playwright\.[a-z0-9-]+\.config\.ts)/g)].map((m) => m[1]))];
+// GH-COST-GUARD v2.1 (#844, docs/specs/2026-12-02-gh-cost-guard-ci.md §8): the gate self-tests and static checks run ONLY
+// locally — the PR-CI (ci.yml) no longer carries them, so their single source is scripts/qa/local-suite.json.
+export function localSuiteSteps(suite = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'local-suite.json'), 'utf8'))) {
+  if (!suite.qaTests?.length) throw new Error('scripts/qa/local-suite.json: empty qaTests (the gate self-tests would silently not run)');
+  return [
+    ...suite.qaTests.map((g) => ['--test', g]),
+    ...(suite.staticChecks || []).map((c) => c.replace(/^node\s+/, '').split(/\s+/)),
+  ];
 }
 
 /**
@@ -39,15 +36,13 @@ export function repoLocked(cmdArgs, cwd) {
 }
 
 export function buildPlan(o) {
-  const yml = ciYml();
   const base = o.base || 'origin/main';
   const work = o.work || join(tmpdir(), 'ci-local-work');
   const n = (args, cwd = 'root', extra = {}) => ({ cmd: NODE, args, cwd, ...extra });
   const threePhase = {
     id: 'three-phase', ci: 'Háromfázisú rend', needs: [],
     steps: [
-      ...threePhaseTestLines(yml).map((a) => n(['--test', ...a.slice(1)])),
-      n(['scripts/qa/gates/skills-sync-check.mjs']),
+      ...localSuiteSteps().map((a) => n(a)),
       n(['scripts/qa/three-phase-check.mjs', '--base', base]),
     ],
   };

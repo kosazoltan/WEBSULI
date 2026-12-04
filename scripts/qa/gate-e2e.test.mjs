@@ -117,10 +117,34 @@ test('E2E-REPO-ZAR: learning-db budget 600 s, run under the REPO lock (not nehez
   assert.doesNotMatch(readFileSync(join(root, 'scripts', 'qa', 'ci-local.mjs'), 'utf8'), /NEHEZ_KIZAR|heavyExclusive/);
 });
 
-test('measured E2E fix: the local Chromium renders WebGL in software (SwiftShader), not on the shared GPU', () => {
+test('measured E2E fix: every spec runs on the explicit SwiftShader ANGLE backend (no startup WebGL context loss)', () => {
   const cfg = readFileSync(join(root, 'source', 'playwright.config.ts'), 'utf8');
-  assert.match(cfg, /'--use-angle=swiftshader'/);
-  // only the spec whose GPU context was lost; the frame-bound game sims need hardware WebGL (brain-rot M9 timeout)
-  assert.match(cfg, /name: 'chromium-swiftshader',\s*testMatch: \/game-handedness/);
-  assert.match(cfg, /testIgnore: \/game-handedness/);
+  assert.match(cfg, /launchOptions: \{ args: \['--use-angle=swiftshader', '--enable-unsafe-swiftshader'\] \}/);
+  // one browser project: no spec is excluded from the deterministic backend (JATEKTESZT-STABIL)
+  assert.equal((cfg.match(/name: '/g) || []).length, 1);
+  assert.doesNotMatch(cfg, /testIgnore:/);
+});
+test('E2E-GPU-FELSZABADITAS: releaseGpu unloads only the local models, never fails the gate', async () => {
+  const { releaseGpu, GPU_MODELS } = await import('./gate-e2e.mjs');
+  assert.deepEqual(GPU_MODELS, ['gemma4:26b', 'mxbai-embed-large']);
+  const ps = 'NAME                        ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL\ngemma4:26b                  001e5dafc3c7    1.1 GB    100% GPU     32768      llamacpp    4 minutes from now\nmxbai-embed-large:latest    468836162de7    624 MB    100% GPU     512        llamacpp    4 minutes from now\nqwen3:8b                    aaaaaaaaaaaa    5 GB      100% GPU     4096       llamacpp    4 minutes from now\n';
+  const calls = [];
+  const quiet = () => {};
+  const stopped = releaseGpu({ run: (a) => { calls.push(a.join(' ')); return a[0] === 'ps' ? ps : ''; }, log: quiet, env: {} });
+  assert.deepEqual(stopped, ['gemma4:26b', 'mxbai-embed-large:latest']);
+  assert.deepEqual(calls, ['ps', 'stop gemma4:26b', 'stop mxbai-embed-large:latest']);
+  // Ollama missing / not running: no exception, nothing stopped
+  assert.deepEqual(releaseGpu({ run: () => { throw new Error('ENOENT'); }, log: quiet, env: {} }), []);
+  // a failing stop does not stop the others
+  const c2 = [];
+  const s2 = releaseGpu({ run: (a) => { c2.push(a.join(' ')); if (a[0] === 'stop' && a[1] === 'gemma4:26b') throw new Error('x'); return a[0] === 'ps' ? ps : ''; }, log: quiet, env: {} });
+  assert.deepEqual(s2, ['mxbai-embed-large:latest']);
+  assert.equal(c2.length, 3);
+  // opt-out
+  let called = false;
+  assert.deepEqual(releaseGpu({ run: () => { called = true; return ps; }, log: quiet, env: { GATE_E2E_KEEP_GPU: '1' } }), []);
+  assert.equal(called, false);
+  // main() unloads after the locks are held
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  assert.match(src, /release = await acquireLock\(\);\r?\n\s*releaseGpu\(\);/);
 });

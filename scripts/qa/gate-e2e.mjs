@@ -162,7 +162,8 @@ async function main(argv) {
   let release;
   try {
     release = await acquireLock();
-  } catch (e) { console.log(`gate:e2e ENV: ${e.message}`); return 2; }
+    releaseGpu();
+  } catch (e) { release?.(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
   // S6.7: the worker budget is measured with our own lock already held (it counts as one active run).
   const budget = await currentBudget();
   console.log(`gate:e2e: repo lock ${LOCK}; budget ${budget.workers} worker(s) (${budget.cores} cores, ${budget.active} active E2E run(s))${budget.limited ? ` — ${budget.limited}` : ''}`);
@@ -305,6 +306,26 @@ async function main(argv) {
   } finally {
     release();
   }
+}
+
+/**
+ * E2E-GPU-FELSZABADITAS (owner decision 2026-12-03): unload the local Ollama models for the E2E run so the browsers do not
+ * share the GPU with them. Not reloaded afterwards — the next model call loads them again. A missing / stopped Ollama is
+ * not an error. GATE_E2E_KEEP_GPU=1 skips it. `run` is injectable for the unit test.
+ */
+export const GPU_MODELS = ['gemma4:26b', 'mxbai-embed-large'];
+export function releaseGpu({ run = (args) => execFileSync('ollama', args, { encoding: 'utf8', timeout: 30_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }), log = console.log, env = process.env, models = GPU_MODELS } = {}) {
+  if (env.GATE_E2E_KEEP_GPU === '1') { log('gate:e2e GPU: kept (GATE_E2E_KEEP_GPU=1)'); return []; }
+  let ps;
+  try { ps = String(run(['ps'])); } catch { log('gate:e2e GPU: ollama not available or not running — nothing to unload'); return []; }
+  const loaded = ps.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+  const stopped = [];
+  for (const name of loaded) {
+    if (!models.some((m) => name === m || name === `${m}:latest`)) continue;
+    try { run(['stop', name]); stopped.push(name); } catch (e) { log(`gate:e2e GPU: ollama stop ${name} failed (${String(e.message).slice(0, 120)}) — continuing`); }
+  }
+  log(`gate:e2e GPU: ${stopped.length ? `unloaded ${stopped.join(', ')}` : 'no local model loaded'}`);
+  return stopped;
 }
 
 if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
