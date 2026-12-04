@@ -105,11 +105,17 @@ for (const kind of ["factory", "boss"] as const) {
       const el = page.getByTestId(`sq-drone-${pick}`);
       const correct = (await el.getAttribute("data-correct")) === "true";
       const box = (await el.boundingBox())!;
+      // This question's own drone (the drones are keyed by the question id — the next question renders new elements).
+      const answered = await el.elementHandle();
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
       await expect(el, `${pick}. index`).toHaveAttribute("data-state", correct ? "correct" : "wrong");
       tested.set(pick, correct ? "correct" : "wrong");
       // a következő gyenge-pont kérdésig (a megoldás-kijelzés + a ritmus-szünet)
-      await expect(page.locator('[data-testid="sq-answers"] [data-correct]')).toHaveCount(0, { timeout: 10_000 });
+      // Wait for the answered question's drone to leave the DOM (state), not for a moment with zero drones: between the end
+      // of the reveal and the next weak-point question the empty set lasts only ~1.2 s of real time, and under load the
+      // count polls (1 s apart) missed it while the next question's four drones were already up (measured 2/10).
+      await page.waitForFunction((d) => !d?.isConnected, answered, { timeout: 10_000 });
+      await answered?.dispose();
     }
     expect([...tested.keys()].sort()).toEqual([0, 1, 2, 3]);
   });
