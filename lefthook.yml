@@ -1,0 +1,17 @@
+# GH-COST-GUARD v2 git hooks (docs/specs/2026-12-02-gh-g1g2-kapuk.md). Without lefthook:
+# `npm run gate:hooks:install` writes the same hooks as plain git hooks.
+pre-commit:
+  commands:
+    gate-commit:
+      run: npm run gate:commit
+commit-msg:
+  commands:
+    conventional:
+      run: node scripts/qa/gate-commit.mjs msg {1}
+pre-push:
+  piped: true
+  commands:
+    1_full:
+      run: npm run gate:full -- --no-fix
+    2_evidence:
+      run: npm run gate:evidence
