@@ -126,7 +126,7 @@ import {
 } from "@/game-engine/play";
 import type { GradeQuizItem } from "@/data/gradeQuizBank/types";
 import { loadedGradeItems } from "@/data/gradeQuizBank/loader";
-import { createRng, seedFrom, type Rng } from "@shared/game-rng";
+import { createRng, gameDayKey, seedFrom, type Rng } from "@shared/game-rng";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import { sfxSuccess, sfxError, sfxShoot, sfxHit, sfxExplode, sfxPickup, sfxLevelUp, sfxWarning, sfxWhoosh, useAudioPrewarm } from "@/lib/audioEngine";
 import { recordRun, type Achievement } from "@/lib/achievements";
@@ -1310,7 +1310,7 @@ export default function SpaceAsteroidQuiz() {
 
   /* ============== A menet meghajtója, a kérdés-sáv, a kristályok ============== */
 
-  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, new Date().toISOString().slice(0, 10)), []);
+  const seedBase = useMemo(() => readGameSeed() ?? seedFrom(ASTEROID_GAME_ID, gameDayKey()), []);
   const runIndexRef = useRef(0);
   const runSeedRef = useRef<string | number>(seedFrom(seedBase, 0));
   const directorConfig = useMemo(() => asteroidDirectorConfig(grade), [grade]);
@@ -1895,6 +1895,14 @@ export default function SpaceAsteroidQuiz() {
       setPaused(true);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    // JATEKTESZT-STABIL: a natív vesztést (GPU-folyamat újraindulása) a böngésző a preventDefault után magától visszaállítja —
+    // ilyenkor a jelenet magától újraépül (mint a „Grafika újraindítása” gombbal), nem marad a felesleges gomb. A menet
+    // szünetben marad: a folytatásról a gyerek dönt (K.4/7).
+    const onContextRestored = () => {
+      setGfxLost(false);
+      setSceneEpoch((n) => n + 1);
+    };
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2("#050a2a", 0.012);
@@ -2154,6 +2162,7 @@ export default function SpaceAsteroidQuiz() {
       sceneDisposed = true;
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       window.removeEventListener("resize", handleResize);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
@@ -3513,9 +3522,9 @@ export default function SpaceAsteroidQuiz() {
       // „Tökéletes kör”: győzelem, legalább 3 helyes válasz, ZÉRÓ rossz válasz és ZÉRÓ kihagyás (a harci kombóból nem jön, L4)
       perfect: gameWon && runTotalsRef.current.correct >= 3 && runTotalsRef.current.wrong === 0 && runTotalsRef.current.timeouts === 0,
       fullClear: gameWon,
-      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a „Hullám 10” jelvény (`wave_10`, „érj el a 10. hullámig”) a hullámszámmal
-      // már nem lenne elérhető (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak. (A jelvény
-      // átnevezése / küszöbe orkesztrátor-kérés: az `L/achievements.ts` nem ennek a szeletnek a fájlja.)
+      // A pálya rövidült (12 → 8 hullám + főellenfél), ezért a `wave_10` jelvény a hullámszámmal már nem lenne elérhető
+      // (legfeljebb 9). A főellenfél LEGYŐZÉSE — a régi pálya vége — számít a 10. hullámnak; a jelvény szövege ezt mondja
+      // („Főellenfél-győző”, G-15a-1).
       highestWave: gameWon ? WAVE_COUNT + 2 : waveRef.current,
     });
     if (wasDailyAvailable && gameWon) {
