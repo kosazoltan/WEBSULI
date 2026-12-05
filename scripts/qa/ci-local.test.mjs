@@ -1,6 +1,7 @@
 // Local CI chain guard (docs/specs/2026-12-02-ci-local.md).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -151,4 +152,107 @@ test('#844 + #846: the three-phase job is built from scripts/qa/local-suite.json
   for (const c of suite.staticChecks) assert.ok(lines.includes(c.replace(/^node /, '')), `staticChecks: ${c}`);
   assert.ok(lines.some((l) => l.startsWith('scripts/qa/three-phase-check.mjs --base')));
   assert.doesNotMatch(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), /node --test/);
+});
+
+// CI-LOCAL-NEHEZ-HELY (owner 2026-12-05, E2E-UNIT-NEM-FED): the heavy CPU jobs hold a NORMAL nehez.sh slot for their whole run.
+const nehezMod = await import('./ci-local.mjs');
+const pauseMs = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitUntil(fn, ms = 20_000) {
+  const t0 = Date.now();
+  while (!fn()) { if (Date.now() - t0 > ms) throw new Error('waitUntil timeout'); await pauseMs(20); }
+}
+
+test('CI-LOCAL-NEHEZ-HELY: typecheck / unit-tests / build are heavy (nehez.sh slot); cheap jobs and the E2E runners are not', () => {
+  const by = Object.fromEntries(buildPlan({ mode: 'full' }).map((j) => [j.id, j]));
+  for (const id of ['typecheck', 'unit-tests', 'build']) assert.equal(by[id].heavy, true, id);
+  for (const id of ['hygiene', 'audit', 'secrets', 'native-arch', 'g1-full-tree', 'e2e', 'e2e-kiegeszito']) assert.ok(!by[id].heavy, id);
+  // gate:e2e takes the EXCLUSIVE nehez lock itself: a slot around it would deadlock on our own slot
+  assert.ok(!by.e2e.heavy && !by['e2e-kiegeszito'].heavy);
+});
+
+test('CI-LOCAL-NEHEZ-HELY: in gate:full every heavy job ends before the own E2E (it never waits for its own unit slot)', () => {
+  const plan = buildPlan({ mode: 'full' });
+  const by = Object.fromEntries(plan.map((j) => [j.id, j]));
+  const before = (id, seen = new Set()) => {
+    for (const d of [...by[id].needs, ...(by[id].after || [])]) if (!seen.has(d)) { seen.add(d); before(d, seen); }
+    return seen;
+  };
+  const e2eDeps = before('e2e');
+  for (const j of plan.filter((x) => x.heavy)) assert.ok(e2eDeps.has(j.id), `${j.id} must finish before e2e (needs/after)`);
+});
+
+test('CI-LOCAL-NEHEZ-HELY: slot policy — inherited slot (WEBSULI_NEHEZ_HELD, live E2E holder, ci-local inside nehez.sh) asks for none', () => {
+  const { nehezSlotPolicy, NEHEZ_HELD_ENV } = nehezMod;
+  const sh = fileURLToPath(import.meta.url); // any existing file stands for nehez.sh
+  const base = { nehezSh: sh, inheritsE2e: () => false, insideNehez: () => false };
+  assert.equal(nehezSlotPolicy({ ...base, env: {} }).take, true);
+  assert.equal(NEHEZ_HELD_ENV, 'WEBSULI_NEHEZ_HELD');
+  assert.equal(nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '123' } }).take, false);
+  assert.equal(nehezSlotPolicy({ ...base, env: {}, inheritsE2e: () => true }).take, false);
+  assert.equal(nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true }).take, false);
+  assert.equal(nehezSlotPolicy({ ...base, env: { CI_LOCAL_NO_NEHEZ: '1' } }).take, false);
+  assert.equal(nehezSlotPolicy({ ...base, env: {}, nehezSh: join(tmpdir(), 'no-such-nehez.sh') }).take, false);
+  for (const r of [nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '1' } }), nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true })]) assert.match(r.reason, /inherit/);
+});
+
+test('CI-LOCAL-NEHEZ-HELY: a ci-local already running in a live nehez.sh slot of THIS worktree is recognised (no second slot)', () => {
+  const { runsInsideNehez } = nehezMod;
+  const dir = mkdtempSync(join(tmpdir(), 'cinh-inside-'));
+  try {
+    const base = join(dir, 'websuli-nehez.lock');
+    const slot = (d, cmd, pid) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'cmd'), cmd); writeFileSync(join(d, 'pid'), `${pid}\n`); };
+    const wt = 'D:\\repo\\WEBSULI\\.claude\\worktrees\\x';
+    slot(base, '/d/repo/WEBSULI/.claude/worktrees/x: npm.cmd run gate:full -- --no-fix --only typecheck ', 77);
+    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: (p) => p === 77 }), true);
+    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => false }), false); // dead holder: stale slot
+    assert.equal(runsInsideNehez({ root: 'D:\\repo\\WEBSULI\\.claude\\worktrees\\y', base, slots: 2, alive: () => true }), false);
+    rmSync(base, { recursive: true, force: true });
+    slot(`${base}.2`, '/d/repo/WEBSULI/.claude/worktrees/x/source: npm.cmd test ', 78); // a plain unit run: not a ci-local
+    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => true }), false);
+    slot(`${base}.2`, '/d/repo/WEBSULI/.claude/worktrees/x: node scripts/qa/ci-local.mjs --only build ', 78);
+    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => true }), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const realNehezSh = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
+test('CI-LOCAL-NEHEZ-HELY: real nehez.sh (temp NEHEZ_LOCK) — a heavy job waits for an E2E exclusive hold; two heavy jobs share the 2 slots', { skip: !existsSync(realNehezSh) && 'nehez.sh not on this host', timeout: 120_000 }, async () => {
+  const { withNehezSlot, NEHEZ_HELD_ENV } = nehezMod;
+  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'cinh-real-'));
+  const env = { ...process.env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
+  delete env[NEHEZ_HELD_ENV];
+  const opts = (id) => ({ env, log: () => {}, nehezSh: realNehezSh, flagDir: dir, take: true, id });
+  try {
+    // 1) an E2E holds every slot → the unit job does not start until it is released
+    const releaseE2e = await holdNehez({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e', dir) });
+    let started = 0;
+    let jobEnv;
+    const job = withNehezSlot(async (e) => { started = Date.now(); jobEnv = e; return true; }, opts('unit-tests'));
+    await pauseMs(3000);
+    assert.equal(started, 0, 'the unit job started while the E2E held the exclusive lock');
+    const releasedAt = Date.now();
+    releaseE2e();
+    assert.equal(await job, true);
+    assert.ok(started >= releasedAt);
+    assert.ok(jobEnv[NEHEZ_HELD_ENV], 'the job steps inherit the slot (WEBSULI_NEHEZ_HELD)');
+    // 2) two heavy jobs (normal slots, not exclusive) run side by side
+    await waitUntil(() => !existsSync(join(dir, 'nehez.lock')) && !existsSync(join(dir, 'nehez.lock.2')));
+    let inside = 0;
+    let peak = 0;
+    const heavy = (id) => withNehezSlot(async () => { inside += 1; peak = Math.max(peak, inside); await pauseMs(2500); inside -= 1; return true; }, opts(id));
+    assert.deepEqual(await Promise.all([heavy('typecheck'), heavy('build')]), [true, true]);
+    assert.equal(peak, 2, 'two heavy ci-local jobs must be able to run together (normal nehez.sh slots)');
+  } finally { await pauseMs(300); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CI-LOCAL-NEHEZ-HELY: no slot is asked when the policy says inherited; a refused slot fails the job (no unguarded run)', async () => {
+  const { withNehezSlot } = nehezMod;
+  let held = 0;
+  const ok = await withNehezSlot(async (e) => { held = e.WEBSULI_NEHEZ_HELD ? 1 : 0; return true; }, { env: {}, take: false, id: 'unit-tests', log: () => {}, hold: async () => { throw new Error('must not be asked'); } });
+  assert.equal(ok, true);
+  assert.equal(held, 0);
+  const lines = [];
+  const bad = await withNehezSlot(async () => true, { env: {}, take: true, id: 'build', log: (l) => lines.push(l), hold: async () => { throw new Error('nehez.sh holder exited (1)'); } });
+  assert.equal(bad, false);
+  assert.match(lines.join('\n'), /nehez/);
 });
