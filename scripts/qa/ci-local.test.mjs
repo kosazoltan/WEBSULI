@@ -195,23 +195,25 @@ test('CI-LOCAL-NEHEZ-HELY: slot policy — inherited slot (WEBSULI_NEHEZ_HELD, l
   for (const r of [nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '1' } }), nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true })]) assert.match(r.reason, /inherit/);
 });
 
-test('CI-LOCAL-NEHEZ-HELY: a ci-local already running in a live nehez.sh slot of THIS worktree is recognised (no second slot)', () => {
+test('CI-LOCAL-NEHEZ-HELY: a ci-local started inside nehez.sh (ancestor process, either MSYS runtime) is recognised — no second slot', () => {
   const { runsInsideNehez } = nehezMod;
-  const dir = mkdtempSync(join(tmpdir(), 'cinh-inside-'));
-  try {
-    const base = join(dir, 'websuli-nehez.lock');
-    const slot = (d, cmd, pid) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'cmd'), cmd); writeFileSync(join(d, 'pid'), `${pid}\n`); };
-    const wt = 'D:\\repo\\WEBSULI\\.claude\\worktrees\\x';
-    slot(base, '/d/repo/WEBSULI/.claude/worktrees/x: npm.cmd run gate:full -- --no-fix --only typecheck ', 77);
-    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: (p) => p === 77 }), true);
-    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => false }), false); // dead holder: stale slot
-    assert.equal(runsInsideNehez({ root: 'D:\\repo\\WEBSULI\\.claude\\worktrees\\y', base, slots: 2, alive: () => true }), false);
-    rmSync(base, { recursive: true, force: true });
-    slot(`${base}.2`, '/d/repo/WEBSULI/.claude/worktrees/x/source: npm.cmd test ', 78); // a plain unit run: not a ci-local
-    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => true }), false);
-    slot(`${base}.2`, '/d/repo/WEBSULI/.claude/worktrees/x: node scripts/qa/ci-local.mjs --only build ', 78);
-    assert.equal(runsInsideNehez({ root: wt, base, slots: 2, alive: () => true }), true);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  // Measured 12-05: nehez.sh writes an MSYS pid into the slot, and Git for Windows' bash and Hermes' own bash do not see each
+  // other's pids — the slot-file check missed a wrapped run. The process tree is runtime-independent.
+  const gitBash = '"C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe" /d/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh npm.cmd run gate:full';
+  const hermesBash = 'C:\\Users\\k\\AppData\\Local\\hermes\\tools\\git\\usr\\bin\\bash.exe /d/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh node scripts/qa/ci-local.mjs';
+  const wrapper = 'C:\\x\\bash.exe -c "cd /d/w && bash /d/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh git commit -m x; node scripts/qa/ci-local.mjs"';
+  const tree = (cmd) => [
+    { pid: 10, ppid: 9, cmd: 'node scripts/qa/ci-local.mjs --only build' },
+    { pid: 9, ppid: 8, cmd: 'C:\\nodejs\\npm.cmd run gate:full' },
+    { pid: 8, ppid: 7, cmd },
+    { pid: 7, ppid: 1, cmd: 'explorer.exe' },
+  ];
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree(gitBash) }), true);
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree(hermesBash) }), true);
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree(wrapper) }), false); // only mentions nehez.sh: not a slot holder
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree('C:\\x\\bash.exe /d/lanc/x-chain.sh') }), false);
+  assert.equal(runsInsideNehez({ pid: 10, procs: [] }), false); // unreadable process table → ask for a slot
+  assert.equal(runsInsideNehez({ pid: 3, procs: [{ pid: 3, ppid: 4, cmd: 'a' }, { pid: 4, ppid: 3, cmd: 'b' }] }), false); // pid cycle ends
 });
 
 const realNehezSh = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
