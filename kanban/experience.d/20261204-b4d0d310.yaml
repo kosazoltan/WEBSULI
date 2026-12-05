@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261204-b4d0d310"
+    status: rule
+    date: "2026-12-04"
+    observed: "napfüggő E2E-bukás: az eredményképernyő a napi kihívás jelvényétől magasabb"
+    fix: "tömör jelvény + ragadós gombsor; teszt rögzített órával a napi kihívás-napon"
+    rule: "játék-eredményképernyő E2E-je page.clock-kal a játék napi kihívás-napján fut; seed nem elég"
