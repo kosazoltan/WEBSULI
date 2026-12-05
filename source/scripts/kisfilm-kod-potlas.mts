@@ -6,6 +6,7 @@
  * Használat (élő DB, a szolgáltatói kulcsok környezetből):
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-kod-potlas.mts --lesson <id> [--lesson <id>…] | --all
  *     [--cap <USD, alap 5>] [--out <mappa, alap D:/tmp/kisfilm-kodbol-potlas>] [--dry] [--max-chapters <n>]
+ *     [--max-attempts <1–4, alap CLIP_MAX_ATTEMPTS = 2>]  (KISFILM-POTLAS-MARADEK: célzott 3. kör a kétszer bukott fejezetekre)
  * Napló: <out>/<lecke>.json (fejezetenként állapot, költség, változat, hossz, hibák), <out>/osszesito.json (halmozott költség —
  * újraindításkor innen folytat, a plafon a teljes futásra érvényes).
  */
@@ -22,7 +23,7 @@ function args() {
   const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
   const lessons: string[] = [];
   a.forEach((x, i) => { if (x === "--lesson" && a[i + 1]) lessons.push(a[i + 1]); });
-  return { lessons, all: a.includes("--all"), dry: a.includes("--dry"), cap: Number(get("--cap") ?? 5), out: get("--out") ?? "D:/tmp/kisfilm-kodbol-potlas", maxChapters: Number(get("--max-chapters") ?? Infinity) };
+  return { lessons, all: a.includes("--all"), dry: a.includes("--dry"), cap: Number(get("--cap") ?? 5), out: get("--out") ?? "D:/tmp/kisfilm-kodbol-potlas", maxChapters: Number(get("--max-chapters") ?? Infinity), maxAttempts: a.includes("--max-attempts") ? get("--max-attempts") ?? "" : undefined };
 }
 
 async function main(): Promise<void> {
@@ -32,7 +33,9 @@ async function main(): Promise<void> {
   if (!opt.dry) process.env.CLIP_DB_READ_WRITE = "1";
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
-  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded } = await import("../server/lesson-clips");
+  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded, clipBackfillMaxAttempts } = await import("../server/lesson-clips");
+  let maxAttempts: number;
+  try { maxAttempts = clipBackfillMaxAttempts(opt.maxAttempts); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exit(2); }
   // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
   const budget = clipMediaBudgetBytes();
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
@@ -50,7 +53,7 @@ async function main(): Promise<void> {
     const { rows } = await db.execute(sql`SELECT id FROM lessons WHERE published_at IS NOT NULL ORDER BY published_at DESC`);
     ids = (rows as Array<{ id: unknown }>).map((r) => String(r.id));
   }
-  console.log(`[potlas] ${ids.length} lecke, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
+  console.log(`[potlas] ${ids.length} lecke, legfeljebb ${maxAttempts} próba/fejezet, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
   let chapters = 0, todoTotal = 0;
   // Nyugalmi memória a modulok (DB, tár, szolgáltatói kliensek) betöltése UTÁN (review #726): a memóriaőr az ehhez mért növekedést nézi.
   const baseRss = process.memoryUsage().rss;
@@ -59,7 +62,7 @@ async function main(): Promise<void> {
     const parsed = row?.publishedAt ? lessonSchema.safeParse(row.json) : null;
     if (!parsed?.success) continue;
     const lesson = parsed.data;
-    const todo = clipTodo(lesson, await dbClipStore.rows(id), true);
+    const todo = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts);
     if (!todo.length) continue;
     todoTotal += todo.length;
     if (opt.dry) { console.log(`[potlas] ${id} (${lesson.classroom}. o., ${lesson.subject}): ${todo.length} fejezet vár`); continue; }
@@ -76,7 +79,7 @@ async function main(): Promise<void> {
       let outcome = null as Awaited<ReturnType<typeof makeAndStoreCodeClip>> | "kesz" | null;
       for (let wait = 0; wait < 20 && !outcome; wait++) {
         outcome = await dbClipStore.exclusive(async () => {
-          const fresh = clipTodo(lesson, await dbClipStore.rows(id), true).find((s) => s.sectionIndex === section.sectionIndex);
+          const fresh = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts).find((s) => s.sectionIndex === section.sectionIndex);
           if (!fresh) return "kesz" as const;
           return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL });
         });
