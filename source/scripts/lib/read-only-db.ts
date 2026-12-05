@@ -2,6 +2,7 @@ import pg from "pg";
 import { config } from "dotenv";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertProdWriteAllowed } from "./prod-write-guard";
 
 // A `source/.env` a script helyéhez képest töltődik — a munkakönyvtártól függetlenül (review #187).
 config({ path: resolve(dirname(fileURLToPath(import.meta.url)), "../../.env") });
@@ -67,6 +68,8 @@ export async function withReadOnlyDb<T>(work: (query: Query) => Promise<T>, opts
 export async function withWriteTransaction<T>(work: (query: <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL nincs beállítva");
+  // P-054 J7: a remote (production) database is written only with WEBSULI_PROD_WRITE=<script>@<today> — checked before connecting.
+  assertProdWriteAllowed(url);
   const client = verifiedTlsClient(url);
   await client.connect();
   try {
