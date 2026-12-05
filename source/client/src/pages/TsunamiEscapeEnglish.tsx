@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { loadClassroomGrade, useClassroomGrade } from "@/lib/classroomStore";
+import { quizBankUrl } from "@/lib/quizBankUrl";
 import type { GradeSubject } from "@/data/gradeQuizBank";
 import {
   bandShiftForDifficulty,
@@ -763,19 +764,22 @@ export default function TsunamiEscapeEnglish() {
   // D4: unmountkor az összes pending timeout törlése
   useEffect(() => () => { timeoutsRef.current.forEach(clearTimeout); }, []);
 
+  // Játékos osztály-specifikus tananyag-kvíz bank (Claude-generált) — minden material-tétel az `english` subject `med`
+  // (medium) tier-jébe kerül, függetlenül a topic-tól, így az alap "english" mode-ban (ami a leggyakoribb) elérhető.
+  const { grade: userGrade } = useClassroomGrade();
+  // Kérdésbank S2: az évfolyam-változat (a teljes bank helyett).
+  const bankUrl = quizBankUrl("tsunami-english", userGrade);
   const { data: quizBankResponse } = useQuery<GameQuizBankResponse>({
-    queryKey: ["/api/games/quiz-bank/tsunami-english"],
+    queryKey: [bankUrl],
     queryFn: async () => {
-      const r = await fetch("/api/games/quiz-bank/tsunami-english", { credentials: "include" });
+      const r = await fetch(bankUrl, { credentials: "include" });
       if (!r.ok) return { gameId: "tsunami-english", items: [] };
       return r.json() as Promise<GameQuizBankResponse>;
     },
     staleTime: 10 * 60 * 1000,
   });
-
-  // Játékos osztály-specifikus tananyag-kvíz bank (Claude-generált) — minden material-tétel az `english` subject `med`
-  // (medium) tier-jébe kerül, függetlenül a topic-tól, így az alap "english" mode-ban (ami a leggyakoribb) elérhető.
-  const { grade: userGrade } = useClassroomGrade();
+  // Kérdésbank S2: a bank bontása csak a válasz változásakor fut (a tananyag megérkezése nem bontja újra).
+  const bankTiers = useMemo(() => splitBankItemsByTier(quizBankResponse?.items), [quizBankResponse]);
   const levels = useGradeLevel("tsunami", userGrade);
   const { items: materialItems } = useMaterialQuizzes(userGrade, undefined, coupon.lessonId);
   /**
@@ -794,7 +798,7 @@ export default function TsunamiEscapeEnglish() {
   }, [userGrade]);
 
   const mergedPools = useMemo<ActiveQuizPools>(() => {
-    const { easy, medium, hard } = splitBankItemsByTier(quizBankResponse?.items);
+    const { easy, medium, hard } = bankTiers;
     const matMed = materialItems
       .filter(isPlayableQuestion)
       .map((q, idx) => ({
@@ -814,7 +818,7 @@ export default function TsunamiEscapeEnglish() {
       english,
       ...TSUNAMI_SUBJECT_QUIZ_BANKS,
     };
-  }, [quizBankResponse, materialItems]);
+  }, [bankTiers, materialItems]);
 
   const rewardQuestionsRef = useRef<Quiz[]>([]);
   rewardQuestionsRef.current = coupon.active ? materialItems.map((q, i) => ({ ...q, id: q.id ?? `mat-${i}`, explanation: q.explanation ?? undefined, subject: "english" })) : [];
