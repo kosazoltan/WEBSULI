@@ -16,8 +16,8 @@ egy másik lánc kapujának unit-készlete egy futó E2E mellett indulhat (mért
 3. Holtpont nélkül — nem kér új helyet (örökölt hely), ha:
    - `WEBSULI_NEHEZ_HELD` be van állítva (egy hely-tartó szülő; a ci-local a saját nehéz lépéseinek ezt adja tovább),
    - `GATE_E2E_LOCK_HELD` élő, egyező E2E-zártartóra mutat (az a nehez.sh minden helyét tartja),
-   - a ci-local maga nehez.sh-helyen fut (egy élő hely `cmd`-je ezt a munkafát és `gate:full` / `qa:ci-local` / `ci-local.mjs`-t
-     nevez),
+   - a ci-local maga nehez.sh-helyen fut: egy ŐS-folyamat `<bash> …/nehez.sh …` (folyamatfa, nem a hely `pid`-fájlja —
+     a nehez.sh MSYS-pidet ír, és a Git for Windows / a Hermes saját bash-e egymás pidjeit nem látja, mért 12-05),
    - `CI_LOCAL_NO_NEHEZ=1`, vagy nincs nehez.sh a gépen.
 4. `gate:full` saját E2E-je és unitja nem fedik egymást és nem várnak egymásra: az `e2e` job `needs: build`, `after:
    learning-db, unit-tests` — minden nehéz job a saját E2E előtt befejeződik, így a saját E2E kizárólagos zára sosem a saját

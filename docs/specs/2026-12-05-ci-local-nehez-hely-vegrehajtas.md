@@ -23,3 +23,12 @@ Terv: `docs/specs/2026-12-05-ci-local-nehez-hely.md`.
 Döntés: a `learning-db` NEM nehéz (egy magnál kevesebb, I/O-kötött, `--test-concurrency=1`; a repózár már elválasztja a
 saját repó E2E-jétől) — nehez-helyet 6+ percre fölöslegesen foglalna. Nehéz: `typecheck`, `unit-tests`, `build` (tulajdonosi
 lista; a unit-készlet több magon fut). A lint / lint-ratchet rövid (8–24 s) — nem kerül a körbe (nyitott, ha mérés kéri).
+
+## Valós próba (2026-12-05)
+
+- `ci-local --only typecheck,build` (nem csomagolva): mindkét job `nehez.sh slot held after 1 s`, a nehez-naplóban `kizar=0`
+  `--hold` START/VÉGE 49 s / 17 s.
+- nehez.sh-ba csomagolt `ci-local --only build`: az első (hely-`pid`-fájl alapú) felismerés NEM vette észre (MSYS-pid más
+  bash-futtatókörnyezetből nem látszik) → második helyet kért. Javítás: ős-folyamat `<bash> …/nehez.sh` (folyamatfa); mérve
+  Git for Windows bash-sel és a Hermes bash-ével is `inside=true`, csomagolatlanul és `bash -c "… nehez.sh …"` említésnél `false`.
+- Csapda: a `ci-local.mjs` ismeretlen kapcsolót (`--x`) nem utasít el → a TELJES gate:full indult (kilőve a learning-db-nél).
