@@ -848,6 +848,17 @@
 }
 .game-result-actions { display: grid; gap: 10px; }
 .game-result-actions .game-btn { width: 100%; min-height: 52px; }
+/* E2E-GWP-ASTEROID: sok új jelvény (pl. első győzelem a napi kihívás napján: 8 db) tömör címkével — ikon + név; a teljes
+   név + pont az akadálymentes címkében marad. Mért 390×844: 8 teljes sor + 16 px túlfolyás, a gombok a kártyán kívül. */
+.game-result-badges-compact { gap: 4px; }
+.game-result-badges-compact .game-result-badge { padding: 2px 10px; }
+.game-result-badges-compact .game-result-badge-label, .game-result-badges-compact .game-result-badge-points { display: none; }
+/* A gombsor ragadós a kártya alján: hosszabb tartalomnál a törzs görget, a gombok mindig látszanak (kis telefon). */
+.game-result-actions {
+  position: sticky; bottom: 0; z-index: 1;
+  margin: 0 -20px -20px; padding: 12px 20px 20px;
+  background: linear-gradient(180deg, #0b172d00, var(--game-surface) 12px);
+}
 @media (max-height: 500px) and (min-width: 560px) {
   .game-dialog.game-result {
     width: min(100%, 720px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
@@ -858,6 +869,7 @@
   .game-result-stars { margin: 8px 0 4px; }
   .game-result-score { margin-bottom: 0; }
   .game-result-stats { margin-bottom: 12px; }
+  .game-result-actions { margin: 0 0 -16px; padding: 10px 0 16px; }
 }
 
 /* Kezdőképernyő. A kezdőállapotú héj nem fix magasságú (görgethet), ezért a függőleges középre
