@@ -114,7 +114,7 @@ test("provider: LESSON_CLIP_TTS_FALLBACK=off — a failing ElevenLabs call fails
 });
 
 test("codeClipCostUsd adds the metered voice fee; a code chapter sums the usd of every voice buffer (retries included)", async () => {
-  assert.equal(codeClipCostUsd({ chats: 1, speeches: 2, hears: 2, timings: 2, ttsUsd: 0.05 }), 0.003 + 0.004 + 0.001 + 0.001 + 0.05);
+  assert.equal(codeClipCostUsd({ chats: 1, speeches: 2, hears: 2, timings: 2, ttsUsd: 0.05 }), 0.059, "0.003 + 0.004 + 0.001 + 0.001 + 0.05");
   assert.equal(codeClipCostUsd({ chats: 1, speeches: 0, hears: 0, timings: 0 }), 0.003, "no metered fee = unchanged");
   const l = fusionFixture();
   l.classroom = 6;
