@@ -117,10 +117,18 @@ test("partially grounded labels are CIMKE_RESZBEN, an empty map is FEDETTSEG", (
   const mixed = { ...CLEAN, sections: [CLEAN.sections[0], KRISTOF_LIKE.sections[1], { ...CLEAN.sections[1] }] };
   const partial = auditLesson(input({ json: mixed }));
   assert.ok(partial.categories.includes("CIMKE_RESZBEN"), partial.categories.join(","));
-  assert.ok(partial.grounding.ratio > 0.5 && partial.grounding.ratio < 1);
+  const ratio = partial.grounding.ratio ?? -1;
+  assert.ok(ratio > 0.5 && ratio < 1, String(ratio));
   const empty = auditLesson(input({ json: CLEAN, concepts: [] }));
   assert.ok(empty.categories.includes("FEDETTSEG"));
   assert.equal(empty.verdict, "fail");
+});
+
+test("a card-only grade difference is KARTYA_EVFOLYAM (report), not a lesson-vs-map failure", () => {
+  const row = auditLesson(input({ json: CLEAN, fileClassroom: 0 }));
+  assert.ok(row.categories.includes("KARTYA_EVFOLYAM"));
+  assert.ok(!row.categories.includes("EVFOLYAM_ELTERES"));
+  assert.notEqual(row.verdict, "fail");
 });
 
 test("an unparseable lesson JSON is reported, not thrown", () => {
@@ -136,11 +144,11 @@ test("loadPublishedLessons runs inside a READ ONLY transaction, rolls back and n
     if (/from\s+lessons/i.test(text)) {
       return { rows: [{ lesson_id: "lesson-1", html_file_id: "file-1", file_title: "T", file_classroom: 4, map_id: "map-1",
         map_title: "M", map_classroom: 7, map_subject: "Matematika", published_at: new Date("2026-09-06T09:22:00Z"),
-        json: KRISTOF_LIKE, views: "12", attempts: "3" }] };
+        json: KRISTOF_LIKE, views: "12", attempts: "3", coverage: { core: { total: 2, covered: 2, ratio: 1 }, supporting: { total: 0, covered: 0, ratio: 1 } } }] };
     }
     if (/from\s+km_concepts/i.test(text)) {
-      return { rows: [{ map_id: "map-1", local_id: "C02", exam_weight: "core", term: "Kör kerülete", definition: "d", quote: "q", id: "u2" },
-        { map_id: "map-1", local_id: "C01", exam_weight: "core", term: "Háromszög területe", definition: "d", quote: "q", id: "u1" }] };
+      return { rows: [{ map_id: "map-1", local_id: "C02", exam_weight: "core", term: "Kör kerülete", definition: "d", quote: "q", id: "u2", created_at: new Date("2026-09-06T09:00:00Z"), updated_at: new Date("2026-10-01T00:00:00Z") },
+        { map_id: "map-1", local_id: "C01", exam_weight: "core", term: "Háromszög területe", definition: "d", quote: "q", id: "u1", created_at: new Date("2026-09-06T09:00:00Z"), updated_at: new Date("2026-09-06T09:00:00Z") }] };
     }
     return { rows: [] };
   };
@@ -153,6 +161,10 @@ test("loadPublishedLessons runs inside a READ ONLY transaction, rolls back and n
   assert.equal(rows[0].attempts, 3);
   assert.deepEqual(rows[0].concepts.map((c) => c.localId), ["C01", "C02"]);
   assert.equal(rows[0].publishedAt, "2026-09-06T09:22:00.000Z");
+  assert.equal(rows[0].conceptsChangedAfterPublish, 1);
+  const audited = auditLesson(rows[0]);
+  assert.deepEqual(audited.storedCoverage, { core: 1, supporting: 1 });
+  assert.equal(audited.conceptsChangedAfterPublish, 1);
 });
 
 test("loadPublishedLessons rolls back even when a query fails", async () => {
