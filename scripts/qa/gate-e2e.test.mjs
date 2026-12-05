@@ -1,6 +1,8 @@
 // E2E-LOCAL-MODEL-USE S8 runner guard (docs/specs/2026-12-02-gh-g1g2-kapuk.md).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -86,9 +88,12 @@ test('part reports merge into one report', () => {
   assert.deepEqual(m.suites, [1, 2]);
 });
 
-test('E2E-REPO-ZAR: gate:e2e takes no machine-wide lock (no nehez.sh, no e2e-host.lock); workers from the resource budget', () => {
+test('E2E-UNIT-NEM-FED (owner 2026-12-05): gate:e2e holds the repo lock AND the exclusive nehez.sh lock; no e2e-host.lock, no shared flag', () => {
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
-  assert.doesNotMatch(src, /NEHEZ_KIZAR|nehez\.sh|holdNehez|e2e-host\.lock/);
+  assert.doesNotMatch(src, /e2e-host\.lock/);
+  assert.match(src, /NEHEZ_KIZAR: '1'/); // all nehez.sh slots: unit / tsc / build under nehez.sh wait for the E2E, and vice versa
+  assert.match(src, /await acquireE2eLocks\(/); // main takes both locks (nehez outer, repo inner) before any E2E child
+  assert.doesNotMatch(src, /'nehez-held\.flag'/); // the shared flag file let one holder delete the next one's flag
   assert.match(src, /acquire(?:OrInherit)?RepoLock\(/); // inherits under a holder (repo-lock.test.mjs TEST-E2E-ZAR)
   assert.match(src, /currentBudget\(/); // repo-lock.mjs budgetWorkers() over live locks, cores, free RAM, CPU
   assert.match(src, /RESOURCE_LIMITED|limited/);
@@ -154,4 +159,131 @@ test('extraDeadline: the --extra hard limit starts when the lock is held, not at
   const { extraDeadline, HARD_LIMIT_MS: L } = await import('./gate-e2e.mjs');
   assert.equal(extraDeadline(5_000_000), 5_000_000 + L);
   assert.equal(extraDeadline(5_000_000, 1000), 5_001_000);
+});
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms = 20_000) {
+  const t0 = Date.now();
+  while (!fn()) { if (Date.now() - t0 > ms) throw new Error('waitFor timed out'); await pause(20); }
+}
+
+test('E2E-UNIT-NEM-FED: per-run nehez flag; a finishing holder never deletes a newer holder\'s flag', async () => {
+  const { nehezFlag, hold } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-flag-'));
+  const opts = (pid, isAlive) => ({ pid, isAlive, sleep: () => pause(5), refresh: () => {} });
+  try {
+    assert.match(nehezFlag(111, dir), /nehez-held\.111\.flag$/);
+    assert.notEqual(nehezFlag(111, dir), nehezFlag(222, dir));
+    // Two holders back to back: the first one's parent exits → it removes ITS flag only; the second one's stays.
+    const fa = nehezFlag(111, dir);
+    const fb = nehezFlag(222, dir);
+    let aliveA = true;
+    const a = hold(fa, 111, opts(9001, () => aliveA));
+    await waitFor(() => existsSync(fa));
+    const b = hold(fb, 222, opts(9002, () => true));
+    await waitFor(() => existsSync(fb));
+    aliveA = false;
+    await a;
+    assert.equal(existsSync(fa), false);
+    assert.equal(readFileSync(fb, 'utf8'), 'held 9002');
+    rmSync(fb); // released by its gate:e2e → the holder exits
+    await b;
+    // The same path taken over by a newer holder (pid reuse): the old holder exits WITHOUT deleting it.
+    const f = nehezFlag(333, dir);
+    const old = hold(f, 333, opts(9003, () => true));
+    await waitFor(() => existsSync(f));
+    writeFileSync(f, 'held 9004');
+    await old;
+    assert.equal(readFileSync(f, 'utf8'), 'held 9004');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('E2E-UNIT-NEM-FED: E2E does not start while a heavy nehez.sh step runs (mock lock); the deadline starts after BOTH locks', async () => {
+  const { acquireE2eLocks, holdNehez, nehezFlag, extraDeadline, HARD_LIMIT_MS: L } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-mock-'));
+  try {
+    const events = [];
+    let heavyDone;
+    const heavy = new Promise((r) => { heavyDone = r; }); // a unit suite inside nehez.sh holds a slot
+    const flag = nehezFlag(4242, dir);
+    const spawnHolder = () => {
+      heavy.then(() => { writeFileSync(flag, 'held 4243'); events.push('nehez-held'); });
+      return { pid: 0, exitCode: null };
+    };
+    let clock = 1000;
+    const p = acquireE2eLocks({
+      nehez: () => holdNehez({ log: () => {}, env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder, pollMs: 5, kill: () => {} }),
+      repo: async () => { events.push('repo-lock'); clock = 5000; return Object.assign(() => events.push('repo-released'), { inherited: false }); },
+      inheritedRun: () => false,
+      now: () => clock,
+    });
+    await pause(80);
+    assert.deepEqual(events, []); // still waiting: no repo lock, so no E2E child either
+    heavyDone();
+    const locks = await p;
+    assert.deepEqual(events, ['nehez-held', 'repo-lock']);
+    assert.equal(locks.lockedAt, 5000); // taken after both locks, not at process start (clock was 1000)
+    assert.equal(extraDeadline(locks.lockedAt), 5000 + L);
+    const other = nehezFlag(4244, dir);
+    writeFileSync(other, 'held 1');
+    locks.release();
+    locks.releaseNehez();
+    assert.equal(existsSync(flag), false);
+    assert.equal(existsSync(other), true); // releasing never touches another run's flag
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('E2E-UNIT-NEM-FED: a failing repo lock releases the nehez lock; an inherited run takes no nehez lock', async () => {
+  const { acquireE2eLocks } = await import('./gate-e2e.mjs');
+  let released = 0;
+  await assert.rejects(acquireE2eLocks({ nehez: async () => () => { released += 1; }, repo: async () => { throw new Error('boom'); }, inheritedRun: () => false }), /boom/);
+  assert.equal(released, 1);
+  let asked = 0;
+  const locks = await acquireE2eLocks({ nehez: async () => { asked += 1; return () => {}; }, repo: async () => Object.assign(() => {}, { inherited: true }), inheritedRun: () => true, now: () => 7 });
+  assert.equal(asked, 0); // the holding parent already has the nehez lock — asking again would deadlock on our own parent
+  assert.equal(locks.lockedAt, 7);
+});
+
+test('E2E-UNIT-NEM-FED: the holder keeps its own nehez.sh slots fresh (start), never another step\'s slot', async () => {
+  const { refreshNehezSlots } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-slot-'));
+  try {
+    const base = join(dir, 'websuli-nehez.lock');
+    const flag = join(dir, 'nehez-held.5.flag');
+    for (const [d, cmd] of [[base, `D:/w: node gate-e2e.mjs --hold ${flag} 5 `], [`${base}.2`, 'D:/w: npm.cmd test ']]) {
+      mkdirSync(d);
+      writeFileSync(join(d, 'cmd'), cmd);
+      writeFileSync(join(d, 'start'), '1\n');
+    }
+    assert.equal(refreshNehezSlots(flag, { base, slots: 2, now: () => 7_000_000 }), 1);
+    assert.equal(readFileSync(join(base, 'start'), 'utf8').trim(), '7000');
+    assert.equal(readFileSync(join(`${base}.2`, 'start'), 'utf8').trim(), '1');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const realNehez = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
+const gitBash = process.platform === 'win32' && existsSync('C:/Program Files/Git/bin/bash.exe') ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits for a running heavy step, and a heavy step waits for the hold', { skip: !existsSync(realNehez) && 'nehez.sh not on this host', timeout: 90_000 }, async () => {
+  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-real-'));
+  const env = { ...process.env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
+  const heavyStep = (ms) => {
+    const c = spawn(gitBash, [realNehez, process.execPath, '-e', `setTimeout(() => {}, ${ms})`], { env, stdio: 'ignore', windowsHide: true });
+    return new Promise((r) => c.on('exit', (code) => r({ code, at: Date.now() })));
+  };
+  try {
+    const first = heavyStep(2000);
+    await waitFor(() => existsSync(join(dir, 'nehez.lock', 'pid')));
+    const release = await holdNehez({ env, log: () => {}, nehezSh: realNehez, flag: nehezFlag(process.pid, dir) });
+    const heldAt = Date.now();
+    const h1 = await first;
+    assert.ok(heldAt >= h1.at, `the E2E hold came at ${heldAt}, the heavy step ended at ${h1.at}`);
+    const second = heavyStep(0); // a unit suite started while the E2E holds every slot
+    await pause(3000);
+    const releasedAt = Date.now();
+    release();
+    const h2 = await second;
+    assert.equal(h2.code, 0);
+    assert.ok(h2.at >= releasedAt, `the heavy step ended at ${h2.at}, before the E2E released at ${releasedAt}`);
+  } finally { await pause(300); rmSync(dir, { recursive: true, force: true }); }
 });
