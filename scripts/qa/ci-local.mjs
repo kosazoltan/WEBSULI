@@ -6,6 +6,8 @@
 //   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b]
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
+// CI-LOCAL-JOB-HANG-OR: per-step output-silence guard (own module — fix/e2e-repo-zar edits the rest of this file).
+import { dropStaleE2eReport as dropE2eReport, hangLimitMs, treeSpawnOptions, watchSilence } from './lib/hang-guard.mjs';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -216,7 +218,25 @@ function git(args) {
   }
 }
 
-function runStep(step, log, baseEnv) {
+/** CI-LOCAL-JOB-HANG-OR: HANG reason per job id (set by runStep when a step was killed for silence). */
+export const jobHangs = new Map();
+
+/** Every step gets its job id and the job's silence limit (hangLimitMs: e2e 45 min, others 20 min, env-overridable). */
+export function withHangLimits(plan, env = process.env) {
+  return plan.map((j) => ({ ...j, steps: j.steps.map((s) => ({ ...s, job: j.id, hangMs: hangLimitMs(j.id, env) })) }));
+}
+
+/** The summary line of a hung job (`FAIL <job> HANG: no output for N min`), or null. */
+export function hangSummary(id) {
+  return jobHangs.has(id) ? `FAIL ${id} ${jobHangs.get(id)}` : null;
+}
+
+/** An E2E job HANG leaves no valid report: drop a stale one so the chain's known-E2E filter cannot reuse it. */
+export function dropStaleE2eReport(id, gateDir = join(root, '.gate')) {
+  return dropE2eReport(id, gateDir);
+}
+
+export function runStep(step, log, baseEnv) {
   return new Promise((res) => {
     if (step.ifNonEmpty) {
       let size = 0;
@@ -228,15 +248,21 @@ function runStep(step, log, baseEnv) {
     const label = step.shell || [step.cmd === NODE ? 'node' : step.cmd, ...step.args].join(' ');
     log.write(`\n$ ${label}\n`);
     const child = step.shell
-      ? spawn(step.shell, { cwd, env, shell: true, windowsHide: true })
-      : spawn(step.cmd, step.args, { cwd, env, windowsHide: true });
+      ? spawn(step.shell, { cwd, env, shell: true, windowsHide: true, ...treeSpawnOptions() })
+      : spawn(step.cmd, step.args, { cwd, env, windowsHide: true, ...treeSpawnOptions() });
+    const guard = step.hangMs ? watchSilence(child, { limitMs: step.hangMs, onHang: (reason) => {
+      if (step.job) jobHangs.set(step.job, reason);
+      log.write(`\n${reason} — killing the process tree of pid ${child.pid}\n`);
+    } }) : null;
     const out = step.stdoutTo ? createWriteStream(step.stdoutTo) : null;
     child.stdout.on('data', (d) => (out ? out.write(d) : log.write(d)));
     child.stderr.on('data', (d) => log.write(d));
-    child.on('error', (e) => { log.write(`spawn error: ${e.message}\n`); res(1); });
+    child.on('error', (e) => { guard?.stop(); log.write(`spawn error: ${e.message}\n`); res(1); });
     child.on('close', (code) => {
-      log.write(`[exit ${code}]\n`);
-      if (out) out.end(() => res(code ?? 1)); else res(code ?? 1);
+      guard?.stop();
+      const rc = guard?.hung() ? 124 : (code ?? 1); // a killed hung step never counts as success
+      log.write(`[exit ${code}]${guard?.hung() ? ' HANG' : ''}\n`);
+      if (out) out.end(() => res(rc)); else res(rc);
     });
   });
 }
@@ -322,6 +348,7 @@ async function main(argv) {
     const keep = new Set(only.split(','));
     plan = plan.filter((j) => keep.has(j.id)).map((j) => ({ ...j, needs: j.needs.filter((d) => keep.has(d)), after: (j.after || []).filter((d) => keep.has(d)) }));
   }
+  plan = withHangLimits(plan); // CI-LOCAL-JOB-HANG-OR
   const baseEnv = { ...process.env };
   delete baseEnv.DATABASE_URL;
   delete baseEnv.PLAYWRIGHT_BROWSERS_PATH;
@@ -340,7 +367,9 @@ async function main(argv) {
     return exit === 0;
   } }));
   const results = await runDag(jobs, { limit: Number(arg(argv, '--jobs', 4)), onDone: (id, r) => {
+    if (jobHangs.has(id) && r.status === 'FAIL') { r.reason = jobHangs.get(id); dropStaleE2eReport(id); }
     console.log(`${r.status.padEnd(4)} ${id.padEnd(15)} ${(r.ms / 1000).toFixed(1).padStart(7)} s${r.reason ? ` (${r.reason})` : ''}`);
+    if (r.status === 'FAIL' && jobHangs.has(id)) console.log(hangSummary(id));
   } });
   const cleanAfter = git(['status', '--porcelain']) === '' && git(['rev-parse', 'HEAD']) === sha && git(['rev-parse', 'HEAD^{tree}']) === tree;
   const ev = evidence({ sha, tree, branch, base, mode, startedAt: new Date(t0).toISOString(), ms: Date.now() - t0, cleanAfter, results,
@@ -352,6 +381,7 @@ async function main(argv) {
   const record = { tool: 'gate:full', sha, tree, base, startedAt: ev.startedAt, finishedAt: new Date().toISOString(), cleanAfter, only: only || null, jobs: {} };
   for (const [id, r] of Object.entries(results)) {
     record.jobs[id] = { status: r.status, exit: r.status === 'SKIP' ? 1 : (extra[id]?.exit ?? (r.status === 'PASS' ? 0 : 1)), ms: r.ms, cmd: (ev.jobs[id]?.steps || []).join(' && '), counts: extra[id]?.counts };
+    if (r.status === 'FAIL' && jobHangs.has(id)) Object.assign(record.jobs[id], { hang: true, reason: jobHangs.get(id) });
   }
   record.run_digest = digest(record);
   mkdirSync(join(root, '.gate'), { recursive: true });

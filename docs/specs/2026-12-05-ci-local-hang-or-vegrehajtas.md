@@ -16,4 +16,12 @@ Terv: docs/specs/2026-12-05-ci-local-hang-or.md
 
 ## Eltérés a tervtől
 
-- nincs
+- A RED-teszt unokája Windowson `detached` lett: a libuv job-objektuma a szülővel együtt megöli a nem leválasztott unokát,
+  így a `/T` nélküli `taskkill` mutáció túlélt (mérve). Leválasztott unokával a mutáció bukik (`grandchild … still alive`).
+
+## Mért eredmény
+
+- RED: 5 új teszt bukott (`ERR_MODULE_NOT_FOUND lib/hang-guard.mjs`, `runStep is not a function`).
+- GREEN: `node --test scripts/qa/ci-local.test.mjs` 20/20; `node --test scripts/qa/*.test.mjs` 183/183 (nehez.sh).
+- Mutációk: `taskkill` `/T` nélkül → a fa-ölés teszt bukik; a kimenet nem nullázza az időzítőt → a folyamatosan író teszt bukik;
+  ölés nélkül a HANG-teszt sosem zárul (a tesztfolyamat a lógó gyerekre vár) — mindhárom mutáció elkapva.

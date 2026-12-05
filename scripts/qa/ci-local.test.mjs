@@ -57,13 +57,14 @@ test('scheduler: `after` orders without requiring success; learning-db never ove
 
 // CI-LOCAL-JOB-HANG-OR (docs/specs/2026-12-05-ci-local-hang-or.md): a step silent for N min fails the job with HANG and the
 // whole process tree is killed; a chatty step is never cut; a dependent job is not started. Short limits (1-1.5 s) via the step.
+// The grandchild is detached on Windows: libuv's job object would otherwise kill it with its parent and hide a missing /T.
 const hangLib = () => import('./lib/hang-guard.mjs');
 // Namespaced fs/os: other branches extend the top-level import list (no duplicate bindings after a merge).
 const hfs = await import('node:fs');
 const hos = await import('node:os');
 const silentChild = (pidFile) => ({
   cmd: process.execPath, cwd: 'root',
-  args: ['-e', "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e5)'],{stdio:'ignore'});"
+  args: ['-e', "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e5)'],{stdio:'ignore',detached:process.platform==='win32'});"
     + "require('fs').writeFileSync(process.argv[1],JSON.stringify({pid:process.pid,gc:c.pid}));setInterval(()=>{},1e5)", pidFile],
 });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -97,7 +98,9 @@ test('HANG: a silent step fails with HANG, its whole process tree is killed', as
   const { pid, gc } = JSON.parse(hfs.readFileSync(pidFile, 'utf8'));
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(alive(pid), false, `child ${pid} still alive`);
-  assert.equal(alive(gc), false, `grandchild ${gc} still alive`);
+  const gcAlive = alive(gc);
+  if (gcAlive) process.kill(gc);
+  assert.equal(gcAlive, false, `grandchild ${gc} still alive`);
   hfs.rmSync(dir, { recursive: true, force: true });
 });
 
