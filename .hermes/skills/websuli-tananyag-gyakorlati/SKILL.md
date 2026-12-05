@@ -56,6 +56,12 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
   friss `practice-audit --db` alacsony − már bankjavított (`improved_html_files`) − kizárt/rejtett; csak `ok=true` (lektoron
   átment) jelöltet alkalmazz, utána élő visszaolvasás leckénként. Bukás főleg a régi TANÍTÁS tényhibája (a csak-bank mód nem
   javíthatja → kézi `P7C-<id8>` feladat); ~20% a `magas` sávba lő túl. Futtató-minta: `D:/tmp/p7c115/run115.sh` (plafon-őrrel).
+- Néhány hibás banktétel (pl. „a saját mintaválasz nem kap teljes pontot”) NEM fizetős bankkör: előbb a valódi pontozón
+  (`evaluateOpenAnswer`) mérd az okot, és determinisztikus tételcserével javíts (`apply-text-fix.mts` a `feat/p7c-szovegcsere`
+  ágról → `applyStructuredImprovement`, 0 USD; `--dry` csak-olvasó DB-vel előbb). Mért ok (GROUNDING-RETRO-AUDIT 12-05): a
+  típusos részeredmény mértékegységét a pontozó csak puszta alakban fogadja („360 nap” jó; „360 napot”, „365 napos”, „150 ezer
+  évvel” fél/0 pont) — a minta ezt írja; a másoló feladat mintája = a kérdés → 0 pont (kérdéssé írd át). A fedettségi kapu
+  (`assertRepairTeaching`) a tételcserét és a csak-bank kört is megállítja, ha a lecke a térkép szűk része — ott DÖNTÉS-KELL.
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
