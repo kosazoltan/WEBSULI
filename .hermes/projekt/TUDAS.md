@@ -73,3 +73,8 @@ _Generált (helyi LLM retrókból, deduplikálva, legújabb elöl; max. 40)._
 - P-007: a kompakt kabalasáv ÉS a maki prototípus is marad kísérletként.
 - JK (2026-11-26, TERVEZETT — a `feat/jatek-kezesseg` PR beolvadásáig NEM él): a joystickos játékok kezessége közös preferencia lesz (`websuli.game.hand`, `game-engine/handedness.ts`), a tükrözés CSS-ből (`data-hand`); a Tornádó (`progress.settings.leftHanded`) és a Brainrot (`websuli.brainrot.hand`) saját tárolója tartalék marad és tovább íródik. Addig a beállítás játékonként külön él.
 - 2026-11-26: a Kockavadász „vak K1/K2” E2E terhelésfüggő (FLAKE-BC-K1K2) — nem érintett PR-on mérés után `gh run rerun --failed`; a kupon-módú első kérdés versenye: FLAKE-BC-M5.
+
+## FELKESZ-ANYAGOK végrehajtás (2026-12-05)
+- E (2dc12886 „Kristóf Matek – Összefoglaló”, 4. o.): bankpótlás BLOKKOLT 0 USD-nél — a lecke fogalomcímkéi a térkép (c53973f8) 7–8. o. geometriai fogalmaira mutatnak; a csak-bank út `assertRepairTeaching`-je megállítja. Döntés: elrejtés vagy újragyártás.
+- Stúdió: a „Tananyag draftok” csak `output.lesson`-os, saját/gazdátlan jobot listáz → A1/A2/B nem látszik; remake/discard konzolból (CSRF) a birtokló fiókkal. Útmutató: `.hermes/projekt/FELKESZ-STUDIO-UTMUTATO-2026-12-05.md`.
+- Térkép csak `draft` állapotban törölhető; publikálatlan leckére nincs admin-út; Fájlok-törlés kaszkádban a publikált testvér-leckét is viheti (közös html_file).
