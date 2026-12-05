@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261205-7c3071c0"
+    status: fixed
+    date: "2026-12-05"
+    observed: "ElevenLabs-kvóta kimerült (401 quota_exceeded), a main csendben tartalékhangra váltott volna, a díj nem volt a plafonban"
+    fix: "quota_exceeded = fizetési hiba, karakterdíj a fejezet USD-jében, keretőr, LESSON_CLIP_TTS_FALLBACK=off"
+    rule: "fizetős hangváltás előtt rövid valódi TTS-előpróba a kvótára; tartalékhang a pótlás idejére KI"
