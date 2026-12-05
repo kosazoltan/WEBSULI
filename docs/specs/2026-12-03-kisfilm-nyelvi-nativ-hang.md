@@ -57,3 +57,36 @@ a „kész kisfilmek maradnak” szabályt (audit + újrahangosító szkript; a 
 - `source/scripts/kisfilm-nyelvi-ujrahang.mts`: az audit JSON-ból a kódos kisfilm `say`-ét (szükség esetén javított szöveggel)
   és `langSpans`-ét veszi, a jelenet/ábra változatlan, CSAK a hang készül újra (`revoiceCodeClip`). Idempotens (a már natív
   szegmenses kisfilm kimarad), megszakítható (állapotfájl), költségnapló, `--dry`, `--cap`. Élő írás csak `--write`-tal.
+
+## Nyelvkapu (12-05 kiegészítés — tulajdonosi szabály, akcentus-tilalom)
+
+Tulajdonos (2026-12-05, szó szerint): „az angol hang ne olvasson magyar szöveget, mert az úgy akcentusos, és magyar hang ne
+olvasson angolt, mert az is akcentusos lesz” — ugyanígy német / francia.
+
+Mért kockázat (a 12-03-i audit `D:/tmp/kisfilm-nyelvi/audit.json`, 276 kisfilm, 2035 egység, hálózat nélkül újramérve): a
+modell jelölése után 43 kisfilm 184 egységében maradt jelöletlen angol / francia szó a magyar részben (pl. „he, she és it”,
+„Gyakori hiba: she play”, „am, is vagy are”), 1 egységben magyar mondat került `[en]` címkébe („Minden történésnek oka van”).
+
+Cél (EARS) — determinisztikus, hálózat nélküli kapu (`shared/clip-lang-gate.ts`) a jelölt narráción, MINDEN szintézis előtt:
+
+8. (a) WHEN egy jelölt idegen szegmens (`[en]` / `[de]` / `[fr]`) magyar-specifikus betűt tartalmaz (angol: áéíóöőúüű; német:
+   áéíóőúű — az ä ö ü ß német; francia: áíóöőúű — az é è ê à ç… francia) vagy gyakori magyar funkciószót (a, az, és, hogy, nem,
+   is, egy, ez, mint, vagy… szóhatárral; a nyelvben is létező szavak — angol a / is / mint, francia a / de / te / mi — kivéve),
+   THEN a kapu hibát ad.
+9. (b) WHEN a jelöletlen (magyar) szövegben a lecke nyelvének gyakori funkciószava áll (angol the / are / you / I / my / what /
+   do / does / this / that / please / thank / hello…; német der / die / das / ich / und / ist…; francia la / les / je / est / tu /
+   il…; szóhatárral, a magyarban is létező szavak — is, a, has, be, le, ma, mit, ja, du, hat — nélkül), a nyelv saját betűje
+   (német ä ß; francia à â ç è ê ë î ï ô ù û œ), vagy a kisfilm MÁSHOL jelölt kifejezése jelöletlenül (a lecke saját
+   kifejezéslistája: a jelölt szegmensek, amelyekben nem-magyar írásmódú szó vagy funkciószó van), THEN a kapu hibát ad.
+10. Indokolt kivételek (nincs téves riasztás): számjegy nem betű; többszavas idegen szegmensben a nagybetűs szó név
+    („My name is Péter.”); a magyar „I.” (római szám) és „az I betű” nem az angol „I”; jövevényszó-lista (café…); a magyar
+    alakú kifejezés („December 24”) nem kifejezéslista-tétel.
+11. Gyártás (kódos kisfilm): WHEN a kész forgatókönyv (rövidítés után) a kapun elbukik, THEN EGY célzott újrajelölő hívás megy
+    a hibás lépésekkel és a hibaszöveggel (csak címke változhat, a szöveg betűre azonos — más válasz elutasítva); IF utána is
+    hibás, THEN a fejezet `nyelvkapu: <n>. lépés: …` okkal bukik (napló + hibalista), hang NEM készül. A rövidítő kör kimenete
+    nem vezethet be új kapuhibát (különben az eredeti szöveg marad).
+12. Hanglánc (utolsó védvonal): a natív szegmenses hang (`nativeSegmentSpeech`) a kapun elbukó szöveget egyik hangnak sem
+    küldi el (`nyelvkapu:` hiba) — így az újrahangosítás és az egységesítés is védett.
+13. Újrahangosító szkript: kapuhibás kisfilmre nincs terv (kihagyva, a sértések naplózva). Audit-szkript: a kapuhibás egység
+    jelölési probléma (`<i>: nyelvkapu: …`, egy célzott újrajelölés), a jelentés összesítője és táblázata a sértéseket
+    egységenként listázza (régi audit-JSON-ra is, `--report-only`).
