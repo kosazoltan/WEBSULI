@@ -34,7 +34,8 @@ const clip = (extra: Partial<AuditClip> = {}): AuditClip => ({
 
 test("re-voice plan: marked texts, a valid fix applied (or not with --no-fixes), cost by characters; nothing to do → null", () => {
   const p = planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]", fixMarked: true }] }), { fixes: true });
-  assert.equal(planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: I am happy!" }] }), { fixes: true })!.fixes, 0, "an unchecked (possibly unmarked) fix is not applied");
+  // nyelvkapu: an unchecked fix is not applied, and the unit stays unmarked ("I am happy") → the Hungarian voice would read it → no plan
+  assert.equal(planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: I am happy!" }] }), { fixes: true }), null, "an unchecked (possibly unmarked) fix is not applied");
   assert.ok(p);
   assert.deepEqual(p!.texts, ["Az alma angolul [en]apple[/en].", "Ez csak magyar mondat.", "Mondd: [en]I am happy![/en]"]);
   assert.equal(p!.fixes, 1);
@@ -42,7 +43,9 @@ test("re-voice plan: marked texts, a valid fix applied (or not with --no-fixes),
   const chars = "Az alma angolul apple.".length + "Ez csak magyar mondat.".length + "Mondd: I am happy!".length;
   assert.ok(Math.abs(p!.estimateUsd - (chars * 40e-6 + 3 * 0.001)) < 1e-4);
   const noFix = planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]" }] }), { fixes: false });
-  assert.equal(noFix!.texts[2], "Mondd: I am happy.");
+  assert.equal(noFix, null, "nyelvkapu: without the fix the unit keeps an unmarked \"I am happy\" → not re-voiced");
+  const noFixMarked = planRevoice(clip({ marked: ["Az alma angolul [en]apple[/en].", null, "Mondd: [en]I am happy[/en]."], issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]" }] }), { fixes: false });
+  assert.equal(noFixMarked!.texts[2], "Mondd: [en]I am happy[/en].");
   assert.equal(planRevoice(clip({ marked: [null, null, null], foreignUnits: 0 }), { fixes: true }), null);
   assert.equal(planRevoice(clip({ subject: "Matematika" }), { fixes: true }), null, "only language lessons");
   assert.equal(planRevoice(clip({ error: "HTTP 500" }), { fixes: true }), null);

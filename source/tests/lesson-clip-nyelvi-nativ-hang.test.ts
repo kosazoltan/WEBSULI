@@ -92,15 +92,17 @@ const EN_SOURCE = `Present Simple: mindennapi szokások. I play football. She pl
 Egyes szám harmadik személyben (he, she, it) az ige -s végződést kap: play → plays.
 Kérdés: Do you play? Does she play? Tagadás: I don't play. She doesn't play.
 Gyakori hiba: She play tennis. Helyesen: She plays tennis.`;
+// nyelvkapu (owner rule 2026-12-05): every English word of the narration is marked — an unmarked "she" would be read by the
+// Hungarian narrator (accent), so the gate rejects it.
 const EN_DRAFT = {
   title: "Present Simple",
   steps: [
     { role: "hook", say: "Mit csinálsz minden nap? Erre való a [en]Present Simple[/en] igeidő.", visual: { kind: "title", text: "Present Simple", kicker: "Mindennapi szokások" } },
     { role: "terms", say: "A szokásokat így mondjuk: [en]I play football[/en]. Ez azt jelenti: focizom.", visual: { kind: "statement", text: "I play football." } },
     { role: "rule", say: "Harmadik személyben az ige végére s kerül: [en]she plays[/en].", visual: { kind: "compare", left: "I play", right: "she plays" } },
-    { role: "why", say: "A he, she és it után az ige mindig jelzi a személyt egy s betűvel.", visual: { kind: "steps", items: ["he / she / it", "ige + s"] } },
+    { role: "why", say: "A [en]he[/en], [en]she[/en] és [en]it[/en] után az ige mindig jelzi a személyt egy s betűvel.", visual: { kind: "steps", items: ["he / she / it", "ige + s"] } },
     { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "statement", text: "She plays tennis." } },
-    { role: "mistake", say: "Gyakori hiba: she play. Helyesen: [en]She plays tennis[/en].", visual: { kind: "mistake", wrong: "She play tennis.", right: "She plays tennis." } },
+    { role: "mistake", say: "Gyakori hiba: [en]she play[/en]. Helyesen: [en]She plays tennis[/en].", visual: { kind: "mistake", wrong: "She play tennis.", right: "She plays tennis." } },
     { role: "recap", say: "Szokásra [en]Present Simple[/en], harmadik személyben s a végén.", visual: { kind: "recap", bullets: ["Szokás: Present Simple", "he / she / it: ige + s"] } },
   ],
 } satisfies CodeClipDraft;
@@ -126,7 +128,7 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   // the Hungarian narrator never gets an English segment or a mark
   for (const t of log.hu) { assert.doesNotMatch(t, /\[\/?en\]|apple|plays|football|Present Simple/i, t); }
   assert.ok(log.huVoices.every((id) => id === CLIP_VOICE_CSABA.id), "grade 6 → Csaba for Hungarian");
-  assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "She plays tennis.", "Does she play?", "She plays tennis.", "Present Simple."].sort());
+  assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "he.", "she.", "it.", "She plays tennis.", "Does she play?", "she play.", "She plays tennis.", "Present Simple."].sort());
   assert.ok(log.foreign.every((f) => f.locale === "en-US"));
   // joined: foreign parts slower and padded
   const firstJoin = log.concat[0];
@@ -136,7 +138,8 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   const hook = r.clip.steps[0];
   assert.equal(hook.say, "Mit csinálsz minden nap? Erre való a Present Simple igeidő.");
   assert.deepEqual(hook.langSpans, [{ from: 37, to: 51, lang: "en" }]);
-  assert.equal(r.clip.steps[3].langSpans, undefined, "no foreign segment → no spans");
+  const why = r.clip.steps[3];
+  assert.deepEqual(why.langSpans?.map((x) => why.say.slice(x.from, x.to)), ["he", "she", "it"], "each marked pronoun is its own span");
   assert.ok(r.clip.steps.every((s) => !/\[\/?en\]/.test(s.say)));
 });
 
