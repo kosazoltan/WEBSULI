@@ -315,12 +315,17 @@ const SOURCE_VISUALS_RULES: Record<SourceVisualsRole, string[]> = {
   author: [
     "A leltár tétele tanítható tartalom: amit egy tétel táblázatként, lépésként vagy dobozként hordoz, azt ne old fel hosszú bekezdésben.",
     "Ha egy example / try / check blokk a leltár egy tételét (pl. a forrás feladatát) jeleníti meg, töltsd ki a blokk `sourceVisualId` mezőjét a tétel `id`-jével; a vázlat `sourceVisualIds` mezője mutatja, melyik tétel melyik fejezethez tartozik.",
+    // P-028 S3b-2: the five source kinds go in as animate blocks, not as prose; their text is outside the length budget (S3b-1).
+    "A fejezethez rendelt táblázat, szabálydoboz, összehasonlító kártya, képes kártya és döntési fa tételt animate blokként helyezd el (animKind: table|ruleBox|compareCards|pictureCards|decisionTree), a blokk `sourceVisualId` mezőjében a tétel `id`-jével.",
+    "A forráshoz kötött blokk tartalmát prózában ne ismételd meg — legfeljebb egy bevezető mondat utaljon rá. A forráshoz kötött (sourceVisualId-s) táblázat, doboz, kártya és döntési fa szövege nem számít bele a Tananyag lap szókeretébe.",
   ],
   animator: [
     "Ha egy ábra a leltár egy tételét jeleníti meg, a tétel adataiból dolgozz, és töltsd ki az ábra `sourceVisualId` mezőjét a tétel `id`-jével.",
   ],
   lektor: [
     "Jelezd, ha a lecke a leltár egy tételének ellentmond.",
+    // P-028 S3b-2: the lesson view marks source-bound blocks (`forrástétel: <id>`) so a mismatch is tied to the item and the block.
+    "Minden `forrástétel: <id>` jelölésű blokk megjelenített tartalmát vesd össze a leltár azonos azonosítójú tételével: hiányzó sor / pont / kártya, felcserélt oszlop vagy cella, elveszett ág, megváltozott szám vagy szó → source_conflict jegyzet contradicts_source subkinddal (blokkoló), a blokk blockPath-jával.",
   ],
 };
 
