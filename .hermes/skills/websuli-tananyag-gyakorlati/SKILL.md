@@ -62,6 +62,10 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
   típusos részeredmény mértékegységét a pontozó csak puszta alakban fogadja („360 nap” jó; „360 napot”, „365 napos”, „150 ezer
   évvel” fél/0 pont) — a minta ezt írja; a másoló feladat mintája = a kérdés → 0 pont (kérdéssé írd át). A fedettségi kapu
   (`assertRepairTeaching`) a tételcserét és a csak-bank kört is megállítja, ha a lecke a térkép szűk része — ott DÖNTÉS-KELL.
+- Leckecím-cserét is ugyanez az eszköz visz (`path: "title"`, egész érték `from`/`to`; élő írás `withlivedb.sh env -u PGOPTIONS`,
+  a próba `--dry` a read-only PGOPTIONS-szal): az `applyStructuredImprovement` a fájlkártya címét (`html_files.title`) is a lecke
+  címére írja (az évfolyamát nem). A tananyagtérkép (`knowledge_maps.title`) címére NINCS író kódút (sem API, sem admin UI) —
+  kézi SQL helyett tulajdonosi útmutató / DÖNTÉS-KELL. Publikus visszaolvasás: `/api/lessons/by-file/<id>` + `X-Websuli-Scoring` fejléc.
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
