@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS, loadConfig } from './lib.mjs';
-import { auditStatus, decideNativeArch, parseTapFailures, rollupState, pushUnitTests, runPrePushSteps, sharedTouched, NATIVE_ARCH_TEST } from './pre-push-gate.mjs';
+import { auditStatus, decideNativeArch, mainCheckoutFreshness, parseTapFailures, rollupState, pushUnitTests, runPrePushSteps, sharedTouched, NATIVE_ARCH_TEST } from './pre-push-gate.mjs';
 import { fakeCtx, statusOf } from './_fake.mjs';
 
 const TAP = [
@@ -144,4 +144,31 @@ test('pushUnitTests: törölt (vagy átnevezett) kódfájlnál a teljes készlet
   assert.equal(r.mode, 'full');
   assert.match(r.reason, /törölt kódfájl/);
   assert.equal(pushUnitTests({ changed: ['docs/a.md'], testFiles, readTest: () => '', cfg, deleted: ['docs/regi.md'] }).mode, 'targeted', 'törölt dokumentáció: marad célzott');
+});
+
+// P-060 Q-10: a fő checkout frissessége (csak jelzés).
+function freshExec({ branch = 'main', head = 'a'.repeat(40), main = 'a'.repeat(40), ancestor = true } = {}) {
+  return (cmd, args) => {
+    const a = args.slice(2).join(' ');
+    if (a === 'rev-parse --abbrev-ref HEAD') return { code: 0, stdout: `${branch}\n` };
+    if (a === 'rev-parse HEAD') return { code: 0, stdout: `${head}\n` };
+    if (a === 'rev-parse origin/main') return { code: 0, stdout: `${main}\n` };
+    if (a.startsWith('merge-base --is-ancestor')) return { code: ancestor ? 0 : 1, stdout: '' };
+    return { code: 1, stdout: '' };
+  };
+}
+
+test('Q-10: a fő checkout frissessége — azonos / mögötte / elágazott / más ág / nincs fő checkout', () => {
+  assert.equal(mainCheckoutFreshness({ mainRoot: 'D:/r', exec: freshExec() }).status, STATUS.PASS);
+  const behind = mainCheckoutFreshness({ mainRoot: 'D:/r', exec: freshExec({ main: 'b'.repeat(40) }) });
+  assert.equal(behind.status, STATUS.WARN);
+  assert.match(behind.note, /git -C "D:\/r" pull --ff-only origin main/);
+  const diverged = mainCheckoutFreshness({ mainRoot: 'D:/r', exec: freshExec({ main: 'b'.repeat(40), ancestor: false }) });
+  assert.equal(diverged.status, STATUS.WARN);
+  assert.match(diverged.note, /elágazott/);
+  const other = mainCheckoutFreshness({ mainRoot: 'D:/r', exec: freshExec({ branch: 'fix/x' }) });
+  assert.equal(other.status, STATUS.WARN);
+  assert.match(other.note, /fix\/x/);
+  assert.equal(mainCheckoutFreshness({ mainRoot: null, exec: freshExec() }).status, STATUS.SKIP);
+  assert.equal(mainCheckoutFreshness({ mainRoot: 'D:/r', exec: () => ({ code: 1, stdout: '' }) }).status, STATUS.SKIP);
 });
