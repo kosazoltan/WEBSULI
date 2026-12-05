@@ -73,8 +73,9 @@ test("weak lessons: best round below threshold, ascending, max 3, retaken lesson
   assert.deepEqual(d.weak.map(w => [w.materialId, w.bestPercent]), [["b", 20], ["d", 40], ["a", 60]]);
   const mail = parentWeeklyEmail([d], week, url);
   assert.match(mail.html, /Mit érdemes ismételni/);
-  assert.match(mail.html, /href="https:\/\/websuli\.vip\/preview\/b"/);
-  assert.doesNotMatch(mail.html, /preview\/f"/);
+  const repeat = mail.html.slice(mail.html.indexOf("Mit érdemes ismételni"));
+  assert.match(repeat, /href="https:\/\/websuli\.vip\/preview\/b"/);
+  assert.doesNotMatch(repeat, /preview\/f"/, "the retaken lesson (best 95%) is listed as completed, not as a repeat suggestion");
 });
 
 test("all lessons above threshold: praise line instead of a repeat list", () => {
