@@ -91,7 +91,7 @@ test('part reports merge into one report', () => {
 test('E2E-UNIT-NEM-FED (owner 2026-12-05): gate:e2e holds the repo lock AND the exclusive nehez.sh lock; no e2e-host.lock, no shared flag', () => {
   const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
   assert.doesNotMatch(src, /e2e-host\.lock/);
-  assert.match(src, /NEHEZ_KIZAR: '1'/); // all nehez.sh slots: unit / tsc / build under nehez.sh wait for the E2E, and vice versa
+  assert.match(src, /NEHEZ_KIZAR: exclusive \? '1'/); assert.match(src, /exclusive = true, label = 'gate:e2e'/); // all nehez.sh slots: unit / tsc / build under nehez.sh wait for the E2E, and vice versa
   assert.match(src, /await acquireE2eLocks\(/); // main takes both locks (nehez outer, repo inner) before any E2E child
   assert.doesNotMatch(src, /'nehez-held\.flag'/); // the shared flag file let one holder delete the next one's flag
   assert.match(src, /acquire(?:OrInherit)?RepoLock\(/); // inherits under a holder (repo-lock.test.mjs TEST-E2E-ZAR)

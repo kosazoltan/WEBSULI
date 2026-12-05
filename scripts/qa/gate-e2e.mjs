@@ -54,36 +54,38 @@ function removeOwnFlag(flag, owner) {
   if (readText(flag) === owner) rmSync(flag, { force: true });
 }
 
-function defaultSpawnHolder({ nehezSh, flag, env }) {
+function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
   // Git for Windows bash explicitly: a bare `bash` from node may resolve to WSL's System32\bash.exe.
   const sh = process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash';
   return spawn(sh, [nehezSh, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)],
-    { cwd: root, env: { ...env, NEHEZ_KIZAR: '1' }, stdio: 'ignore', windowsHide: true });
+    { cwd: root, env: { ...env, NEHEZ_KIZAR: exclusive ? '1' : '0' }, stdio: 'ignore', windowsHide: true });
 }
 
 /**
  * Takes every nehez.sh slot through a holder child (`--hold`, running inside nehez.sh) and waits until it reports `held`.
+ * CI-LOCAL-NEHEZ-HELY: `exclusive: false` takes ONE normal slot (qa:ci-local heavy jobs: unit / tsc / build).
  * @returns {() => void} release (removes our own flag → the holder exits and nehez.sh frees the slots)
  */
 export async function holdNehez({ log = console.log, env = process.env, nehezSh = NEHEZ_SH, flag = nehezFlag(), spawnHolder = defaultSpawnHolder,
-  waitMs = Number(env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 1000, kill = killTree } = {}) {
-  if (env.GATE_E2E_NO_NEHEZ === '1' || !existsSync(nehezSh)) {
-    log(`gate:e2e: nehez.sh exclusive lock skipped (${existsSync(nehezSh) ? 'GATE_E2E_NO_NEHEZ=1' : `${nehezSh} missing`})`);
+  waitMs = Number(env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 1000, kill = killTree, exclusive = true, label = 'gate:e2e' } = {}) {
+  const what = exclusive ? 'nehez.sh exclusive lock' : 'nehez.sh slot';
+  if ((exclusive && env.GATE_E2E_NO_NEHEZ === '1') || !existsSync(nehezSh)) {
+    log(`${label}: ${what} skipped (${existsSync(nehezSh) ? 'GATE_E2E_NO_NEHEZ=1' : `${nehezSh} missing`})`);
     return () => {};
   }
   mkdirSync(dirname(flag), { recursive: true });
   rmSync(flag, { force: true }); // our own per-run file (a leftover of a dead run with the same pid)
-  const holder = spawnHolder({ nehezSh, flag, env });
+  const holder = spawnHolder({ nehezSh, flag, env, exclusive });
   const t0 = Date.now();
   let logged = t0;
   let owner = '';
   while (!(owner = readText(flag)).startsWith('held')) {
     if (holder.exitCode !== null) throw Object.assign(new Error(`nehez.sh holder exited (${holder.exitCode})`), { env: true });
-    if (Date.now() - t0 > waitMs) { kill(holder.pid); throw Object.assign(new Error('nehez.sh exclusive lock not granted in time'), { env: true }); }
-    if (Date.now() - logged > 300e3) { log('gate:e2e: waiting for the exclusive nehez.sh lock (heavy steps must finish first)'); logged = Date.now(); }
+    if (Date.now() - t0 > waitMs) { kill(holder.pid); throw Object.assign(new Error(`${what} not granted in time`), { env: true }); }
+    if (Date.now() - logged > 300e3) { log(`${label}: waiting for the ${what} (${exclusive ? 'heavy steps' : 'an E2E / other heavy steps'} must finish first)`); logged = Date.now(); }
     await new Promise((r) => setTimeout(r, pollMs));
   }
-  log(`gate:e2e: nehez.sh exclusive lock held after ${Math.round((Date.now() - t0) / 1000)} s (${flag})`);
+  log(`${label}: ${what} held after ${Math.round((Date.now() - t0) / 1000)} s (${flag})`);
   return () => { removeOwnFlag(flag, owner); setTimeout(() => kill(holder.pid), 5000).unref(); };
 }
 

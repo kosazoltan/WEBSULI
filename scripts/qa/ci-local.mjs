@@ -6,11 +6,13 @@
 //   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b]
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest } from './gate-evidence.mjs';
+import { holdNehez, nehezFlag, NEHEZ_SH } from './gate-e2e.mjs';
+import { lockInheritance, lockPath, repoSlug } from './repo-lock.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NODE = process.execPath;
@@ -33,6 +35,85 @@ export function localSuiteSteps(suite = JSON.parse(readFileSync(join(root, 'scri
  * never waiting for other repos (E2E spec 1.2.0 S6.7; the machine-wide nehez.sh exclusive lock is gone). */
 export function repoLocked(cmdArgs, cwd) {
   return { cmd: NODE, args: [join(root, 'scripts', 'qa', 'repo-lock.mjs'), 'run', '--kind', 'heavy', '--', ...cmdArgs], cwd };
+}
+
+// CI-LOCAL-NEHEZ-HELY (owner 2026-12-05, E2E-UNIT-NEM-FED: "while E2E runs, unit / tsc / build wait, and vice versa"):
+// every `heavy` job holds ONE normal nehez.sh slot (2 on the machine) for its whole run, through the gate-e2e.mjs `--hold`
+// child (per-run flag, slot `start` refreshed every minute). gate:e2e holds ALL slots → a heavy job waits for a running E2E,
+// and an E2E waits for running heavy jobs. Order nehez slot (outer) → repo lock (inner), as in gate:e2e. No deadlock: a slot is
+// inherited (none asked) under WEBSULI_NEHEZ_HELD, under a live GATE_E2E_LOCK_HELD holder, or when this ci-local itself runs in
+// a nehez.sh slot; in gate:full every heavy job ends before the own e2e job (needs/after), so the own E2E never waits for it.
+export const NEHEZ_HELD_ENV = 'WEBSULI_NEHEZ_HELD';
+const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe';
+
+function readText(file) {
+  try { return readFileSync(file, 'utf8'); } catch { return ''; }
+}
+
+/** MSYS form of a Windows path (nehez.sh writes `$PWD` = /d/repo/... into the slot `cmd`). */
+function msysPath(p) {
+  return String(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\/+$/, '');
+}
+
+/** Is an MSYS pid (nehez.sh `$$`) alive? Asked from Git bash (the Windows pid differs). */
+function msysAlive(pid) {
+  if (!pid) return false;
+  const sh = process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash';
+  try { execFileSync(sh, ['-c', `kill -0 ${Number(pid)}`], { stdio: 'ignore', windowsHide: true, timeout: 10_000 }); return true; } catch { return false; }
+}
+
+/**
+ * True when a LIVE nehez.sh slot runs a ci-local (gate:full / qa:ci-local / ci-local.mjs) of THIS worktree — i.e. we were
+ * started inside nehez.sh; asking a second slot would wait for ourselves (two such runs = deadlock).
+ */
+export function runsInsideNehez({ root: dir = root, base = process.env.NEHEZ_LOCK || join(process.env.LOCALAPPDATA || '/tmp', 'hermes', 'cache', 'websuli-nehez.lock'),
+  slots = Number(process.env.NEHEZ_SLOTS || 2), alive = msysAlive } = {}) {
+  const me = msysPath(dir).toLowerCase();
+  for (let i = 1; i <= slots; i++) {
+    const slot = i === 1 ? base : `${base}.${i}`;
+    const cmd = readText(join(slot, 'cmd'));
+    const sep = cmd.indexOf(': ');
+    if (sep < 0) continue;
+    const pwd = msysPath(cmd.slice(0, sep)).toLowerCase();
+    if (pwd !== me && pwd !== `${me}/source`) continue;
+    if (!/\b(gate:full|qa:ci-local)\b|ci-local\.mjs/.test(cmd.slice(sep + 2))) continue;
+    if (alive(Number(readText(join(slot, 'pid')).trim()))) return true;
+  }
+  return false;
+}
+
+/** True when GATE_E2E_LOCK_HELD names the live holder of this repo's E2E lock (that holder has every nehez.sh slot). */
+function inheritsE2eHolder(env = process.env) {
+  if (!env.GATE_E2E_LOCK_HELD) return false;
+  return lockInheritance({ env, content: readText(lockPath(repoSlug(root))) }).inherit;
+}
+
+/** Whether the heavy jobs of this run ask for a nehez.sh slot. @returns {{ take: boolean, reason: string }} */
+export function nehezSlotPolicy({ env = process.env, nehezSh = NEHEZ_SH, inheritsE2e = () => inheritsE2eHolder(env), insideNehez = () => runsInsideNehez() } = {}) {
+  if (env.CI_LOCAL_NO_NEHEZ === '1') return { take: false, reason: 'CI_LOCAL_NO_NEHEZ=1' };
+  if (!existsSync(nehezSh)) return { take: false, reason: `${nehezSh} missing` };
+  if (env[NEHEZ_HELD_ENV]) return { take: false, reason: `inherited slot (${NEHEZ_HELD_ENV}=${env[NEHEZ_HELD_ENV]})` };
+  if (inheritsE2e()) return { take: false, reason: 'inherited: the live E2E lock holder (GATE_E2E_LOCK_HELD) has every nehez.sh slot' };
+  if (insideNehez()) return { take: false, reason: 'inherited: this ci-local already runs in a nehez.sh slot' };
+  return { take: true, reason: 'one normal nehez.sh slot per heavy job' };
+}
+
+/**
+ * Runs `fn(env)` holding one normal nehez.sh slot (unless `take` is false = inherited). The steps get NEHEZ_HELD_ENV, so a
+ * nested ci-local / heavy step never asks again. A slot that cannot be taken fails the job — it never runs unguarded.
+ */
+export async function withNehezSlot(fn, { env = process.env, take = true, id = 'job', log = console.log, nehezSh = NEHEZ_SH, flagDir,
+  hold = holdNehez, waitMs = Number(env.CI_LOCAL_NEHEZ_WAIT_MIN || env.GATE_E2E_LOCK_WAIT_MIN || 600) * 60e3 } = {}) {
+  if (!take) return fn({ ...env });
+  let release;
+  try {
+    release = await hold({ env, log, nehezSh, exclusive: false, label: `ci-local ${id}`, waitMs,
+      flag: flagDir ? nehezFlag(`${process.pid}-${id}`, flagDir) : nehezFlag(`${process.pid}-${id}`) });
+  } catch (e) {
+    log(`ci-local ${id}: nehez.sh slot not taken — job not run (${e.message})`);
+    return false;
+  }
+  try { return await fn({ ...env, [NEHEZ_HELD_ENV]: String(process.pid) }); } finally { release(); }
 }
 
 export function buildPlan(o) {
@@ -58,7 +139,7 @@ export function buildPlan(o) {
   return [
     threePhase,
     hygiene,
-    { id: 'typecheck', ci: 'Lint & Typecheck (tsc)', needs: [], steps: [
+    { id: 'typecheck', ci: 'Lint & Typecheck (tsc)', needs: [], heavy: true, steps: [
       n(['node_modules/typescript/bin/tsc', '--noEmit'], 'source'),
       n(['node_modules/typescript/bin/tsc', '--noEmit', '-p', 'tsconfig.test.json'], 'source'),
     ] },
@@ -70,14 +151,14 @@ export function buildPlan(o) {
     { id: 'g1-full-tree', ci: 'G2.1: G1 checks on the PR range', needs: [], steps: [n(['scripts/qa/gate-commit.mjs', '--range', `${base}..HEAD`, '--no-tsc', '--no-lint'])] },
     { id: 'audit', ci: 'G2.6: npm audit --omit=dev high/critical (named, expiring exceptions only)', needs: [], steps: [n(['scripts/qa/audit-gate.mjs'])] },
     { id: 'secrets', ci: 'secret scan (gitleaks) on the PR commits', needs: [], steps: [{ cmd: 'gitleaks', args: ['git', '--log-opts', `${base}..HEAD`, '--redact', '--no-banner'], cwd: 'root' }] },
-    { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
+    { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], heavy: true, steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
     // Owner decision 2026-12-02: 600 s budget; E2E-REPO-ZAR (12-03): under the REPO lock, not the machine-wide nehez.sh lock.
     { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [repoLocked([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
     { id: 'native-arch', ci: 'Natív futás (Windows x64)', needs: [], steps: [
       n(['-e', "if (process.platform !== 'win32' || process.arch !== 'x64') process.exit(1); console.log(process.platform, process.arch)"], 'source'),
       n(['scripts/check-native-arch.mjs'], 'source'),
     ] },
-    { id: 'build', ci: 'Build (E2E / natív)', needs: ['typecheck'], steps: [
+    { id: 'build', ci: 'Build (E2E / natív)', needs: ['typecheck'], heavy: true, steps: [
       { shell: 'npm run build', cwd: 'source', env: { NODE_ENV: 'production' } },
     ] },
     // E2E-LOCAL-MODEL-USE S8: the deterministic runner (host lock, free port, 30 min limit, retries 1, flaky = FAIL).
@@ -324,14 +405,23 @@ async function main(argv) {
   delete baseEnv.PLAYWRIGHT_BROWSERS_PATH;
   console.log(`qa:ci-local ${sha.slice(0, 10)} tree ${tree.slice(0, 10)} (${branch}) mode=${mode} jobs=${plan.length} → ${work}`);
   const extra = {};
+  const slotPolicy = plan.some((j) => j.heavy) ? nehezSlotPolicy({ env: baseEnv }) : { take: false, reason: 'no heavy job' };
+  console.log(`ci-local: heavy jobs (${plan.filter((j) => j.heavy).map((j) => j.id).join(', ') || '—'}): ${slotPolicy.reason}`);
   const jobs = plan.map((j) => ({ ...j, run: async () => {
     const logFile = join(work, `${j.id}.log`);
     const log = createWriteStream(logFile);
     let exit = 0;
-    for (const step of j.steps) {
-      const code = await runStep(step, log, baseEnv);
-      if (code !== 0 && !step.allowFail) { exit = code || 1; break; }
-    }
+    const runSteps = async (env) => {
+      for (const step of j.steps) {
+        const code = await runStep(step, log, env);
+        if (code !== 0 && !step.allowFail) { exit = code || 1; break; }
+      }
+      return exit === 0;
+    };
+    if (j.heavy) {
+      const ok = await withNehezSlot(runSteps, { env: baseEnv, take: slotPolicy.take, id: j.id, log: (l) => { console.log(l); log.write(`${l}\n`); } });
+      if (!ok && exit === 0) exit = 2; // slot not granted (environment)
+    } else await runSteps(baseEnv);
     await new Promise((r) => log.end(r));
     extra[j.id] = { exit, counts: jobCounts(j.id, logFile, work) };
     return exit === 0;
