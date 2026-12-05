@@ -11,8 +11,8 @@ egy másik lánc kapujának unit-készlete egy futó E2E mellett indulhat (mért
    kizárólagost: 2 helyből 2 nehéz job mehet egymás mellett; egy E2E kizárólagos zára alatt várnak, és a futó nehéz job alatt
    az E2E vár). Megvalósítás: a `gate-e2e.mjs` tartó-gyereke (`--hold`, futás-egyedi flag, percenkénti `start`-frissítés)
    `exclusive: false`-szal (`NEHEZ_KIZAR=0`); flag: `.gate/nehez-held.<pid>-<job>.flag`.
-2. Nehéz jobok (mért, lásd végrehajtás): `typecheck`, `unit-tests`, `build` (tulajdonosi lista) — a `learning-db` a mérés
-   szerint dől el.
+2. Nehéz jobok (mért, lásd végrehajtás): `typecheck`, `unit-tests`, `build` (tulajdonosi lista); a `learning-db` mérve NEM
+   nehéz (0,44 CPU-mag, I/O-kötött; a repózár már elválasztja a saját E2E-től).
 3. Holtpont nélkül — nem kér új helyet (örökölt hely), ha:
    - `WEBSULI_NEHEZ_HELD` be van állítva (egy hely-tartó szülő; a ci-local a saját nehéz lépéseinek ezt adja tovább),
    - `GATE_E2E_LOCK_HELD` élő, egyező E2E-zártartóra mutat (az a nehez.sh minden helyét tartja),
