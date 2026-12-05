@@ -13,7 +13,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
-import { auditReport, checkAudit, clipUnits, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
+import { LANG_GATE } from "../shared/clip-lang-gate";
+import { auditLangGate, auditReport, checkAudit, clipUnits, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
 
 const SYSTEM = `You audit short narrated lesson clips for Hungarian school children learning a foreign language. The narration is
 Hungarian and was read ENTIRELY by a Hungarian text-to-speech voice. Answer with ONE JSON object only, no prose:
@@ -60,19 +61,26 @@ async function chat(model: string, key: string, user: string, system = SYSTEM): 
 }
 
 /**
- * A rejected unit (the model changed the text while marking) gets ONE focused marking call; accepted only if it is the original text
- * plus tags. What still fails stays in `markProblems` — the re-voice skips such a clip (never a Hungarian voice on foreign text).
+ * A rejected unit (the model changed the text while marking, or the marking fails the nyelvkapu — owner rule 2026-12-05, accent ban)
+ * gets ONE focused marking call naming the problems; accepted only if it is the original text plus tags AND passes the gate. What
+ * still fails stays in `markProblems` — the re-voice skips such a clip (never a voice on the wrong language).
  */
 async function repairMarks(checked: { marked: Array<string | null>; problems: string[] }, units: ReadonlyArray<{ say: string }>, code: string, key: string, model: string): Promise<{ problems: string[]; usd: number }> {
   let usd = 0;
   const problems: string[] = [];
+  const tried = new Set<number>();
   for (const problem of checked.problems) {
-    const i = Number(/^(\d+): a jelölt szöveg eltér/.exec(problem)?.[1] ?? NaN);
+    const i = Number(new RegExp(`^(\\d+): (?:a jelölt szöveg eltér|${LANG_GATE}:)`).exec(problem)?.[1] ?? NaN);
     if (!Number.isInteger(i)) { problems.push(problem); continue; }
-    const answer = await chat(model, key, `Language code: ${code}\n\n${units[i].say}`, REPAIR_SYSTEM);
+    if (tried.has(i)) continue;
+    tried.add(i);
+    const own = checked.problems.filter((p) => p.startsWith(`${i}: `));
+    const hint = own.filter((p) => p.startsWith(`${i}: ${LANG_GATE}:`)).map((p) => p.slice(`${i}: ${LANG_GATE}: `.length)).join("; ");
+    const system = hint ? `${REPAIR_SYSTEM}\nThe previous marking of this text was rejected (problems, in Hungarian): ${hint}` : REPAIR_SYSTEM;
+    const answer = await chat(model, key, `Language code: ${code}\n\n${units[i].say}`, system);
     usd += answer.usd;
     const again = checkAudit({ units: [{ i, marked: answer.text.trim() }] }, units, code);
-    if (again.problems.length) { problems.push(problem); continue; }
+    if (again.problems.some((p) => p.startsWith(`${i}: `))) { problems.push(...own); continue; }
     checked.marked[i] = again.marked[i];
   }
   return { problems, usd };
@@ -103,7 +111,8 @@ async function main(): Promise<void> {
   const file = path.join(opt.out, "audit.json");
   const audit: AuditFile = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { updatedAt: "", totalUsd: 0, clips: {} };
   const save = () => { audit.updatedAt = new Date().toISOString(); writeFileSync(file, JSON.stringify(audit, null, 2)); writeFileSync(path.join(opt.out, "AUDIT.md"), auditReport(audit)); };
-  if (opt.reportOnly) { save(); console.log(`[audit] AUDIT.md kész (${Object.keys(audit.clips).length} kisfilm)`); return; }
+  const gateSummary = () => { const g = Object.values(audit.clips).map(auditLangGate).filter((p) => p.length); return `${LANG_GATE}-sértés ${g.length} kisfilm, ${g.reduce((n, p) => n + p.length, 0)} hiba`; };
+  if (opt.reportOnly) { save(); console.log(`[audit] AUDIT.md kész (${Object.keys(audit.clips).length} kisfilm; ${gateSummary()})`); return; }
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
   if (opt.repairMarks) {
@@ -111,7 +120,11 @@ async function main(): Promise<void> {
     const { CLIP_TEXT_MODEL: model } = await import("../server/lesson-clips-providers");
     for (const c of Object.values(audit.clips)) {
       const lang = clipForeignLang(c.subject);
-      if (!lang || (!c.markProblems.length && !c.issues.some((x) => x.fix && !x.fixMarked))) continue;
+      if (!lang) continue;
+      // nyelvkapu on the stored marking too (an older audit has no such problems recorded): violating units join the re-marking.
+      const gate = c.error ? [] : checkAudit({ units: c.texts.map((say, i) => ({ i, marked: c.marked[i] ?? say })) }, c.texts.map((say) => ({ say })), lang.code).problems.filter((p) => p.includes(`: ${LANG_GATE}: `));
+      c.markProblems = [...new Set([...c.markProblems, ...gate])];
+      if (!c.markProblems.length && !c.issues.some((x) => x.fix && !x.fixMarked)) continue;
       const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, model);
       const fixUsd = await markFixes(c.issues, lang.code, key, model);
       c.markProblems = repaired.problems; c.foreignUnits = c.marked.filter(Boolean).length; c.usd += repaired.usd + fixUsd;
@@ -183,7 +196,7 @@ ${units.map((u, i) => `${i}: ${u.say} | ${u.screen.join(" · ") || "-"}`).join("
   }));
   save();
   const clips = Object.values(audit.clips);
-  console.log(`[audit] vége: ${clips.length} kisfilm, idegen szegmenses ${clips.filter((c) => c.foreignUnits).length}, hibás vizsgálat ${clips.filter((c) => c.error).length}, ${audit.totalUsd.toFixed(3)} USD${stopped ? `, megállt: ${stopped}` : ""}`);
+  console.log(`[audit] vége: ${clips.length} kisfilm, idegen szegmenses ${clips.filter((c) => c.foreignUnits).length}, hibás vizsgálat ${clips.filter((c) => c.error).length}, ${gateSummary()}, ${audit.totalUsd.toFixed(3)} USD${stopped ? `, megállt: ${stopped}` : ""}`);
   process.exit(0);
 }
 

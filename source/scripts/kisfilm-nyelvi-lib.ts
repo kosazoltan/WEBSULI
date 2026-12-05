@@ -3,6 +3,7 @@
  * (`kisfilm-nyelvi-ujrahang.mts`) — tested without DB / network (tests/kisfilm-nyelvi-lib.test.ts).
  */
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
+import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
 
 export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string;
   /** The fix went through the focused marking call (its foreign words are marked). */
@@ -47,6 +48,8 @@ export function checkAudit(answer: unknown, units: ReadonlyArray<{ say: string }
     if (parsed.say !== units[i].say.trim()) { problems.push(`${i}: a jelölt szöveg eltér az eredetitől`); continue; }
     if (parsed.spans.length) marked[i] = u.marked.trim();
   }
+  // nyelvkapu: a unit that would still give a voice the wrong language is a marking problem (one focused re-marking in the script).
+  unitsLangGate(units.map((u, i) => marked[i] ?? u.say), code).forEach((p, i) => { for (const x of p) problems.push(`${i}: ${LANG_GATE}: ${x}`); });
   const types = new Set(["nyelvhelyesseg", "tartalom", "kepernyo-elteres", "egyeb"]);
   const issues: AuditIssue[] = (a?.issues ?? []).flatMap((x) => {
     const i = Number(x.i);
@@ -59,9 +62,22 @@ export function checkAudit(answer: unknown, units: ReadonlyArray<{ say: string }
   return { marked, issues, problems };
 }
 
+/**
+ * nyelvkapu (owner rule 2026-12-05) on a stored audit clip: the marked narration units as the voices would get them.
+ * Problems as `<n>. egység: …` (1-based).
+ */
+export function auditLangGate(clip: AuditClip): string[] {
+  const lang = clipForeignLang(clip.subject);
+  if (!lang || clip.error) return [];
+  return unitGateLines(unitsLangGate(clip.texts.map((say, i) => clip.marked[i] ?? say), lang.code));
+}
+const unitGateLines = (gate: string[][]) => gate.flatMap((p, i) => p.map((x) => `${i + 1}. egység: ${x}`));
+
 export function auditReport(file: AuditFile): string {
   const clips = Object.values(file.clips).sort((a, b) => a.lessonTitle.localeCompare(b.lessonTitle, "hu") || a.sectionIndex - b.sectionIndex);
   const done = clips.filter((c) => !c.error);
+  const gates = new Map(done.map((c) => [c.key, auditLangGate(c)]));
+  const gated = done.filter((c) => gates.get(c.key)!.length);
   const wrongVoice = done.filter((c) => c.foreignUnits > 0);
   const byType = new Map<string, number>();
   for (const c of done) for (const t of new Set(c.issues.map((x) => x.type))) byType.set(t, (byType.get(t) ?? 0) + 1);
@@ -73,12 +89,13 @@ export function auditReport(file: AuditFile): string {
     `- (1) Idegen nyelvű szegmens a narrációban → MAGYAR hang olvasta (HIBÁS, újrahangosítandó): **${wrongVoice.length}** kisfilm, ${wrongVoice.reduce((n, c) => n + c.foreignUnits, 0)} lépés/jelenet`,
     `- (2) Nyelvhelyességi hiba: ${byType.get("nyelvhelyesseg") ?? 0} kisfilm; tartalmi hiba: ${byType.get("tartalom") ?? 0} kisfilm`,
     `- (3) Képernyő ↔ narráció eltérés: ${byType.get("kepernyo-elteres") ?? 0} kisfilm; egyéb: ${byType.get("egyeb") ?? 0}`,
+    `- Nyelvkapu (akcentus-tilalom): **${gated.length}** kisfilm, ${gated.reduce((n, c) => n + new Set(gates.get(c.key)!.map((x) => x.split(".")[0])).size, 0)} egység — magyar hang idegen szót / idegen hang magyar szót kapna; újrahangosítás csak javított jelöléssel`,
     `- Szöveg-javítási javaslattal: ${done.filter((c) => c.issues.some((x) => x.fix)).length} kisfilm; jelölési probléma (modellválasz elutasítva): ${done.filter((c) => c.markProblems.length).length}`,
     "", "## Kisfilmenként", "",
     "| Lecke | Fejezet | Típus | Idegen szegmenses egység | Hibák | Javaslat |", "|---|---|---|---|---|---|",
   ];
   for (const c of clips) {
-    const issues = c.error ? `VIZSGÁLAT SIKERTELEN: ${c.error}` : c.issues.map((x) => `${x.i + 1}. ${x.type}: ${x.detail}`).join("<br>") || "—";
+    const issues = c.error ? `VIZSGÁLAT SIKERTELEN: ${c.error}` : [...c.issues.map((x) => `${x.i + 1}. ${x.type}: ${x.detail}`), ...(gates.get(c.key) ?? []).map((x) => `${LANG_GATE}: ${x}`)].join("<br>") || "—";
     const fix = c.issues.filter((x) => x.fix).map((x) => `${x.i + 1}.: ${x.fix}`).join("<br>") || (c.foreignUnits ? "újrahangosítás natív szegmensekkel" : "—");
     const esc = (s: string) => s.replace(/\|/g, "/").replace(/\n/g, " ");
     lines.push(`| ${esc(c.lessonTitle)} (${c.classroom}. o.) | ${c.sectionIndex + 1}. ${esc(c.heading)} | ${c.kind} | ${c.foreignUnits}/${c.texts.length} | ${esc(issues)} | ${esc(fix)} |`);
@@ -92,18 +109,33 @@ const USD_PER_UNIT_CHECKS = 0.001;
 
 export type RevoicePlan = { key: string; texts: string[]; foreignUnits: number; fixes: number; estimateUsd: number };
 
+/** The re-voice texts: the audit's marked text, with a valid (marked) text fix applied when allowed. */
+function revoiceTexts(clip: AuditClip, code: string, opts: { fixes: boolean }): { texts: string[]; fixes: number } {
+  let fixes = 0;
+  const texts = clip.texts.map((say, i) => {
+    const fix = opts.fixes ? clip.issues.find((x) => x.i === i && x.fix && x.fixMarked)?.fix : undefined;
+    if (fix && !("error" in parseLangMarks(fix, code))) { fixes++; return fix; }
+    return clip.marked[i] ?? say;
+  });
+  return { texts, fixes };
+}
+
+/** nyelvkapu on the exact texts the re-voice would speak (`<n>. egység: …`); empty: they may be voiced. */
+export function revoiceLangGate(clip: AuditClip, opts: { fixes: boolean }): string[] {
+  const lang = clipForeignLang(clip.subject);
+  if (!lang) return [];
+  return unitGateLines(unitsLangGate(revoiceTexts(clip, lang.code, opts).texts, lang.code));
+}
+
 /** The narration texts for the re-voice: the audit's marked text, with a valid text fix applied when allowed. Null: nothing to do. */
 export function planRevoice(clip: AuditClip, opts: { fixes: boolean }): RevoicePlan | null {
   // An unresolved mark (the model could not mark a unit without changing it) would leave foreign text with the Hungarian voice.
   if (clip.error || clip.markProblems.length) return null;
   const lang = clipForeignLang(clip.subject);
   if (!lang) return null;
-  let fixes = 0;
-  const texts = clip.texts.map((say, i) => {
-    const fix = opts.fixes ? clip.issues.find((x) => x.i === i && x.fix && x.fixMarked)?.fix : undefined;
-    if (fix && !("error" in parseLangMarks(fix, lang.code))) { fixes++; return fix; }
-    return clip.marked[i] ?? say;
-  });
+  const { texts, fixes } = revoiceTexts(clip, lang.code, opts);
+  // nyelvkapu: a text a voice would read with an accent is never re-voiced (the script lists these clips).
+  if (unitsLangGate(texts, lang.code).some((p) => p.length)) return null;
   const foreignUnits = texts.filter((t) => /\[[a-z]{2}\]/.test(t)).length;
   if (!foreignUnits && !fixes) return null;
   const chars = texts.reduce((n, t) => n + t.replace(/\[\/?[a-z]{2}\]/g, "").length, 0);

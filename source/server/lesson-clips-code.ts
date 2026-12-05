@@ -3,6 +3,7 @@ import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/c
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
 import { clipForeignLang, markLangSpans, parseLangMarks, type ClipForeignLang } from "../shared/clip-lang";
+import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
 import { nativeSegmentSpeech } from "./lesson-clips-lang";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
@@ -252,8 +253,56 @@ ${list}`;
   if (unmarked.some((u) => "error" in u)) return null;
   const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
   if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
+  // nyelvkapu: the shortening may not bring in a new language-gate error (an unmarked foreign word, Hungarian inside a mark).
+  if (code && gateCount(shorter, code) > gateCount(draft, code)) return null;
   if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;
   return shorter;
+}
+
+/** nyelvkapu: the gate problems of every step of a draft (its marked narration, with the clip's own term list). */
+export function codeDraftLangGate(draft: Pick<CodeClipDraft, "steps">, code: string): string[][] {
+  return unitsLangGate(draft.steps.map((s) => markLangSpans(s.say, s.langSpans)), code);
+}
+const gateCount = (draft: Pick<CodeClipDraft, "steps">, code: string) => codeDraftLangGate(draft, code).reduce((n, p) => n + p.length, 0);
+
+const REMARK_SYSTEM = `Egy magyar iskolai magyarázó kisfilm mesélő-szövegeinek ("say") nyelvi jelölését javítod. Válaszod KIZÁRÓLAG egyetlen
+JSON-objektum: {"say":["…", …]} — előtte és utána semmi. A szöveg betűre azonos maradjon: csak a nyelvi címkét teheted be, veheted ki
+vagy mozgathatod.`;
+
+/**
+ * KISFILM-NYELVI-NATIV-HANG nyelvkapu (owner rule 2026-12-05, accent ban): the final script of a language lesson is checked BEFORE
+ * any voice. A failing step gets ONE focused re-marking call (the faulty steps with their problems; a reply is accepted per step
+ * only if it is the same text with other tags). Still failing → `nyelvkapu: <n>. lépés: …` problems: the chapter fails, no voice.
+ */
+export async function langGateCodeDraft(draft: CodeClipDraft, lang: ClipForeignLang, deps: Pick<ClipDeps, "chat">): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
+  const first = codeDraftLangGate(draft, lang.code);
+  const bad = first.flatMap((p, i) => (p.length ? [i] : []));
+  if (!bad.length) return { draft };
+  const tag = `[${lang.code}]…[/${lang.code}]`;
+  const ask = `IDEGEN NYELVI LECKE (${lang.nameHu}). A mesélő-szöveg jelöletlen részét MAGYAR hang olvassa, a ${tag} részt anyanyelvi
+(${lang.locale}) hang. Az alábbi lépések jelölése hibás: minden ${lang.nameHu} szó, kifejezés és mondat kerüljön ${tag} közé, a címkén
+belül pedig csak ${lang.nameHu} szöveg álljon, magyar szó nélkül. Pontosan ${bad.length} elemet adj vissza, ugyanebben a sorrendben.
+${bad.map((i, k) => `${k + 1}. (${i + 1}. lépés) ${markLangSpans(draft.steps[i].say, draft.steps[i].langSpans)}\n   hiba: ${first[i].join("; ")}`).join("\n")}`;
+  logger.info(`[lesson-clips] ${LANG_GATE}: újrajelölő kör (${bad.map((i) => i + 1).join(", ")}. lépés): ${first.flat().join(" | ").slice(0, 300)}`);
+  let answer = "";
+  try { answer = await deps.chat(REMARK_SYSTEM, ask); }
+  catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] ${LANG_GATE}: az újrajelölő kör nem érhető el: ${clipLogDetail(error)}`); }
+  const parsed = parseJsonObject(answer) as { say?: unknown } | null;
+  const reply: unknown[] = Array.isArray(parsed?.say) ? parsed.say : rawSays(parsed).map((s) => s.say);
+  const steps = draft.steps.map((s) => ({ ...s }));
+  if (reply.length === bad.length) {
+    bad.forEach((i, k) => {
+      const text = reply[k];
+      if (typeof text !== "string") return;
+      const p = parseLangMarks(text, lang.code);
+      if ("error" in p || p.say !== draft.steps[i].say) return;
+      const { langSpans: _old, ...rest } = steps[i];
+      steps[i] = { ...rest, ...(p.spans.length ? { langSpans: p.spans } : {}) };
+    });
+  }
+  const next = { ...draft, steps };
+  const again = codeDraftLangGate(next, lang.code).flatMap((p, i) => p.map((x) => `${LANG_GATE}: ${i + 1}. lépés: ${x}`));
+  return again.length ? { problems: again } : { draft: next };
 }
 
 /** Egy fejezeten belül ennyi lépés hangja készül egyszerre. */
@@ -287,11 +336,20 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     if (shorter) draft = shorter;
     logger.info(`[lesson-clips] kódos hang-becslés ${Math.round(estimate / 1000)} s > ${CODE_NARRATION_BUDGET_MS / 1000} s: ${shorter ? `rövidítve ${Math.round(estimateNarrationMs(draft.steps) / 1000)} s-ra` : "a rövidítés nem sikerült, az eredeti szöveg marad"}`);
   }
+  // nyelvkapu (owner rule 2026-12-05): a language script reaches the voices only through the language gate (one re-marking round).
+  const lang = clipForeignLang(input.subject);
+  if (lang && deps.speech) {
+    const gated = await langGateCodeDraft(draft, lang, chat);
+    if ("problems" in gated) {
+      logger.warn(`[lesson-clips] ${LANG_GATE}: a fejezet nem készül (akcentus-tilalom, ${input.lessonId}:${input.sectionIndex}): ${gated.problems.join(" | ").slice(0, 400)}`);
+      return { problems: [...gated.problems, `(${stats.chats} szöveghívás)`], stats };
+    }
+    draft = gated.draft;
+  }
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
   // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
   const voice = clipVoiceForClassroom(input.classroom);
   // KISFILM-NYELVI-NATIV-HANG: a language lesson speaks its marked foreign segments with the native voice (other lessons unchanged).
-  const lang = clipForeignLang(input.subject);
   const narration = (s: { say: string }) => (lang ? markLangSpans(s.say, (s as CodeClipStep).langSpans) : s.say);
   // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)
   // hang kerül — így nem marad árva köztes hang (a pótlásnál 2000+ fejezet: a médiakeret számít).

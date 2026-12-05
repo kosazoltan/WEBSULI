@@ -16,7 +16,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
-import { planRevoice, type AuditClip } from "./kisfilm-nyelvi-lib";
+import { LANG_GATE } from "../shared/clip-lang-gate";
+import { planRevoice, revoiceLangGate, type AuditClip } from "./kisfilm-nyelvi-lib";
 
 type State = { totalUsd: number; done: string[]; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
 
@@ -34,6 +35,12 @@ async function main(): Promise<void> {
   if ([opt.dry, opt.write, !!opt.local].filter(Boolean).length !== 1) { console.error("Pontosan egy mód: --dry | --local <mappa> | --write"); process.exit(2); }
   const audit = JSON.parse(readFileSync(opt.audit, "utf8")) as { clips: Record<string, AuditClip> };
   const plans = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
+  // nyelvkapu (owner rule 2026-12-05, accent ban): a clip whose texts would give a voice the wrong language has no plan — listed here.
+  const gated = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const g = c.error ? [] : revoiceLangGate(c, { fixes: opt.fixes }); return g.length ? [{ key: c.key, g }] : []; });
+  if (gated.length) {
+    console.log(`[nyelvi-ujrahang] ${LANG_GATE}: ${gated.length} kisfilm kihagyva (akcentus-tilalom; előbb jelölés-javítás: kisfilm-nyelvi-audit.mts --repair-marks)`);
+    for (const x of gated.slice(0, 20)) console.log(`  ${x.key}: ${x.g.slice(0, 3).join(" | ").slice(0, 300)}`);
+  }
   const estimate = plans.reduce((n, p) => n + p.plan.estimateUsd, 0);
   console.log(`[nyelvi-ujrahang] ${plans.length} kisfilm (kódos ${plans.filter((p) => p.clip.kind === "code").length}, videós ${plans.filter((p) => p.clip.kind === "video").length}), szövegjavítás ${plans.filter((p) => p.plan.fixes).length}; becsült költség ${estimate.toFixed(2)} USD (≈${(estimate / Math.max(1, plans.length)).toFixed(3)} USD / kisfilm; egységesítés esetén legfeljebb ×2)`);
   if (opt.dry) { for (const p of plans.slice(0, 20)) console.log(`  ${p.plan.key} ${p.clip.kind} idegen ${p.plan.foreignUnits}/${p.plan.texts.length} javítás ${p.plan.fixes} ≈${p.plan.estimateUsd} USD`); process.exit(0); }

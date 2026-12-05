@@ -1,4 +1,5 @@
 import { hasLangMarks, langSegments, stripLangMarks, type ClipForeignLang } from "../shared/clip-lang";
+import { LANG_GATE, langGateProblems } from "../shared/clip-lang-gate";
 import { clip2Schema, type Clip2 } from "../shared/lesson-clip";
 import type { ClipBandStyle } from "../shared/clip-style";
 import { CLIP_UNIT_USD, narrationTempo, speakChecked, unifyVoice, type ClipDeps, type PutMedia } from "./lesson-clips";
@@ -12,6 +13,9 @@ import { CLIP_UNIT_USD, narrationTempo, speakChecked, unifyVoice, type ClipDeps,
  */
 export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps: Pick<ClipDeps, "foreignSpeech" | "concat" | "ttsOrder">, lang: ClipForeignLang): NonNullable<ClipDeps["speech"]> {
   return async (text, voice, opts) => {
+    // nyelvkapu (owner rule 2026-12-05) — the last line: a text failing the language gate reaches no voice (no accented audio).
+    const gate = langGateProblems(text, lang.code);
+    if (gate.length) throw new Error(`${LANG_GATE}: ${gate.join("; ")} — a szöveg nem szintetizálódik (akcentus-tilalom)`);
     if (!hasLangMarks(text)) return base(text, voice, opts);
     const { foreignSpeech, concat } = deps;
     if (!foreignSpeech || !concat) throw new Error(`natív hang (${lang.locale}): nincs natív hangszolgáltató — idegen szöveget magyar hang nem olvashat`);
