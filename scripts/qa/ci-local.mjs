@@ -3,7 +3,7 @@
 // independent jobs in parallel (dependency graph), prints PASS/FAIL + time per job, and binds the evidence to the commit
 // SHA and the tree hash. Posts the `ci-local` commit status only when every job passed on a clean, unchanged tree.
 //
-//   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b]
+//   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b] [--e2e-erintett]
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -85,7 +85,8 @@ export function buildPlan(o) {
     ] },
     // E2E-LOCAL-MODEL-USE S8: the deterministic runner (host lock, free port, 30 min limit, retries 1, flaky = FAIL).
     { id: 'e2e', ci: 'E2E rész 1–6 + Playwright E2E számláló (gate:e2e)', needs: ['build'], after: ['learning-db', 'unit-tests'], steps: [
-      n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 4)]),
+      // E2E-PR-ERINTETT: `--e2e-erintett` (the PR chain) → only the affected specs + smoke; default = full (merge-one G4.3).
+      n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 4), ...(o.e2eErintett ? ['--erintett'] : [])]),
     ] },
     { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito) (gate:e2e --extra)', needs: ['e2e'], steps: [n(['scripts/qa/gate-e2e.mjs', '--extra'])] },
   ];
@@ -244,7 +245,7 @@ function runStep(step, log, baseEnv) {
 /** passed / failed / skipped of a node:test log (spec or tap reporter), or the e2e stats file. */
 function jobCounts(id, logFile, work) {
   if (id === 'e2e') {
-    try { const st = JSON.parse(readFileSync(join(root, '.gate', 'e2e-stats.json'), 'utf8')); return { passed: st.passed, failed: st.failed, flaky: st.flaky }; } catch { return undefined; }
+    try { const st = JSON.parse(readFileSync(join(root, '.gate', 'e2e-stats.json'), 'utf8')); return { passed: st.passed, failed: st.failed, flaky: st.flaky, scope: st.scope ?? 'teljes' }; } catch { return undefined; }
   }
   if (id !== 'unit-tests' && id !== 'learning-db') return undefined;
   let text = '';
@@ -316,7 +317,7 @@ async function main(argv) {
   const work = join(outDir, sha);
   mkdirSync(join(work, 'reports'), { recursive: true });
   const mode = 'full'; // G2: always the full local suite (no docs-only shortcut)
-  let plan = buildPlan({ mode, workers: Number(arg(argv, '--workers', 4)), base, work });
+  let plan = buildPlan({ mode, workers: Number(arg(argv, '--workers', 4)), base, work, e2eErintett: argv.includes('--e2e-erintett') });
   const only = arg(argv, '--only');
   if (only) {
     const keep = new Set(only.split(','));
