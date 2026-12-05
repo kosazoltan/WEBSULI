@@ -5,7 +5,7 @@
 // lapon az rAF fojtott).
 // Használat (a source mappából):
 //   node scripts/perf/measure-game-frames.mjs --out <mappa> --gpu real|swiftshader --view phone|phone360|phoneL|fold|foldL|laptop
-//     --cpu 1|4|6 --rep 1 [--game block-craft-quiz|tsunami-english|word-ladder-hu-en|brain-rot-steal] [--local <dist/public>]
+//     --cpu 1|4|6 --rep 1 [--game block-craft-quiz|tsunami-english|word-ladder-hu-en|brain-rot-steal|space-asteroid-quiz] [--local <dist/public>]
 //     [--label before|after] [--hold] [--profile] [--look low|medium|high] [--emptybank] [--net fast4g|slow4g] [--mem]
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -155,6 +155,13 @@ async function main() {
     });
   }
   if (args.emptybank) await ctx.route(/\/api\/games\/quiz-bank\//, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ gameId: GAME, items: [] }) }));
+  if (GAME === "space-asteroid-quiz") {
+    // The asteroid menu waits behind the grade gate; the e2e spec (tests/space-asteroid-play.spec.ts) seeds the grade the same way.
+    await ctx.addInitScript(() => {
+      window.localStorage.setItem("websuli.classroomGrade", "4");
+      window.localStorage.setItem("websuli.spaceQuiz.grade", "4");
+    });
+  }
   const page = await ctx.newPage();
   await page.bringToFront();
   const cdp = await ctx.newCDPSession(page);
@@ -192,6 +199,7 @@ async function main() {
     "block-craft-quiz": '[data-testid="bc-start"]',
     "tsunami-english": '[data-testid="button-tsunami-start"]',
     "word-ladder-hu-en": '[data-testid="wl-start"]',
+    "space-asteroid-quiz": '[data-testid="sa-start"]',
   }[GAME];
   // A Brainrot indítógombjának nincs test-id-je: a közös nézet-mérő (tests/game-viewport-experience.spec.ts) is név szerint keresi.
   const start = startSel
@@ -229,7 +237,20 @@ async function main() {
     await cdp.send("Profiler.start");
   }
 
-  if (GAME !== "block-craft-quiz") {
+  if (GAME === "space-asteroid-quiz") {
+    // G-15a (K.4/8): 40 s continuous play — fire held, ship sweeps left/right, so rocks split and bullets spawn/despawn.
+    await mark("play");
+    await page.keyboard.down(" ");
+    const tPlay0 = Date.now();
+    for (let k = 0; Date.now() - tPlay0 < 40000; k++) {
+      const key = k % 2 ? "ArrowLeft" : "ArrowRight";
+      await page.keyboard.down(key); await sleep(900); await page.keyboard.up(key);
+      const fb = page.getByTestId("quiz-feedback-dismiss");
+      if (await fb.isVisible().catch(() => false)) await fb.click().catch(() => {});
+    }
+    await page.keyboard.up(" ");
+    await mark("end");
+  } else if (GAME !== "block-craft-quiz") {
     // általános: séta (billentyű) + tétlen, 15 s
     await mark("walk");
     for (const k of ["KeyW", "KeyA", "KeyD", "ArrowUp", "ArrowLeft", "ArrowRight"]) { await page.keyboard.down(k); await sleep(1000); await page.keyboard.up(k); }
