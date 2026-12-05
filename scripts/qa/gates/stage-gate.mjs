@@ -80,7 +80,7 @@ export async function runStageSteps({ gate, ctx, changed }) {
   await gate.step(`egységtesztek: ${tests.length} célzott + ${guards.length} őr`, () => {
     if (!existsSync(join(src, 'node_modules'))) return { status: STATUS.FAIL, note: 'nincs source/node_modules — npm.cmd ci --prefix source --ignore-scripts (C-38)' };
     const r = exec(node, ['--import', 'tsx', '--test', ...all], { cwd: src });
-    writeLog(ctx.evDir, 'stage-gate', 'unit', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'stage-gate', 'unit', `${r.stdout}\n${r.stderr}`);
     return cmdResult(r, `${all.length} fájl`);
   });
 
@@ -92,7 +92,7 @@ export async function runStageSteps({ gate, ctx, changed }) {
         ...listFiles(join(root, 'scripts', 'qa', 'hooks'), /\.test\.mjs$/).map((f) => `scripts/qa/hooks/${f}`),
       ];
       const r = exec(node, ['--test', ...files], { cwd: root });
-      writeLog(ctx.evDir, 'stage-gate', 'qa-tests', `${r.stdout}\n${r.stderr}`);
+      writeLog(ctx.logRoot ?? ctx.evDir, 'stage-gate', 'qa-tests', `${r.stdout}\n${r.stderr}`);
       return cmdResult(r, `${files.length} fájl`);
     });
   }

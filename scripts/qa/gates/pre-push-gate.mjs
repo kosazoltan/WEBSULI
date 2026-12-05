@@ -135,7 +135,7 @@ async function mergedGuardCheck(ctx) {
     symlinkSync(join(src, 'node_modules'), link, 'junction');
     const guards = listFiles(join(tmp, 'source', 'tests'), /-guard\.test\.ts$/).map((f) => `tests/${f}`);
     const r = exec(node, ['--import', 'tsx', '--test', ...guards], { cwd: join(tmp, 'source') });
-    writeLog(ctx.evDir, 'pre-push-gate', 'merged-guards', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'pre-push-gate', 'merged-guards', `${r.stdout}\n${r.stderr}`);
     if (r.code !== 0) return { status: STATUS.FAIL, note: `az összefésült állapoton (HEAD + ${base}) bukik egy repó-szintű őr — olvaszd be a maint és javítsd (C-61)`, detail: `${r.stdout}\n${r.stderr}` };
     return { status: STATUS.PASS, note: `${guards.length} őr-teszt az összefésült állapoton zöld` };
   } finally {
@@ -210,7 +210,7 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
     const targets = unit.mode === 'full' ? ['tests/*.test.ts'] : unit.files;
     if (!targets.length) return { status: STATUS.SKIP, note: 'nincs futtatandó egységteszt' };
     const r = exec(node, ['--import', 'tsx', '--test', '--test-reporter=tap', ...targets], { cwd: src, timeoutMs: 40 * 60_000 });
-    writeLog(ctx.evDir, 'pre-push-gate', 'npm-test', `${r.stdout}\n${r.stderr}`);
+    writeLog(ctx.logRoot ?? ctx.evDir, 'pre-push-gate', 'npm-test', `${r.stdout}\n${r.stderr}`);
     const total = /^# tests (\d+)/m.exec(r.stdout)?.[1];
     if (r.code === 0) return { status: STATUS.PASS, note: total ? `${total} teszt` : '' };
     const failures = parseTapFailures(r.stdout);
@@ -225,7 +225,7 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
     await gate.step('scripts/qa saját tesztjei', () => {
       const files = ['', 'gates', 'hooks'].flatMap((sub) => listFiles(join(root, 'scripts', 'qa', sub), /\.test\.mjs$/).map((f) => `scripts/qa/${sub ? `${sub}/` : ''}${f}`));
       const r = exec(node, ['--test', ...files], { cwd: root });
-      writeLog(ctx.evDir, 'pre-push-gate', 'qa-tests', `${r.stdout}\n${r.stderr}`);
+      writeLog(ctx.logRoot ?? ctx.evDir, 'pre-push-gate', 'qa-tests', `${r.stdout}\n${r.stderr}`);
       return cmdResult(r, `${files.length} fájl`);
     });
   }

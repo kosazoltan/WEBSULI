@@ -102,7 +102,7 @@ export async function runLintSteps({ gate, ctx, mode }) {
   const needModules = () => (existsSync(join(src, 'node_modules'))
     ? null
     : { status: STATUS.FAIL, note: 'nincs source/node_modules — futtasd: npm.cmd ci --prefix source --ignore-scripts (C-38)' });
-  const log = (step, r) => writeLog(ctx.evDir, 'lint-gate', step, `${r.stdout}\n${r.stderr}`);
+  const log = (step, r) => writeLog(ctx.logRoot ?? ctx.evDir, 'lint-gate', step, `${r.stdout}\n${r.stderr}`);
 
   gate.log(`[lint-gate] mód: ${mode}; ${changed.length} változott fájl a ${base} óta (munkafával együtt)`);
 
