@@ -44,40 +44,40 @@ export function repoLocked(cmdArgs, cwd) {
 // inherited (none asked) under WEBSULI_NEHEZ_HELD, under a live GATE_E2E_LOCK_HELD holder, or when this ci-local itself runs in
 // a nehez.sh slot; in gate:full every heavy job ends before the own e2e job (needs/after), so the own E2E never waits for it.
 export const NEHEZ_HELD_ENV = 'WEBSULI_NEHEZ_HELD';
-const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe';
 
 function readText(file) {
   try { return readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
-/** MSYS form of a Windows path (nehez.sh writes `$PWD` = /d/repo/... into the slot `cmd`). */
-function msysPath(p) {
-  return String(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\/+$/, '');
-}
-
-/** Is an MSYS pid (nehez.sh `$$`) alive? Asked from Git bash (the Windows pid differs). */
-function msysAlive(pid) {
-  if (!pid) return false;
-  const sh = process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash';
-  try { execFileSync(sh, ['-c', `kill -0 ${Number(pid)}`], { stdio: 'ignore', windowsHide: true, timeout: 10_000 }); return true; } catch { return false; }
+/** Every process as { pid, ppid, cmd } (one PowerShell CIM query on Windows, `ps` elsewhere); [] when it cannot be read. */
+export function processTable() {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
+        'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'],
+      { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+      return [].concat(JSON.parse(out)).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
+    }
+    const out = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
+    return out.split(/\r?\n/).filter(Boolean).map((l) => { const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/); return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : null; }).filter(Boolean);
+  } catch { return []; }
 }
 
 /**
- * True when a LIVE nehez.sh slot runs a ci-local (gate:full / qa:ci-local / ci-local.mjs) of THIS worktree — i.e. we were
- * started inside nehez.sh; asking a second slot would wait for ourselves (two such runs = deadlock).
+ * True when one of our ancestor processes is nehez.sh — this ci-local already runs in a nehez.sh slot, so asking a second one
+ * would wait for ourselves (two such runs = deadlock). The process tree, not the slot `pid` file: nehez.sh writes an MSYS pid,
+ * and two MSYS runtimes (Git for Windows, Hermes' own git) do not see each other's pids (measured 12-05).
  */
-export function runsInsideNehez({ root: dir = root, base = process.env.NEHEZ_LOCK || join(process.env.LOCALAPPDATA || '/tmp', 'hermes', 'cache', 'websuli-nehez.lock'),
-  slots = Number(process.env.NEHEZ_SLOTS || 2), alive = msysAlive } = {}) {
-  const me = msysPath(dir).toLowerCase();
-  for (let i = 1; i <= slots; i++) {
-    const slot = i === 1 ? base : `${base}.${i}`;
-    const cmd = readText(join(slot, 'cmd'));
-    const sep = cmd.indexOf(': ');
-    if (sep < 0) continue;
-    const pwd = msysPath(cmd.slice(0, sep)).toLowerCase();
-    if (pwd !== me && pwd !== `${me}/source`) continue;
-    if (!/\b(gate:full|qa:ci-local)\b|ci-local\.mjs/.test(cmd.slice(sep + 2))) continue;
-    if (alive(Number(readText(join(slot, 'pid')).trim()))) return true;
+// `<bash> <path>/nehez.sh …` as the process' own script — not a `bash -c "… nehez.sh …"` wrapper that only mentions it.
+const NEHEZ_PROC = /^(?:"[^"]*\bbash(?:\.exe)?"|[^"\s]*\bbash(?:\.exe)?)\s+"?[^"\s]*nehez\.sh"?(?:\s|$)/i;
+export function runsInsideNehez({ pid = process.pid, procs = processTable() } = {}) {
+  const by = new Map(procs.map((p) => [Number(p.pid), p]));
+  const seen = new Set();
+  for (let cur = by.get(Number(pid))?.ppid; cur && !seen.has(cur); cur = by.get(cur)?.ppid) {
+    seen.add(cur);
+    const p = by.get(cur);
+    if (!p) break;
+    if (NEHEZ_PROC.test(p.cmd)) return true;
   }
   return false;
 }
