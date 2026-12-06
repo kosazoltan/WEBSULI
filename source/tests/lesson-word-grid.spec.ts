@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { buildWordSearch } from "../shared/word-grid";
+import { cellsOutside, overlappingPairs } from "./support/cell-layout";
 
 /** V5a (docs/specs/2026-11-24-valtozatossag-12-tengely-vegrehajtas.md): szókereső és keresztrejtvény — billentyűzet, állapot-visszaállás. */
 test.use({ serviceWorkers: "block" });
@@ -86,14 +87,9 @@ test("review #616: 360 px-en a legnagyobb szókereső és a 15 betűs keresztrej
     const boxes = await block.locator(kind === "wordSearch" ? '[role="gridcell"]' : "div[aria-hidden] > div").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom }; }));
     expect(boxes.length).toBeGreaterThan(0);
     const outer = (await block.boundingBox())!;
-    for (const c of boxes) {
-      expect(c.x).toBeGreaterThanOrEqual(outer.x - 0.5);
-      expect(c.r).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
-    }
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      const overlap = Math.min(a.r, b.r) - Math.max(a.x, b.x) > 0.5 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 0.5;
-      expect(overlap, `${kind}: ${i} és ${j} cella átfed`).toBe(false);
-    }
+    // WORD-GRID-E2E-LASSU: one expect per check over every cell / cell pair (21,392 single expects took 8 s idle, 30–50 s
+    // under the heavy E2E load). Same 0.5 px conditions (tests/cell-layout.test.ts); the message lists every offender.
+    expect(cellsOutside(boxes, outer), `${kind}: a blokkon kívül lógó cellák (blokk ${outer.x}–${outer.x + outer.width})`).toEqual([]);
+    expect(overlappingPairs(boxes), `${kind}: átfedő cellapárok`).toEqual([]);
   }
 });
