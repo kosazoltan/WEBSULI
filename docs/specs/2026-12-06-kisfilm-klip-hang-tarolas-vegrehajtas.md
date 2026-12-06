@@ -18,4 +18,15 @@ Terv: docs/specs/2026-12-06-kisfilm-klip-hang-tarolas.md
 
 ## Eltérés a tervtől
 
-Nincs.
+- Az Aoede-áthangoló a célhang (`gemini/Aoede`) mellett a tulajdonos választotta ElevenLabs-hangokat (`OWNER_CHOSEN_VOICES`:
+  Vera, Csaba — döntés 12-02; 12-05: a kész kisfilmek maradnak) is kihagyja: a dry-run szerint 472 meghatározható kisfilm
+  ElevenLabs-hangú, ezeket a régi szűrés Aoede-re hangolta volna.
+- Az áthangoló a hangot a soron állítja (`row.voice = result.voice`), hogy a #837 `producer` upsert-sorával ne ütközzön.
+
+## Eredmény
+
+- Backfill dry-run (élő DB, csak olvasás, 52 naplófájl, 2400 kész fejezet-esemény): 2338 kész kisfilm (kódos 2019, videós 319);
+  kitölthető 1931 — `openai/nova` 1456, `elevenlabs/Csaba` 277, `elevenlabs/Vera` 195, `gemini/Aoede` 3; ismeretlen 407
+  (406 nincs helyi napló — szerveren gyártott / régi videós; 1 vegyes hang). Döntések: `D:/tmp/kisfilm-klip-hang/backfill-dry.json`.
+- `git merge-tree`: a defr ággal ütközésmentes; a #837-tel csak a `lesson-clips-db.ts` upsert oszloplistája ütközik (unió).
+- Élesítés: 0052 tulajdonosi jóváhagyás → merge → deploy → `--write` a backfillel (a fő session indítja).
