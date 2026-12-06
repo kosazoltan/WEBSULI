@@ -23,7 +23,7 @@ export function quoteGateMode(env: NodeJS.ProcessEnv = process.env): QuoteGateMo
 }
 
 /** Egy mű hiteles, teljes szövege. `variants`: elfogadott helyesírási változat (lecke-alak → hiteles alak, normalizált szavakkal). */
-export type AuthenticText = { title: string; author?: string; text: string; source?: string; variants?: Record<string, string>; origin?: "admin" | "corpus" };
+export type AuthenticText = { title: string; author?: string; text: string; source?: string; variants?: Record<string, string>; origin?: "admin" | "corpus" | "fetched" };
 
 /** Az admin által csatolt hiteles szöveg felső határa (egy teljes regény is belefér; a job kimenetén tárolódik a folytatáshoz). */
 export const AUTHENTIC_TEXT_MAX_CHARS = 400_000;
@@ -117,6 +117,12 @@ const QUOTE = new RegExp(`[„"“]([^„”"“]{3,${QUOTE_MAX_CHARS}}?)[”"�
 const SPLIT = /\s\/\s|…|\.\.\.|\[\.\.\.\]/u;
 /** Tulajdonítás jelzője a mezőben: a szöveg a műből idéz (versszak, sor, idézet, a vers / költő / mű …). */
 const ATTRIBUTION = /versszak|verssor|(?<!\p{L})sor(a|á|ai|át|ok|okat|ban|ából|ában|okban)?(?!\p{L})|idéz|(?<!\p{L})a vers|(?<!\p{L})versben|(?<!\p{L})verse(?!\p{L})|költő|költemény|memoriter|így (ír|szól|kezd|zár|fejez)|szövegében|szövegéből|(?<!\p{L})a műben|(?<!\p{L})regényben|(?<!\p{L})novellában|(?<!\p{L})mesében|(?<!\p{L})szavai(val)?(?!\p{L})|mondja(?!\p{L})|mondta(?!\p{L})/iu;
+/**
+ * IRODALOM-SZOVEG-AUTO-LETOLTES — strict attribution (texts fetched for works only MENTIONED in the lesson): the quote counts as a
+ * work quote only when the text right BEFORE it introduces a work quote (versszak, sor, idéz, „a vers”, „így kezdődik” …); the
+ * generic speech verbs (mondja / mondta) and the word overlap do not count — a genre lesson's example sentences are not quotes.
+ */
+const STRICT_ATTRIBUTION = /versszak|verssor|(?<!\p{L})sor(a|á|ai|át|ok|okat|ban|ából|ában|okban)?(?!\p{L})|idéz|(?<!\p{L})a vers|(?<!\p{L})versben|(?<!\p{L})verse(?!\p{L})|költő|költemény|memoriter|így (ír|szól|kezd|zár|fejez)|szövegében|szövegéből|(?<!\p{L})a műben|(?<!\p{L})regényben|(?<!\p{L})novellában|(?<!\p{L})mesében|(?<!\p{L})szavai(val)?(?!\p{L})/iu;
 
 /**
  * Más beszélőnek tulajdonított / szándékosan hibás mondat az idézet ELŐTT (≤ 80 karakter): tanulói mondat, javítandó állítás,
@@ -208,7 +214,7 @@ function structuralFindings(strings: ReadonlyArray<{ path: string; text: string 
  * A kapu: a lecke idézeteinek és szerkezeti állításainak összevetése a hiteles szöveg(ek)kel. Hiteles szöveg nélkül nem ítél
  * (`ok: true`, `metrics.noAuthentic = 1`) — a hiányt a motor jelzi.
  */
-export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<AuthenticText> }): QuoteVerdict {
+export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<AuthenticText>; attribution?: "default" | "strict" }): QuoteVerdict {
   const strings = lessonStrings(input.lesson);
   if (!input.authentic.length) return { gate: "quote", ok: true, problems: [], metrics: { noAuthentic: 1 }, badQuotes: [], structural: [], verse: null };
   const p = prepare(input.authentic);
@@ -226,6 +232,11 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
       if (!missing.length) { verified += 1; continue; }
       // Állítás a szerzőről / a műről (a neve az idézeten belül) — nem műidézet.
       if (p.names.some((n) => contains(whole, n) || whole.includes(n)) || introducedAsNotTheWork(before, p.names)) { unattributed += 1; continue; }
+      if (input.attribution === "strict") {
+        if (STRICT_ATTRIBUTION.test(before.replace(/[„"“][^„”"“]*[”"“]/gu, " "))) bad.push({ path, quote, missing });
+        else unattributed += 1;
+        continue;
+      }
       const overlap = words.filter((w) => p.vocabulary.has(w)).length / words.length;
       const nameInField = p.names.some((n) => normalizeQuoteText(text).includes(n));
       if (ATTRIBUTION.test(text) || nameInField || overlap >= 0.6) bad.push({ path, quote, missing });

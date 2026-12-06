@@ -6,6 +6,8 @@ import {
   distinctAuthenticTexts, introducedAsNotTheWork, parseQuoteRepair, QUOTE_MAX_CHARS, quoteGate, quoteGateMode, quoteGateNote, quoteRepairRequest, quoteRepairTargets, verseStructure,
 } from "../server/studio/gates/quote-gate";
 import { parseOneStepRequest } from "../server/studio/one-step";
+import recordedWikisource from "./fixtures/wikisource-hu.json";
+import { wikitextToPlain } from "../server/studio/gates/authentic-fetch";
 
 /* IRODALOM-IDEZET-KAPU (docs/specs/2026-11-29-irodalom-idezet-kapu.md): a valódi rossz (f2266bb7 — a feltöltött forrás kitalált
    versszövegéből gyártva) és jó (3ceb55ca — az ELTE hiteles szövegéből) Családi kör lecke a korpusz hiteles szövegével. */
@@ -200,4 +202,39 @@ test("review #710: a 400 karakternél hosszabb (versszaknyi) kitalált idézet i
   const v = quoteGate({ lesson: { sections: [{ blocks: [{ kind: "explain", text: `A vers 2. versszaka: „${long}”` }] }] }, authentic: csaladiKor() });
   assert.equal(v.ok, false);
   assert.equal(v.badQuotes.length, 1);
+});
+
+/* IRODALOM-SZOVEG-AUTO-LETOLTES (docs/specs/2026-12-06-irodalom-szoveg-auto.md): with texts fetched for works only MENTIONED in the
+   lesson (not the lesson's own work), the attribution is strict — the real false positives of the two stuck drafts (8b20e337,
+   92988dd6: a pupil's statement, an everyday sentence, a story prompt) are not "work quotes"; a quote naming the work still is. */
+const fetchedWorks = () => {
+  const pages = (recordedWikisource as { pages: Record<string, string> }).pages;
+  return [
+    { title: "Füstbement terv", author: "Petőfi Sándor", text: wikitextToPlain(pages["Füstbement terv"]), source: "https://hu.wikisource.org/wiki/F%C3%BCstbement_terv", origin: "fetched" as const },
+    { title: "Egy estém otthon", author: "Petőfi Sándor", text: wikitextToPlain(pages["Egy estém otthon"]), source: "https://hu.wikisource.org/wiki/Egy_est%C3%A9m_otthon", origin: "fetched" as const },
+  ];
+};
+const genreLesson = { title: "Mesék és mondák", sections: [{ blocks: [
+  { kind: "explain", text: "Valaki azt mondja: „A tervem füstbe ment.” Melyik tanult vers címe jut eszedbe, és ki írta?" },
+  { kind: "explain", text: "Kati azt állítja: „Ez a mese verses, mert ismerjük a szerzőjét.” Mi a hiba a gondolatmenetében?" },
+  { kind: "explain", text: "Melyik mesefajtába sorolod ezt a történetet, és miért? „Egy medve és egy nyúl vitatkozik, a nyúl furfangosan meggyőzi a medvét.”" },
+] }] };
+
+test("IRODALOM-SZOVEG-AUTO strict attribution: unattributed example sentences of a genre lesson pass; the default mode flagged them", () => {
+  const strict = quoteGate({ lesson: genreLesson, authentic: fetchedWorks(), attribution: "strict" });
+  assert.equal(strict.ok, true, JSON.stringify(strict.problems));
+  assert.equal(strict.metrics.unattributed, 3);
+  const loose = quoteGate({ lesson: genreLesson, authentic: fetchedWorks() });
+  assert.ok(loose.badQuotes.some((b) => b.quote === "A tervem füstbe ment."), "the default attribution counts 'mondja' as a work quote");
+});
+
+test("IRODALOM-SZOVEG-AUTO strict attribution: a quote that names the work (or a verse intro) is still checked verbatim", () => {
+  const lesson = { sections: [{ blocks: [
+    { kind: "explain", text: "Petőfi Sándor: Egy estém otthon — a vers így kezdődik: „Borozgatánk apámmal; Ivott a jó öreg”." },
+    { kind: "explain", text: "Az Egy estém otthon második versszaka: „Soká nem voltam otthon, oly rég nem láttalak”." },
+    { kind: "explain", text: "A vers első sora: „Egész nap úton hazafelé”." },
+  ] }] };
+  const v = quoteGate({ lesson, authentic: fetchedWorks(), attribution: "strict" });
+  assert.equal(v.metrics.verified, 1);
+  assert.deepEqual(v.badQuotes.map((b) => b.quote), ["Soká nem voltam otthon, oly rég nem láttalak", "Egész nap úton hazafelé"]);
 });

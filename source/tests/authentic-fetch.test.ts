@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import recorded from "./fixtures/wikisource-hu.json";
 import {
-  authenticFetchNote, fetchAuthenticTexts, missingWorks, namedWorkRefs, publicDomainStatus, WIKISOURCE_USER_AGENT, wikisourceProvider, wikitextToPlain,
+  authenticFetchNote, fetchAuthenticTexts, MAX_WORKS, missingWorks, namedWorkRefs, publicDomainStatus, WIKISOURCE_USER_AGENT, wikisourceProvider, wikitextToPlain,
   type TextProvider, type WikiApi, type WorkRef,
 } from "../server/studio/gates/authentic-fetch";
 import { quoteGate } from "../server/studio/gates/quote-gate";
@@ -56,9 +56,42 @@ test("namedWorkRefs: 'Author: Title' and 'Title (Author)' with known authors onl
 
 test("namedWorkRefs: extra source text is scanned too; the cap limits the number of works", () => {
   const refs = namedWorkRefs({ title: "Mesék és mondák" }, ["Arany János: Rege a csodaszarvasról\nmonda fogalma"]);
-  assert.deepEqual(refs, [ARANY_REGE]);
-  const many = Array.from({ length: 20 }, (_, i) => `Petőfi Sándor: Vers ${String.fromCharCode(65 + i)}cím`).join(". ");
-  assert.equal(namedWorkRefs({ text: many }).length, 12);
+  assert.deepEqual(refs.map((r) => ({ author: r.author, title: r.title })), [ARANY_REGE]);
+  const many = Array.from({ length: 30 }, (_, i) => `Petőfi Sándor: Vers ${String.fromCharCode(65 + i)}cím`).join(". ");
+  assert.equal(namedWorkRefs({ text: many }).length, 24);
+});
+
+test("namedWorkRefs: each ref carries its count (wrong-pair exercises name the same title with other authors less often)", () => {
+  const text = "Arany János: Családi kör. Arany János: Családi kör. Petőfi Sándor: Családi kör.";
+  assert.deepEqual(namedWorkRefs({ text }).map((r) => [r.author, r.title, r.count]), [["Arany János", "Családi kör", 2], ["Petőfi Sándor", "Családi kör", 1]]);
+});
+
+test("wikisourceProvider: a title already resolved for another author is not searched again (deliberately wrong pair)", async () => {
+  const { api, calls } = mockApi();
+  const results = await wikisourceProvider(api).fetchWorks([{ author: "Arany János", title: "Családi kör" }, { author: "Petőfi Sándor", title: "Családi kör" }]);
+  assert.ok("text" in (results.get("arany jános|családi kör") ?? {}));
+  assert.deepEqual(results.get("petőfi sándor|családi kör"), { error: "not_found" });
+  assert.equal(calls.filter((c) => c.list === "search").length, 0, JSON.stringify(calls));
+});
+
+test("fetchAuthenticTexts: only the dominant author of a title is searched (a protected dominant pair blocks the wrong public pairs)", async () => {
+  const { api, calls } = mockApi();
+  const outcome = await fetchAuthenticTexts([
+    { ...WEORES_CINKE, count: 7 }, { author: "Arany János", title: "Ó ha cinke volnék", count: 3 }, { ...ARANY_REGE, count: 1 },
+  ], { providers: [wikisourceProvider(api)], year: 2026 });
+  assert.deepEqual(calls.filter((c) => c.list === "search").map((c) => c.srsearch), ["\"Rege a csodaszarvasról\" Arany János"]);
+  assert.deepEqual(outcome.texts.map((t) => t.title), ["Rege a csodaszarvasról"]);
+  assert.deepEqual(outcome.skipped.map((s) => [s.work.author, s.reason]), [["Weöres Sándor", "protected"], ["Arany János", "not_found"]]);
+});
+
+test("fetchAuthenticTexts: at most MAX_WORKS public works are requested, the most frequent first", async () => {
+  const p = fakeProvider("ws", true, ESTEM_TEXT);
+  let asked: WorkRef[] = [];
+  const spy: TextProvider = { name: "spy", trusted: true, async fetchWorks(works) { asked = works; return p.fetchWorks(works); } };
+  const works = Array.from({ length: 20 }, (_, i) => ({ author: "Petőfi Sándor", title: `Vers ${i}`, count: i }));
+  await fetchAuthenticTexts(works, { providers: [spy], year: 2026 });
+  assert.equal(asked.length, MAX_WORKS);
+  assert.equal(asked[0].title, "Vers 19");
 });
 
 test("publicDomainStatus: Szjt. 31. § — public from Jan 1 of death year + 71; protected and unknown authors", () => {
@@ -186,6 +219,7 @@ test("missingWorks: works already covered by stored texts (normalized author + t
   const stored = [{ title: "Egy estém otthon", author: "Petőfi Sándor", text: ESTEM_TEXT, origin: "fetched" as const }];
   assert.deepEqual(missingWorks([PETOFI_ESTEM, ARANY_REGE], stored), [ARANY_REGE]);
   assert.deepEqual(missingWorks([{ author: "Petőfi Sándor", title: "egy estém otthon!" }], stored), []);
+  assert.deepEqual(missingWorks([{ author: "Arany János", title: "Egy estém otthon" }], stored), [], "the same title under another author is a wrong pair once the work is known");
 });
 
 test("authenticFetchNote: per-work reasons readable for the owner (protected with public-domain year, network, not found)", () => {

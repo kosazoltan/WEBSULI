@@ -1492,6 +1492,20 @@ test("IRODALOM-SZOVEG-AUTO: the continuation reuses the stored fetched text (no 
   assert.deepEqual(again.asked.flat().filter((w) => w.title === ESTEM_WORK.title), [], "the stored text is reused");
 });
 
+test("IRODALOM-SZOVEG-AUTO: a genre lesson only MENTIONING works — its example sentences are not work quotes (strict attribution), published", async () => {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} Tanult vers: Petőfi Sándor: Egy estém otthon. Valaki azt mondja: „A tervem füstbe ment.” Melyik tanult vers címe jut eszedbe?`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = litMem();
+  const { fetcher } = fakeFetcher(fetchedOk());
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher });
+  assert.equal(r.htmlFileId, "html1");
+  assert.equal((quoteOutOf(mem) as FetchOut).quoteGate?.ok, true);
+  assert.ok(!client.calls.includes(QUOTE_STATION), "no repair round needed");
+});
+
 /* P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): javító forduló megelőzése és az okok a job kimenetében. */
 const s4bTelemetry = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: RunTelemetry }).telemetry;
 const s4bSource = (quote: string) => JSON.stringify({ title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: TRANSCRIPT,
