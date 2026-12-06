@@ -12,7 +12,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest } from './gate-evidence.mjs';
 import { holdNehez, nehezFlag, NEHEZ_SH } from './gate-e2e.mjs';
-import { lockInheritance, lockPath, repoSlug } from './repo-lock.mjs';
+import { lockInheritance, lockPath, repoSlug, waitMinutes } from './repo-lock.mjs';
+import { processTable, runsInsideNehez } from './proc-tree.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const NODE = process.execPath;
@@ -49,71 +50,53 @@ function readText(file) {
   try { return readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
-/** Every process as { pid, ppid, cmd } (one PowerShell CIM query on Windows, `ps` elsewhere); [] when it cannot be read. */
-export function processTable() {
-  try {
-    if (process.platform === 'win32') {
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
-        'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'],
-      { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
-      return [].concat(JSON.parse(out)).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
-    }
-    const out = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
-    return out.split(/\r?\n/).filter(Boolean).map((l) => { const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/); return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : null; }).filter(Boolean);
-  } catch { return []; }
-}
+// processTable / runsInsideNehez live in proc-tree.mjs (shared with gate:e2e and the test:e2e harness lock).
+export { processTable, runsInsideNehez };
 
 /**
- * True when one of our ancestor processes is nehez.sh — this ci-local already runs in a nehez.sh slot, so asking a second one
- * would wait for ourselves (two such runs = deadlock). The process tree, not the slot `pid` file: nehez.sh writes an MSYS pid,
- * and two MSYS runtimes (Git for Windows, Hermes' own git) do not see each other's pids (measured 12-05).
+ * True when GATE_E2E_LOCK_HELD names the live holder of this repo's E2E lock AND that holder holds every nehez.sh slot
+ * (`nehez: true`: gate:e2e / own test:e2e). A `repo-lock run` holder has the repo lock only (#858).
  */
-// `<bash> <path>/nehez.sh …` as the process' own script — not a `bash -c "… nehez.sh …"` wrapper that only mentions it.
-const NEHEZ_PROC = /^(?:"[^"]*\bbash(?:\.exe)?"|[^"\s]*\bbash(?:\.exe)?)\s+"?[^"\s]*nehez\.sh"?(?:\s|$)/i;
-export function runsInsideNehez({ pid = process.pid, procs = processTable() } = {}) {
-  const by = new Map(procs.map((p) => [Number(p.pid), p]));
-  const seen = new Set();
-  for (let cur = by.get(Number(pid))?.ppid; cur && !seen.has(cur); cur = by.get(cur)?.ppid) {
-    seen.add(cur);
-    const p = by.get(cur);
-    if (!p) break;
-    if (NEHEZ_PROC.test(p.cmd)) return true;
-  }
-  return false;
-}
-
-/** True when GATE_E2E_LOCK_HELD names the live holder of this repo's E2E lock (that holder has every nehez.sh slot). */
 function inheritsE2eHolder(env = process.env) {
   if (!env.GATE_E2E_LOCK_HELD) return false;
-  return lockInheritance({ env, content: readText(lockPath(repoSlug(root))) }).inherit;
+  return lockInheritance({ env, content: readText(lockPath(repoSlug(root))) }).nehez;
+}
+
+/** The WEBSULI_NEHEZ_HELD marker names the held slot's flag file; only a live flag (`held <pid>`) is an inherited slot. */
+function liveSlotMarker(marker) {
+  return Boolean(marker) && readText(marker).startsWith('held');
 }
 
 /** Whether the heavy jobs of this run ask for a nehez.sh slot. @returns {{ take: boolean, reason: string }} */
 export function nehezSlotPolicy({ env = process.env, nehezSh = NEHEZ_SH, inheritsE2e = () => inheritsE2eHolder(env), insideNehez = () => runsInsideNehez() } = {}) {
   if (env.CI_LOCAL_NO_NEHEZ === '1') return { take: false, reason: 'CI_LOCAL_NO_NEHEZ=1' };
   if (!existsSync(nehezSh)) return { take: false, reason: `${nehezSh} missing` };
-  if (env[NEHEZ_HELD_ENV]) return { take: false, reason: `inherited slot (${NEHEZ_HELD_ENV}=${env[NEHEZ_HELD_ENV]})` };
+  if (liveSlotMarker(env[NEHEZ_HELD_ENV])) return { take: false, reason: `inherited slot (${NEHEZ_HELD_ENV}: live flag ${env[NEHEZ_HELD_ENV]})` };
   if (inheritsE2e()) return { take: false, reason: 'inherited: the live E2E lock holder (GATE_E2E_LOCK_HELD) has every nehez.sh slot' };
-  if (insideNehez()) return { take: false, reason: 'inherited: this ci-local already runs in a nehez.sh slot' };
+  const inside = insideNehez();
+  if (inside === null) return { take: null, reason: 'nehez.sh ancestry unknown (the process table could not be read) — heavy jobs not run: asking a slot could wait for our own nehez.sh wrapper' };
+  if (inside) return { take: false, reason: 'inherited: this ci-local already runs in a nehez.sh slot' };
   return { take: true, reason: 'one normal nehez.sh slot per heavy job' };
 }
 
 /**
- * Runs `fn(env)` holding one normal nehez.sh slot (unless `take` is false = inherited). The steps get NEHEZ_HELD_ENV, so a
- * nested ci-local / heavy step never asks again. A slot that cannot be taken fails the job — it never runs unguarded.
+ * Runs `fn(env)` holding one normal nehez.sh slot (unless `take` is false = inherited). The steps get NEHEZ_HELD_ENV = the
+ * slot's flag file, so a nested ci-local / heavy step never asks again while that slot lives. A slot that cannot be taken —
+ * or an unknown policy (`take: null`) — fails the job: it never runs unguarded and never waits on its own wrapper.
  */
-export async function withNehezSlot(fn, { env = process.env, take = true, id = 'job', log = console.log, nehezSh = NEHEZ_SH, flagDir,
-  hold = holdNehez, waitMs = Number(env.CI_LOCAL_NEHEZ_WAIT_MIN || env.GATE_E2E_LOCK_WAIT_MIN || 600) * 60e3 } = {}) {
+export async function withNehezSlot(fn, { env = process.env, take = true, reason = '', id = 'job', log = console.log, nehezSh = NEHEZ_SH, flagDir,
+  hold = holdNehez, waitMs = waitMinutes(env, ['CI_LOCAL_NEHEZ_WAIT_MIN', 'GATE_E2E_LOCK_WAIT_MIN'], 600) * 60e3 } = {}) {
+  if (take === null) { log(`ci-local ${id}: job not run — ${reason || 'nehez.sh slot policy unknown'}`); return false; }
   if (!take) return fn({ ...env });
+  const flag = flagDir ? nehezFlag(`${process.pid}-${id}`, flagDir) : nehezFlag(`${process.pid}-${id}`);
   let release;
   try {
-    release = await hold({ env, log, nehezSh, exclusive: false, label: `ci-local ${id}`, waitMs,
-      flag: flagDir ? nehezFlag(`${process.pid}-${id}`, flagDir) : nehezFlag(`${process.pid}-${id}`) });
+    release = await hold({ env, log, nehezSh, exclusive: false, label: `ci-local ${id}`, waitMs, flag });
   } catch (e) {
     log(`ci-local ${id}: nehez.sh slot not taken — job not run (${e.message})`);
     return false;
   }
-  try { return await fn({ ...env, [NEHEZ_HELD_ENV]: String(process.pid) }); } finally { release(); }
+  try { return await fn({ ...env, [NEHEZ_HELD_ENV]: flag }); } finally { release(); }
 }
 
 export function buildPlan(o) {
@@ -420,7 +403,7 @@ async function main(argv) {
       return exit === 0;
     };
     if (j.heavy) {
-      const ok = await withNehezSlot(runSteps, { env: baseEnv, take: slotPolicy.take, id: j.id, log: (l) => { console.log(l); log.write(`${l}\n`); } });
+      const ok = await withNehezSlot(runSteps, { env: baseEnv, take: slotPolicy.take, reason: slotPolicy.reason, id: j.id, log: (l) => { console.log(l); log.write(`${l}\n`); } });
       if (!ok && exit === 0) exit = 2; // slot not granted (environment)
     } else await runSteps(baseEnv);
     await new Promise((r) => log.end(r));

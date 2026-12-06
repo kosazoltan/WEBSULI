@@ -18,7 +18,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS } from './repo-lock.mjs';
+import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
+import { runsInsideNehez } from './proc-tree.mjs';
 import { erintettParts, selectFromGit, testFilter } from './e2e-erintett.mjs';
 import { flattenTests, partition } from './e2e-shards.mjs';
 
@@ -33,8 +34,9 @@ export const HARD_LIMIT_MS = 30 * 60 * 1000;
 const ENV_PATTERNS = [/EADDRINUSE/, /Executable doesn't exist/i, /browserType\.launch/i, /heap out of memory/i, /ENOMEM/,
   /Disposable PostgreSQL did not become ready/, /docker.*(not found|cannot connect|error during connect)/i, /Migrations failed/, /E2E seed failed/];
 
-export function acquireLock({ log = console.log } = {}) {
-  return acquireOrInheritRepoLock({ slug: repoSlug(root), worktree: root, repo: 'kosazoltan/WEBSULI', kind: 'e2e', log });
+/** `nehez`: this run holds the exclusive nehez.sh lock too — recorded in the lock so only then a child skips asking (#858). */
+export function acquireLock({ log = console.log, nehez = false } = {}) {
+  return acquireOrInheritRepoLock({ slug: repoSlug(root), worktree: root, repo: 'kosazoltan/WEBSULI', kind: 'e2e', nehez, log });
 }
 
 // E2E-UNIT-NEM-FED (owner decision 2026-12-05; measured FLAKE-ADVENT-1205: a full unit suite next to the E2E slowed the tests
@@ -61,11 +63,18 @@ function removeOwnFlag(flag, owner) {
   if (readText(flag) === owner) rmSync(flag, { force: true });
 }
 
+/**
+ * Spawn options of the nehez.sh holder. POSIX: its own process group (`detached`), so a timed-out wait can kill the whole
+ * holder tree (`kill(-pid)`) — without a group the kill missed and the orphan later took a slot (#858). Windows: taskkill /T.
+ */
+export function holderSpawnOptions({ env, exclusive = true, platform = process.platform }) {
+  return { cwd: root, env: { ...env, NEHEZ_KIZAR: exclusive ? '1' : '0' }, stdio: 'ignore', windowsHide: true, detached: platform !== 'win32' };
+}
+
 function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
   // Git for Windows bash explicitly: a bare `bash` from node may resolve to WSL's System32\bash.exe.
   const sh = process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash';
-  return spawn(sh, [nehezSh, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)],
-    { cwd: root, env: { ...env, NEHEZ_KIZAR: exclusive ? '1' : '0' }, stdio: 'ignore', windowsHide: true });
+  return spawn(sh, [nehezSh, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)], holderSpawnOptions({ env, exclusive }));
 }
 
 /**
@@ -74,11 +83,11 @@ function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
  * @returns {() => void} release (removes our own flag → the holder exits and nehez.sh frees the slots)
  */
 export async function holdNehez({ log = console.log, env = process.env, nehezSh = NEHEZ_SH, flag = nehezFlag(), spawnHolder = defaultSpawnHolder,
-  waitMs = Number(env.GATE_E2E_LOCK_WAIT_MIN || 90) * 60e3, pollMs = 1000, kill = killTree, exclusive = true, label = 'gate:e2e' } = {}) {
+  waitMs = waitMinutes(env, ['GATE_E2E_LOCK_WAIT_MIN']) * 60e3, pollMs = 1000, kill = killTree, exclusive = true, label = 'gate:e2e' } = {}) {
   const what = exclusive ? 'nehez.sh exclusive lock' : 'nehez.sh slot';
   if ((exclusive && env.GATE_E2E_NO_NEHEZ === '1') || !existsSync(nehezSh)) {
     log(`${label}: ${what} skipped (${existsSync(nehezSh) ? 'GATE_E2E_NO_NEHEZ=1' : `${nehezSh} missing`})`);
-    return () => {};
+    return Object.assign(() => {}, { skipped: true });
   }
   mkdirSync(dirname(flag), { recursive: true });
   rmSync(flag, { force: true }); // our own per-run file (a leftover of a dead run with the same pid)
@@ -88,7 +97,11 @@ export async function holdNehez({ log = console.log, env = process.env, nehezSh 
   let owner = '';
   while (!(owner = readText(flag)).startsWith('held')) {
     if (holder.exitCode !== null) throw Object.assign(new Error(`nehez.sh holder exited (${holder.exitCode})`), { env: true });
-    if (Date.now() - t0 > waitMs) { kill(holder.pid); throw Object.assign(new Error(`${what} not granted in time`), { env: true }); }
+    if (Date.now() - t0 > waitMs) {
+      kill(holder.pid);
+      rmSync(flag, { force: true }); // our per-run file: a holder that got the slot just now must not leave it behind
+      throw Object.assign(new Error(`${what} not granted in time`), { env: true });
+    }
     if (Date.now() - logged > 300e3) { log(`${label}: waiting for the ${what} (${exclusive ? 'heavy steps' : 'an E2E / other heavy steps'} must finish first)`); logged = Date.now(); }
     await new Promise((r) => setTimeout(r, pollMs));
   }
@@ -128,19 +141,42 @@ export async function hold(flag, parent, { pid = process.pid, isAlive = pidAlive
   return 0;
 }
 
-/** True when this run inherits the repo lock from a live holder (that holder already has the nehez lock as well). */
+/**
+ * True when this run inherits the repo lock from a live holder that ALSO holds the exclusive nehez.sh lock (`nehez: true`).
+ * A `repo-lock run` holder has the repo lock only — under it gate:e2e still asks for the nehez lock (#858).
+ */
+export function nehezInherited({ env = process.env, content = readText(LOCK) } = {}) {
+  return lockInheritance({ env, content }).nehez;
+}
+
 function inheritsRepoLock() {
-  return lockInheritance({ content: readText(LOCK) }).inherit;
+  return nehezInherited();
+}
+
+/**
+ * The exclusive nehez.sh lock for gate:e2e. Inside a nehez.sh slot it stops at once (environment error): the exclusive lock
+ * would wait for its own slot until the wait limit (#858: a nehez-wrapped gate:full). Unknown ancestry → asks as before.
+ */
+export async function gateNehez({ env = process.env, nehezSh = NEHEZ_SH, insideNehez = () => runsInsideNehez(), hold = holdNehez, log = console.log } = {}) {
+  if (env.GATE_E2E_NO_NEHEZ !== '1' && existsSync(nehezSh)) {
+    const inside = insideNehez();
+    if (inside === true) {
+      throw Object.assign(new Error('gate:e2e runs inside a nehez.sh slot — its exclusive nehez.sh lock would wait for that very slot; run gate:e2e / gate:full without the nehez.sh wrapper'), { env: true });
+    }
+    if (inside === null) log('gate:e2e: nehez.sh ancestry unknown (process table unreadable) — asking for the exclusive lock as usual');
+  }
+  return hold({ env, log, nehezSh });
 }
 
 /**
  * Both locks for one gate:e2e run: nehez.sh exclusive (outer), then the repo lock (inner). `lockedAt` is taken after BOTH
  * (extraDeadline(lockedAt): waiting for either lock never eats the 30 min --extra limit).
  */
-export async function acquireE2eLocks({ nehez = holdNehez, repo = acquireLock, inheritedRun = inheritsRepoLock, now = Date.now } = {}) {
-  const releaseNehez = inheritedRun() ? () => {} : await nehez();
+export async function acquireE2eLocks({ nehez = gateNehez, repo = acquireLock, inheritedRun = inheritsRepoLock, now = Date.now } = {}) {
+  const inherited = inheritedRun();
+  const releaseNehez = inherited ? () => {} : await nehez();
   let release;
-  try { release = await repo(); } catch (e) { releaseNehez(); throw e; }
+  try { release = await repo({ nehez: inherited || !releaseNehez.skipped }); } catch (e) { releaseNehez(); throw e; }
   return { release, releaseNehez, lockedAt: now() };
 }
 
@@ -294,7 +330,6 @@ async function main(argv) {
   const env = { ...process.env };
   for (const k of ['CI', 'DATABASE_URL', 'PLAYWRIGHT_BROWSERS_PATH']) delete env[k];
   const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
-  writeFileSync(logFile, '');
   // E2E-PR-ERINTETT: the PR scope is decided before any lock (git only); any doubt → the full suite.
   let sel = { scope: 'teljes', reason: 'teljes készlet (alapmód)' };
   if (argv.includes('--erintett') && !argv.includes('--extra')) {
@@ -318,6 +353,7 @@ async function main(argv) {
     if (!locks.release.inherited) env.GATE_E2E_LOCK_HELD = String(process.pid);
   } catch (e) { locks?.release(); locks?.releaseNehez(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
   const { release, releaseNehez, lockedAt } = locks;
+  writeFileSync(logFile, ''); // only now: a run waiting for the locks must not truncate the active run's log (#858)
   // S6.7: the worker budget is measured with our own lock already held (it counts as one active run).
   const budget = await currentBudget();
   console.log(`gate:e2e: repo lock ${LOCK}; budget ${budget.workers} worker(s) (${budget.cores} cores, ${budget.active} active E2E run(s))${budget.limited ? ` — ${budget.limited}` : ''}`);

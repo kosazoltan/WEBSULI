@@ -157,7 +157,7 @@ test('TEST-E2E-ZAR: a child process inherits only with GATE_E2E_LOCK_HELD=<holde
 
 test('TEST-E2E-ZAR: wiring — run-e2e-tests.ts locks before the container and releases; holders hand GATE_E2E_LOCK_HELD down', () => {
   const harness = readFileSync(join(root, 'source', 'scripts', 'run-e2e-tests.ts'), 'utf8');
-  const lockAt = harness.indexOf('acquireOrInheritRepoLock(');
+  const lockAt = harness.indexOf('acquireHarnessLocks('); // #858: scripts/qa/e2e-harness-lock.mjs (inherit or nehez + repo lock)
   assert.ok(lockAt > 0, 'run-e2e-tests.ts must take the repo lock');
   assert.ok(lockAt < harness.indexOf('"run", "--rm"'), 'lock before the disposable database starts');
   assert.ok((harness.match(/releaseLock\(\)/g) || []).length >= 2, 'released in finally and on SIGINT/SIGTERM');
@@ -275,6 +275,26 @@ test('#858: repo-lock run records the child pid — killing only the wrapper (no
   rel();
 });
 
+test('#858: removeStaleLock removes only the exact content judged stale, and only while it is still stale', () => {
+  const d = dir();
+  const file = lockPath('exact', d);
+  const old = new Date(Date.now() - 60e3).toISOString();
+  const body = (pid) => JSON.stringify({ pid, started_utc: old, heartbeat_utc: old, kind: 'e2e' });
+  const dead = () => false;
+  writeFileSync(file, body(11));
+  assert.equal(lockMod.removeStaleLock(file, body(11), { isAlive: dead }), 'removed');
+  assert.equal(existsSync(file), false);
+  writeFileSync(file, body(12)); // replaced since our read — even a stale-looking replacement is not ours to remove
+  assert.equal(lockMod.removeStaleLock(file, body(11), { isAlive: dead }), 'changed');
+  assert.equal(readFileSync(file, 'utf8'), body(12));
+  assert.equal(lockMod.removeStaleLock(file, body(12), { isAlive: (p) => p === 12 }), 'changed', 'alive again (pid reuse / refreshed) → kept');
+  assert.equal(existsSync(file), true);
+  writeFileSync(`${file}.guard`, ''); // another contender is checking it right now
+  assert.equal(lockMod.removeStaleLock(file, body(12), { isAlive: dead }), 'busy');
+  assert.equal(existsSync(file), true);
+  rmSync(`${file}.guard`);
+});
+
 test('#858: a lock whose holder died but whose recorded child (child_pid) still runs is held, not stale', () => {
   const now = Date.parse('2026-12-06T12:00:00Z');
   const hb = new Date(now - 60e3).toISOString();
@@ -295,9 +315,12 @@ test('#858: runUnderLock — on SIGTERM / SIGINT the locked command tree is stop
     rmSync(pidFile, { force: true });
     const signals = new EventEmitter();
     let atRelease = null;
+    let releases = 0;
     let childPid = 0;
     const script = `const { spawn } = require('child_process'); const g = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' }); require('fs').writeFileSync(${JSON.stringify(pidFile)}, process.pid + ' ' + g.pid); setTimeout(() => {}, 30000);`;
     const acquire = async () => Object.assign(() => {
+      releases += 1;
+      if (atRelease) return; // the FIRST release is the one that counts
       const [c, g] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
       atRelease = { child: lockMod.pidAlive(c), grandchild: g };
     }, { inherited: false, setChild: (pid) => { childPid = pid; } });
@@ -307,6 +330,7 @@ test('#858: runUnderLock — on SIGTERM / SIGINT the locked command tree is stop
     assert.equal(await run, 130, sig);
     assert.ok(childPid > 0, 'the child pid is recorded in the lock');
     assert.equal(atRelease?.child, false, `${sig}: the child must have exited before the release`);
+    assert.equal(releases, 1, 'released exactly once');
     await waitFor(() => !lockMod.pidAlive(atRelease.grandchild), 5000); // tree kill, not just the direct child
     assert.equal(signals.listenerCount(sig), 0, 'signal handlers removed after the run');
   }
