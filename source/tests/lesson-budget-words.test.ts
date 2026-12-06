@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lessonBudgetText, lessonVisibleText, measureLesson, words } from "../server/studio/lesson-metrics";
+import { readFileSync } from "node:fs";
+import { lessonBudgetText, lessonVisibleText, measureLesson, runSourceVisualIds, words } from "../server/studio/lesson-metrics";
+import { visualsOfSourceFiles } from "../shared/source-visuals";
 import type { Lesson } from "../shared/lesson-schema";
 
 /* P-028 S3b-1 (docs/specs/2026-12-02-p028-s3b1-szokeret-forrasabra.md): a forráshoz kötött táblázat / szabálydoboz /
@@ -64,4 +66,37 @@ test("E2: measureLesson — visibleWords változatlan, budgetWords a leltár azo
   const on = measureLesson(lesson, { ...ctx, sourceVisualIds: ["v1"] });
   assert.equal(on.visibleWords, off.visibleWords);
   assert.ok(on.visibleWords - on.budgetWords >= 300, `a 300 szavas forrástábla kimarad (${on.visibleWords} − ${on.budgetWords})`);
+});
+
+/* PR #805 review: the measurement harness must report the same budgetWords as the engine — the engine counts the length budget
+   with the run's map inventory ids (`visualsOn ? map.meta.visuals : []`, map.meta.visuals = visualsOfSourceFiles(source_files)). */
+const storedVisual = (id: string) => ({ id, kind: "table", sourceFile: "lap.pdf", page: 1, role: "Forrás táblázata", data: { headers: ["egy", "kettő"], rows: [["a", "b"]] } });
+const SOURCE_FILES = [{ name: "lap.pdf", kind: "pdf", visuals: [storedVisual("v1"), storedVisual("v2")] }, { name: "regi.txt", kind: "text" }];
+const engineBudgetWords = (lesson: Pick<Lesson, "sections">, visualsOn: boolean) =>
+  words(lessonBudgetText(lesson, new Set(visualsOn ? visualsOfSourceFiles(SOURCE_FILES).map((v) => v.id) : []))).length;
+
+test("E5: runSourceVisualIds — source visuals ON: the run's map inventory ids, budgetWords equals the engine's count", () => {
+  const lesson = lessonWith([{ kind: "animate", animKind: "table", params: tableParams(), caption: "Forrásábra", sourceVisualId: "v1" }]);
+  const ids = runSourceVisualIds(true, SOURCE_FILES);
+  assert.deepEqual(ids, ["v1", "v2"]);
+  const m = measureLesson(lesson, { sourceText: "forrás", concepts: [], sourceVisualIds: ids });
+  assert.equal(m.budgetWords, engineBudgetWords(lesson, true));
+  assert.ok(m.visibleWords - m.budgetWords >= 300, `the source-bound table is outside the budget (${m.visibleWords} − ${m.budgetWords})`);
+});
+
+test("E6: runSourceVisualIds — source visuals OFF: empty list, budgetWords equals visibleWords (engine ignores the stored inventory)", () => {
+  const lesson = lessonWith([{ kind: "animate", animKind: "table", params: tableParams(), caption: "Forrásábra", sourceVisualId: "v1" }]);
+  assert.deepEqual(runSourceVisualIds(false, SOURCE_FILES), []);
+  assert.deepEqual(runSourceVisualIds(true, null), [], "a map without stored files has no inventory");
+  const m = measureLesson(lesson, { sourceText: "forrás", concepts: [], sourceVisualIds: runSourceVisualIds(false, SOURCE_FILES) });
+  assert.equal(m.budgetWords, engineBudgetWords(lesson, false));
+  assert.equal(m.budgetWords, m.visibleWords);
+});
+
+test("E7: the single-run measurement harness passes the run's inventory ids (feature flag aware) to measureLesson", () => {
+  const harness = readFileSync(new URL("../scripts/measure/single-run-measure.mts", import.meta.url), "utf8");
+  const calls = harness.match(/measureLesson\(lesson,[^\n]*/g) ?? [];
+  assert.equal(calls.length, 1, "exactly one measureLesson call in the harness");
+  assert.match(calls[0], /sourceVisualIds:\s*runSourceVisualIds\(measureSourceVisuals,\s*map\.source_files\)/);
+  assert.match(harness, /SELECT source_text, source_files FROM knowledge_maps WHERE id=\$1/, "the run map's stored files are read");
 });
