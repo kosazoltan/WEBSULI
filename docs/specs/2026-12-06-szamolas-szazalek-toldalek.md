@@ -46,9 +46,10 @@ Döntés: a kerekített „=” eredményt (pl. „15 / 695 · 100 = 2,16%”) a
 kerekítve egyezik” (a gyerekek is így írják).
 
 Szabály (`falseArithmeticClaims`, szomszédos tagpár):
-- Ha a jobb oldali tag puszta tizedes szám **legalább 1 kiírt tizedesjeggyel** (d ≥ 1), és a bal oldal számolás (műveleti jeles
-  kifejezés) vagy több tizedesjegyű szám, akkor a pár igaz, ha |bal − jobb| ≤ ½ · 10^−d (a kiírt d jegyre kerekítve egyezik;
-  pontos félnél mindkét kerekítési irány elfogadott).
+- Ha a jobb oldali tag puszta tizedes szám **legalább 1 kiírt tizedesjeggyel** (d ≥ 1), a pár igaz, ha |bal − jobb| ≤ ½ · 10^−d
+  (a kiírt d jegyre kerekítve egyezik; pontos félnél mindkét kerekítési irány elfogadott). Két kiírt szám között ez csak akkor
+  enged, ha a bal a hosszabb tizedes tört („2,158 = 2,16”): azonos pontosságú számok („2,16 = 2,17”) legalább egy egységgel
+  térnek el, így pontos összevetés marad — külön őr nem kell.
 - Egész szám (0 kiírt tizedesjegy) eredménynél SZIGORÚ marad: „45 : 12 = 3” továbbra is hiba (a 0 tizedes kerekítés túl laza
   — ½ egységnyi eltérést engedne). A közelítő „≈” jelet az ellenőrző eleve nem olvassa egyenlőségnek.
 - Százalék (`N%`): a nyers olvasat (`· 100` mellett) N kiírt tizedesjegyeivel, a század-olvasat (N/100) d + 2 jeggyel kerekít;

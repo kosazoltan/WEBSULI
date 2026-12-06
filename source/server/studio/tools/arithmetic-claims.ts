@@ -200,18 +200,15 @@ export function falseArithmeticClaims(text: string): string[] {
       const a = values[i - 1], b = values[i];
       if (a === null || b === null) continue;
       const lastPercent = i === segments.length - 1 && rawPercent != null;
-      // Rounded result (owner decision 2026-12-06): only when the left side is a calculation or a longer decimal (a refinement,
-      // „2,158 = 2,16”), never between two numbers written with the same precision.
-      const leftDecimals = decimals[i - 1];
-      const rounds = (written: number | null, exact: number, shown: number) =>
-        (leftDecimals === null || (written !== null && leftDecimals > written)) && matchesAtWrittenDecimals(exact, shown, written);
+      // Rounded result (owner decision 2026-12-06). Two written numbers differ by at least one unit of the finer one unless the left
+      // is the longer decimal („2,158 = 2,16”, a refinement), so same-precision pairs („2,16 = 2,17”) stay exact without a guard.
       // P-029-S4A-SZAZALEK-HAMIS (mért, Render 2026-12-04: „10 / 200 · 100 = 5%-os”): a százalékszámítás írásmódjában
       // („rész / egész · 100 = N%”) N maga a bal oldal értéke — a nyers olvasat csak kifejezett 100-szoros szorzásnál érvényes
       // (a lánc egy korábbi tagjában is: „15 / 695 · 100 = 2,158 = 2,16%”).
       if (lastPercent && segments.slice(0, i).some((seg) => TIMES_100.test(seg))
-        && (Math.abs(a - rawPercent) <= 1e-6 || rounds(decimals[i], a, rawPercent))) continue;
+        && (Math.abs(a - rawPercent) <= 1e-6 || matchesAtWrittenDecimals(a, rawPercent, decimals[i]))) continue;
       // The hundredths reading of „N%” is written with two more decimals than N; an integer result stays strict.
-      if (rounds(decimals[i] ? decimals[i]! + (lastPercent ? 2 : 0) : null, a, b)) continue;
+      if (matchesAtWrittenDecimals(a, b, decimals[i] ? decimals[i]! + (lastPercent ? 2 : 0) : null)) continue;
       if (Math.abs(a - b) > 1e-6) { problems.push(`${segments[i - 1].replace(/\s+/g, " ")} = ${segments[i].replace(/\s+/g, " ")} (helyesen: ${a})`); break; }
     }
   }

@@ -40,6 +40,8 @@ const ROUNDING_ERRORS: Array<[string, RegExp]> = [
   ["15 / 695 · 100 = 2%", /helyesen: 2\.158273\)/],
   ["45 : 12 = 3", /helyesen: 3\.75\)/],
   ["1 : 3 = 33%", /helyesen: 0\.3333/],
+  // The hundredths reading keeps its precision: 33,4% = 0,334 ≠ 0,3333… at 3 decimals.
+  ["1 : 3 = 33,4%", /helyesen: 0\.3333/],
   // Two literals with the same number of decimals are compared exactly.
   ["2,16 = 2,17", /helyesen: 2\.16\)/],
   // Live DB real errors stay flagged.
