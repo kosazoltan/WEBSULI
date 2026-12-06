@@ -287,3 +287,19 @@ test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits f
     assert.ok(h2.at >= releasedAt, `the heavy step ended at ${h2.at}, before the E2E released at ${releasedAt}`);
   } finally { await pause(300); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('E2E-PR-ERINTETT: keepByFile filters by the loaded spec file (top suite) + test title; erintettParts stays under 20 min', async () => {
+  const { keepByFile, erintettParts } = await import('./gate-e2e.mjs');
+  const list = { suites: [
+    { title: 'game-mobile-quality.spec.ts', file: 'game-mobile-quality.spec.ts', specs: [], suites: [{ title: 'speed', file: 'support/game-mobile-quality.ts', specs: [{ file: 'support/game-mobile-quality.ts', title: 'q1' }] }] },
+    { title: 'websuli.spec.ts', file: 'websuli.spec.ts', specs: [{ file: 'websuli.spec.ts', title: 'Főoldal' }, { file: 'websuli.spec.ts', title: 'Más' }] },
+  ] };
+  const kept = keepByFile(list, (file, title) => file === 'game-mobile-quality.spec.ts' || title === 'Főoldal');
+  assert.deepEqual(kept.suites[0].suites[0].specs.map((s) => s.title), ['q1']);
+  assert.deepEqual(kept.suites[1].specs.map((s) => s.title), ['Főoldal']);
+  assert.equal(list.suites[1].specs.length, 2); // input untouched
+  assert.equal(erintettParts(0, 5), 1);
+  assert.equal(erintettParts(1100, 5), 1);
+  assert.equal(erintettParts(2500, 5), 3);
+  assert.equal(erintettParts(99999, 5), 5);
+});

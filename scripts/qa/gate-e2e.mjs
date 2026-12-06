@@ -11,11 +11,18 @@
 //  - exit 0 = PASS, 1 = test FAIL (flaky too), 2 = environment FAIL (port, browser, docker, OOM, no report).
 //   node scripts/qa/gate-e2e.mjs [--workers N]   the full non-quarantined list (normal + heavy groups, weighted parts) + counter
 //   node scripts/qa/gate-e2e.mjs --extra                the kiegeszito configs (blocking) + known/quarantine runs (not)
+//   node scripts/qa/gate-e2e.mjs --erintett             PR scope (E2E-PR-ERINTETT-SPECEK, owner 2026-12-04 12:50): only the specs
+//     scripts/qa/e2e-erintett.mjs selects for origin/main...HEAD (+ smoke); same lock, same FAIL/flaky rule (S7.3); global
+//     change or selection error → the full list; docs-only → no browser, exit 0. `.gate/e2e-scope.json` + stats `scope`.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS } from './repo-lock.mjs';
+import { erintettParts, selectFromGit, testFilter } from './e2e-erintett.mjs';
+import { flattenTests, partition } from './e2e-shards.mjs';
+
+export { erintettParts };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const source = join(root, 'source');
@@ -200,6 +207,19 @@ export function keepTests(list, keep) {
   return copy;
 }
 
+/**
+ * Copy of a Playwright `--list` JSON keeping the tests for which `keep(loadedFile, specTitle)` is true; `loadedFile` is the top
+ * suite's file (the spec Playwright loaded — tests declared in a support module report that module as `spec.file`).
+ */
+export function keepByFile(list, keep) {
+  const copy = JSON.parse(JSON.stringify(list));
+  const walk = (suite, file) => { suite.specs = (suite.specs || []).filter((spec) => keep(file, spec.title)); for (const s of suite.suites || []) walk(s, file); };
+  for (const s of copy.suites || []) walk(s, String(s.file || s.title).replace(/\\/g, '/'));
+  return copy;
+}
+
+const countTests = (list) => { let n = 0; const walk = (s) => { for (const sp of s.specs || []) n += (sp.tests || []).length || 1; for (const c of s.suites || []) walk(c); }; for (const s of list.suites || []) walk(s); return n; };
+
 /** Several part reports → one report (stats summed, suites concatenated). */
 export function mergeReports(reports) {
   const stats = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
@@ -275,6 +295,21 @@ async function main(argv) {
   for (const k of ['CI', 'DATABASE_URL', 'PLAYWRIGHT_BROWSERS_PATH']) delete env[k];
   const logFile = join(gate, argv.includes('--extra') ? 'e2e-extra.log' : 'e2e.log');
   writeFileSync(logFile, '');
+  // E2E-PR-ERINTETT: the PR scope is decided before any lock (git only); any doubt → the full suite.
+  let sel = { scope: 'teljes', reason: 'teljes készlet (alapmód)' };
+  if (argv.includes('--erintett') && !argv.includes('--extra')) {
+    try { sel = selectFromGit({ base: process.env.E2E_ERINTETT_BASE || 'origin/main' }); } catch (e) { sel = { scope: 'teljes', reason: `kiválasztási hiba (${String(e.message).slice(0, 160)}) → teljes készlet` }; }
+    writeFileSync(join(gate, 'e2e-scope.json'), `${JSON.stringify(sel, null, 2)}\n`);
+    console.log(`gate:e2e --erintett: scope=${sel.scope} — ${sel.reason}`);
+    for (const u of sel.uncovered || []) console.log(`gate:e2e --erintett: LEFEDETLEN (csak smoke): ${u}`);
+    if (sel.scope === 'nincs') {
+      rmSync(join(gate, 'e2e-results.json'), { force: true });
+      writeFileSync(join(gate, 'e2e-summary.txt'), `gate:e2e PASS head=${head} passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — ${sel.reason}\n`);
+      writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ passed: 0, failed: 0, flaky: 0, skipped: 0, block: false, exit: 0, duration_s: 0, scope: 'nincs' }));
+      console.log('gate:e2e exit 0 (scope nincs: documentation only, no E2E)');
+      return 0;
+    }
+  }
   let locks;
   try {
     locks = await acquireE2eLocks();
@@ -331,8 +366,16 @@ async function main(argv) {
     writeFileSync(pInv, readFileSync(qInv, 'utf8') + knownLines.map((l) => `${l}\n`).join(''));
     writeFileSync(pKnown, knownLines.map((l) => `${l}\n`).join(''));
     const { withoutTests } = await import('./ci-local.mjs');
+    let fullList = JSON.parse(readFileSync(list, 'utf8'));
+    if (sel.scope === 'erintett') {
+      const picked = keepByFile(fullList, testFilter(sel));
+      const n = countTests(picked);
+      if (n === 0) sel = { ...sel, scope: 'teljes', reason: `${sel.reason}; a szűrt lista üres → teljes készlet` };
+      else fullList = picked;
+      console.log(`gate:e2e --erintett: ${sel.scope === 'erintett' ? `${n} test(s) of ${countTests(JSON.parse(readFileSync(list, 'utf8')))}` : 'fallback to the full list'}`);
+    }
     const localList = join(gate, 'e2e-list.local.json');
-    writeFileSync(localList, JSON.stringify(withoutTests(JSON.parse(readFileSync(list, 'utf8')), known)));
+    writeFileSync(localList, JSON.stringify(withoutTests(fullList, known)));
     const results = join(gate, 'e2e-results.json');
     rmSync(results, { force: true });
     const dir = join(gate, 'e2e-reports');
@@ -353,10 +396,20 @@ async function main(argv) {
     const reports = [];
     let partFailed = false;
     let idx = 0;
-    const fullList = JSON.parse(readFileSync(list, 'utf8'));
+    const weights = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-shard-weights.json'), 'utf8'));
     for (const g of groups) {
       const gList = join(gate, `e2e-list.${g.name}.json`);
-      writeFileSync(gList, JSON.stringify(keepTests(fullList, (spec) => g.keep(String(spec.file).replace(/\\/g, '/')))));
+      const gJson = keepTests(fullList, (spec) => g.keep(String(spec.file).replace(/\\/g, '/')));
+      writeFileSync(gList, JSON.stringify(gJson));
+      if (sel.scope === 'erintett') {
+        // Fewer tests → fewer parts (each part = one build + DB): ceil(weighted serial-equivalent / 20 min), no empty part.
+        const tests = flattenTests(gJson);
+        if (!tests.length) { console.log(`gate:e2e ${g.name}: no selected test — skipped`); continue; }
+        const sec = tests.reduce((a, t) => a + (weights.files?.[t.file] ?? weights.defaultSecPerTest ?? 3.2), 0) / g.workers;
+        let parts = erintettParts(sec, g.parts);
+        while (parts > 1 && partition(tests, weights, parts).some((b) => !b.tests.length)) parts -= 1;
+        g.parts = parts;
+      }
       for (let k = 1; k <= g.parts && !partFailed && !r.timedOut; k += 1) {
         idx += 1;
         const partFile = join(gate, `e2e-part-${idx}.txt`);
@@ -410,10 +463,11 @@ async function main(argv) {
     }
     const durationS = Math.round((Date.now() - t0) / 1000);
     if (!report) extra.push(`no JSON report (environment): ${r.out.split(/\r?\n/).filter((l) => ENV_PATTERNS.some((re) => re.test(l))).slice(0, 5).join(' | ') || 'see .gate/e2e.log'}`);
+    if (sel.scope !== 'teljes' || argv.includes('--erintett')) extra.unshift(`scope=${sel.scope} — ${sel.reason}`);
     const summary = summarize(report || {}, { head, durationS, extra, exit: code });
     writeFileSync(join(gate, 'e2e-summary.txt'), summary);
     const st = report ? e2eStats(report) : { passed: 0, failed: 0, flaky: 0, skipped: 0 };
-    writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ ...st, exit: code, duration_s: durationS }));
+    writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ ...st, exit: code, duration_s: durationS, scope: sel.scope }));
     if (report) {
       const flaky = [];
       eachTest(report, (spec, t, title) => { if (t.status === 'flaky') flaky.push(`${spec.file}:${spec.line} › ${title}`); });

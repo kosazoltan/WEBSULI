@@ -258,3 +258,10 @@ test('CI-LOCAL-NEHEZ-HELY: no slot is asked when the policy says inherited; a re
   assert.equal(bad, false);
   assert.match(lines.join('\n'), /nehez/);
 });
+
+test('E2E-PR-ERINTETT: --e2e-erintett runs gate:e2e --erintett; the default stays the full suite (merge-one G4.3)', () => {
+  const dflt = buildPlan({ mode: 'full' }).find((j) => j.id === 'e2e');
+  assert.ok(!dflt.steps.some((s) => s.args.includes('--erintett')));
+  const pr = buildPlan({ mode: 'full', e2eErintett: true }).find((j) => j.id === 'e2e');
+  assert.ok(pr.steps.some((s) => s.args.includes('scripts/qa/gate-e2e.mjs') && s.args.includes('--erintett')));
+});
