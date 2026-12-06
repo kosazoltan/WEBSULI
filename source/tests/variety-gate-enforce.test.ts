@@ -25,7 +25,7 @@ function bankAnswer(prompt: string, experience: unknown) {
   return packet;
 }
 
-function client(requests: string[]): ModelClient {
+function client(requests: string[], author?: object): ModelClient {
   const { experience: _bank, ...teaching } = fixture;
   return {
     model: "claude-opus-5-5",
@@ -37,7 +37,7 @@ function client(requests: string[]): ModelClient {
       if (station === "1") json = { title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: TRANSCRIPT,
         concepts: [{ id: "area", term: "terület", definition: "A síkidom által lefedett rész nagysága.", quote: "A téglalap területe az oldalak szorzata.", type: "concept", examWeight: "core", relatedIds: [] }] };
       else if (station === "2" || station === "tananyagterv") json = outline;
-      else if (station === "3" || station === "tananyag") json = teaching;
+      else if (station === "3" || station === "tananyag") json = author ?? teaching;
       else if (station === "4") json = { patches: "nem érvényes ábrafolt" };
       else if (station === "5") json = bankAnswer(t, fixture.experience);
       else if (station === "6" || station === "lektorálás") json = { solutions: [], notes: [], reviewedAll: true };
@@ -73,8 +73,8 @@ function stubGate(fails: (call: number) => boolean, extra: string[] = []) {
   return { gate, calls: () => calls };
 }
 
-function run(mem: ReturnType<typeof memory>, requests: string[], extra: Partial<SingleRunDeps> & Record<string, unknown>) {
-  const c = client(requests);
+function run(mem: ReturnType<typeof memory>, requests: string[], extra: Partial<SingleRunDeps> & Record<string, unknown>, author?: object) {
+  const c = client(requests, author);
   const deps = {
     conversation: new LessonConversation(singleRunSystemPrompt(), c, null),
     fresh: (system: string) => new LessonConversation(system, c, null),
@@ -153,4 +153,34 @@ test("SK2-ENFORCE R5: a throwing gate does not stop the run", async () => {
   const requests: string[] = [];
   await run(mem, requests, { varietyGate: () => { throw new Error("bumm"); } });
   assert.equal(mem.published(), 1);
+});
+
+/* 2026-12-06 measurement (spec: "Mérés a kapcsolás előtt"): the REAL gate, no stub. For this one-section outline the program assigns
+   explain,example,animate,try,check,recap (tryKind dragSort); the plain fixture (explain,example,animate,recap) is the monotonous case. */
+function variedAuthor(): object {
+  const { experience: _bank, ...teaching } = fixture;
+  const blocks = teaching.sections[0].blocks;
+  const check = { kind: "check", question: "Mi a terület mértékegysége?", options: ["négyzetcentiméter", "centiméter"], correctIndex: 0, feedbackPerOption: ["Igen.", "Ez hosszúság."], coversConceptIds: ["area"] };
+  const sort = { kind: "try", tryKind: "dragSort", spec: { items: ["mérés", "szorzás"], correctOrder: ["mérés", "szorzás"] }, coversConceptIds: ["area"] };
+  return { ...teaching, sections: [{ ...teaching.sections[0], blocks: [...blocks.slice(0, -1), sort, check, ...blocks.slice(-1)] }] };
+}
+
+test("SK2-ENFORCE real gate: a varied lesson that follows the assigned pattern is published with no variety repair round", async () => {
+  const mem = memory();
+  const requests: string[] = [];
+  await run(mem, requests, {}, variedAuthor());
+  assert.equal(mem.published(), 1);
+  assert.equal(varietyFixRequests(requests).length, 0, "no variety repair round for a varied lesson");
+  assert.deepEqual(varietyRows(mem).map((r) => [r.mode, r.ok]), [["enforce", true]]);
+});
+
+test("SK2-ENFORCE real gate: the monotonous lesson gets a variety repair round with the real mismatch, then is not published", async () => {
+  const mem = memory();
+  const requests: string[] = [];
+  // The repair rounds are exhausted at the author station (the stub client never fixes it) → the run stops before publication.
+  await assert.rejects(run(mem, requests, {}), /változatossági kapu/i);
+  assert.equal(mem.published(), 0);
+  const fixes = varietyFixRequests(requests);
+  assert.ok(fixes.length >= 1, "the repair round ran before the stop");
+  assert.ok(fixes[0].includes("a kiosztott minta explain,example,animate,try,check,recap, a kész blokksor explain,example,animate,recap"), fixes[0].slice(0, 400));
 });
