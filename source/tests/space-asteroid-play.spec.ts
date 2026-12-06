@@ -655,6 +655,11 @@ test.describe("review #486 — elforgatás nyitott kérdésnél", () => {
       const before = JSON.stringify(await px());
       const shownBefore = (await probe(page)).crystalShownAt as number;
       await page.setViewportSize(vp);
+      // Az elfordulás (`orientationchange`) automatikus szünetet nyit; G-7 (#74, D-10 (a)) óta szünetben a képkocka-hurok áll,
+      // így az átméretezés (a kristályok új helye, az élesítés újraindítása) a folytatáskor fut le — a gyerek is így látja.
+      await expect(page.getByTestId("game-pause-menu"), "az elfordulás automatikus szünetet nyit").toBeVisible();
+      await page.getByTestId("game-resume").tap();
+      await expect(page.getByTestId("game-pause-menu")).toHaveCount(0);
       // előbb megvárjuk, hogy a geometria TÉNYLEG megváltozzon (a találati hely új aréna-méretből számolódik)
       await expect.poll(async () => JSON.stringify(await px()), { timeout: 5_000 }).not.toBe(before);
       await expect.poll(async () => (await probe(page)).crystalShownAt as number, { timeout: 3_000, message: "érdemi elmozdulásnál az élesítés újraindul" }).toBeGreaterThan(shownBefore);

@@ -57,12 +57,14 @@ import { buildFeedback, type FeedbackCard } from "@/game-engine/feedback";
 import { useReducedMotion } from "@/game-engine/useReducedMotion";
 import {
   cancelGameFrame,
+  cancelWhenFramesFlow,
   GameHud,
   GameShell,
   PauseMenu,
   ResultScreen,
   StartScreen,
   requestGameFrame,
+  runWhenFramesFlow,
   useBestScore,
   useHaptics,
   useOrientation,
@@ -1962,9 +1964,11 @@ function PlayScreen(props: {
       camera.updateProjectionMatrix();
     };
     handleResize();
-    const ro = new ResizeObserver(handleResize);
+    // Review G-7: during the pause the resize waits for the next real frame (setSize would clear the frozen frame).
+    const onResize = () => runWhenFramesFlow(handleResize);
+    const ro = new ResizeObserver(onResize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", onResize);
 
     const loop = (t: number) => {
       const last = lastTimeRef.current;
@@ -1978,7 +1982,8 @@ function PlayScreen(props: {
 
     return () => {
       cancelGameFrame(rafRef.current);
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", onResize);
+      cancelWhenFramesFlow(handleResize);
       ro.disconnect();
       const sc = sceneRef.current;
       if (sc) {
