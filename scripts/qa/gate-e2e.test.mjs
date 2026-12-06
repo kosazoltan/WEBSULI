@@ -8,10 +8,14 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { lockPath, repoSlug } = await import('./repo-lock.mjs');
 const { lockState, summarize, classifyExit, e2eStats, harnessContainers, expiredExemptions, updateFailHistory, mergeReports, keepTests, STALE_MS, HARD_LIMIT_MS, LOCK } = await import('./gate-e2e.mjs');
 
 test('E2E-REPO-ZAR (S6 1.2.0): per-repo lock e2e-<slug>.lock in the OS temp dir (no host lock); 30 min part limit', () => {
-  assert.match(LOCK, /e2e-websuli\.lock$/);
+  // #858 (T0): the slug algorithm, not a hard-coded checkout name (a clone in another directory must pass too)
+  assert.equal(LOCK, lockPath(repoSlug(root)));
+  assert.equal(dirname(LOCK), tmpdir());
+  assert.match(LOCK, /e2e-[^\\/]+\.lock$/);
   assert.doesNotMatch(LOCK, /e2e-host\.lock/);
   assert.equal(STALE_MS, 45 * 60e3);
   assert.equal(HARD_LIMIT_MS, 30 * 60e3);
@@ -159,6 +163,13 @@ test('extraDeadline: the --extra hard limit starts when the lock is held, not at
   const { extraDeadline, HARD_LIMIT_MS: L } = await import('./gate-e2e.mjs');
   assert.equal(extraDeadline(5_000_000), 5_000_000 + L);
   assert.equal(extraDeadline(5_000_000, 1000), 5_001_000);
+  // #858 (T20): main() takes the deadline from the timestamp after BOTH locks, never from its own start (t0)
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  assert.match(src, /const \{ release, releaseNehez, lockedAt \} = locks;/);
+  assert.match(src, /const deadline = extraDeadline\(lockedAt\);/);
+  assert.doesNotMatch(src, /extraDeadline\(t0\)|t0 \+ HARD_LIMIT_MS|HARD_LIMIT_MS - \(Date\.now\(\) - t0\)/);
+  const main = src.slice(src.indexOf('async function main('));
+  assert.ok(main.indexOf('locks = await acquireE2eLocks()') < main.indexOf('extraDeadline(lockedAt)'), 'the deadline is set after the locks');
 });
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -302,4 +313,70 @@ test('E2E-PR-ERINTETT: keepByFile filters by the loaded spec file (top suite) + 
   assert.equal(erintettParts(1100, 5), 1);
   assert.equal(erintettParts(2500, 5), 3);
   assert.equal(erintettParts(99999, 5), 5);
+});
+
+// ---- #858 review threads (docs/specs/2026-12-03-e2e-repo-zar.md "Kiegészítés 2026-12-06") ----
+test('#858: gate:e2e inside a nehez.sh slot stops at once with an environment error (it would wait for its own slot)', async () => {
+  const { gateNehez } = await import('./gate-e2e.mjs');
+  const sh = fileURLToPath(import.meta.url); // any existing file stands for nehez.sh
+  let asked = 0;
+  const hold = async () => { asked += 1; return () => {}; };
+  await assert.rejects(gateNehez({ env: {}, nehezSh: sh, insideNehez: () => true, hold, log: () => {} }), (e) => e.env === true && /nehez\.sh/.test(e.message));
+  assert.equal(asked, 0);
+  const lines = [];
+  await gateNehez({ env: {}, nehezSh: sh, insideNehez: () => null, hold, log: (l) => lines.push(l) }); // unknown: asks as before, says so
+  assert.equal(asked, 1);
+  assert.match(lines.join('\n'), /unknown/i);
+  await gateNehez({ env: {}, nehezSh: sh, insideNehez: () => false, hold, log: () => {} });
+  assert.equal(asked, 2);
+  let probed = 0; // nehez skipped (GATE_E2E_NO_NEHEZ / no nehez.sh) → no process-table query
+  await gateNehez({ env: { GATE_E2E_NO_NEHEZ: '1' }, nehezSh: sh, insideNehez: () => { probed += 1; return true; }, hold, log: () => {} });
+  await gateNehez({ env: {}, nehezSh: join(tmpdir(), 'no-such-nehez.sh'), insideNehez: () => { probed += 1; return true; }, hold, log: () => {} });
+  assert.equal(probed, 0);
+  assert.match(readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8'), /nehez = gateNehez/);
+});
+
+test('#858: gate:e2e skips the nehez lock only under a holder that HOLDS it (nehez: true); its own lock says whether it took it', async () => {
+  const { nehezInherited, acquireE2eLocks, holdNehez } = await import('./gate-e2e.mjs');
+  const now = new Date().toISOString();
+  const body = (nehez) => JSON.stringify({ pid: process.pid, started_utc: now, heartbeat_utc: now, kind: 'heavy', ...(nehez ? { nehez: true } : {}) });
+  const env = { GATE_E2E_LOCK_HELD: String(process.pid) };
+  assert.equal(nehezInherited({ env, content: body(false) }), false, 'a repo-lock run holder has no nehez slot');
+  assert.equal(nehezInherited({ env, content: body(true) }), true);
+  assert.equal(nehezInherited({ env: {}, content: body(true) }), false);
+  let seen;
+  const repo = async (o) => { seen = o; return Object.assign(() => {}, { inherited: false }); };
+  await acquireE2eLocks({ nehez: async () => () => {}, repo, inheritedRun: () => false });
+  assert.equal(seen?.nehez, true);
+  const skipped = await holdNehez({ env: { GATE_E2E_NO_NEHEZ: '1' }, nehezSh: fileURLToPath(import.meta.url), log: () => {} });
+  assert.equal(skipped.skipped, true);
+  await acquireE2eLocks({ nehez: async () => skipped, repo, inheritedRun: () => false });
+  assert.equal(seen?.nehez, false);
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  assert.match(src, /acquireOrInheritRepoLock\(\{[^}]*nehez/);
+});
+
+test('#858: a holder whose slot wait times out is killed as a tree (own process group on POSIX) and its flag removed', async () => {
+  const { holdNehez, nehezFlag, holderSpawnOptions } = await import('./gate-e2e.mjs');
+  assert.equal(holderSpawnOptions({ env: {}, exclusive: true, platform: 'linux' }).detached, true);
+  assert.equal(holderSpawnOptions({ env: {}, exclusive: true, platform: 'win32' }).detached, false);
+  assert.equal(holderSpawnOptions({ env: {}, exclusive: false, platform: 'linux' }).env.NEHEZ_KIZAR, '0');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-timeout-'));
+  try {
+    const flag = nehezFlag(77, dir);
+    const killed = [];
+    // the holder gets the slot just as we give up: it must not stay behind holding it
+    const kill = (pid) => { killed.push(pid); writeFileSync(flag, 'held 78'); };
+    await assert.rejects(holdNehez({ env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder: () => ({ pid: 4321, exitCode: null }), waitMs: 30, pollMs: 5, kill, log: () => {} }), /not granted/);
+    assert.deepEqual(killed, [4321]);
+    assert.equal(existsSync(flag), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('#858: gate:e2e clears its log only after both locks are held (a waiting run never truncates the active run\'s log)', () => {
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('async function main('));
+  const trunc = main.indexOf("writeFileSync(logFile, '')");
+  assert.ok(trunc > 0, 'the log is still cleared per run');
+  assert.ok(trunc > main.indexOf('locks = await acquireE2eLocks()'), 'cleared before the locks are held');
 });

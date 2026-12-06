@@ -187,12 +187,40 @@ test('CI-LOCAL-NEHEZ-HELY: slot policy — inherited slot (WEBSULI_NEHEZ_HELD, l
   const base = { nehezSh: sh, inheritsE2e: () => false, insideNehez: () => false };
   assert.equal(nehezSlotPolicy({ ...base, env: {} }).take, true);
   assert.equal(NEHEZ_HELD_ENV, 'WEBSULI_NEHEZ_HELD');
-  assert.equal(nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '123' } }).take, false);
+  // #858 (T10): WEBSULI_NEHEZ_HELD names the held slot's flag file; only a live (`held …`) flag is an inherited slot
+  const flagDir = mkdtempSync(join(tmpdir(), 'cinh-marker-'));
+  const live = join(flagDir, 'nehez-held.1-unit-tests.flag');
+  writeFileSync(live, 'held 77');
+  assert.equal(nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: live } }).take, false);
+  assert.equal(nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '123' } }).take, true, 'a leaked / hand-set marker is no slot');
   assert.equal(nehezSlotPolicy({ ...base, env: {}, inheritsE2e: () => true }).take, false);
   assert.equal(nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true }).take, false);
   assert.equal(nehezSlotPolicy({ ...base, env: { CI_LOCAL_NO_NEHEZ: '1' } }).take, false);
   assert.equal(nehezSlotPolicy({ ...base, env: {}, nehezSh: join(tmpdir(), 'no-such-nehez.sh') }).take, false);
-  for (const r of [nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: '1' } }), nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true })]) assert.match(r.reason, /inherit/);
+  for (const r of [nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: live } }), nehezSlotPolicy({ ...base, env: {}, insideNehez: () => true })]) assert.match(r.reason, /inherit/);
+  rmSync(live);
+  assert.equal(nehezSlotPolicy({ ...base, env: { WEBSULI_NEHEZ_HELD: live } }).take, true, 'the marked slot is gone');
+  rmSync(flagDir, { recursive: true, force: true });
+  // #858 (T17): unknown nehez.sh ancestry (unreadable process table) → the heavy job fails visibly, it never asks a slot it may wait on itself for
+  const unknown = nehezSlotPolicy({ ...base, env: {}, insideNehez: () => null });
+  assert.equal(unknown.take, null);
+  assert.match(unknown.reason, /process table/);
+});
+
+test('#858: an unknown slot policy (take: null) fails the job without asking a slot; the table query retries before giving up', async () => {
+  const { withNehezSlot, processTable } = nehezMod;
+  const lines = [];
+  let ran = 0;
+  const ok = await withNehezSlot(async () => { ran += 1; return true; }, { env: {}, take: null, reason: 'process table unreadable', id: 'build', log: (l) => lines.push(l), hold: async () => { throw new Error('must not be asked'); } });
+  assert.equal(ok, false);
+  assert.equal(ran, 0);
+  assert.match(lines.join('\n'), /not run/);
+  let calls = 0;
+  assert.equal(processTable({ run: () => { calls += 1; throw new Error('CIM timeout'); }, attempts: 3 }), null);
+  assert.equal(calls, 3);
+  calls = 0;
+  const table = processTable({ run: () => { calls += 1; if (calls < 2) throw new Error('busy'); return JSON.stringify([{ ProcessId: 5, ParentProcessId: 1, CommandLine: 'x' }]); }, attempts: 3, platform: 'win32' });
+  assert.deepEqual(table, [{ pid: 5, ppid: 1, cmd: 'x' }]);
 });
 
 test('CI-LOCAL-NEHEZ-HELY: a ci-local started inside nehez.sh (ancestor process, either MSYS runtime) is recognised — no second slot', () => {
@@ -212,7 +240,12 @@ test('CI-LOCAL-NEHEZ-HELY: a ci-local started inside nehez.sh (ancestor process,
   assert.equal(runsInsideNehez({ pid: 10, procs: tree(hermesBash) }), true);
   assert.equal(runsInsideNehez({ pid: 10, procs: tree(wrapper) }), false); // only mentions nehez.sh: not a slot holder
   assert.equal(runsInsideNehez({ pid: 10, procs: tree('C:\\x\\bash.exe /d/lanc/x-chain.sh') }), false);
-  assert.equal(runsInsideNehez({ pid: 10, procs: [] }), false); // unreadable process table → ask for a slot
+  assert.equal(runsInsideNehez({ pid: 10, procs: [] }), null); // #858 (T17): own process missing → unknown, not "no"
+  assert.equal(runsInsideNehez({ pid: 10, procs: null }), null); // unreadable process table → unknown
+  // #858 (T15): a quoted nehez.sh path with spaces
+  const spaced = '"C:\\Program Files\\Git\\usr\\bin\\bash.exe" "C:/My Tools/websuli-lanc/nehez.sh" node scripts/qa/ci-local.mjs';
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree(spaced) }), true);
+  assert.equal(runsInsideNehez({ pid: 10, procs: tree('C:\\x\\bash.exe "C:/My Tools/other.sh" nehez.sh') }), false);
   assert.equal(runsInsideNehez({ pid: 3, procs: [{ pid: 3, ppid: 4, cmd: 'a' }, { pid: 4, ppid: 3, cmd: 'b' }] }), false); // pid cycle ends
 });
 
@@ -229,14 +262,27 @@ test('CI-LOCAL-NEHEZ-HELY: real nehez.sh (temp NEHEZ_LOCK) — a heavy job waits
     const releaseE2e = await holdNehez({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e', dir) });
     let started = 0;
     let jobEnv;
-    const job = withNehezSlot(async (e) => { started = Date.now(); jobEnv = e; return true; }, opts('unit-tests'));
+    let finishJob;
+    const jobOpen = new Promise((r) => { finishJob = r; });
+    const job = withNehezSlot(async (e) => { started = Date.now(); jobEnv = e; await jobOpen; return true; }, opts('unit-tests'));
     await pauseMs(3000);
     assert.equal(started, 0, 'the unit job started while the E2E held the exclusive lock');
     const releasedAt = Date.now();
     releaseE2e();
-    assert.equal(await job, true);
+    await waitUntil(() => started > 0);
     assert.ok(started >= releasedAt);
-    assert.ok(jobEnv[NEHEZ_HELD_ENV], 'the job steps inherit the slot (WEBSULI_NEHEZ_HELD)');
+    assert.ok(readFileSync(jobEnv[NEHEZ_HELD_ENV], 'utf8').startsWith('held'), 'the job steps inherit the LIVE slot flag (WEBSULI_NEHEZ_HELD)');
+    // #858 (T24): the slot stays held for the whole job — a new E2E exclusive hold waits until the job has finished
+    let e2eAt = 0;
+    const e2e2 = holdNehez({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e2', dir) }).then((rel) => { e2eAt = Date.now(); return rel; });
+    await pauseMs(3000);
+    assert.equal(e2eAt, 0, 'an E2E got the exclusive lock while the heavy job was still running');
+    const jobDoneAt = Date.now();
+    finishJob();
+    assert.equal(await job, true);
+    const releaseE2e2 = await e2e2;
+    assert.ok(e2eAt >= jobDoneAt, 'the exclusive hold came only after the job released its slot');
+    releaseE2e2();
     // 2) two heavy jobs (normal slots, not exclusive) run side by side
     await waitUntil(() => !existsSync(join(dir, 'nehez.lock')) && !existsSync(join(dir, 'nehez.lock.2')));
     let inside = 0;

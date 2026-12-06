@@ -1,7 +1,8 @@
 // E2E-REPO-ZAR (docs/specs/2026-12-03-e2e-repo-zar.md): per-repo E2E lock + resource budget (E2E spec 1.2.0 S6).
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -160,6 +161,194 @@ test('TEST-E2E-ZAR: wiring — run-e2e-tests.ts locks before the container and r
   assert.ok(lockAt > 0, 'run-e2e-tests.ts must take the repo lock');
   assert.ok(lockAt < harness.indexOf('"run", "--rm"'), 'lock before the disposable database starts');
   assert.ok((harness.match(/releaseLock\(\)/g) || []).length >= 2, 'released in finally and on SIGINT/SIGTERM');
-  assert.match(readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8'), /GATE_E2E_LOCK_HELD/);
+  // #858 (T19): the ACTUAL hand-down — the gate sets it on the env its harness children get, not just a mention of the name
+  const gateSrc = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  assert.match(gateSrc, /if \(!locks\.release\.inherited\) env\.GATE_E2E_LOCK_HELD = String\(process\.pid\);/);
+  const harnessCalls = [...gateSrc.matchAll(/runChild\(\[\.\.\.harness/g)].length;
+  assert.ok(harnessCalls >= 3, 'every harness child path is checked');
+  assert.equal([...gateSrc.matchAll(/runChild\(\[\.\.\.harness[^\]]*\],\s*(?:env|\{ \.\.\.env, [^}]*\}),/g)].length, harnessCalls, 'a harness child without the handed-down env');
   assert.match(readFileSync(join(root, 'scripts', 'qa', 'repo-lock.mjs'), 'utf8'), /GATE_E2E_LOCK_HELD: String\(process\.pid\)/);
+});
+
+// ---- #858 review threads (E2E-REPO-ZAR, docs/specs/2026-12-03-e2e-repo-zar.md "Kiegészítés 2026-12-06") ----
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms = 20_000) {
+  const t0 = Date.now();
+  while (!fn()) { if (Date.now() - t0 > ms) throw new Error('waitFor timed out'); await pause(20); }
+}
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+
+test('#858 S6.3: a stale takeover never removes a replacement lock written after the stale read (atomic takeover)', async () => {
+  const d = dir();
+  const file = lockPath('race', d);
+  const deadPid = 9_999_999;
+  const old = new Date(Date.now() - 60e3).toISOString();
+  writeFileSync(file, JSON.stringify({ pid: deadPid, started_utc: old, heartbeat_utc: old, kind: 'e2e' }));
+  const now = new Date().toISOString();
+  const fresh = JSON.stringify({ pid: process.pid, started_utc: now, heartbeat_utc: now, kind: 'e2e' });
+  let raced = false;
+  // Another contender removes the stale lock and writes its own right after OUR stale read (while we judge it).
+  const isAlive = (pid) => {
+    if (pid === deadPid) { if (!raced) { raced = true; writeFileSync(file, fresh); } return false; }
+    return lockMod.pidAlive(pid);
+  };
+  await assert.rejects(acquireRepoLock({ slug: 'race', dir: d, waitMs: 0, pollMs: 5, isAlive, log: () => {} }), /held too long/);
+  assert.equal(raced, true);
+  assert.equal(readFileSync(file, 'utf8'), fresh, 'the replacement lock must survive the takeover');
+});
+
+test('#858: the heartbeat replaces the lock atomically (new file + rename, never truncated in place); nothing left behind', async () => {
+  const d = dir();
+  const file = lockPath('beat', d);
+  const rel = await acquireRepoLock({ slug: 'beat', dir: d, heartbeatMs: 20 });
+  const ino0 = statSync(file).ino;
+  const hb0 = readJson(file).heartbeat_utc;
+  await pause(200);
+  const c = readJson(file);
+  assert.ok(c && c.heartbeat_utc > hb0, 'heartbeat refreshed');
+  assert.notEqual(statSync(file).ino, ino0, 'refreshed by replacing the file, not by rewriting it in place');
+  rel();
+  assert.equal(existsSync(file), false);
+  assert.deepEqual(readdirSync(d), [], 'no temp / guard file left');
+});
+
+test('#858: an EMPTY lock file (writer crashed between create and write) is an orphan after 30 s; a fresh empty one is not', async () => {
+  const d = dir();
+  const file = lockPath('empty', d);
+  writeFileSync(file, '');
+  const old = new Date(Date.now() - 60e3);
+  utimesSync(file, old, old);
+  const rel = await acquireRepoLock({ slug: 'empty', dir: d, waitMs: 0, log: () => {} });
+  assert.equal(readJson(file).pid, process.pid);
+  rel();
+  writeFileSync(file, '');
+  await assert.rejects(acquireRepoLock({ slug: 'empty', dir: d, waitMs: 0, pollMs: 5, log: () => {} }), /held too long/);
+});
+
+test('#858: wait settings — only a finite positive number counts; NaN / 0 / negative fall back; the default covers a 3 h E2E', () => {
+  const { waitMinutes, DEFAULT_WAIT_MIN } = lockMod;
+  assert.ok(DEFAULT_WAIT_MIN >= 180, `default ${DEFAULT_WAIT_MIN} min < the documented 3 h full E2E`);
+  for (const bad of ['abc', '0', '-5', 'Infinity', '']) assert.equal(waitMinutes({ A: bad }, ['A']), DEFAULT_WAIT_MIN, bad);
+  assert.equal(waitMinutes({ A: '15' }, ['A']), 15);
+  assert.equal(waitMinutes({ A: 'x', B: '7' }, ['A', 'B']), 7);
+  assert.equal(waitMinutes({}, ['A'], 600), 600);
+  // every waiter goes through it: a raw Number(env…) turns 'abc' into a NaN wait that never expires (repo lock: busy loop)
+  for (const f of ['repo-lock.mjs', 'gate-e2e.mjs', 'ci-local.mjs']) {
+    assert.doesNotMatch(readFileSync(join(root, 'scripts', 'qa', f), 'utf8'), /Number\((?:process\.)?env\.(?:GATE_E2E_LOCK_WAIT_MIN|CI_LOCAL_NEHEZ_WAIT_MIN)/, f);
+  }
+});
+
+test('#858: repo-lock run records the child pid — killing only the wrapper (no tree kill) keeps the lock held while the child lives', { timeout: 60_000 }, async () => {
+  const d = dir();
+  const slug = repoSlug(root);
+  const pidFile = join(d, 'child.pid');
+  const env = { ...process.env, TEMP: d, TMP: d, TMPDIR: d };
+  delete env.GATE_E2E_LOCK_HELD;
+  const script = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 30000);`;
+  const wrapper = spawn(process.execPath, [join(root, 'scripts', 'qa', 'repo-lock.mjs'), 'run', '--kind', 'heavy', '--', process.execPath, '-e', script],
+    { cwd: root, env, stdio: 'ignore', windowsHide: true });
+  let child = 0;
+  try {
+    await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').length > 0);
+    child = Number(readFileSync(pidFile, 'utf8'));
+    await pause(300);
+    const gone = new Promise((r) => wrapper.once('exit', r));
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(wrapper.pid), '/F'], { stdio: 'ignore' });
+    else process.kill(wrapper.pid, 'SIGKILL');
+    await gone;
+    await pause(300);
+    // Invariant: the lock is held exactly while the wrapped command lives. POSIX: the (own process group) child survives a
+    // SIGKILL of the wrapper → its child_pid keeps the lock. Windows: libuv puts non-detached children in a kill-on-close job
+    // object, so the child dies with the wrapper → the lock is stale and free.
+    if (lockMod.pidAlive(child)) {
+      await assert.rejects(acquireRepoLock({ slug, dir: d, waitMs: 0, pollMs: 5, log: () => {} }), /held too long/,
+        'the lock must stay held while the wrapped command still runs');
+    } else {
+      assert.equal(process.platform, 'win32', 'only the Windows job object may end the child together with the wrapper');
+    }
+  } finally {
+    if (child) { try { process.kill(child, 'SIGKILL'); } catch { /* gone */ } }
+    try { process.kill(wrapper.pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+  await waitFor(() => !lockMod.pidAlive(child));
+  const rel = await acquireRepoLock({ slug, dir: d, waitMs: 0, log: () => {} }); // wrapper + child dead → stale → ours
+  rel();
+});
+
+test('#858: a lock whose holder died but whose recorded child (child_pid) still runs is held, not stale', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  const hb = new Date(now - 60e3).toISOString();
+  const c = (extra) => JSON.stringify({ pid: 10, started_utc: hb, heartbeat_utc: hb, ...extra });
+  const alive = (p) => p === 20;
+  assert.equal(lockState(c({ child_pid: 20 }), now, alive), 'held');
+  assert.equal(lockState(c({ child_pid: 30 }), now, alive), 'stale');
+  assert.equal(lockState(c({}), now, alive), 'stale');
+  const old = new Date(now - 50 * 60e3).toISOString(); // no heartbeat for 50 min: stale even with a live child (pid reuse bound)
+  assert.equal(lockState(JSON.stringify({ pid: 10, child_pid: 20, started_utc: old, heartbeat_utc: old }), now, alive), 'stale');
+});
+
+test('#858: runUnderLock — on SIGTERM / SIGINT the locked command tree is stopped and has exited BEFORE the lock is released', { timeout: 60_000 }, async () => {
+  const { runUnderLock } = lockMod;
+  const d = dir();
+  const pidFile = join(d, 'tree.pid');
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    rmSync(pidFile, { force: true });
+    const signals = new EventEmitter();
+    let atRelease = null;
+    let childPid = 0;
+    const script = `const { spawn } = require('child_process'); const g = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' }); require('fs').writeFileSync(${JSON.stringify(pidFile)}, process.pid + ' ' + g.pid); setTimeout(() => {}, 30000);`;
+    const acquire = async () => Object.assign(() => {
+      const [c, g] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
+      atRelease = { child: lockMod.pidAlive(c), grandchild: g };
+    }, { inherited: false, setChild: (pid) => { childPid = pid; } });
+    const run = runUnderLock({ cmd: process.execPath, args: ['-e', script], acquire, signals, log: () => {}, stdio: 'ignore' });
+    await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '));
+    signals.emit(sig, sig);
+    assert.equal(await run, 130, sig);
+    assert.ok(childPid > 0, 'the child pid is recorded in the lock');
+    assert.equal(atRelease?.child, false, `${sig}: the child must have exited before the release`);
+    await waitFor(() => !lockMod.pidAlive(atRelease.grandchild), 5000); // tree kill, not just the direct child
+    assert.equal(signals.listenerCount(sig), 0, 'signal handlers removed after the run');
+  }
+});
+
+test('#858 S6.7: the worker budget counts live E2E locks only — a heavy (learning-db) lock is not an E2E run', async () => {
+  const d = dir();
+  const now = new Date().toISOString();
+  for (const [slug, kind] of [['a', 'e2e'], ['b', 'test-e2e'], ['c', 'heavy']]) {
+    writeFileSync(lockPath(slug, d), JSON.stringify({ pid: process.pid, started_utc: now, heartbeat_utc: now, kind }));
+  }
+  assert.equal(liveLocks(d).length, 3); // `status`: every live lock
+  assert.deepEqual(liveLocks(d, { e2eOnly: true }).sort(), ['e2e-a.lock', 'e2e-b.lock']);
+  assert.equal((await lockMod.currentBudget({ dir: d })).active, 2);
+});
+
+test('#858: lock-wait / stale-removal log lines and the timeout error name the holder without its worktree path', async () => {
+  const d = dir();
+  const lines = [];
+  const log = (l) => lines.push(l);
+  const old = new Date(Date.now() - 60e3).toISOString();
+  writeFileSync(lockPath('priv', d), JSON.stringify({ pid: 9_999_999, worktree: 'C:/Users/someone/w', started_utc: old, heartbeat_utc: old, kind: 'e2e' }));
+  const rel = await acquireRepoLock({ slug: 'priv', dir: d, worktree: 'C:/Users/someone/w', log });
+  let err;
+  try { await acquireRepoLock({ slug: 'priv', dir: d, waitMs: 60, pollMs: 10, log }); } catch (e) { err = e; }
+  rel();
+  assert.ok(err, 'the second acquire must time out');
+  assert.ok(lines.some((l) => /stale/.test(l)) && lines.some((l) => /waiting/.test(l) && l.includes(String(process.pid))), lines.join('\n'));
+  for (const l of [...lines, err.message]) assert.doesNotMatch(l, /someone/, l);
+});
+
+test('#858: the lock records whether its holder also holds the exclusive nehez.sh lock; inheritance reports it', async () => {
+  const d = dir();
+  const env = { GATE_E2E_LOCK_HELD: String(process.pid) };
+  const rel = await acquireRepoLock({ slug: 'nz', dir: d, nehez: true });
+  const c1 = readFileSync(lockPath('nz', d), 'utf8');
+  assert.equal(JSON.parse(c1).nehez, true);
+  assert.deepEqual([lockMod.lockInheritance({ env, content: c1 }).inherit, lockMod.lockInheritance({ env, content: c1 }).nehez], [true, true]);
+  rel();
+  const rel2 = await acquireRepoLock({ slug: 'nz', dir: d }); // repo-lock run: the repo lock only
+  const c2 = readFileSync(lockPath('nz', d), 'utf8');
+  assert.deepEqual([lockMod.lockInheritance({ env, content: c2 }).inherit, lockMod.lockInheritance({ env, content: c2 }).nehez], [true, false]);
+  assert.equal(lockMod.lockInheritance({ env: {}, content: c1 }).nehez, false);
+  rel2();
 });
