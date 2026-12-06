@@ -36,6 +36,18 @@ Terv: docs/specs/2026-12-06-szamolas-szazalek-toldalek.md
 DÖNTÉS-KELL: a kerekített érték `=`-vel (`… · 100 = 2,16%`) hibának számítson-e (most igen → javítókör, a modell `≈`-re
 javít), vagy a kiírt tizedesjegyre kerekítve egyező érték elfogadható legyen. Mért: 22 jelzés / 507 százalékos sor.
 
+## 2. kör — kerekítés + maradékos osztás (tulajdonosi döntés 2026-12-06; ARITM-MODULO-HAMIS)
+
+Terv: docs/specs/2026-12-06-szamolas-szazalek-toldalek.md („2. kör” szakasz).
+
+1. RED: `source/tests/arithmetic-rounding-modulo.test.ts` — kerekítés (`15 / 695 · 100 = 2,16%` / `2,2%` elfogadva,
+   `2,15%` hiba; `1/3 = 0,33` / `0,3333` elfogadva, `0,34` hiba; egész `= 2` ahol a valós 2,16 → hiba), modulo
+   (`0 % 2 = 0`, `7 % 3 = 1` elfogadva, `7 % 3 = 2` hiba; élő sor `i % 3 kiszámolása: …`).
+2. Kód: `source/server/studio/tools/arithmetic-claims.ts`.
+3. Ellenőrzés: célzott + kapcsolódó tesztfájlok, `npm run check`, `npm run check:test` (nehez.sh), eslint, `git diff --check`,
+   preflight.
+4. 0 USD-s visszamérés (élő DB csak olvasva) ugyanazon a korpuszon előtte/utána.
+
 ## Eltérés a tervtől
 
 Nincs.
