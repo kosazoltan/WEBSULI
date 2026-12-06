@@ -17,7 +17,8 @@ export type GateName = "sourceCoverage" | "release" | "ttsPresence" | "variety";
  * 18 leckéből 1 bukna, „a forrás szerint” szövegrész miatt). A hangmeglét (`ttsPresence`) `report`, amíg a szerveren futó
  * hanggyártás (S8c) nincs engedélyezve — a váltás egysoros, teszttel.
  * SK2b: a változatossági kapu (`variety`) `report` volt (élő mérés 2026-11-28: 125 kiosztott fejezetből 1 tér el).
- * P-030-SK2-ENFORCE (tulajdonosi döntés 2026-12-02; kapu-alapvonal #807: 22/23 kiadott lecke átmegy): `enforce` — a szerzői állomás
+ * P-030-SK2-ENFORCE (tulajdonosi döntés 2026-12-02; kapu-alapvonal #807: 22/23 kiadott lecke átmegy; 2026-12-06 feltétele „téves jelzés
+ * < 5%”, 0 USD mérés: 1/34 kiosztott mintás futás jelez, az is téves = 2,94%): `enforce` — a szerzői állomás
  * javítóköre a kiosztott minta eltérését javíttatja, a közzététel előtti mérés bukásánál nincs közzététel.
  */
 export const GATE_MODES: Record<GateName, GateMode> = { sourceCoverage: "report", release: "enforce", ttsPresence: "report", variety: "enforce" };

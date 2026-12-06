@@ -27,6 +27,9 @@ Terv: docs/specs/2026-12-02-p030-sk2-variety-enforce.md
 - Ág frissítve `git merge origin/main`-nel (ütközés nélkül).
 - Új tesztek a VALÓDI kapuval (stub nélkül): a kiosztott mintát követő, változatos lecke (try dragSort + check) közzétéve, változatossági
   javítókör nélkül; az egyhangú mintalecke (explain, example, animate, recap) javítókört kap a valódi eltérés-szöveggel, és nem publikálható.
+- Teszt (`a4b4d394`): a két új teszt a meglévő kódon zöld (a RED a `56ba1f93`-ban volt); hibainjektálás: `variety: "report"` → 2/2
+  új teszt bukik; a `varietyRepairProblems` kivétele a szerzői érvényesítőből → az egyhangú-lecke teszt bukik. Visszaállítva.
+- Kód: csak a `gates/config.ts` megjegyzése (a mért feltétel); a kapcsoló már `enforce`.
 
 ## Eltérés a tervtől
 
