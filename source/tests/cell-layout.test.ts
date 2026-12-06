@@ -41,6 +41,7 @@ test("cell-layout: pairs overlapping by more than 0.5 px in BOTH axes are report
   assert.deepEqual(overlappingPairs([a, { x: 9.5, y: 0, r: 20, b: 10 }]), [], "0.5 px horizontal overlap is tolerated");
   assert.deepEqual(overlappingPairs([a, { x: 9.4, y: 9.4, r: 20, b: 20 }]), ["0 és 1"], "0.6 px in both axes overlaps");
   assert.deepEqual(overlappingPairs([a, { x: 5, y: 10, r: 15, b: 20 }]), [], "touching rows do not overlap");
+  assert.deepEqual(overlappingPairs([a, { x: 5, y: 9.5, r: 15, b: 20 }]), [], "0.5 px vertical overlap is tolerated");
   assert.deepEqual(overlappingPairs([a, { x: 5, y: 9.4, r: 15, b: 20 }]), ["0 és 1"]);
 });
 
