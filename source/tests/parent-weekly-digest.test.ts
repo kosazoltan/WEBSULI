@@ -208,7 +208,8 @@ test("time-zone boundary in the run: activity at 18:00:00 Budapest goes to the n
 });
 
 // docs/specs/2026-12-06-szuloi-heti-kerdestema.md — missed question topics under "Mit érdemes ismételni".
-const visibleText = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const visibleText = (html: string) => html.replace(/<[^>]+>/g, " ")
+  .replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 test("question topics: weak lesson lists 1–3 topics, newest round first, deduplicated, max 3", () => {
   const week = digestWeek(CUTOFF);

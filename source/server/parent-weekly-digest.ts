@@ -6,6 +6,7 @@ import {
   digestWeek, PARENT_WEEKLY_REPORT_TYPE, parentWeeklyDigestEnabled, parentWeeklyEmail, summarizeLearner,
   type DigestActivity, type DigestLearner, type DigestWeek,
 } from "../shared/parent-weekly-digest";
+import { sanitizeMissedTopics } from "../shared/missed-topics";
 import { resolveAdminRecipients } from "./lib/material-result";
 import { getMaterialPreviewUrl } from "./utils/config";
 import { logger } from "./lib/logger";
@@ -49,9 +50,9 @@ export const dbDigestStore: DigestStore = {
     const db = await getDb();
     const rows = await db.select({
       learnerId: learnerActivity.learnerId, materialId: learnerActivity.materialId, kind: learnerActivity.kind,
-      percent: learnerActivity.percent, summary: learnerActivity.summary, createdAt: learnerActivity.createdAt,
+      percent: learnerActivity.percent, summary: learnerActivity.summary, createdAt: learnerActivity.createdAt, missedTopics: learnerActivity.missedTopics,
     }).from(learnerActivity).where(and(gte(learnerActivity.createdAt, start), lt(learnerActivity.createdAt, end)));
-    return rows.map(r => ({ ...r, createdAt: new Date(r.createdAt) }));
+    return rows.map(r => ({ ...r, createdAt: new Date(r.createdAt), missedTopics: sanitizeMissedTopics(r.missedTopics) }));
   },
   async deliveredFor(week) {
     const db = await getDb();

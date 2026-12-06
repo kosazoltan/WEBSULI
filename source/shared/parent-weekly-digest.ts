@@ -9,6 +9,7 @@ export const WEAK_PERCENT = 75;
 /** At most this many lessons are suggested per learner. */
 export const MAX_WEAK = 3;
 const TZ = "Europe/Budapest";
+import { MAX_MISSED_TOPICS, sanitizeMissedTopics, type MissedTopic } from "./missed-topics";
 const CUTOFF_HOUR = 18;
 
 export const parentWeeklyDigestEnabled = (env: NodeJS.ProcessEnv = process.env) => env.PARENT_WEEKLY_DIGEST === "on";
@@ -17,8 +18,11 @@ export const shouldRunLegacyWeeklySummary = (env: NodeJS.ProcessEnv = process.en
 
 export type DigestWeek = { key: string; start: Date; end: Date; label: string };
 export type DigestLearner = { id: string; name: string; grade: number };
-export type DigestActivity = { learnerId: string; materialId: string | null; kind: "view" | "result"; percent: number | null; summary: string | null; createdAt: Date };
-export type DigestLesson = { title: string; materialId: string | null; rounds: number; bestPercent: number | null };
+export type DigestActivity = { learnerId: string; materialId: string | null; kind: "view" | "result"; percent: number | null; summary: string | null; createdAt: Date;
+  /** SZULOI-HETI-KERDESTEMA: the round's stored missed question topics (NULL on legacy rows / task rounds). */
+  missedTopics?: MissedTopic[] | null };
+/** `topics`: the lesson's missed question topics this week — newest round first, unique, at most 3. */
+export type DigestLesson = { title: string; materialId: string | null; rounds: number; bestPercent: number | null; topics: MissedTopic[] };
 export type DigestRounds = { rounds: number; avg: number | null };
 export type LearnerDigest = { name: string; grade: number; opened: number; completed: DigestLesson[]; quiz: DigestRounds; tasks: DigestRounds; weak: DigestLesson[]; empty: boolean };
 
@@ -81,14 +85,20 @@ export function summarizeLearner(learner: DigestLearner, activity: readonly Dige
     .sort((x, y) => x.a.createdAt.getTime() - y.a.createdAt.getTime() || x.i - y.i)
     .map(x => x.a);
   const opened = new Set(mine.filter(a => a.kind === "view").map(a => a.materialId ?? `t:${a.summary ?? ""}`));
-  const results = mine.filter(a => a.kind === "result").map(a => ({ ...classify(a.summary), materialId: a.materialId, percent: a.percent }));
+  const results = mine.filter(a => a.kind === "result")
+    .map(a => ({ ...classify(a.summary), materialId: a.materialId, percent: a.percent, missed: sanitizeMissedTopics(a.missedTopics) ?? [] }));
   const lessons = new Map<string, DigestLesson>();
+  const keyOf = (r: { materialId: string | null; title: string }) => r.materialId ?? `t:${r.title}`;
   for (const r of results) {
-    const key = r.materialId ?? `t:${r.title}`;
-    const lesson = lessons.get(key) ?? { title: r.title, materialId: r.materialId, rounds: 0, bestPercent: null };
+    const lesson = lessons.get(keyOf(r)) ?? { title: r.title, materialId: r.materialId, rounds: 0, bestPercent: null, topics: [] };
     lesson.rounds++;
     if (typeof r.percent === "number") lesson.bestPercent = Math.max(lesson.bestPercent ?? r.percent, r.percent);
-    lessons.set(key, lesson);
+    lessons.set(keyOf(r), lesson);
+  }
+  // Newest round first: `results` is chronological, so walking it backwards keeps the latest occurrence of a topic in front.
+  for (const r of [...results].reverse()) {
+    const topics = lessons.get(keyOf(r))!.topics;
+    for (const t of r.missed) if (topics.length < MAX_MISSED_TOPICS && !topics.some(x => x.question === t.question)) topics.push(t);
   }
   const completed = [...lessons.values()];
   const weak = completed
@@ -111,6 +121,12 @@ function lessonLink(l: DigestLesson, urlOf: (materialId: string) => string): str
   return l.materialId ? `<a href="${esc(urlOf(l.materialId))}">${esc(l.title)}</a>` : esc(l.title);
 }
 
+/** SZULOI-HETI-KERDESTEMA: the lesson's missed question topics (section heading + question snippet); none → nothing. */
+function topicList(topics: readonly MissedTopic[]): string {
+  if (!topics.length) return "";
+  return `<ul class="topics">${topics.map(t => `<li>${t.topic ? `<strong>${esc(t.topic)}</strong>: ` : ""}„${esc(t.question)}”</li>`).join("")}</ul>`;
+}
+
 function learnerBlock(d: LearnerDigest, urlOf: (materialId: string) => string): string {
   const head = `<h3>${esc(d.name)} (${d.grade}. évfolyam)</h3>`;
   if (d.empty) return `${head}<p><em>Ezen a héten nem érkezett tevékenység ${esc(d.name)} profiljához.</em> ${esc(PAIRING_HINT)}</p>`;
@@ -121,7 +137,7 @@ function learnerBlock(d: LearnerDigest, urlOf: (materialId: string) => string): 
     : "<p><em>Ezen a héten leckét megnyitott, de eredményt nem küldött be.</em></p>";
   let repeat = "";
   if (d.weak.length) {
-    repeat = `<h4>Mit érdemes ismételni</h4><ul>${d.weak.map(l => `<li>${lessonLink(l, urlOf)} — legjobb eredmény: <strong>${pct(l.bestPercent)}</strong></li>`).join("")}</ul>`;
+    repeat = `<h4>Mit érdemes ismételni</h4><ul>${d.weak.map(l => `<li>${lessonLink(l, urlOf)} — legjobb eredmény: <strong>${pct(l.bestPercent)}</strong>${topicList(l.topics)}</li>`).join("")}</ul>`;
   } else if (d.completed.some(l => l.bestPercent !== null)) {
     repeat = `<p>Minden lecke ${WEAK_PERCENT}% fölött sikerült — ügyes hét!</p>`;
   }
@@ -133,7 +149,7 @@ export function parentWeeklyEmail(digests: readonly LearnerDigest[], week: Diges
   return {
     subject: `[WebSuli] Heti összegző — ${week.label}`,
     html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5"><h2>Heti összegző — ${esc(week.label)}</h2>`
-      + `<p>Az elmúlt hét (vasárnap 18:00-tól vasárnap 18:00-ig) tanulása tanulónként. Az „ismétlésre javasolt” leckék legjobb eredménye ${WEAK_PERCENT}% alatt maradt.</p>`
+      + `<p>Az elmúlt hét (vasárnap 18:00-tól vasárnap 18:00-ig) tanulása tanulónként. Az „ismétlésre javasolt” leckék legjobb eredménye ${WEAK_PERCENT}% alatt maradt; alattuk a héten elhibázott kérdések témái (fejezet és a kérdés eleje — a gyerek válasza nélkül).</p>`
       + `${digests.map(d => learnerBlock(d, urlOf)).join("<hr>")}</div>`,
   };
 }
