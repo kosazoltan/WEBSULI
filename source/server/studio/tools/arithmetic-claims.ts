@@ -30,6 +30,8 @@ const POWER_EXPR = `(?:${SIGN}(?=\\d))?(?:${POWER_ATOM})(?:\\s*[${OPS}]\\s*(?:${
 /** Egyenlőség-LÁNC: `a op b = c op d = e` — a tanulói lépéssor („40 – 18 + 4 = 22 + 4 = 26") is ilyen. */
 const CHAIN = new RegExp(`(${POWER_EXPR})((?:\\s*=\\s*${POWER_EXPR})+)(?!\\d|[.,]\\d)`, "g");
 const POWER_TERM = new RegExp(`(${NUM})${POWER}`, "g");
+/** Explicit multiplication by 100 in a term („10 / 200 · 100”, „100 · 10 / 200”) — the percent-calculation notation. */
+const TIMES_100 = /(?:[·×*]\s*100(?![\d.,])|(?<![\d.,])100\s*[·×*])/u;
 
 /**
  * A kitevős tagok helyére az értékük („7²” → „49”); null, ha egy hatvány nem ábrázolható a kiértékelő tizedes alakjában. Review
@@ -149,10 +151,15 @@ export function falseArithmeticClaims(text: string): string[] {
       if (alt !== null && Math.abs(alt - values[1]) < 1e-6) values[0] = alt;
     }
     // „1/2 = 0,5 = 50%”: a százalékjellel záruló utolsó tag a század része.
-    if (/^\s*%/.test(after) && values.at(-1) != null) values[values.length - 1] = values.at(-1)! / 100;
+    const percent = /^\s*%/.test(after);
+    const rawPercent = percent ? values.at(-1) ?? null : null;
+    if (percent && rawPercent != null) values[values.length - 1] = rawPercent / 100;
     for (let i = 1; i < segments.length; i++) {
       const a = values[i - 1], b = values[i];
       if (a === null || b === null) continue;
+      // P-029-S4A-SZAZALEK-HAMIS (mért, Render 2026-12-04: „10 / 200 · 100 = 5%-os”): a százalékszámítás írásmódjában
+      // („rész / egész · 100 = N%”) N maga a bal oldal értéke — a nyers olvasat csak kifejezett 100-szoros szorzásnál érvényes.
+      if (i === segments.length - 1 && rawPercent != null && TIMES_100.test(segments[i - 1]) && Math.abs(a - rawPercent) <= 1e-6) continue;
       if (Math.abs(a - b) > 1e-6) { problems.push(`${segments[i - 1].replace(/\s+/g, " ")} = ${segments[i].replace(/\s+/g, " ")} (helyesen: ${a})`); break; }
     }
   }

@@ -15,7 +15,26 @@ Terv: docs/specs/2026-12-06-szamolas-szazalek-toldalek.md
 
 ## Mérés
 
-(kitöltve a javítás után)
+0 USD, élő DB csak olvasva (`begin read only` … `rollback`), 2026-12-06; a mérőszkript a munkafa ellenőrzőjét importálta
+(előtte: RED-commit fája, utána: javítás).
+
+| Korpusz | Előtte | Utána | Eltűnt | Új |
+|---|---|---|---|---|
+| Publikált leckék bankja (273 lecke, `arithmeticClaimProblems`, gyártással azonos hívás) | 3 | 3 | 0 | 0 |
+| „=” + „N%” sorok (285 lecke minden szövege + 292 studio_jobs kimenet; 507 egyedi sor, `falseArithmeticClaims`) | 73 | 44 | 29 | 0 |
+
+- A publikált bankok 3 jelzése nem százalékos (két tört-bővítés, egy hatvány: „2³ · 2⁴ = 2¹²”) — változatlan.
+- Eltűnt (29 jelzés, 11 egyedi alak, mind helyes): pl. `28 / 80 · 100 = 35%`, `112 / 160 · 100 = 70%`,
+  `0,1948 · 100 = 19,48%`, `68,4 : 500 · 100 = 13,68 %`, `4 / 80 · 100 = 5%`.
+- A megmaradt 44 jelzés átnézve:
+  - 3 valódi hiba (`1/4 = 0,14 = 14%`, `1/4 = 0,4`) — helyesen jelez;
+  - 19 a `%` mint maradékos-osztás operátor (programozás-lecke: `0 % 2 = 0, 1 % 2 = 1`) — külön hamis-riasztás osztály,
+    nem e szelet tárgya;
+  - 14 kerekített százalék `=`-vel (`15 / 695 · 100 = 2,16%`, pontosan 2,158…) és 8 kerekített hányados (`50 : 32 = 1,56`)
+    — a kerekítés tűrése tulajdonosi döntés (lent).
+
+DÖNTÉS-KELL: a kerekített érték `=`-vel (`… · 100 = 2,16%`) hibának számítson-e (most igen → javítókör, a modell `≈`-re
+javít), vagy a kiírt tizedesjegyre kerekítve egyező érték elfogadható legyen. Mért: 22 jelzés / 507 százalékos sor.
 
 ## Eltérés a tervtől
 
