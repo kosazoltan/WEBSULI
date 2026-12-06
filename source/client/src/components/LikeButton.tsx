@@ -98,7 +98,7 @@ export default function LikeButton({ materialId, className, initialLikeStatus, s
         variant="outline"
         size="sm"
         disabled
-        className={`h-6 px-1.5 text-[10px] ${className}`}
+        className={`touch-target h-6 px-1.5 text-[10px] ${className}`}
         data-testid={`button-like-loading-${materialId}`}
       >
         <Heart className="w-3 h-3 mr-1" />
@@ -121,7 +121,7 @@ export default function LikeButton({ materialId, className, initialLikeStatus, s
       disabled={likeMutation.isPending}
       aria-label={isLiked ? `Kedvelés visszavonása (${likeCount} kedvelés)` : `Kedvelés (${likeCount} kedvelés)`}
       aria-pressed={isLiked}
-      className={`h-6 px-1.5 text-[10px] ${className}`}
+      className={`touch-target h-6 px-1.5 text-[10px] ${className}`}
       data-testid={`button-like-${materialId}`}
     >
       <Heart

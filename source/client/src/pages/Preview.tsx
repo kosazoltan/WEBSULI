@@ -178,17 +178,18 @@ export default function Preview() {
             variant="ghost"
             size="sm"
             onClick={() => setLocation("/")}
+            className="touch-target"
             data-testid="button-back"
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
             Vissza
           </Button>
           <div className="flex items-center gap-1 shrink-0" data-testid="lesson-switcher">
-            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9 px-2" disabled={!neighbours.prev} onClick={() => neighbours.prev && openFile(neighbours.prev)} title={neighbours.prev?.title ? `Előző: ${neighbours.prev.title}` : "Nincs előző tananyag"} aria-label="Előző tananyag" data-testid="button-prev-lesson">
+            <Button variant="outline" size="sm" className="touch-target min-h-11 sm:min-h-9 px-2" disabled={!neighbours.prev} onClick={() => neighbours.prev && openFile(neighbours.prev)} title={neighbours.prev?.title ? `Előző: ${neighbours.prev.title}` : "Nincs előző tananyag"} aria-label="Előző tananyag" data-testid="button-prev-lesson">
               <ChevronLeft className="w-4 h-4" />
               <span className="hidden md:inline ml-1">Előző</span>
             </Button>
-            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9 px-2" disabled={!neighbours.next} onClick={() => neighbours.next && openFile(neighbours.next)} title={neighbours.next?.title ? `Következő: ${neighbours.next.title}` : "Nincs következő tananyag"} aria-label="Következő tananyag" data-testid="button-next-lesson">
+            <Button variant="outline" size="sm" className="touch-target min-h-11 sm:min-h-9 px-2" disabled={!neighbours.next} onClick={() => neighbours.next && openFile(neighbours.next)} title={neighbours.next?.title ? `Következő: ${neighbours.next.title}` : "Nincs következő tananyag"} aria-label="Következő tananyag" data-testid="button-next-lesson">
               <span className="hidden md:inline mr-1">Következő</span>
               <ChevronRight className="w-4 h-4" />
             </Button>
@@ -246,7 +247,10 @@ export default function Preview() {
             variant="outline"
             size="sm"
             onClick={handleCopyUrl}
-            className="sm:hidden"
+            className="sm:hidden touch-target"
+            // MOBIL-ERINTESI-CEL: icon-only button → explicit accessible name for screen readers.
+            aria-label="Link megosztása"
+            title="Link megosztása"
             data-testid="button-share-mobile"
           >
             {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}

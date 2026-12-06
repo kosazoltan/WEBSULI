@@ -341,7 +341,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
   const gimiChip = showGimiChip ? (
     <Badge
       variant={selectedTrack === GIMI6_TRACK ? "default" : "outline"}
-      className={`cursor-pointer text-xs py-0.5 px-2.5 font-semibold border-2 inline-flex items-center gap-1 transition-colors duration-200 ${
+      className={`touch-target cursor-pointer text-xs py-0.5 px-2.5 font-semibold border-2 inline-flex items-center gap-1 transition-colors duration-200 ${
         selectedTrack === GIMI6_TRACK
           ? "bg-gradient-to-r from-fuchsia-700 to-purple-700 text-white border-fuchsia-300 shadow-md"
           : gimiAssigned
@@ -398,7 +398,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               onClick={() => pickClassroom(null)}
               aria-pressed={selectedClassroom === null && !selectedTrack}
               data-testid="button-filter-all"
-              className={`h-7 px-3 text-xs font-semibold ${
+              className={`touch-target h-7 px-3 text-xs font-semibold ${
                 selectedClassroom === null && !selectedTrack
                   ? "bg-gradient-to-r from-[#FB923C] to-[#EAB308] text-white border-0 shadow-md"
                   : "bg-white/20 hover:bg-white/30 text-white border-white/40"
@@ -417,7 +417,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
                 style={selectedClassroom === classroom && !selectedTrack
                   ? { background: homeCardTheme(classroom).strong, color: homeCardTheme(classroom).strongInk, borderColor: homeCardTheme(classroom).strong }
                   : { borderColor: homeCardTheme(classroom).accent }}
-                className={`cursor-pointer text-xs py-0.5 px-2.5 font-semibold border-2 ${
+                className={`touch-target cursor-pointer text-xs py-0.5 px-2.5 font-semibold border-2 ${
                   selectedClassroom === classroom && !selectedTrack
                     ? "shadow-md"
                     : "bg-white/15 hover:bg-white/25 text-white"
@@ -445,7 +445,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               placeholder="Keresés: cím, tantárgy, osztály…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 h-8 text-xs bg-white/20 border-white/40 text-white placeholder:text-white/60 focus:bg-white/30 focus:border-white/60 focus-visible:ring-white/50"
+              className="touch-target pl-8 h-8 text-xs bg-white/20 border-white/40 text-white placeholder:text-white/60 focus:bg-white/30 focus:border-white/60 focus-visible:ring-white/50"
               data-testid="input-search"
             />
           </div>
@@ -455,7 +455,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               size="sm"
               onClick={onRefresh}
               disabled={isRetrying}
-              className="h-8 shrink-0 bg-white/20 border-white/40 text-white hover:bg-white/30 min-w-11"
+              className="touch-target h-8 shrink-0 bg-white/20 border-white/40 text-white hover:bg-white/30 min-w-11"
               aria-label="Tananyaglista frissítése"
               title="Tananyaglista frissítése"
               data-testid="button-refresh-files"

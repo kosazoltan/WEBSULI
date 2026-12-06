@@ -154,7 +154,7 @@ function FillBlank({ spec, persisted, onPersist }: TryProps) {
               value={values[i] ?? ""}
               onChange={(e) => setValue(i, e.target.value)}
               aria-label={`Hiányzó rész ${i + 1}`}
-              className="inline-block w-28 border rounded px-2 py-1 mx-1 text-sm bg-background"
+              className="touch-target inline-block w-28 border rounded px-2 py-1 mx-1 text-sm bg-background"
               data-testid={`fill-${i}`}
             />
           )}
