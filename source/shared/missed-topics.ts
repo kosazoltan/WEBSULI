@@ -16,13 +16,16 @@ export type MissedTopicLesson = {
 /** A graded round: only the missed questions' text is read — `picked` / `correct` are ignored on purpose. */
 export type MissedTopicRound = { kind: "quiz"; wrong: ReadonlyArray<{ question: string }> } | { kind: "tasks" };
 
-/** Whitespace collapsed; longer than 80 characters → cut on the last word boundary within 80 (hard cut without one) + "…". */
+/**
+ * Whitespace collapsed; longer than 80 characters → cut on the last word boundary within 80 (hard cut without one), trailing
+ * separators (`,;:–-`) dropped, then "…".
+ */
 export function questionSnippet(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean.length <= QUESTION_SNIPPET_CHARS) return clean;
   const head = clean.slice(0, QUESTION_SNIPPET_CHARS);
   const boundary = clean[QUESTION_SNIPPET_CHARS] === " " ? QUESTION_SNIPPET_CHARS : head.lastIndexOf(" ");
-  const body = (boundary > 0 ? head.slice(0, boundary) : head).trimEnd();
+  const body = (boundary > 0 ? head.slice(0, boundary) : head).trimEnd().replace(/[\s,;:–-]+$/, "");
   return `${body}…`;
 }
 

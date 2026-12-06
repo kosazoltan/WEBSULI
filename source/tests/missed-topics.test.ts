@@ -45,6 +45,11 @@ test("questionSnippet: longer than 80 characters is cut on a word boundary with 
   assert.equal(body, body.trimEnd(), "no trailing space before the ellipsis");
 });
 
+test("questionSnippet: a trailing comma / colon / dash before the ellipsis is dropped", () => {
+  const q = "Mennyi 1/2 + 1/3? Hozd közös nevezőre a törteket, majd add össze a számlálókat, és ha lehet, egyszerűsítsd!";
+  assert.equal(questionSnippet(q), "Mennyi 1/2 + 1/3? Hozd közös nevezőre a törteket, majd add össze a számlálókat…");
+});
+
 test("questionSnippet: a single word longer than 80 characters is hard-cut at 80", () => {
   const word = "x".repeat(120);
   assert.equal(questionSnippet(word), `${"x".repeat(QUESTION_SNIPPET_CHARS)}…`);
