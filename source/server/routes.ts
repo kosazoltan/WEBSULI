@@ -47,7 +47,7 @@ import { normalizeMaterialResult, resolveAdminRecipients, buildMaterialResultEma
 import { learnerStreak, learnerTokenFor, recordLearnerActivity, resolveLearner, rotateLearnerToken, syncLearners, type ResolvedLearner } from "./learners";
 import { buildLearnerReports, runWeeklySummary, sendPairingGuides } from "./learner-reports";
 import { withCurriculum } from "./curriculum";
-import { loadCurriculumContent } from "./curriculum/load";
+import { loadCurriculumContent, loadStoredSubjects } from "./curriculum/load";
 import { MATERIAL_CAPTURE_SCRIPT, rewriteLocationAssignments, withLearnerScript } from "./lib/material-capture";
 import { SPEECH_BRIDGE_SCRIPT } from "./lib/speech-bridge";
 import { lessonResultsRouter, resultPartialEmailEnabled } from "./lesson-result-email";
@@ -1662,7 +1662,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Spec 2026-11-03-fooldal-sebesseg: elavult listánál azonnali válasz + egyetlen háttér-újraépítés; az egyidejű kérések egy építésen
       // osztoznak. Tanmenet-rendezés (docs/specs/2026-10-17-tanmenet-rendezes.md): anyagonként a NAT 2020 mintatanmenet szerinti pozíció.
       const files = await getHtmlFilesCache().getOrBuild(
-        async () => withCurriculum(await storage.getAllHtmlFiles(), loadCurriculumContent),
+        async () => withCurriculum(await storage.getAllHtmlFiles(), loadCurriculumContent, loadStoredSubjects),
         (error) => logger.warn("[html-files] A háttér-újraépítés nem sikerült, az előző lista marad:", error),
       );
       // Spec 2026-09-20: nincs max-age — a mobil böngésző 60 mp-ig a saját cache-éből mutatta a régi
