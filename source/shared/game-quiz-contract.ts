@@ -13,6 +13,11 @@ export type ChoiceQuestion = { prompt: string; options: string[]; correctIndex: 
  * WeakMap: a bejegyzés a tétellel együtt szabadul (a szerveren minden lekérdezés új objektumot ad → tartós memória nincs).
  */
 const playableCache = new WeakMap<object, { ok: boolean; prompt: unknown; options: unknown; length: number; correctIndex: unknown; feedback: unknown }>();
+/** FLAKE-GQ-CACHE-PERF: real evaluations (cache misses) — lets tests check the cache deterministically, not by wall clock. */
+let playableEvaluations = 0;
+export function playableEvaluationCount(): number {
+  return playableEvaluations;
+}
 
 export function isPlayableQuestion<T>(value: T): value is T & ChoiceQuestion {
   if (!value || typeof value !== "object") return false;
@@ -21,6 +26,7 @@ export function isPlayableQuestion<T>(value: T): value is T & ChoiceQuestion {
   const hit = playableCache.get(value);
   if (hit && hit.prompt === q.prompt && hit.options === q.options && hit.length === length && hit.correctIndex === q.correctIndex && hit.feedback === q.feedbackPerOption) return hit.ok;
   const ok = evaluatePlayable(value);
+  playableEvaluations++;
   playableCache.set(value, { ok, prompt: q.prompt, options: q.options, length, correctIndex: q.correctIndex, feedback: q.feedbackPerOption });
   return ok;
 }
