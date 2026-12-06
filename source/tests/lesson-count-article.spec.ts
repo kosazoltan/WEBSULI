@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fusionFixture } from "../shared/fixtures/lesson-fusion";
+import { standardFusionFixture } from "../shared/fixtures/lesson-fusion";
 
 /**
  * Mobil: a lecke Feladatok és Kvíz fülének fejléce helyes névelővel és raggal írja a bank méretét
@@ -7,14 +7,8 @@ import { fusionFixture } from "../shared/fixtures/lesson-fusion";
  */
 test.use({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-function lesson() {
-  const l = fusionFixture();
-  const e = l.experience!;
-  // 13 feladat → „a 13-ból”, 50 kérdés → „az 50-ből” (a régi fix szöveg „a 13-ből” / „a 50-ből” volt).
-  e.tasks = e.tasks.slice(0, 13);
-  e.quiz = e.quiz.slice(0, 50);
-  return l;
-}
+// The standard 7.4 bank: 59 tasks → „az 59-ből”, 98 quiz → „a 98-ból” (the old fixed text said „a 59-ből” / „a 98-ből”).
+const lesson = () => standardFusionFixture();
 
 async function mock(page: Page) {
   await page.route("**/api/**", async (route) => {
@@ -33,9 +27,9 @@ test("Feladatok és Kvíz fejléce: helyes névelő és rag a bank mérete előt
   await page.goto("/preview/count-fixture");
   await page.getByRole("tab", { name: "Feladatok", exact: true }).tap();
   const tasksHead = page.locator(".fusion-panel:not([hidden]) .fusion-round-head p").first();
-  await expect(tasksHead).toContainText("feladat a 13-ból");
+  await expect(tasksHead).toContainText("feladat az 59-ből");
   await page.getByRole("tab", { name: "Kvíz", exact: true }).tap();
   const quizHead = page.locator(".fusion-panel:not([hidden]) .fusion-round-head p").first();
-  await expect(quizHead).toContainText("kérdés az 50-ből");
+  await expect(quizHead).toContainText("kérdés a 98-ból");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
