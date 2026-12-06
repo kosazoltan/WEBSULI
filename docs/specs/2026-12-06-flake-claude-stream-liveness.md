@@ -16,12 +16,25 @@ szöveg nélkül, idleMs-en túl → siker” altesztje terhelés alatt bukik, 2
 ## Gyökérok
 
 A liveness-döntés (`server/ai/stream-collect.ts` `collectStream`: `deadline = Date.now() + idleMs`, `setTimeout(deadline -
-Date.now())`) és a teszt SSE-mockjának szünetei (`sleep(50)` / `sleep(30)`) VALÓDI órán futnak. Az A3 50 ms-os szüneteket
-tesz 80 ms-os `idleMs` mellé: a tartalék 30 ms. Terhelés alatt az eseményhurok késése (a `sleep(50)` időzítő késői
-lefutása + a keret SDK-feldolgozása) meghaladja a 30 ms-ot, és a tétlenségi időzítő a következő keret előtt lejár — a
-termékkód helyesen működik, a teszt a gép terhelését méri. Ugyanez a minta az A1+A3 (30 ms / 80 ms), a két A4 és a
-review #212 teszt (lejárati sorrend) esetén, illetve a 500 ms-os `idleMs`-es tesztekben (A2, A6, Haiku/Mythos) is fennáll
-(ott a tartalék nagyobb, de nem nulla kockázat).
+Date.now())`) és a teszt SSE-mockjának szünetei (`sleep(50)` / `sleep(30)`) VALÓDI órán futnak. Az A3 első szünete a
+`collectStream` indulásakor (C) induló 80 ms-os határidővel versenyez, a mock 50 ms-os időzítője viszont csak a kérés
+szinkron előkészítése után (F: SDK `makeRequest` → mockolt `fetch` → `ReadableStream.start`) indul; a tartalék
+80 − 50 − (F − C) ≈ 30 ms. Ha a folyamat a C→F ablakban ≥ 30 ms-ot áll (CPU-elvonás, GC), a tétlenségi időzítő
+előbb jár le, mint az első gondolkodás-állapotjel — a termékkód helyesen működik, a teszt a gép terhelését méri.
+
+Mért (2026-12-06, a bukó tesztfájl másolatán, nem commitolt diagnosztikával):
+- C→F között nincs makrotaszk-határ (`setImmediate`/`setTimeout(0)` a `fetch` hívásakor még nem futott le).
+- Máshol beszúrt 25/40/100 ms-os leállás (a szünet-időzítő lefutása után) NEM buktat: a Node az időzítőket lejárati sorrendben
+  futtatja, közben lecsorgatja a mikrotaszkokat, így a késve érkező keret is előbb nullázza a határidőt.
+- 40 ms-os CPU-leállás a C→F ablakban (a mockolt `fetch` elején): 50/50 bukás, kizárólag A3, „No stream data for 80ms” —
+  azonos a kapunaplóval; 20 ms-nál 0/20.
+- Valódi terhelés: egymagos CPU-verseny (a teszt és egy 40 ms-ot dolgozó / 20 ms-ot alvó, magasabb prioritású terhelő
+  ugyanazon a magon, affinitás 1) mellett a régi fájl 50 futásból 2× bukott (A3, „No stream data for 80ms”, 198/171 ms).
+  Széles, egyenletes terhelés (48–96 busy-loop szál 24 magon, 25 párhuzamos futás, ill. a teljes egységteszt-csomag
+  párhuzamosan) 0/50-et adott — a C→F ablak ~1 ms, és az ébredő szál prioritás-emelése a tisztán számoló terhelőket megelőzi.
+
+Ugyanez a valós-órás minta az A1+A3 (30 ms / 80 ms), a két A4 és a review #212 teszt (lejárati sorrend) esetén, illetve a
+500 ms-os `idleMs`-es tesztekben (A2, A6, Haiku/Mythos) is fennáll (ott a tartalék nagyobb, de nem nulla).
 
 ## Cél
 
