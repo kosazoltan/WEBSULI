@@ -14,3 +14,14 @@ Terv: docs/specs/2026-12-06-mobil-szam-nevelo.md
 ## Jegyzet
 
 - Élő mérés (0 USD, csak olvasás): `D:/tmp/mobil-ut/leletek.md` K3.
+
+## Mérés / ellenőrzés (2026-12-06)
+
+- RED: `node --import tsx --test tests/hu-number.test.ts` → ERR_MODULE_NOT_FOUND, fail 1 (a modul még nincs).
+- GREEN: ugyanez → 4 pass, 0 fail (39 táblázatos eset + forrásőr a 4 felületre).
+- `npm run check` (nehez.sh) → rc 0; `npm run check:test` (nehez.sh) → rc 0.
+- Helyi e2e (eldobható Postgres): `lesson-count-article.spec.ts` + `lesson-clips.spec.ts` → 27 passed.
+- Első e2e-kör: a spec szűkített bankkal (13/50) „sérült lecke” képernyőt kapott (a régi 7.4-es szerződés pontosan 45/75-öt,
+  ill. a szabványos 59/98-at fogad el) → a spec a `standardFusionFixture` 59/98-as bankját használja (`az 59-ből`, `a 98-ból`).
+- eslint a 7 új/változott fájlra → tiszta; `git diff --check` → tiszta.
+- Az e2e RED-futása elmaradt (közös nehéz-sor foglalt); a hibás szöveg élőben mérve („15 feladat a 58-ből”).

@@ -34,4 +34,4 @@ Ugyanez a minta (kódban mérve): a kisfilm fejléce „N. kisfilm a {n}-ből”
 - Unit: `source/tests/hu-number.test.ts` — táblázatos esetek (0, 1, 2, 3, 4, 5, 8, 10, 13, 20, 25, 30, 40, 50, 54, 56, 58, 59, 97, 98, 100,
   104, 500, 1000, 1500, 2000, 1 000 000).
 - Forrásőr ugyanebben a tesztben: a négy felület nem tartalmaz fix „a {…}-ből” / „a(z) {…}-ból” mintát.
-- E2E (mobil 390×844): `source/tests/lesson-count-article.spec.ts` — 58 feladat / 98 kérdés: „15 feladat az 58-ból”, „… kérdés a 98-ból”.
+- E2E (mobil 390×844): `source/tests/lesson-count-article.spec.ts` — a szabványos 7.4-es bank (59 feladat / 98 kérdés, `standardFusionFixture`): „15 feladat az 59-ből”, „25 kérdés a 98-ból”.
