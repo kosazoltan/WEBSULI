@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
 import {
-  AGENT_LABEL, AGENT_MARKER, checkEvidence, decideOpenSlot, EXIT, guardMode, MAX_OPEN_AGENT_PRS, readPkg, renderGateSection,
+  AGENT_LABEL, AGENT_MARKER, checkEvidence, decideOpenSlot, EXIT, guardMode, MAX_OPEN_AGENT_PRS, maxOpenAgentPrs, readPkg, renderGateSection,
   rowsFromGate, SECTION_TITLE, sectionFromEvidence, upsertGateSection,
 } from './lib.mjs';
 
@@ -98,7 +98,7 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
   const deadline = now() + waitMaxMin * 60_000;
   let slot;
   for (;;) {
-    slot = slotStep({ exec, root, branch });
+    slot = slotStep({ exec, root, branch, max: maxOpenAgentPrs(env) });
     log(`[gh-cost-guard] G3.6 ${slot.status} — ${slot.note}`);
     if (slot.status !== STATUS.FAIL) break;
     if (!slot.decision || !wait || now() + pollS * 1000 > deadline) {
@@ -114,7 +114,7 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
   if (!bodyComplete(readFileSync(bodyFile, 'utf8'), head)) writeBodySection({ bodyFile, root, head, mode });
   const create = ['pr', 'create', '--draft', '--head', branch, '--base', base, '--title', title, '--body-file', bodyFile, '--label', AGENT_LABEL];
   if (dryRun) { log(`[gh-cost-guard] DRY: gh ${create.join(' ')} ; gh pr ready <N>`); return 0; }
-  exec('gh', ['label', 'create', AGENT_LABEL, '--color', '5319e7', '--description', 'GH-COST-GUARD: a lánc nyitotta (max 2 nyitott)', '--force'], { cwd: root, timeoutMs: 60_000 });
+  exec('gh', ['label', 'create', AGENT_LABEL, '--color', '5319e7', '--description', `GH-COST-GUARD: a lánc nyitotta (max ${maxOpenAgentPrs(env)} nyitott)`, '--force'], { cwd: root, timeoutMs: 60_000 });
   const c = exec('gh', create, { cwd: root, timeoutMs: 120_000 });
   if (c.code !== 0) { log(`[gh-cost-guard] gh pr create bukott: ${(c.stderr || '').trim().split('\n')[0]}`); return 1; }
   const v = exec('gh', ['pr', 'view', branch, '--json', 'number,headRefOid,body,isDraft'], { cwd: root, timeoutMs: 60_000 });

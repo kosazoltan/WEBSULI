@@ -138,6 +138,10 @@ test('G3.5/G3.6 open: waits while full, then exit 75; when free: draft + label a
   };
   const base = { exec, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } };
   assert.equal(openPr({ ...base, wait: false }), 75);
+  // #860 review: openPr applies the limit from ITS env (6 open < 7 → opens instead of exit 75), not the module default.
+  calls.length = 0;
+  assert.equal(openPr({ ...base, env: { GH_COST_GUARD_MODE: 'transition', GH_COST_GUARD_MAX_OPEN_PRS: '7' }, wait: false }), 0);
+  assert.ok(calls.some((c) => c.startsWith('pr create')));
   calls.length = 0;
   assert.equal(openPr({ ...base, wait: true, waitMaxMin: 60, pollS: 300, sleep: () => { t += 300_000; }, now: () => t }), 0);
   const create = calls.find((c) => c.startsWith('pr create'));
@@ -328,4 +332,12 @@ test('G3.6 limit (owner 2026-12-06): default 6, env override only with a positiv
   const five = [1, 2, 3, 4, 5].map((n) => pr(n, `b${n}`, { labels: [{ name: 'agent' }] }));
   assert.equal(decideOpenSlot({ openPrs: five, branch: 'new' }).action, 'ok', '5 open < 6 → may open');
   assert.equal(decideOpenSlot({ openPrs: [...five, pr(6, 'b6', { labels: [{ name: 'agent' }] })], branch: 'new' }).action, 'wait');
+});
+
+test('G3.6 limit: the gate binding follows GH_COST_GUARD_MAX_OPEN_PRS in a fresh process (#860 review)', () => {
+  const url = new URL('./gh-cost-guard/lib.mjs', import.meta.url).href;
+  const run = (v) => execFileSync(process.execPath, ['--input-type=module', '-e', `import('${url}').then((m) => console.log(m.MAX_OPEN_AGENT_PRS))`],
+    { env: { ...process.env, GH_COST_GUARD_MAX_OPEN_PRS: v }, encoding: 'utf8' }).trim();
+  assert.equal(run('3'), '3');
+  assert.equal(run('nope'), '6');
 });
