@@ -343,7 +343,10 @@ function ee_tol(len){ return len>8?2:1; }
 function ee_accentOk(answerRaw, t, tok, rawWord, p){
   if(!answerRaw || !rawWord || p.length >= 5) return true;
   var n = Math.min(ee_stem(tok).length, ee_stem(p).length);
-  return answerRaw[t].slice(0, n) === rawWord.slice(0, n);
+  var have = answerRaw[t].slice(0, n), want = rawWord.slice(0, n);
+  if(have === want) return true;
+  /* veghangzo-nyulas a toldalek elott (Gíza -> Gízához): csak a rubrikaszo SAJAT zaro a/e-je, csak hosszabb tokenben */
+  return answerRaw[t].length > n && have.slice(0, -1) === want.slice(0, -1) && ({a: 'á', e: 'é'})[want.slice(-1)] === have.slice(-1);
 }
 function ee_wordHit(answerTokens, answerStems, word, answerRaw, rawWord){
   var p = ee_norm(word); var ps = ee_stem(p); var t;

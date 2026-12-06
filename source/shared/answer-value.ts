@@ -207,7 +207,20 @@ export function containsExpressionState(haystack: string, want: string): boolean
 function unitPresent(answer: string, atomText: string, unit: string): boolean {
   const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
   // Spec 2026-11-10-hibavadaszat A6: a mértékegység után nem folytatódhat betű, számjegy, kitevő vagy törtvonal — az „m” nem „mm”, „másodperc”, „m²” vagy „m/s”.
-  return new RegExp(`${escaped(atomText)}\\s*${escaped(fold(unit))}(?![\\p{L}\\d²³^/])`, "u").test(fold(answer));
+  return new RegExp(`${escaped(atomText)}\\s*${escaped(fold(unit))}${unitSuffixPattern(unit)}(?![\\p{L}\\d²³^/])`, "u").test(fold(answer));
+}
+/**
+ * Spec 2026-12-06-pontozo-szorend (F3, measured: 63 of 73 inflected live results got a part score): a written-out Hungarian unit word may
+ * carry ONE case or adjective suffix („360 napot”, „365 napos”, „150 ezer évvel”, „nappal”) — the folded (accent-free) forms, plus the
+ * assimilated -val/-vel. Abbreviations (no vowel, or an upper-case letter: m, cm, kg, Pa, eV) and „ha” take none, so A6 is unchanged.
+ */
+const UNIT_SUFFIXES = ["t", "ot", "et", "at", "ig", "ra", "re", "ba", "be", "ban", "ben", "bol", "rol", "tol", "hoz", "hez", "nak", "nek", "on", "en", "n", "val", "vel", "ert", "os", "es", "as", "s"] as const;
+const SUFFIXLESS_UNITS = new Set(["ha"]);
+function unitSuffixPattern(unit: string): string {
+  const folded = fold(unit);
+  if (/\p{Lu}/u.test(unit) || !/^[a-z]+(?: [a-z]+)*$/.test(folded) || !/[aeiou]/.test(folded) || SUFFIXLESS_UNITS.has(folded)) return "";
+  const last = folded.slice(-1);
+  return `(?:${UNIT_SUFFIXES.join("|")}${/[aeiou]/.test(last) ? "" : `|${last}[ae]l`})?`;
 }
 
 /**

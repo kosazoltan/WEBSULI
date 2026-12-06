@@ -24,22 +24,28 @@ eredmény a végrehajtási jegyzetben):
    angol nyelvtani alak („he is my friend”, „there are two rulers”, „she sometimes plays tennis”) — itt a szórend maga a
    tananyag (kérdő ↔ állító mondat, határozószó helye), és az angolban a mondatszerepet a szórend hordozza
    („the dog bit the postman” ↔ „the postman bit the dog”). A fordított angol kifejezés HIBÁS válasz.
-2. **Magyar kifejezés: a darabok sorrendje szabad, a szóalak pontos.** A magyarban a mondatszerepet a rag jelöli, nem a
-   szórend: „a kutya megharapta a postást” = „a postást megharapta a kutya”, a fordított jelentés („a postás megharapta a
-   kutyát”) MÁS szóalakokkal áll — a pontos alak-illesztés ezt továbbra is elválasztja. Ezért a szóalak tűrés nélküli
-   marad (a kalibrátor a pontos alakot `requiredPhrases`-szel kényszeríti ki: `shared/answer-key-calibrate.ts`, „pontos
-   alakjaival VAGY-csoportban”), csak a darabok sorrendje szabadul fel.
-3. **Kötött darabok szigorúak maradnak** (a sorrendjük jelentést hordoz): a szám és a betűjel a következő szóhoz kötődik
-   („7 egyes”, „A pontból B pontba” — a „B pontból A pontba” hibás irány), a záró szám az előzőhöz („nevező 8”), a névelő
-   (a, az) és a tagadószó (nem, ne, sem, se) a következő szóhoz, a műveleti jel (`+ - · :`) mindkét szomszédjához
-   („jel + jel + rag”, „érszűkítés : érelmeszesedés”).
-4. **Ha a kérdés kifejezetten sorrendet kér** („sorrend”, „sorba”, „szórend”, „egymás után”), a kifejezés szigorú marad.
-5. **Egy tagmondaton belül:** a darabok ugyanabban a tagmondatban (írásjel `. ! ? ; ,` vagy sortörés határolja, és
-   „és / hanem / de / vagy / illetve / valamint” sem eshet közéjük, ha a kifejezés maga nem tartalmazza), legfeljebb
-   kifejezéshossz + 4 token széles ablakban. Így a felcserélt párosítás („Az érszűkítés magas vérnyomáshoz vezet, a
-   gyorsuló szívverés érelmeszesedéshez”) nem teljesül.
-6. **Nyelvfelismerés a kifejezés szövegéből:** magyar, ha van benne magyar ékezetes betű (á é í ó ö ő ú ü ű) vagy magyar
-   funkciószó, és nincs benne idegen funkciószó (angol / francia / német / spanyol lista); kétség esetén szigorú (a mai
+2. **Magyar kifejezés: a RAGOS darab szabadon mozog, a szóalak pontos.** A magyarban az esetragos (vagy névutós) bővítmény
+   szerepét a rag jelöli, nem a helye: „a kutya megharapta a postást” = „a postást a kutya megharapta”; a fordított jelentés
+   („a postás megharapta a kutyát”) MÁS szóalakokkal áll — a pontos alak-illesztés ezt továbbra is elválasztja. Ezért a
+   szóalak tűrés nélküli marad (a kalibrátor a pontos alakot `requiredPhrases`-szel kényszeríti ki:
+   `shared/answer-key-calibrate.ts`, „pontos alakjaival VAGY-csoportban”), csak a ragos darabok helye szabadul fel.
+3. **A ragtalan darabok sorrendje kötött.** Az alanyeset, a birtokos jelzője, az állítmány, az ige és a ragtalan határozószó
+   szerepét a sorrend adja: „a búza a kenyér alapanyaga” ≠ „a kenyér a búza alapanyaga”, „összege páratlan” ≠ „páratlan szám
+   összege” (élő mérésből). Ragosnak számít a darab, ha esetragra (-ban/-ben, -ból/-ből, -ról, -tól, -nak/-nek, -val/-vel,
+   -hoz/-hez, -ért, -kor, -ra/-re, -ba/-be, -ig, -ul, -on/-en, -t) végződik, vagy névutót tartalmaz.
+4. **Kötött darabok:** a betűjel, a névelő (a, az) és a tagadószó (nem, ne, sem, se) a következő szóhoz kötődik
+   („A pontból B pontba” — a „B pontból A pontba” hibás irány), a műveleti jel (`+ - · :`) mindkét szomszédjához
+   („jel + jel + rag”, „érszűkítés : érelmeszesedés”), a névutó és a záró betűjel az előzőhöz („főige elé”). A válaszban
+   tagadott darab („nem a kapát”) nem a kifejezés darabja. **Számot tartalmazó kifejezés szigorú marad** („nevező 12”,
+   „NO3 nitrátion”: a szám mindkét irányba kötődik).
+5. **Szigorú marad, ha a kérdés** sorrendet („sorrend”, „sorba”, „sort”, „szórend”, „egymás után”), idegen nyelvet (angol,
+   francia, német, spanyol, olasz, latin, orosz), kiejtést vagy átírást kér.
+6. **Egy tagmondaton belül:** a darabok ugyanabban a tagmondatban (írásjel `. ! ? ; ,` vagy sortörés határolja), legfeljebb
+   kifejezéshossz + 3 token széles ablakban, amelyben nincs saját kötőszó (és, hanem, de, vagy, illetve, valamint) vagy
+   tagadás (nem, ne, sem, se, nincs, soha), ha a kifejezés maga nem tartalmazza. Így a felcserélt párosítás („Az érszűkítés
+   magas vérnyomáshoz vezet, a gyorsuló szívverés érelmeszesedéshez”) nem teljesül.
+7. **Nyelvfelismerés a kifejezés szövegéből:** magyar, ha van benne magyar ékezetes betű (á é í ó ö ő ú ü ű) vagy magyar
+   funkciószó, és nincs benne idegen funkciószó (angol / francia / német / spanyol / olasz lista); kétség esetén szigorú (a mai
    viselkedés). A régi (szigorú) találat mindig érvényes marad: az új út csak bővít.
 
 ## Ragozás (rokon lelet)
@@ -68,8 +74,9 @@ eredmény a végrehajtási jegyzetben):
 ## Elfogadás
 
 - Célzott unit-tesztek (`tests/pontozo-szorend.test.ts`): a mért pozitív esetek 1 pontot kapnak; a negatív esetek
-  (rossz válasz, hiányzó kulcsszó, felcserélt párosítás, angol szórend, „A pontból B pontba” fordított iránya,
-  sorrendet kérő kérdés, „kor” ↔ „kór”, „m” ↔ „mm”, „napszak”) nem.
+  (rossz válasz, hiányzó kulcsszó, felcserélt párosítás, angol / francia / német szórend, „A pontból B pontba” fordított
+  iránya, ragtalan darabok cseréje, tagadás az ablakban, kötőszó az ablakban, túl széles ablak, szám a kifejezésben,
+  sorrendet kérő kérdés, „kor” ↔ „kór”, „m” ↔ „mm”, „napszak”) nem. Minden őrt külön mutáció buktat.
 - Utómérés ugyanazon az exporton: F1/F2/F3 részpont csökken, minden negatív család teljes pontos darabszáma ≤ előtte.
 - `npm run check`, `npm run check:test`, a meglévő pontozó-tesztek (s5, s6, open-answer-short, lesson-html-score,
   scorer-corpus, answer-value) zöldek.
