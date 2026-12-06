@@ -23,4 +23,3 @@ Terv: docs/specs/2026-12-06-mobil-szuro-megorzes.md
 - eslint a 4 új/változott fájlra → tiszta; `git diff --check` → tiszta.
 - Az e2e RED-futása elmaradt (a közös nehéz-sort egy másik ügynök kizárólagos kapuja tartotta); a hiba élőben mérve:
   „Vissza” → `pressed:["Mind"], count:279, scrollY:0`; böngésző-vissza → `pressed:["Mind"], scrollY:5157`.
-
