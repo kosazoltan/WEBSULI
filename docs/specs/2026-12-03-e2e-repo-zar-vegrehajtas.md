@@ -31,3 +31,18 @@ Terv: `docs/specs/2026-12-03-e2e-repo-zar.md` („Kiegészítés 2026-12-04”).
    `gate-e2e.mjs` (gyerek-env), `source/scripts/run-e2e-tests.ts` (zár a futás körül).
 4. Ellenőrzés: `node --test scripts/qa/*.test.mjs`, `npm run check:test`, eslint, `git diff --check`; valós próba: két
    párhuzamos rövid `test:e2e` — a második bevárja az elsőt.
+
+## Kiegészítés 2026-12-06 — #858 review-szálak
+
+Terv: `docs/specs/2026-12-03-e2e-repo-zar.md` („Kiegészítés 2026-12-06”).
+
+1. RED: `repo-lock.test.mjs` (átvétel-verseny, atomikus életjel, elárvult üres zár, `waitMinutes`, `child_pid` a csomagoló
+   kemény megölése után, `runUnderLock` jelzésre a fát állítja le az elengedés előtt, keret csak E2E-zárakkal, napló munkafa
+   nélkül, `nehez` mező az öröklésben); `gate-e2e.test.mjs` (gate:e2e nehez.sh-ban azonnal áll, nehez csak `nehez: true`
+   tartótól öröklődik, napló-ürítés a zárak után, POSIX-tartó saját csoportban, bekötés-őrök); `ci-local.test.mjs` (élő
+   flag-jelölő, olvashatatlan folyamattábla → bukás, idézett szóközös út, a hely a job végéig tart);
+   `e2e-harness-lock.test.mjs` (harness: öröklés, nehez külső / repó belső, csomagolt futás, `--workers` keret, `stopTree`).
+2. Kód: `repo-lock.mjs`, új `proc-tree.mjs` (folyamattábla + nehez.sh-ős felismerés, a ci-local és a gate közös),
+   új `e2e-harness-lock.mjs`, `gate-e2e.mjs`, `ci-local.mjs`, `source/scripts/run-e2e-tests.ts`.
+3. Ellenőrzés: `node --test scripts/qa/*.test.mjs`, `npm run check && npm run check:test` (nehez.sh), `git diff --check`,
+   `git merge-tree --write-tree HEAD origin/main`, preflight.
