@@ -14,6 +14,9 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipBandFor } from "../shared/clip-style";
 import { codeClipSchema } from "../shared/clip-scene";
 
+/** KISFILM-KLIP-HANG-TAROLAS: the voice this batch makes — clips already on it are skipped. */
+const REVOICE_TARGET = "gemini/Aoede";
+
 type Summary = { totalUsd: number; done: string[]; failed: string[]; stoppedBy?: string; updatedAt: string };
 
 function args() {
@@ -31,6 +34,8 @@ async function main(): Promise<void> {
   const { dbClipStore } = await import("../server/lesson-clips-db");
   const { eligibleSections } = await import("../server/lesson-clips");
   const { codeClipCostUsd, revoiceCodeClip, revoiceMaxUsd } = await import("../server/lesson-clips-code");
+  const { revoiceTodo } = await import("../server/lesson-clips-voice");
+  const { OWNER_CHOSEN_VOICES } = await import("../shared/clip-voice");
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
   const sumFile = path.join(opt.out, "kesz.json");
@@ -46,11 +51,14 @@ async function main(): Promise<void> {
   const keys = clipKeys();
   if (!keys?.gemini && !opt.dry) { console.error("Hiányzik a GEMINI_API_KEY (az Aoede-hanghoz)."); process.exit(1); }
   const deps = keys ? clipProviders(keys) : null;
-  const { rows } = await db.execute(sql`SELECT lesson_id, section_index FROM lesson_clips
+  // KISFILM-KLIP-HANG-TAROLAS: a clip already narrated by gemini/Aoede or by an owner-chosen ElevenLabs narrator stays as it is
+  // (owner rule 12-05: finished clips stay); `to_jsonb(...)->>'voice'` reads
+  // NULL when the column (migrations/0052) is not there yet, so a dry run works before the deploy too.
+  const { rows } = await db.execute(sql`SELECT lesson_id, section_index, to_jsonb(lesson_clips)->>'voice' AS voice FROM lesson_clips
     WHERE status = 'ready' AND clip->>'kind' = 'code' AND created_at >= ${opt.since}::timestamptz ORDER BY created_at`);
-  const todo = (rows as Array<{ lesson_id: unknown; section_index: unknown }>).map((r) => ({ id: String(r.lesson_id), idx: Number(r.section_index) }))
-    .filter((r) => !summary.done.includes(`${r.id}:${r.idx}`));
-  console.log(`[ujrahang] ${todo.length} kisfilm vár (--since ${opt.since}), eddig ${summary.done.length} kész, ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
+  const { todo, skipped } = revoiceTodo((rows as Array<{ lesson_id: unknown; section_index: unknown; voice: unknown }>).map((r) => ({
+    lessonId: String(r.lesson_id), sectionIndex: Number(r.section_index), voice: typeof r.voice === "string" ? r.voice : null })), [REVOICE_TARGET, ...OWNER_CHOSEN_VOICES], summary.done);
+  console.log(`[ujrahang] ${todo.length} kisfilm vár (--since ${opt.since}), ${skipped} már ${REVOICE_TARGET} / ElevenLabs-hangú — kihagyva, eddig ${summary.done.length} kész, ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
   let n = 0;
   for (const { id, idx } of todo) {
     if (opt.dry) { console.log(`[ujrahang] ${id} / ${idx + 1}. fejezet`); continue; }
@@ -74,7 +82,7 @@ async function main(): Promise<void> {
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
       // #735 review: the lock connection broke → another worker may own the clip now; do not write
       if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
-      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
+      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}`, voice: result.voice });
       return { usd, ms: result.stats.ms };
     });
     if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }

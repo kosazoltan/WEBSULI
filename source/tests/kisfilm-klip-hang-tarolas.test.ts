@@ -6,7 +6,7 @@ import { FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
-import { clipVoiceSatisfies, formatClipVoice, parseClipVoice } from "../shared/clip-voice";
+import { clipVoiceSatisfies, formatClipVoice, OWNER_CHOSEN_VOICES, parseClipVoice } from "../shared/clip-voice";
 import { eligibleSections, makeAndStoreCodeClip, makeChapterClip, type ClipDeps, type ClipRow } from "../server/lesson-clips";
 import { makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipProviders } from "../server/lesson-clips-providers";
@@ -161,12 +161,18 @@ test("Aoede re-voicer: clips already on the target voice are skipped and counted
     { lessonId: "b", sectionIndex: 0, voice: null },
     { lessonId: "b", sectionIndex: 1, voice: "gemini/Aoede+openai/nova" },
     { lessonId: "c", sectionIndex: 2, voice: "elevenlabs/Vera" },
+    { lessonId: "d", sectionIndex: 0, voice: "elevenlabs/Csaba" },
   ];
   const r = revoiceTodo(rows, "gemini/Aoede", ["c:2"]);
-  assert.deepEqual(r.todo, [{ id: "a", idx: 1 }, { id: "b", idx: 0 }, { id: "b", idx: 1 }]);
+  assert.deepEqual(r.todo, [{ id: "a", idx: 1 }, { id: "b", idx: 0 }, { id: "b", idx: 1 }, { id: "d", idx: 0 }]);
   assert.equal(r.skipped, 1);
+  // Owner decision 12-02 / 12-05: the ElevenLabs narrators are kept too — the Aoede batch never replaces them.
+  const kept = revoiceTodo(rows, ["gemini/Aoede", ...OWNER_CHOSEN_VOICES]);
+  assert.deepEqual(kept.todo, [{ id: "a", idx: 1 }, { id: "b", idx: 0 }, { id: "b", idx: 1 }]);
+  assert.equal(kept.skipped, 3);
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /revoiceTodo\(/, "the script filters through the shared helper");
+  assert.match(src, /\[REVOICE_TARGET, \.\.\.OWNER_CHOSEN_VOICES\]/, "the Aoede batch keeps the owner-chosen ElevenLabs narrators");
   assert.match(src, /voice: result\.voice/, "the re-voiced row stores its new voice");
 });
 
