@@ -308,7 +308,7 @@ test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits f
     const c = kids.track(spawn(gitBash, [realNehez, process.execPath, '-e', `setTimeout(() => {}, ${ms})`], { env, stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }));
     return new Promise((r) => c.on('exit', (code) => r({ code, at: Date.now() })));
   };
-  const onAbort = () => { kids.stopAll(); };
+  const onAbort = () => { kids.stopAll().then(() => rmSync(dir, { recursive: true, force: true })); };
   t.signal.addEventListener('abort', onAbort, { once: true }); // test timeout: no child outlives the test
   try {
     const first = heavyStep(2000);

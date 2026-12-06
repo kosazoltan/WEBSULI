@@ -304,7 +304,7 @@ test('CI-LOCAL-NEHEZ-HELY: real nehez.sh (temp NEHEZ_LOCK) — a heavy job waits
   const hold = (o) => holdNehez({ ...o, spawnHolder: holders.spawnHolder });
   const opts = (id) => ({ env, log: () => {}, nehezSh: realNehezSh, flagDir: dir, take: true, id, hold });
   const jobOpen = deferred();
-  const onAbort = () => { jobOpen.resolve(); holders.stopAll(); };
+  const onAbort = () => { jobOpen.resolve(); holders.stopAll().then(() => rmSync(dir, { recursive: true, force: true })); };
   t.signal.addEventListener('abort', onAbort, { once: true }); // test timeout: no holder outlives the test
   try {
     // 1) an E2E holds every slot → the unit job does not start until it is released
