@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluatePlayable, isPlayableQuestion } from "../shared/game-quiz-contract";
+import { evaluatePlayable, isPlayableQuestion, playableEvaluationCount } from "../shared/game-quiz-contract";
 
 type Item = { id: string; prompt: string; options: string[]; correctIndex: number };
 
@@ -40,25 +40,17 @@ test("(a) a gyorsítótárazott eredmény azonos a gyorsítótár nélkülivel, 
   for (const v of [null, undefined, 0, "", "x", 42]) assert.equal(isPlayableQuestion(v), false);
 });
 
-test("(b) a második szűrés ugyanazon objektumokon az első töredéke (< 5 %)", () => {
-  // FLAKE-GQ-CACHE-PERF (2026-11-28): a párhuzamos `npm test` terhelése alatt egyetlen mérés elcsúszhat. Mindkét oldal
-  // a legjobb több mérésből: az első szűrés 3 FRISS (gyorsítótár nélküli) mintán, a második 5 ismétlésen; a küszöb változatlan.
-  isPlayableQuestion(sample(1)[0]!); // JIT-bemelegítés, hogy az első mérés ne a fordítást mérje
-  let first = Infinity;
-  let items = sample(6000);
-  for (let r = 0; r < 3; r++) {
-    items = sample(6000);
-    const t0 = performance.now();
-    items.filter(isPlayableQuestion);
-    first = Math.min(first, performance.now() - t0);
-  }
-  let second = Infinity;
-  for (let r = 0; r < 5; r++) {
-    const t1 = performance.now();
-    items.filter(isPlayableQuestion);
-    second = Math.min(second, performance.now() - t1);
-  }
-  assert.ok(second < first * 0.05, `első ${first.toFixed(1)} ms, második ${second.toFixed(1)} ms`);
+test("(b) a második szűrés ugyanazon objektumokon nem értékel újra (0 kiértékelés), az első mindet kiértékeli", () => {
+  // FLAKE-GQ-CACHE-PERF (2026-12-04): a korábbi falióra-arány (< 5 %) a gyorsítótár-őr valódi költségén (~3–5 %) ült, ezért
+  // terheléstől függetlenül is bukhatott (push20d: 64,6 / 3,3 ms). A gyorsítótár-tulajdonságot determinisztikusan mérjük.
+  const items = sample(6000);
+  const c0 = playableEvaluationCount();
+  const kept1 = items.filter(isPlayableQuestion).length;
+  const c1 = playableEvaluationCount();
+  assert.equal(c1 - c0, items.length, "első szűrés: minden friss tétel kiértékelődik");
+  const kept2 = items.filter(isPlayableQuestion).length;
+  assert.equal(playableEvaluationCount() - c1, 0, "második szűrés: egyetlen újrakiértékelés sincs");
+  assert.equal(kept2, kept1);
 });
 
 test("(c) őr: a helyben módosított prompt / options / correctIndex újra kiértékelődik", () => {

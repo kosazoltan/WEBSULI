@@ -152,3 +152,10 @@ test('#844 + #846: the three-phase job is built from scripts/qa/local-suite.json
   assert.ok(lines.some((l) => l.startsWith('scripts/qa/three-phase-check.mjs --base')));
   assert.doesNotMatch(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), /node --test/);
 });
+
+test('E2E-PR-ERINTETT: --e2e-erintett runs gate:e2e --erintett; the default stays the full suite (merge-one G4.3)', () => {
+  const dflt = buildPlan({ mode: 'full' }).find((j) => j.id === 'e2e');
+  assert.ok(!dflt.steps.some((s) => s.args.includes('--erintett')));
+  const pr = buildPlan({ mode: 'full', e2eErintett: true }).find((j) => j.id === 'e2e');
+  assert.ok(pr.steps.some((s) => s.args.includes('scripts/qa/gate-e2e.mjs') && s.args.includes('--erintett')));
+});

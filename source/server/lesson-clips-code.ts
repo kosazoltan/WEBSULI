@@ -37,13 +37,15 @@ export const CODE_DRAFT_ROUNDS = 3;
  * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
  */
 export const CODE_CLIP_UNIT_USD = { chat: 0.003, speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
-export type CodeChapterStats = { chats: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number };
+/** `ttsUsd` / `ttsCredits`: the metered fee of per-character providers (ElevenLabs), summed over every voice call (KISFILM-ELEVENLABS-KOLTSEG). */
+export type CodeChapterStats = { chats: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number; ttsCredits?: number };
 /** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
 export const CODE_CLIP_TARGET_MS = 73_000;
 export const CODE_CLIP_MAX_TEMPO = 1.18;
-export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "speeches" | "hears" | "timings">): number {
+/** KISFILM-ELEVENLABS-KOLTSEG: the metered voice fee (`ttsUsd`) comes on top of the flat per-call estimate (kept as an upper bound). */
+export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "speeches" | "hears" | "timings" | "ttsUsd">): number {
   const u = CODE_CLIP_UNIT_USD;
-  return Math.round((s.chats * u.chat + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing) * 10000) / 10000;
+  return Math.round((s.chats * u.chat + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing + (s.ttsUsd ?? 0)) * 10000) / 10000;
 }
 
 const VISUALS = `- {"kind":"title","text":"<≤70>","kicker":"<≤40, elhagyható: a kérdés röviden>"} — CSAK a hook lépésben (ott kötelező).
@@ -230,6 +232,14 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   const family = codeClipFamily(input.classroom);
   const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
   const chat = { chat: (s: string, u: string) => { stats.chats++; return deps.chat(s, u); } };
+  // KISFILM-ELEVENLABS-KOLTSEG: every voice call (gate retries and the unifyVoice re-record included) adds its metered fee.
+  const rawSpeech = deps.speech;
+  if (rawSpeech) deps = { ...deps, speech: async (text, voice, o) => {
+    const bytes = await rawSpeech(text, voice, o);
+    if (typeof bytes.usd === "number" && bytes.usd > 0) stats.ttsUsd = (stats.ttsUsd ?? 0) + bytes.usd;
+    if (typeof bytes.credits === "number" && bytes.credits > 0) stats.ttsCredits = (stats.ttsCredits ?? 0) + bytes.credits;
+    return bytes;
+  } };
   const written = await writeCodeDraft(input, family, chat);
   if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
   let draft = written.draft;
@@ -303,7 +313,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       }
     }
   } catch (error) {
-    if (error instanceof ClipAbortError) { error.partialStats = { speeches: stats.speeches, chats: stats.chats }; throw error; }
+    if (error instanceof ClipAbortError) { error.partialStats = { speeches: stats.speeches, chats: stats.chats, ttsUsd: stats.ttsUsd, ttsCredits: stats.ttsCredits }; throw error; }
     return { problems: [`hang: ${clipLogDetail(error)}`], stats };
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
