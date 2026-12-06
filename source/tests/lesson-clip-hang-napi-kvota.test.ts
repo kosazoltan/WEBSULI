@@ -184,3 +184,22 @@ test("KISFILM-HANG-NAPI-KVOTA: the Aoede re-voicer queues for the clip lock and 
   const store = readFileSync(new URL("../server/lesson-clips-db.ts", import.meta.url), "utf8");
   assert.match(store, /withSessionLock\(CLIP_LOCK_KEY, \(signal\) => work\(signal\), \{ wait: opts\?\.wait === true \}\)/);
 });
+
+test("KISFILM-HANG-NAPI-KVOTA × KISFILM-ELEVENLABS-KOLTSEG: LESSON_CLIP_TTS_FALLBACK=off — daily quota fails the sentence, no OpenAI voice", async () => {
+  const warns = mock.method(logger, "warn", () => undefined);
+  try {
+    await withFakeNet(quotaBody(PAID_DAY), async (calls) => {
+      const quota = createGeminiDayQuota();
+      const deps = clipProviders({ ...keys, tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova", fallback: false } }, {}, opts(quota));
+      assert.deepEqual(deps.ttsOrder, ["gemini"], "fallback off → only the primary provider");
+      await assert.rejects(deps.speech!("Szia!", VOICE), GeminiDailyQuotaError);
+      await assert.rejects(deps.speech!("Szia újra!", VOICE), GeminiDailyQuotaError);
+      assert.equal(calls.gemini, 1, "the known daily quota skips Gemini without a request");
+      assert.equal(calls.openai, 0, "no silent switch to the OpenAI voice");
+      const lines = quotaLines(warns.mock.calls);
+      assert.equal(lines.length, 1, "one log line per quota day");
+      assert.doesNotMatch(String(lines[0].arguments[0]), /OpenAI-hang/, "the log must not promise an OpenAI voice when fallback is off");
+      assert.match(String(lines[0].arguments[0]), /LESSON_CLIP_TTS_FALLBACK=off/);
+    });
+  } finally { warns.mock.restore(); }
+});
