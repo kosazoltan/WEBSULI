@@ -48,6 +48,30 @@ Terv: docs/specs/2026-12-06-szamolas-szazalek-toldalek.md („2. kör” szakasz
    preflight.
 4. 0 USD-s visszamérés (élő DB csak olvasva) ugyanazon a korpuszon előtte/utána.
 
+### Mérés (2. kör)
+
+0 USD, élő DB csak olvasva (`begin read only` … `rollback`), 2026-12-06. Az 1. kör mérőszkriptje törlődött, a korpuszt újra
+kellett építeni (repón kívül, `D:/tmp/szazalek-meres/`): mind a 285 lecke és a 292 studio_jobs kimenet összes szövege, a beágyazott
+JSON-szövegek kibontva, soronként; a „=” és „N%” együtt szereplő egyedi sorok. Ez **421** egyedi sor (az 1. kör 507 sorát a régi
+sor-definíció nélkül nem lehetett pontosan visszaállítani); a jelzések osztályai ugyanazok, mint az 1. kör 44-es maradékában.
+
+| Korpusz | Előtte (RED-commit fája) | Utána | Eltűnt | Új |
+|---|---|---|---|---|
+| „=” + „N%” sorok (421 egyedi sor, `falseArithmeticClaims`) | 30 | 3 | 27 | 0 |
+| Ugyanez rekordonként (730 sor, lecke/job-onként egyedi) | 58 | 6 | 52 | 0 |
+| Publikált leckék bankja (273 lecke, `arithmeticClaimProblems`) | 4 | 4 | 0 | 0 |
+
+- Eltűnt (27): 13 maradékos osztás (`0 % 2 = 0, 1 % 2 = 1`, `i % 3 kiszámolása: 0 % 3 = 0, …`), 9 kerekített százalék
+  (`15 / 695 · 100 = 2,16%`, `105,93 : 1063 · 100 = 9,97 %`, `31,6 : 131,6 · 100 = 24,01%` …), 5 kerekített hányados
+  (`50 : 32 = 1,56`, `50 : 16 = 3,13`, `70 : 98 = 0,714`).
+- Megmaradt 3 = a 3 valódi hiba: `1/4 = 0,14 = 14%`, `1/4 = 0,4 = 40%`, `… rossz gondolat, hogy 1/4 = 0,4` (az utóbbi
+  szándékos „rossz gondolat” példa egy magyarázatban — a szöveg címkézett negatív példája, nem e szelet tárgya).
+- A publikált bankok 4 jelzése nem százalékos és nem kerekítéses (két tört-bővítés, egy hatvány, egy előjel-kétértelmű rubrika) —
+  változatlan.
+
 ## Eltérés a tervtől
 
-Nincs.
+- A RED-commit egy őrtesztje (`2,16 = 2,2` hiba) a terv saját szabályával ellentétes volt (a több tizedesjegyű bal oldal
+  pontosítás, 2,16 → 2,2 kerekítve egyezik); a javítás-commitban azonos pontosságú párra cserélve (`2,16 = 2,17` hiba).
+- A `· 100` nyers százalék-olvasat a lánc bármely korábbi tagjára érvényes (`15 / 695 · 100 = 2,158 = 2,16%`), nem csak a
+  közvetlenül előzőre.
