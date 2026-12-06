@@ -1,5 +1,6 @@
 // Local CI chain guard (docs/specs/2026-12-02-ci-local.md).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -250,47 +251,103 @@ test('CI-LOCAL-NEHEZ-HELY: a ci-local started inside nehez.sh (ancestor process,
 });
 
 const realNehezSh = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
-test('CI-LOCAL-NEHEZ-HELY: real nehez.sh (temp NEHEZ_LOCK) — a heavy job waits for an E2E exclusive hold; two heavy jobs share the 2 slots', { skip: !existsSync(realNehezSh) && 'nehez.sh not on this host', timeout: 120_000 }, async () => {
+
+// #858 (E2E-REPO-ZAR, measured 12-06 under gate:push): the real-nehez test runs inside gate:push / ci-local / a nehez.sh slot,
+// next to real E2E and heavy holders. (1) Nothing of the caller's lock settings may reach the holders (a leaked
+// GATE_E2E_NO_NEHEZ=1 turned the E2E hold into a no-op); (2) every holder this test spawns is killed — whole tree — before the
+// temp lock dir is removed, also when an assertion fails or the test times out: a nehez.sh still waiting for a slot of a
+// deleted dir loops forever, and its pending holdNehez kept this file alive until the 1800 s gate limit.
+const LEAKY_ENV = /^(?:NEHEZ_|WEBSULI_NEHEZ_|GATE_E2E_|CI_LOCAL_)/i;
+function isolatedNehezEnv(dir) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !LEAKY_ENV.test(k)));
+  return { ...env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
+}
+function killTreeNow(pid) {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGKILL');
+  } catch { /* already gone */ }
+}
+/** Tracks the holder children of one test; `stopAll()` kills every live one (whole tree) and resolves once all have exited. */
+function holderTracker(spawnHolder) {
+  const kids = [];
+  const track = (c) => { kids.push({ c, exited: c.exitCode !== null ? Promise.resolve() : new Promise((r) => c.once('exit', r)) }); return c; };
+  return {
+    spawnHolder: (o) => track(spawnHolder(o)),
+    track,
+    exitedAll: () => Promise.all(kids.map((k) => k.exited)),
+    stopAll: async () => { for (const k of kids) if (k.c.exitCode === null) killTreeNow(k.c.pid); await Promise.all(kids.map((k) => k.exited)); },
+  };
+}
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+
+test('#858: the real-nehez tests isolate the holders from the caller env (lock settings stripped, temp NEHEZ_LOCK)', () => {
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { GATE_E2E_NO_NEHEZ: '1', WEBSULI_NEHEZ_HELD: 'x', GATE_E2E_LOCK_HELD: '1', NEHEZ_STALE_S: '1', NEHEZ_LOCK: 'C:/real.lock', CI_LOCAL_NEHEZ_WAIT_MIN: '1', GATE_E2E_LOCK_WAIT_MIN: '1' });
+    const env = isolatedNehezEnv('D:/t');
+    for (const k of ['GATE_E2E_NO_NEHEZ', 'WEBSULI_NEHEZ_HELD', 'GATE_E2E_LOCK_HELD', 'NEHEZ_STALE_S', 'CI_LOCAL_NEHEZ_WAIT_MIN', 'GATE_E2E_LOCK_WAIT_MIN']) assert.equal(env[k], undefined, k);
+    assert.equal(env.NEHEZ_LOCK, join('D:/t', 'nehez.lock'));
+    assert.equal(env.PATH ?? env.Path, process.env.PATH ?? process.env.Path, 'the rest of the env is kept');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
+
+test('CI-LOCAL-NEHEZ-HELY: real nehez.sh (temp NEHEZ_LOCK) — a heavy job waits for an E2E exclusive hold; two heavy jobs share the 2 slots', { skip: !existsSync(realNehezSh) && 'nehez.sh not on this host', timeout: 120_000 }, async (t) => {
   const { withNehezSlot, NEHEZ_HELD_ENV } = nehezMod;
-  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+  const { holdNehez, nehezFlag, defaultSpawnHolder } = await import('./gate-e2e.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'cinh-real-'));
-  const env = { ...process.env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
-  delete env[NEHEZ_HELD_ENV];
-  const opts = (id) => ({ env, log: () => {}, nehezSh: realNehezSh, flagDir: dir, take: true, id });
+  const env = isolatedNehezEnv(dir);
+  const holders = holderTracker(defaultSpawnHolder);
+  const hold = (o) => holdNehez({ ...o, spawnHolder: holders.spawnHolder });
+  const opts = (id) => ({ env, log: () => {}, nehezSh: realNehezSh, flagDir: dir, take: true, id, hold });
+  const jobOpen = deferred();
+  const onAbort = () => { jobOpen.resolve(); holders.stopAll(); };
+  t.signal.addEventListener('abort', onAbort, { once: true }); // test timeout: no holder outlives the test
   try {
     // 1) an E2E holds every slot → the unit job does not start until it is released
-    const releaseE2e = await holdNehez({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e', dir) });
+    const releaseE2e = await hold({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e', dir) });
     let started = 0;
     let jobEnv;
-    let finishJob;
-    const jobOpen = new Promise((r) => { finishJob = r; });
-    const job = withNehezSlot(async (e) => { started = Date.now(); jobEnv = e; await jobOpen; return true; }, opts('unit-tests'));
+    const jobStarted = deferred();
+    const job = withNehezSlot(async (e) => { started = Date.now(); jobEnv = e; jobStarted.resolve(); await jobOpen.promise; return true; }, opts('unit-tests'));
     await pauseMs(3000);
     assert.equal(started, 0, 'the unit job started while the E2E held the exclusive lock');
     const releasedAt = Date.now();
     releaseE2e();
-    await waitUntil(() => started > 0);
+    // The start is awaited as an event (bounded by this test's timeout), not a fixed 20 s poll: under gate:push load the chain
+    // holder exit → nehez.sh poll → new holder (node start-up) measured 18.6 s with 48 busy loops, > 20 s in the failed gate.
+    await Promise.race([jobStarted.promise, job.then((ok) => { throw new Error(`the unit job ended without starting (${ok})`); })]);
     assert.ok(started >= releasedAt);
     assert.ok(readFileSync(jobEnv[NEHEZ_HELD_ENV], 'utf8').startsWith('held'), 'the job steps inherit the LIVE slot flag (WEBSULI_NEHEZ_HELD)');
     // #858 (T24): the slot stays held for the whole job — a new E2E exclusive hold waits until the job has finished
     let e2eAt = 0;
-    const e2e2 = holdNehez({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e2', dir) }).then((rel) => { e2eAt = Date.now(); return rel; });
+    const e2e2 = hold({ env, log: () => {}, nehezSh: realNehezSh, flag: nehezFlag('e2e2', dir) }).then((rel) => { e2eAt = Date.now(); return rel; });
     await pauseMs(3000);
     assert.equal(e2eAt, 0, 'an E2E got the exclusive lock while the heavy job was still running');
     const jobDoneAt = Date.now();
-    finishJob();
+    jobOpen.resolve();
     assert.equal(await job, true);
     const releaseE2e2 = await e2e2;
     assert.ok(e2eAt >= jobDoneAt, 'the exclusive hold came only after the job released its slot');
     releaseE2e2();
-    // 2) two heavy jobs (normal slots, not exclusive) run side by side
-    await waitUntil(() => !existsSync(join(dir, 'nehez.lock')) && !existsSync(join(dir, 'nehez.lock.2')));
+    // 2) two heavy jobs (normal slots, not exclusive) run side by side. Every earlier holder has exited first (event, not a
+    // poll on the slot dirs); both jobs wait for each other inside their slot — two-at-once is required, not a timing chance.
+    await holders.exitedAll();
     let inside = 0;
     let peak = 0;
-    const heavy = (id) => withNehezSlot(async () => { inside += 1; peak = Math.max(peak, inside); await pauseMs(2500); inside -= 1; return true; }, opts(id));
+    const both = deferred();
+    const heavy = (id) => withNehezSlot(async () => { inside += 1; peak = Math.max(peak, inside); if (inside === 2) both.resolve(); await both.promise; inside -= 1; return true; }, opts(id));
     assert.deepEqual(await Promise.all([heavy('typecheck'), heavy('build')]), [true, true]);
     assert.equal(peak, 2, 'two heavy ci-local jobs must be able to run together (normal nehez.sh slots)');
-  } finally { await pauseMs(300); rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    t.signal.removeEventListener('abort', onAbort);
+    jobOpen.resolve();
+    await holders.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('CI-LOCAL-NEHEZ-HELY: no slot is asked when the policy says inherited; a refused slot fails the job (no unguarded run)', async () => {

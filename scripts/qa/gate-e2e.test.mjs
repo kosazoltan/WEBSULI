@@ -1,6 +1,6 @@
 // E2E-LOCAL-MODEL-USE S8 runner guard (docs/specs/2026-12-02-gh-g1g2-kapuk.md).
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -274,18 +274,46 @@ test('E2E-UNIT-NEM-FED: the holder keeps its own nehez.sh slots fresh (start), n
 
 const realNehez = process.env.NEHEZ_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/nehez.sh';
 const gitBash = process.platform === 'win32' && existsSync('C:/Program Files/Git/bin/bash.exe') ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
-test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits for a running heavy step, and a heavy step waits for the hold', { skip: !existsSync(realNehez) && 'nehez.sh not on this host', timeout: 90_000 }, async () => {
-  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+// #858 (E2E-REPO-ZAR, measured 12-06 under gate:push): the caller's lock settings never reach the holders (a leaked
+// GATE_E2E_NO_NEHEZ=1 made the E2E hold a no-op), and every child this test starts is killed — whole tree — before the temp lock
+// dir goes, also on a failed assertion or a test timeout (a nehez.sh waiting for a slot of a deleted dir loops forever and kept
+// the test file alive until the 1800 s gate limit).
+const LEAKY_ENV = /^(?:NEHEZ_|WEBSULI_NEHEZ_|GATE_E2E_|CI_LOCAL_)/i;
+function isolatedNehezEnv(dir) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !LEAKY_ENV.test(k)));
+  return { ...env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
+}
+function childTracker() {
+  const kids = [];
+  return {
+    track: (c) => { kids.push({ c, exited: c.exitCode !== null ? Promise.resolve() : new Promise((r) => c.once('exit', r)) }); return c; },
+    stopAll: async () => {
+      for (const { c } of kids) {
+        if (c.exitCode !== null) continue;
+        try {
+          if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
+          else process.kill(-c.pid, 'SIGKILL'); // own process group (detached)
+        } catch { /* already gone */ }
+      }
+      await Promise.all(kids.map((k) => k.exited));
+    },
+  };
+}
+test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits for a running heavy step, and a heavy step waits for the hold', { skip: !existsSync(realNehez) && 'nehez.sh not on this host', timeout: 90_000 }, async (t) => {
+  const { holdNehez, nehezFlag, defaultSpawnHolder } = await import('./gate-e2e.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'nehez-real-'));
-  const env = { ...process.env, NEHEZ_LOCK: join(dir, 'nehez.lock'), NEHEZ_SLOTS: '2', NEHEZ_KIZAR: '0' };
+  const env = isolatedNehezEnv(dir);
+  const kids = childTracker();
   const heavyStep = (ms) => {
-    const c = spawn(gitBash, [realNehez, process.execPath, '-e', `setTimeout(() => {}, ${ms})`], { env, stdio: 'ignore', windowsHide: true });
+    const c = kids.track(spawn(gitBash, [realNehez, process.execPath, '-e', `setTimeout(() => {}, ${ms})`], { env, stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }));
     return new Promise((r) => c.on('exit', (code) => r({ code, at: Date.now() })));
   };
+  const onAbort = () => { kids.stopAll(); };
+  t.signal.addEventListener('abort', onAbort, { once: true }); // test timeout: no child outlives the test
   try {
     const first = heavyStep(2000);
     await waitFor(() => existsSync(join(dir, 'nehez.lock', 'pid')));
-    const release = await holdNehez({ env, log: () => {}, nehezSh: realNehez, flag: nehezFlag(process.pid, dir) });
+    const release = await holdNehez({ env, log: () => {}, nehezSh: realNehez, flag: nehezFlag(process.pid, dir), spawnHolder: (o) => kids.track(defaultSpawnHolder(o)) });
     const heldAt = Date.now();
     const h1 = await first;
     assert.ok(heldAt >= h1.at, `the E2E hold came at ${heldAt}, the heavy step ended at ${h1.at}`);
@@ -296,7 +324,11 @@ test('E2E-UNIT-NEM-FED: real nehez.sh (temp NEHEZ_LOCK) — the E2E hold waits f
     const h2 = await second;
     assert.equal(h2.code, 0);
     assert.ok(h2.at >= releasedAt, `the heavy step ended at ${h2.at}, before the E2E released at ${releasedAt}`);
-  } finally { await pause(300); rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    t.signal.removeEventListener('abort', onAbort);
+    await kids.stopAll();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('E2E-PR-ERINTETT: keepByFile filters by the loaded spec file (top suite) + test title; erintettParts stays under 20 min', async () => {

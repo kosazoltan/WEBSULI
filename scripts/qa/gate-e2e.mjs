@@ -71,7 +71,8 @@ export function holderSpawnOptions({ env, exclusive = true, platform = process.p
   return { cwd: root, env: { ...env, NEHEZ_KIZAR: exclusive ? '1' : '0' }, stdio: 'ignore', windowsHide: true, detached: platform !== 'win32' };
 }
 
-function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
+/** The nehez.sh holder child (exported for the real-nehez tests, which track and stop every holder they start — #858). */
+export function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
   // Git for Windows bash explicitly: a bare `bash` from node may resolve to WSL's System32\bash.exe.
   const sh = process.platform === 'win32' && existsSync(GIT_BASH) ? GIT_BASH : 'bash';
   return spawn(sh, [nehezSh, process.execPath, fileURLToPath(import.meta.url), '--hold', flag, String(process.pid)], holderSpawnOptions({ env, exclusive }));
