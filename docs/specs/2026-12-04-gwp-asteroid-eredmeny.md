@@ -28,3 +28,29 @@ A main fe160884-en `tests/game-win-paths.spec.ts:73` (`/games/space-asteroid-qui
 ## Elfogadás
 - `game-win-paths.spec.ts` teljes fájl 5× egymás után zöld (nehez.sh), érintett játék-specek zöldek, `check:test`,
   `git diff --check`.
+
+
+
+
+## Nem-célok (review #849, Sourcery)
+- Nem változik a napi kihívás kiválasztása (`getTodaysPick`), a jelvény-szabályok és a pontozás.
+- Nem változik a `game-win-paths` mércéje (≥ 44 px gomb, alja ≤ viewport + 2, oldal-túlfolyás ≤ 2), és nincs timeout/retry/skip.
+- Nem cél az eredménykártya teljes újratervezése; csak a tartalomtól függő magasság kezelése (tömör jelvény, ragadós gombsor).
+
+## Határesetek
+- Napi kihívás-nap minden játékra (+`daily_1`): a teszt minden játékot a saját napján futtat — a leghosszabb tartalom.
+- Sok új jelvény (≥ 4): tömör címke; 1–3 jelvény: a korábbi teljes címke (változatlan kinézet).
+- Nagyon kis képernyő (390×600): a ragadós gombsor görgetésig eltakarhatja a kártya törzsében lévő „Menü / Tovább” gombot —
+  külön utókövetés: RESULT-RAGADOS-SOR-KIS-KEPERNYO (mérés + javítás).
+- Fekvő telefon és tablet: a gombsor ragadós marad, a törzs görget; a mércék a 390×844-es nézetre vonatkoznak.
+- Felolvasó: a tömör címke akadálymentes neve azonos a teljes címkéével.
+
+## EARS-elfogadási feltételek
+- **Amikor** egy játék eredményképernyője 390×844-es nézetben megnyílik, **a rendszer** minden gombját ≥ 44 px magasan és
+  az alsó élét legfeljebb 846 px-en jeleníti meg, a napi kihívás-jelvénnyel együtt is.
+- **Ha** a győzelem ≥ 4 új jelvényt ad, **akkor a rendszer** tömör (ikon + név) jelvénycímkéket mutat, az akadálymentes név
+  változatlanul hagyásával.
+- **Amíg** az eredménykártya tartalma magasabb a látható területnél, **a rendszer** a gombsort a kártya alján látható
+  helyzetben tartja, a törzset görgethetővé teszi.
+- **A rendszer** a `game-win-paths` tesztet minden játékra a játék saját napi kihívás-napján (rögzített órával) futtatja,
+  így az eredmény a futtatás naptári napjától független.

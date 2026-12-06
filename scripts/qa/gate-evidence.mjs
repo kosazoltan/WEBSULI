@@ -55,7 +55,8 @@ export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname()
   const add = (name, j) => {
     const c = { name, cmd: j?.cmd ?? '(not run)', exit: j ? (Number.isInteger(j.exit) ? j.exit : j.status === 'PASS' ? 0 : 1) : 1, duration_s: j ? Math.round(j.ms / 100) / 10 : 0 };
     if (name === 'unit') Object.assign(c, { passed: j?.counts?.passed ?? 0, failed: j?.counts?.failed ?? 0, skipped: j?.counts?.skipped ?? 0 });
-    if (name === 'e2e') Object.assign(c, { passed: j?.counts?.passed ?? 0, failed: j?.counts?.failed ?? (j ? 0 : 1), flaky: j?.counts?.flaky ?? 0 });
+    // E2E-PR-ERINTETT: the PR scope ('erintett' / 'nincs') is carried on the check; a run without it was the full suite.
+    if (name === 'e2e') Object.assign(c, { passed: j?.counts?.passed ?? 0, failed: j?.counts?.failed ?? (j ? 0 : 1), flaky: j?.counts?.flaky ?? 0, e2eScope: j?.counts?.scope ?? 'teljes' });
     checks.push(c);
   };
   const byName = Object.fromEntries(Object.entries(run.jobs || {}).map(([id, j]) => [MAP[id] || id, j]));
@@ -70,7 +71,7 @@ export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname()
 export function prSection(ev) {
   const e2e = ev.checks.find((c) => c.name === 'e2e');
   const total = (e2e?.passed ?? 0) + (e2e?.failed ?? 0) + (e2e?.flaky ?? 0);
-  return ['## Helyi kapu eredmény', `- head_sha: ${ev.head_sha}`, `- e2e: ${e2e?.passed ?? 0}/${total} (flaky ${e2e?.flaky ?? 0})`,
+  return ['## Helyi kapu eredmény', `- head_sha: ${ev.head_sha}`, `- e2e: ${e2e?.passed ?? 0}/${total} (flaky ${e2e?.flaky ?? 0}${e2e?.e2eScope && e2e.e2eScope !== 'teljes' ? `, scope: ${e2e.e2eScope}` : ''})`,
     ...ev.checks.map((c) => `- ${c.name}: ${c.exit === 0 ? 'PASS' : 'FAIL'} (${c.duration_s} s)`), `- result: ${ev.result}`].join('\n');
 }
 
