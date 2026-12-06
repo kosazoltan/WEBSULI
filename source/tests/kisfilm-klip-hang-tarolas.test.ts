@@ -173,7 +173,7 @@ test("Aoede re-voicer: clips already on the target voice are skipped and counted
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /revoiceTodo\(/, "the script filters through the shared helper");
   assert.match(src, /\[REVOICE_TARGET, \.\.\.OWNER_CHOSEN_VOICES\]/, "the Aoede batch keeps the owner-chosen ElevenLabs narrators");
-  assert.match(src, /voice: result\.voice/, "the re-voiced row stores its new voice");
+  assert.match(src, /row\.voice = result\.voice;/, "the re-voiced row stores its new voice");
 });
 
 test("storage: migration 0052 adds the nullable voice column; the DB store writes and reads it", () => {

@@ -80,9 +80,11 @@ async function main(): Promise<void> {
       const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), deps!, dbClipStore.putMedia);
       const usd = codeClipCostUsd(result.stats);
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
+      // KISFILM-KLIP-HANG-TAROLAS: the re-voiced row stores its new voice (set on the row so the upsert below stays as it is).
+      row.voice = result.voice;
       // #735 review: the lock connection broke → another worker may own the clip now; do not write
       if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
-      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}`, voice: result.voice });
+      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
       return { usd, ms: result.stats.ms };
     });
     if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
