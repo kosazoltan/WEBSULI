@@ -11,7 +11,7 @@ test.use({ serviceWorkers: "block" });
 const LESSONS = [
   { id: "lesson-a", title: "Háromszögek A", classroom: 7, subject: "matematika", contentType: "lesson", createdAt: "2026-02-03T00:00:00Z" },
   { id: "lesson-b", title: "Háromszögek B", classroom: 7, subject: "matematika", contentType: "lesson", createdAt: "2026-02-02T00:00:00Z" },
-  { id: "other-subject", title: "Más tantárgy", classroom: 7, subject: "magyar", contentType: "lesson", createdAt: "2026-02-01T00:00:00Z" },
+  { id: "other-subject", title: "Más tantárgy", classroom: 7, subject: "magyar-nyelvtan", contentType: "lesson", createdAt: "2026-02-01T00:00:00Z" },
 ];
 
 async function mock(page: Page) {

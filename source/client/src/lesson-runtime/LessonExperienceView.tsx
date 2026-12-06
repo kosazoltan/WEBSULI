@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Brain, PencilLine, Trophy, Download, RotateCcw, Mic, Leaf, Palette, Layers, Volume2 } from "lucide-react";
+import { BookOpen, Brain, PencilLine, Trophy, Download, RotateCcw, Mic, Leaf, Palette, Layers, Volume2, ArrowRight, ListChecks, LogIn } from "lucide-react";
+import { Link } from "wouter";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { experienceRoundSizes, type LessonExperience } from "@shared/lesson-experience";
 import { evaluateOpenAnswer, scoreSummary, sampleTaskIds } from "@shared/lesson-experience-score";
@@ -21,6 +22,10 @@ import { FlashcardReview } from "./FlashcardReview";
 import { VerdictFeedback } from "./VerdictFeedback";
 import { displayHeading, stripVerdictPrefix } from "@shared/lesson-ui-text";
 import { balancedLayouts, choiceSeed, displayOrder } from "@shared/option-order";
+import { summarizeResult, summaryCounts, type ResultSummary } from "./resultSummary";
+import { useLessonNext } from "./lessonNext";
+import { useIsGuest } from "./learnerAuth";
+import { LESSON_LIST_HREF } from "@/lib/next-lesson";
 
 // Websuli Design §3/§6: az ötödik fül a memóriakártya-ismétlés (docs/specs/2026-10-16-websuli-ismetles.md) — csak ha van kártya.
 // Spec 2026-10-21-nyelvlecke-kiejtes: nyelvleckén a második fül a kiejtésgyakorló (felolvasás + kimondás) — csak ha van nyelv.
@@ -29,16 +34,32 @@ type Tab = typeof TABS[number]["id"];
 /** A diktálás nyelvválasztójának felirata (a lecke nyelvének első tagja szerint). */
 const LANGUAGE_ADVERB: Record<string, string> = { en: "Angolul", fr: "Franciául", de: "Németül", es: "Spanyolul", it: "Olaszul", la: "Latinul", ru: "Oroszul" };
 const languageAdverb = (language: string) => LANGUAGE_ADVERB[language.split("-")[0]] ?? "Idegen nyelven";
-function Result({ title, points, total, seconds, answers }: { title: string; points: number; total: number; seconds: number; answers: unknown }) {
+// MOBIL-EREDMENY-UTJA (docs/specs/2026-12-06-mobil-eredmeny-utja.md): a readable summary, "Következő lecke" and "Hibáim átnézése"
+// instead of the raw JSON download (kept as a small secondary "Részletek letöltése"); guests also get a sign-in line for the parent.
+function Result({ title, points, total, seconds, answers, summary, headings, onReviewMistakes }: { title: string; points: number; total: number; seconds: number; answers: unknown; summary: ResultSummary; headings: string[]; onReviewMistakes: () => void }) {
   const score = scoreSummary(points, total);
+  const { next } = useLessonNext();
+  const guest = useIsGuest();
   return <section className="fusion-result" aria-label={`${title} eredmény`}>
     <span className="fusion-eyebrow">{title} · gyakorló eredmény</span><h3>{score.percent}% · {score.label} ({score.grade})</h3>
     <p>{score.points} / {score.total} pont · {Math.floor(seconds / 60)} perc {seconds % 60} másodperc</p>
     <progress max={total} value={points} aria-label="Elért pontok" />
-    <button className="lesson-outline-btn" onClick={() => {
+    <p className="fusion-result-counts"><strong>{summaryCounts(summary)}</strong></p>
+    {summary.chapters.length > 0 && <p className="fusion-eyebrow">Fejezetenként</p>}
+    {summary.chapters.length > 0 && <ul className="fusion-result-chapters" data-testid="result-chapters" aria-label="Fejezetenként">{summary.chapters.map(chapter => <li key={chapter.index}>
+      <span>{chapter.index + 1}. {displayHeading(headings[chapter.index] ?? chapter.heading)}</span><strong>{chapter.right} / {chapter.total} jó</strong>
+    </li>)}</ul>}
+    <div className="fusion-result-actions">
+      <Link href={next?.href ?? LESSON_LIST_HREF} className="fusion-primary fusion-result-next" data-testid="result-next-lesson" onClick={() => window.scrollTo({ top: 0 })}>
+        <span>Következő lecke <ArrowRight size={18} aria-hidden /></span><small>{next ? next.title ?? "" : "a leckék listájához"}</small>
+      </Link>
+      {summary.mistakeIds.length > 0 && <button type="button" className="lesson-outline-btn fusion-result-review" onClick={onReviewMistakes}><ListChecks size={18} aria-hidden /> Hibáim átnézése</button>}
+    </div>
+    {guest && <p className="fusion-result-login"><Link href="/belepes"><LogIn size={16} aria-hidden /> Lépj be, hogy a szülőd is lássa</Link></p>}
+    <button type="button" className="lesson-ghost-btn fusion-result-details" onClick={() => {
       const url = URL.createObjectURL(new Blob([JSON.stringify({ title, ...score, seconds, answers, measuredAt: new Date().toISOString(), assessment: "Gyakorló önellenőrzés; nem hivatalos jegy." }, null, 2)], { type: "application/json;charset=utf-8" }));
       const a = document.createElement("a"); a.href = url; a.download = "tanulasi-eredmeny.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }}><Download size={18} /> Eredmény letöltése</button>
+    }}><Download size={14} aria-hidden /> Részletek letöltése</button>
   </section>;
 }
 
@@ -57,6 +78,8 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
   const [tab, setTab] = useState<Tab>("teaching");
   const changeTab = (next: Tab) => { setTab(next); requestAnimationFrame(() => document.getElementById(`${prefix}-fusion-tab-${next}`)?.closest(".fusion-view")?.scrollIntoView({ block: "start", behavior: "instant" })); };
   const [resetTarget, setResetTarget] = useState<"tasks" | "quiz" | null>(null);
+  // MOBIL-EREDMENY-UTJA: "Hibáim átnézése" shows only the wrong / incomplete answers of the finished round.
+  const [mistakesOnly, setMistakesOnly] = useState<"tasks" | "quiz" | null>(null);
   const [samples, setSamples] = useState<string[]>([]);
   const [rate, setRate] = useState(0.85);
   const [teachingSection, setTeachingSection] = useLearningPreference<number>(`${storageKey}:section`, 0, (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < headings.length);
@@ -99,6 +122,22 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
   // U4d: az összevont eredménylevél a másik részre vár — figyelmeztetés a lecke tetején és a kész rész alatt.
   const awaiting = useResultAwaiting(lessonId);
   const quizPoints = quiz.filter(q => quizState.round.picks[q.id] === q.correctIndex).length;
+  // MOBIL-EREDMENY-UTJA: readable summary + the mistakes to review (wrong, incomplete or unanswered).
+  const taskSummary = summarizeResult(tasks.map(t => { const state = finalVerdict(t.id).state; return { id: t.id, sectionIndex: t.sectionIndex, state: state === "ok" ? "right" as const : state === "partial" ? "partial" as const : "wrong" as const }; }), headings);
+  const quizSummary = summarizeResult(quiz.map(q => ({ id: q.id, sectionIndex: q.sectionIndex, state: quizState.round.picks[q.id] === q.correctIndex ? "right" as const : "wrong" as const })), headings);
+  const reviewTasks = mistakesOnly === "tasks" && !!taskState.round.finishedAt;
+  const reviewQuiz = mistakesOnly === "quiz" && !!quizState.round.finishedAt;
+  const reviewMistakes = (target: "tasks" | "quiz") => {
+    const ids = (target === "tasks" ? taskSummary : quizSummary).mistakeIds;
+    setMistakesOnly(target);
+    // Tasks: the existing sample-answer block opens for every mistake (the model answer is the "correct answer" of a written task).
+    if (target === "tasks") setSamples(old => [...new Set([...old, ...ids])]);
+    requestAnimationFrame(() => {
+      const element = (target === "tasks" ? taskElements : quizElements).current.get(ids[0]);
+      element?.scrollIntoView({ block: "center" }); element?.focus({ preventScroll: true });
+    });
+  };
+  const showAll = (target: "tasks" | "quiz") => <div className="fusion-review-bar" role="status"><span>Csak a hibás válaszaid látszanak ({(target === "tasks" ? taskSummary : quizSummary).mistakeIds.length}).</span><button type="button" className="lesson-outline-btn" onClick={() => setMistakesOnly(null)}>Minden kérdés mutatása</button></div>;
   // V5c (docs/specs/2026-11-25-v5c-sorozatjelveny.md): sorozatjelvény a kvíz végén — csak kapcsolóval, csak megjelenítés.
   const quizDone = !!quizState.round.finishedAt || (quiz.length > 0 && quiz.every(q => quizState.round.picks[q.id] !== undefined));
   // V5c / review #606: a sorozat a helyi kvíz ágában rögzül (`LocalStreak` a PracticeAccess children-ében) — itt csak a bemenet készül.
@@ -150,7 +189,9 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
       <div className="fusion-round-head"><div><span className="fusion-eyebrow">Fogalmazd meg a saját szavaiddal</span><h2>Feladatok</h2><p>{taskRound} feladat a {e.tasks.length}-ből · írásban és szóban</p></div><button className="lesson-outline-btn" onClick={() => setResetTarget("tasks")}><RotateCcw size={17} /> Új feladatsor</button></div>
       <p className="fusion-intro">A szóbeli feladatot először mondd el, majd írd vagy diktáld be a válaszod. Az automatikus ellenőrzés fogalmakat keres; a mintaválasz segít megítélni a jelentést.{arbiterSource && " A nem teljes pontos válaszokat egy mesterséges intelligencia is átnézi."}</p>
       {e.language && <div className="fusion-dictation-language" role="group" aria-label="A diktálás nyelve"><span>A diktálás nyelve:</span>{[e.language, "hu-HU"].map(language => <button key={language} type="button" className="lesson-ghost-btn" aria-pressed={dictationLanguage === language} onClick={() => setDictationLanguage(language)}>{language === "hu-HU" ? "Magyarul" : languageAdverb(language)}</button>)}</div>}
+      {reviewTasks && showAll("tasks")}
       <div className="fusion-task-list">{tasks.map((t, index) => {
+        if (reviewTasks && !taskSummary.mistakeIds.includes(t.id)) return null;
         const graded = !!taskState.round.finishedAt;
         const verdict = finalVerdict(t.id);
         return <section className="lesson-block fusion-task" key={t.id} data-task-id={t.id} tabIndex={-1} ref={element => { if (element) taskElements.current.set(t.id, element); else taskElements.current.delete(t.id); }}>
@@ -169,18 +210,21 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
         const task = tasks.find(task => !taskState.round.answers[task.id]?.trim());
         const element = task && taskElements.current.get(task.id);
         element?.scrollIntoView({ block: "center" }); element?.querySelector("textarea")?.focus({ preventScroll: true });
-      }} onFinish={() => taskState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Feladatok kiértékelése</FinishPracticeButton> : <Result title="Feladatok" points={taskPoints} total={tasks.length} seconds={seconds(taskState.round)} answers={tasks.map(t => ({ question: t.q, answer: taskState.round.answers[t.id] ?? "", ...finalVerdict(t.id), sampleViewed: taskState.round.sampleViewed.includes(t.id) }))} />}
+      }} onFinish={() => taskState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Feladatok kiértékelése</FinishPracticeButton> : <Result title="Feladatok" points={taskPoints} total={tasks.length} seconds={seconds(taskState.round)} answers={tasks.map(t => ({ question: t.q, answer: taskState.round.answers[t.id] ?? "", ...finalVerdict(t.id), sampleViewed: taskState.round.sampleViewed.includes(t.id) }))} summary={taskSummary} headings={headings} onReviewMistakes={() => reviewMistakes("tasks")} />}
       {awaiting === "quiz" && <ResultAwaitingNotice awaiting={awaiting} onGo={changeTab} />}
     </div>
     <div role="tabpanel" id={`${prefix}-fusion-panel-quiz`} aria-labelledby={`${prefix}-fusion-tab-quiz`} hidden={tab !== "quiz"} className="fusion-panel fusion-panel-quiz" data-overview={true} data-finished={savedFinished ?? !!quizState.round.finishedAt}>
       <PracticeAccess lessonId={lessonId} enabled={tab === "quiz"} formats={quizFormats} onFinished={setSavedFinished} onReview={id => jumpToTeaching(e.quiz.find(q => q.id === id)?.sectionIndex ?? 0)}>
       <div className="fusion-round-head"><div><span className="fusion-eyebrow">Helyi önellenőrzés</span><h2>Kvíz</h2><p>{quizRound} kérdés a {e.quiz.length}-ből · {Object.keys(quizState.round.picks).length} megválaszolva · {quizPoints} pont</p></div><div className="learning-round-actions"><button className="lesson-outline-btn" onClick={() => setResetTarget("quiz")}><RotateCcw size={17} /> Új kvíz</button></div></div>
+      {reviewQuiz && showAll("quiz")}
       {quiz.map((q, index) => {
+        if (reviewQuiz && !quizSummary.mistakeIds.includes(q.id)) return null;
         const pick = quizState.round.picks[q.id];
         // V4: a kvíztípus címkéje és a kiegészítés hiánya (index-alapú; docs/specs/2026-11-24-valtozatossag-12-tengely-vegrehajtas.md).
         const format = q.format ?? "choice";
         return <section className="lesson-block fusion-quiz" key={q.id} data-quiz-id={q.id} data-quiz-format={format} tabIndex={-1} ref={element => { if (element) quizElements.current.set(q.id, element); else quizElements.current.delete(q.id); }}><span className="fusion-eyebrow">{index + 1}. kérdés{QUIZ_FORMAT_LABEL[format] ? ` · ${QUIZ_FORMAT_LABEL[format]}` : ""}</span><h3>{format === "fillGap" ? <GapQuestion text={q.question} fill={pick !== undefined ? q.options[pick] : undefined} /> : q.question}</h3><div className="fusion-choices">{/* Spec 2026-11-02-valasz-keveres: shuffled display order, `i` stays the stored index. */}{(quizLayout.get(choiceSeed(q.question, q.options)) ?? displayOrder(choiceSeed(q.question, q.options), q.options, q.feedbackPerOption)).map((i, position) => <button className="lesson-option" key={i} disabled={pick !== undefined || !!quizState.round.finishedAt} aria-pressed={pick === i} data-state={pick === i ? i === q.correctIndex ? "right" : "wrong" : undefined} onClick={() => quizState.setRound(old => old.picks[q.id] !== undefined ? old : ({ ...old, picks: { ...old.picks, [q.id]: i }, lastAnsweredAt: Date.now() }))}><span className="lesson-option-key">{"ABCD"[position]}</span>{q.options[i]}</button>)}</div>
           {pick !== undefined && <VerdictFeedback right={pick === q.correctIndex} text={q.feedbackPerOption[pick]} question={{ text: q.question, options: q.options }} />}
+          {reviewQuiz && pick !== undefined && pick !== q.correctIndex && <p className="fusion-review-answer">Helyes válasz: {q.options[q.correctIndex]}</p>}
           {quizState.round.finishedAt && pick === undefined && <p>Nem válaszoltál · 0 pont. Helyes válasz: {q.options[q.correctIndex]}. {stripVerdictPrefix(q.feedbackPerOption[q.correctIndex], true)}</p>}
         </section>;
       })}
@@ -188,7 +232,7 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
         const question = quiz.find(question => quizState.round.picks[question.id] === undefined);
         const element = question && quizElements.current.get(question.id);
         element?.scrollIntoView({ block: "center" }); element?.focus({ preventScroll: true });
-      }} onFinish={() => quizState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Kvíz kiértékelése</FinishPracticeButton> : <Result title="Kvíz" points={quizPoints} total={quiz.length} seconds={seconds(quizState.round)} answers={quiz.map(q => ({ question: q.question, pickedIndex: quizState.round.picks[q.id] ?? null, correctIndex: q.correctIndex }))} />}
+      }} onFinish={() => quizState.setRound(old => ({ ...old, finishedAt: Date.now() }))}>Kvíz kiértékelése</FinishPracticeButton> : <Result title="Kvíz" points={quizPoints} total={quiz.length} seconds={seconds(quizState.round)} answers={quiz.map(q => ({ question: q.question, pickedIndex: quizState.round.picks[q.id] ?? null, correctIndex: q.correctIndex }))} summary={quizSummary} headings={headings} onReviewMistakes={() => reviewMistakes("quiz")} />}
       <LocalStreak {...streakInput} />
       </PracticeAccess>
       {awaiting === "tasks" && <ResultAwaitingNotice awaiting={awaiting} onGo={changeTab} />}
@@ -198,6 +242,6 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
           a változatlan, tartalomhoz kötött azonosítójú kártyák megtartják az ütemezésüket. */}
       <FlashcardReview cards={cards} lessonId={lessonId} storageKey={reviewKey ?? storageKey} active={tab === "review"} />
     </div>}
-    <Dialog open={resetTarget !== null} onOpenChange={open => { if (!open) setResetTarget(null); }}><DialogContent className="fusion-dialog"><DialogTitle>Új gyakorlókör?</DialogTitle><DialogDescription>A mostani válaszokat új feladatsor váltja fel. Ha szeretnéd megőrizni az eredményt, előbb töltsd le.</DialogDescription><div className="flex gap-3 flex-wrap"><button onClick={() => setResetTarget(null)}>Mégse</button><button onClick={() => { if (resetTarget === "tasks") { taskState.reset(); setSamples([]); } else { quizState.reset(); } setResetTarget(null); }}>Új kör indítása</button></div></DialogContent></Dialog>
+    <Dialog open={resetTarget !== null} onOpenChange={open => { if (!open) setResetTarget(null); }}><DialogContent className="fusion-dialog"><DialogTitle>Új gyakorlókör?</DialogTitle><DialogDescription>A mostani válaszokat új feladatsor váltja fel. Ha szeretnéd megőrizni az eredményt, előbb töltsd le.</DialogDescription><div className="flex gap-3 flex-wrap"><button onClick={() => setResetTarget(null)}>Mégse</button><button onClick={() => { if (resetTarget === "tasks") { taskState.reset(); setSamples([]); } else { quizState.reset(); } setMistakesOnly(null); setResetTarget(null); }}>Új kör indítása</button></div></DialogContent></Dialog>
   </div>;
 }

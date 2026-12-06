@@ -15,6 +15,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { LessonRepairPanel } from "@/components/LessonRepairPanel";
 import { getLearnerToken, useRecordLearnerView } from "@/lib/learnerProfile";
 import { useSpeechBridgeHost } from "@/lib/speech-bridge-host";
+import { materialHref, pickNextLesson } from "@/lib/next-lesson";
+import { LessonNextContext, type LessonNext } from "@/lesson-runtime/lessonNext";
 
 export default function Preview() {
   const [, params] = useRoute("/preview/:id");
@@ -38,7 +40,7 @@ export default function Preview() {
   const fullUrl = `${baseUrl}/preview/${params?.id}`;
   
   // Spec 2026-09-20: előző/következő tananyag a lista sorrendje szerint — könnyű váltás mobilon is.
-  const { data: allFiles = [] } = useQuery<Array<{ id: string; contentType?: string; title?: string; classroom?: number | null; createdAt?: string; curriculum?: CurriculumHint }>>(homeFilesQueryOptions());
+  const { data: allFiles = [] } = useQuery<Array<{ id: string; contentType?: string; title?: string; classroom?: number | null; subject?: string | null; createdAt?: string; curriculum?: CurriculumHint }>>(homeFilesQueryOptions());
   // Lecke megnyitása (docs/specs/2026-10-17-lecke-betoltes.md): a lista már tudja a típust és az évfolyamot.
   const listed = params?.id ? allFiles.find((f) => f.id === params.id) : undefined;
 
@@ -68,6 +70,11 @@ export default function Preview() {
     return curriculumSort(sameGrade, today);
   }, [allFiles, listed?.classroom, today]);
   const neighbours = params?.id ? lessonNeighbours(ordered, params.id) : { prev: null, next: null };
+  // MOBIL-EREDMENY-UTJA: the result card's "Következő lecke" — same grade AND subject, same curriculum order as the home list.
+  const nextLesson = useMemo<LessonNext>(() => {
+    const next = params?.id ? pickNextLesson(allFiles, params.id, today) : null;
+    return { next: next ? { href: materialHref(next), title: next.title } : null };
+  }, [allFiles, params?.id, today]);
   const openFile = (file: { id: string; contentType?: string }) => setLocation(file.contentType === "pdf" ? `/materials/pdf/${file.id}` : `/preview/${file.id}`);
   
   // BACKLOG T4 (2026-09-02): a tananyag a saját, elszigetelt originjéről töltődik
@@ -269,7 +276,7 @@ export default function Preview() {
             {/* Spec 2026-09-23: a kész lecke alatt az admin javítási utasítást adhat a készítő ügynöknek. Lecke megnyitása (2026-10-17):
                 a LessonView láblécében, csak a lezárult betöltés után (hibás leckénél is), csukott gombként — betöltés közben ne
                 látsszon „javításnak”. */}
-            <LessonView material={material} footer={isAdmin && material?.id ? <LessonRepairPanel fileId={material.id} isLesson collapsed /> : null} />
+            <LessonNextContext.Provider value={nextLesson}><LessonView material={material} footer={isAdmin && material?.id ? <LessonRepairPanel fileId={material.id} isLesson collapsed /> : null} /></LessonNextContext.Provider>
           </>
         ) : (
           // Unified iframe rendering for both HTML and PDF

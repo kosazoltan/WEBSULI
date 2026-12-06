@@ -48,7 +48,7 @@ test("the count line is plain Hungarian and leaves out empty buckets", () => {
 const files = [
   { id: "m3-old", classroom: 3, subject: "matematika", createdAt: "2026-01-01" },
   { id: "m3-a", classroom: 3, subject: "matematika", createdAt: "2026-02-01", curriculum: { pos: 0.30, label: "a" } },
-  { id: "h3-a", classroom: 3, subject: "magyar", createdAt: "2026-02-01", curriculum: { pos: 0.31, label: "h" } },
+  { id: "h3-a", classroom: 3, subject: "magyar-nyelvtan", createdAt: "2026-02-01", curriculum: { pos: 0.31, label: "h" } },
   { id: "m4-a", classroom: 4, subject: "matematika", createdAt: "2026-02-01", curriculum: { pos: 0.32, label: "m4" } },
   { id: "m3-b", classroom: 3, subject: "matematika", contentType: "pdf", createdAt: "2026-02-01", curriculum: { pos: 0.35, label: "b" } },
   { id: "x3-a", classroom: 3, subject: null, createdAt: "2026-02-02" },

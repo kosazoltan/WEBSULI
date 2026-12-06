@@ -9,19 +9,12 @@ import { scoreSummary } from "@shared/lesson-experience-score";
 import { FinishPracticeButton } from "./FinishPracticeButton";
 import { VerdictFeedback } from "./VerdictFeedback";
 import { displayOrder } from "@shared/option-order";
+import { learnerAuthQuery } from "./learnerAuth";
 
 export function PracticeAccess({ lessonId, enabled, formats, onFinished, onReview, children }: {
   lessonId?: string; enabled: boolean; formats?: QuizFormatLookup; onFinished: (finished: boolean | null) => void; onReview: (questionId: string) => void; children: ReactNode;
 }) {
-  const auth = useQuery<{ id: string } | null>({
-    queryKey: ["/api/auth/user"], enabled: !!lessonId, retry: false,
-    queryFn: async () => {
-      const response = await fetch("/api/auth/user", { credentials: "include" });
-      if (response.status === 401) return null;
-      if (!response.ok) throw new Error("Az azonosítás nem sikerült.");
-      return response.json();
-    },
-  });
+  const auth = useQuery(learnerAuthQuery(!!lessonId));
   if (!lessonId || (!auth.isPending && !auth.isError && !auth.data)) return <>{children}</>;
   if (auth.isPending) return <p role="status">Gyakorlás betöltése…</p>;
   if (auth.isError) return <div role="alert">Az azonosítás nem sikerült. <button className="lesson-outline-btn" onClick={() => void auth.refetch()}>Újra</button></div>;
