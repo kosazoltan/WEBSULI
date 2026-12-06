@@ -25,9 +25,9 @@ Terv: docs/specs/2026-12-06-irodalom-szoveg-auto.md
 
 ## Ellenőrzések (2026-12-06)
 
-- `tests/authentic-fetch.test.ts` 21/21, `tests/quote-gate.test.ts` 19/19, `tests/single-run-engine.test.ts` 86/86 (nehez.sh),
+- `tests/authentic-fetch.test.ts` 22/22, `tests/quote-gate.test.ts` 19/19, `tests/single-run-engine.test.ts` 86/86 (nehez.sh),
   a kapcsolódó 42 tesztfájl 506/506 (nehez.sh).
-- Hibainjektálás (javítás-commit után, tiszta fán): 9/9 mutáció megölve (védett szerző, szerző-egyezés, két forrás egyezése,
+- Hibainjektálás (javítás-commit után, tiszta fán): 10/10 mutáció megölve (teljes határidő, védett szerző, szerző-egyezés, két forrás egyezése,
   nem megbízható egyetlen forrás, hibás pár keresése, dobó beszerző, szigorú tulajdonítás a motorban és a kapuban, tárolás a jobon).
 - `npm run check`, `npm run check:test` (nehez.sh) 0; eslint a változott fájlokra tiszta.
 - Valódi hálózati próba a két draft műveire: lásd a terv „Mért eredmény” szakaszát.

@@ -34,6 +34,8 @@ const WIKISOURCE_PAGE = "https://hu.wikisource.org/wiki/";
 export const NAMED_MAX = 24;
 export const MAX_WORKS = 12;
 const MAX_SEARCHES = 6;
+/** Total time budget of one provider for a run (the per-request timeout is 15 s; up to ~8 sequential requests). */
+export const FETCH_DEADLINE_MS = 45_000;
 
 /**
  * Curated author table (death year). Short aliases only for distinctive surnames. Authors missing here are treated as UNKNOWN:
@@ -292,7 +294,7 @@ const CACHE_MAX = 200;
  * Fetches the authentic text of the given works: public-domain check first (no request for protected / unknown authors), then all
  * providers; a text is used only when ≥ 2 providers agree, or a single TRUSTED provider matches author + title exactly.
  */
-export async function fetchAuthenticTexts(works: ReadonlyArray<WorkRef>, opts: { providers: ReadonlyArray<TextProvider>; year?: number; cache?: Map<string, AuthenticText> }): Promise<FetchOutcome> {
+export async function fetchAuthenticTexts(works: ReadonlyArray<WorkRef>, opts: { providers: ReadonlyArray<TextProvider>; year?: number; cache?: Map<string, AuthenticText>; deadlineMs?: number }): Promise<FetchOutcome> {
   const year = opts.year ?? new Date().getFullYear();
   const texts: AuthenticText[] = [];
   const skipped: FetchSkip[] = [];
@@ -316,8 +318,18 @@ export async function fetchAuthenticTexts(works: ReadonlyArray<WorkRef>, opts: {
   }
   if (!toFetch.length) return { texts, skipped };
   toFetch = toFetch.sort((a, b) => (b.count ?? 1) - (a.count ?? 1)).slice(0, MAX_WORKS);
-  const answers = await Promise.all(opts.providers.map((p) => p.fetchWorks(toFetch, { searchable }).catch((error: unknown) =>
-    new Map<string, ProviderResult>(toFetch.map((w) => [workKey(w), { error: "network", detail: error instanceof Error ? error.message.slice(0, 200) : String(error) }])))));
+  const networkMap = (detail: string) => new Map<string, ProviderResult>(toFetch.map((w) => [workKey(w), { error: "network", detail }]));
+  // Total deadline per provider: a hanging source must not hold the gate (sequential requests × per-request timeout).
+  const deadlineMs = opts.deadlineMs ?? FETCH_DEADLINE_MS;
+  const answers = await Promise.all(opts.providers.map(async (p) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<Map<string, ProviderResult>>((resolve) => { timer = setTimeout(() => resolve(networkMap(`időtúllépés (${deadlineMs} ms)`)), deadlineMs); });
+    try {
+      return await Promise.race([p.fetchWorks(toFetch, { searchable }).catch((error: unknown) => networkMap(error instanceof Error ? error.message.slice(0, 200) : String(error))), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
   for (const work of toFetch) {
     const key = workKey(work);
     const all = opts.providers.map((p, i) => ({ p, r: answers[i].get(key) }));

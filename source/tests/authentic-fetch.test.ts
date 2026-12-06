@@ -215,6 +215,14 @@ test("fetchAuthenticTexts: the cache serves a repeated request without a provide
   assert.equal(again.texts.length, 1);
 });
 
+test("fetchAuthenticTexts: a hanging source is cut by the total deadline → 'network' (the gate never waits unbounded)", async () => {
+  const hanging: TextProvider = { name: "hang", trusted: true, fetchWorks: () => new Promise(() => {}) };
+  const t0 = Date.now();
+  const outcome = await fetchAuthenticTexts([PETOFI_ESTEM], { providers: [hanging], year: 2026, deadlineMs: 50 });
+  assert.ok(Date.now() - t0 < 2000);
+  assert.deepEqual([outcome.texts.length, outcome.skipped.map((s) => s.reason)], [0, ["network"]]);
+});
+
 test("missingWorks: works already covered by stored texts (normalized author + title) are not fetched again", () => {
   const stored = [{ title: "Egy estém otthon", author: "Petőfi Sándor", text: ESTEM_TEXT, origin: "fetched" as const }];
   assert.deepEqual(missingWorks([PETOFI_ESTEM, ARANY_REGE], stored), [ARANY_REGE]);
