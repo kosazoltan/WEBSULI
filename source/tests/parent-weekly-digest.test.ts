@@ -206,3 +206,56 @@ test("time-zone boundary in the run: activity at 18:00:00 Budapest goes to the n
   assert.match(r.sent[0].html, /Korai/);
   assert.doesNotMatch(r.sent[0].html, /Késői/);
 });
+
+// docs/specs/2026-12-06-szuloi-heti-kerdestema.md — missed question topics under "Mit érdemes ismételni".
+const visibleText = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+test("question topics: weak lesson lists 1–3 topics, newest round first, deduplicated, max 3", () => {
+  const week = digestWeek(CUTOFF);
+  const rows: DigestActivity[] = [
+    act({ learnerId: "l-k", kind: "result", materialId: "m1", percent: 40, summary: "Törtek — Kvíz", createdAt: at("2026-12-01T10:00:00Z"),
+      missedTopics: [{ topic: "Közös nevező", question: "Mennyi 1/2 + 1/3?" }, { topic: "Egyszerűsítés", question: "Egyszerűsítsd: 4/8" }] }),
+    act({ learnerId: "l-k", kind: "result", materialId: "m1", percent: 60, summary: "Törtek — Kvíz", createdAt: at("2026-12-03T10:00:00Z"),
+      missedTopics: [{ topic: "Vegyes szám", question: "Írd át: 7/4" }, { topic: "Közös nevező", question: "Mennyi 1/2 + 1/3?" }] }),
+    act({ learnerId: "l-k", kind: "result", materialId: "m1", percent: 50, summary: "Törtek — Feladatok", createdAt: at("2026-12-04T10:00:00Z") }),
+    act({ learnerId: "l-k", kind: "result", materialId: "m2", percent: 30, summary: "Igék — Kvíz", missedTopics: null }),
+  ];
+  const d = summarizeLearner(kristof, rows, week);
+  const torte = d.weak.find(w => w.materialId === "m1");
+  assert.ok(torte);
+  assert.deepEqual(torte.topics, [
+    { topic: "Vegyes szám", question: "Írd át: 7/4" },
+    { topic: "Közös nevező", question: "Mennyi 1/2 + 1/3?" },
+    { topic: "Egyszerűsítés", question: "Egyszerűsítsd: 4/8" },
+  ]);
+  assert.deepEqual(d.weak.find(w => w.materialId === "m2")?.topics, [], "legacy / NULL row → no topic list");
+});
+
+test("question topics: email HTML and visible text show lesson → topics, escaped; lessons without topics keep the plain line", () => {
+  const week = digestWeek(CUTOFF);
+  const rows: DigestActivity[] = [
+    act({ learnerId: "l-k", kind: "result", materialId: "m1", percent: 40, summary: "Törtek — Kvíz",
+      missedTopics: [{ topic: "Közös <nevező>", question: "Mennyi 1/2 + 1/3?" }, { topic: null, question: "Melyik \"tört\" nagyobb?" }] }),
+    act({ learnerId: "l-k", kind: "result", materialId: "m2", percent: 30, summary: "Igék — Kvíz" }),
+  ];
+  const html = parentWeeklyEmail([summarizeLearner(kristof, rows, week)], week, url).html;
+  const repeat = html.slice(html.indexOf("Mit érdemes ismételni"));
+  assert.doesNotMatch(repeat, /<nevező>/, "topic text is escaped");
+  assert.match(repeat, /<li><a href="https:\/\/websuli\.vip\/preview\/m1">Törtek<\/a> — legjobb eredmény: <strong>40%<\/strong><ul class="topics">/);
+  assert.match(repeat, /<li><strong>Közös &lt;nevező&gt;<\/strong>: „Mennyi 1\/2 \+ 1\/3\?”<\/li>/);
+  assert.match(repeat, /<li>„Melyik &quot;tört&quot; nagyobb\?”<\/li>/, "topic-less entry shows only the question snippet");
+  const text = visibleText(repeat);
+  assert.match(text, /Törtek — legjobb eredmény: 40% Közös <nevező> : „Mennyi 1\/2 \+ 1\/3\?” „Melyik "tört" nagyobb\?”/);
+  assert.match(text, /Igék — legjobb eredmény: 30%/);
+  assert.equal((repeat.match(/<ul class="topics">/g) ?? []).length, 1, "the lesson without stored topics gets no nested list");
+});
+
+test("question topics: the child's answer never reaches the email even if a stored row carries foreign keys", () => {
+  const week = digestWeek(CUTOFF);
+  const tainted = [{ topic: "Közös nevező", question: "Mennyi 1/2 + 1/3?", picked: "GYEREK-VALASZA-XYZ", correct: "5/6" }] as unknown as DigestActivity["missedTopics"];
+  const rows: DigestActivity[] = [act({ learnerId: "l-k", kind: "result", materialId: "m1", percent: 40, summary: "Törtek — Kvíz", missedTopics: tainted })];
+  const d = summarizeLearner(kristof, rows, week);
+  assert.deepEqual(d.weak[0].topics, [{ topic: "Közös nevező", question: "Mennyi 1/2 + 1/3?" }]);
+  const html = parentWeeklyEmail([d], week, url).html;
+  assert.doesNotMatch(html, /GYEREK-VALASZA-XYZ|5\/6/);
+});
