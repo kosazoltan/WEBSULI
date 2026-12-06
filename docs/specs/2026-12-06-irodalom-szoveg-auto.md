@@ -1,0 +1,94 @@
+# IRODALOM-SZOVEG-AUTO-LETOLTES — hiteles műszöveg automatikus beszerzése közkincs-forrásból
+
+Tulajdonosi utasítás (#340, 2026-12-06, szó szerint): „A két draftot nem engedi javítani, mert idézett valós verszöveg és
+irodalmi részlet kellene neki javítsd a hibát, hogy ezeket automatikusan letöltse.”
+
+Előzmény: az IRODALOM-IDEZET kapu (`docs/specs/2026-11-29-irodalom-idezet-kapu.md`) 2026-12-05 óta TILTÓ (`enforce`) módban fut
+(IRODALOM-IDEZET-ENFORCE). Irodalmi leckén, ha nincs csatolt hiteles szöveg és a lecke/térkép CÍME nem egyezik a gondozott
+korpusz (`server/data/irodalmi-korpusz.json`, jelenleg 1 mű) egyetlen művével sem, a kapu `authentic_text_missing` okkal megállítja
+a gyártást / folytatást.
+
+## Mért állapot (élő DB csak olvasva + Render-napló, 2026-12-06)
+
+A „Tananyag draftok” listában (ownerDrafts-feltétel) pontosan KÉT irodalmi piszkozat van, mindkettőn `authentic_text_missing`
+minőségi jelzés:
+
+| Job | Térkép | Cím / tantárgy | Állapot |
+|---|---|---|---|
+| `8b20e337-0e9b-472b-a66c-de98462096b4` | `2961b1a4` | „Mesék és mondák” · Magyar irodalom · 5. o. | 2026-12-06 12:13–12:29 között 4 folytatás, mind `irodalmi idézet-kapu: Irodalmi lecke hiteles műszöveg nélkül …` (gateStop `quote`) |
+| `92988dd6-2bbc-4fde-8ff3-2dbd2b77a5f5` | `fbe8ad37` | „Mesék, mondák, mítoszok” · Magyar irodalom | 12-04-én a kiadási kapu állította meg; a lecke `authentic_text_missing` jelzést kapott (akkor még `report`) — újraindításkor ma ugyanígy a quote-kapu állna |
+
+A pontos hibaüzenet: `irodalmi idézet-kapu: Irodalmi lecke hiteles műszöveg nélkül: a lecke idézeteit nem lehetett a mű teljes,
+hiteles szövegével összevetni — csatold a mű szövegét (Studio: „Hiteles műszöveg”), vagy kérd a felvételét a korpuszba.`
+
+A két lecke ugyanazt a tanári forrást dolgozza fel; a leckében és a forrásban megnevezett művek:
+
+| Mű | Szerző † | Jogállás 2026-ban | Forrás |
+|---|---|---|---|
+| Családi kör | Arany János †1882 | közkincs | korpusz + hu.wikisource „Családi kör” |
+| Rege a csodaszarvasról | Arany János †1882 | közkincs | hu.wikisource „Buda halála/Hatodik ének” (szakasz: Rege a csodaszarvasról) |
+| Egy estém otthon | Petőfi Sándor †1849 | közkincs | hu.wikisource „Egy estém otthon” |
+| Füstbement terv | Petőfi Sándor †1849 | közkincs | hu.wikisource „Füstbement terv” |
+| Magyar vagyok | Petőfi Sándor †1849 | közkincs | hu.wikisource „Magyar vagyok (Petőfi Sándor)” (a „Magyar vagyok” egyértelműsítő lap) |
+| Ó ha cinke volnék | Weöres Sándor †1989 | VÉDETT (közkincs 2060-tól) | teljes szöveg NEM tölthető le |
+| Nagyanyó… (csak a forrásban) | Kányádi Sándor †2018 | VÉDETT (közkincs 2089-től) | teljes szöveg NEM tölthető le |
+
+A leckék a műveket többnyire szerző–cím párként említik (szándékosan hibás párosítások is vannak a javítós feladatokban, pl.
+„Weöres Sándor: Családi kör”), valódi verssort alig idéznek — a megállás oka tehát nem hibás idézet, hanem a hiteles szöveg hiánya.
+
+## Cél
+
+Ha az idézet-kapu irodalmi leckén hiteles műszöveget kér, a rendszer automatikusan, legitim közkincs-forrásból, forrásmegjelöléssel
+szerezze be a leckében / forrásban megnevezett művek szövegét, és a kapu ezzel ítéljen (az idézetek szó szerinti egyezését a kapu
+továbbra is ellenőrzi). Ha nem szerezhető be (védett mű, nincs találat, eltérő források, hálózati hiba), a kapu a mai módon áll meg,
+de az üzenet megmondja, melyik műnél mi történt.
+
+## Megoldás
+
+1. **Megnevezett művek kinyerése** (`namedWorkRefs`, determinisztikus): a lecke megjelenő szövegeiből és a térkép forrásszövegéből a
+   „Szerző Neve: Cím” / „Cím (Szerző Neve)” minták, CSAK a gondozott szerzőtáblában szereplő szerzőkkel (rövid alak is: „Petőfi”).
+   Gyakoriság szerint rendezve, legfeljebb 12 mű. A hibás párosítás nem ártalmas: a forrás pontos szerző+cím egyezést kér, így
+   találat nélkül kiesik.
+2. **Jogállás** (`publicDomainStatus`): gondozott szerzőtábla halálozási évvel (Szjt. 31. § (1): a halált követő év első napjától
+   70 év) — közkincs, ha `év ≥ halál + 71`. Védett vagy ismeretlen szerzőnél HÁLÓZATI KÉRÉS NINCS, a teljes szöveg nem töltődik le;
+   az ok a tulajdonosnak szóló üzenetbe kerül (védett műből rövid, forrásmegjelölt részlet csatolható — Szjt. 34. § (1) —, ezt a
+   tulajdonos teheti meg a „Hiteles műszöveg” mezőben).
+3. **Forrás** (`wikisourceProvider`): hu.wikisource.org MediaWiki API (`action=query&prop=revisions&rvslots=main`, `list=search`),
+   kötegelve (egy kérés a pontos címekre és a „Cím (Szerző)” alakokra, utána legfeljebb 6 keresés, majd egy kötegelt
+   tartalomlekérés). A Wikimedia API-szabályzat szerinti azonosító User-Agent kötelező (mérve: „probe” UA-val 429, kapcsolattal
+   200). Elfogadás: a lap `{{fej}}` sablonjának `szerző` mezője = a kért szerző (normalizálva), és a `cím` VAGY a `szakasz` mező =
+   a kért cím (pl. a Rege a Buda halála 6. éneke); fordítás (más szerző, `fordító` = kért név) NEM fogadható el. A szöveg a
+   `<poem>` blokkokból (vagy a sablon/wiki-jelölés nélküli törzsből) készül, versszaktörésekkel.
+   - MEK (mek.oszk.hu): nincs gépi címkereső (a robots.txt engedi az olvasást, de a műhöz tartozó URL csak kézi katalógusból
+     ismert) → az első szeletben NEM forrás; a szolgáltató-felület (`TextProvider`) kész a bekötésére.
+   - DIA/PIM: a felhasználási feltételek nem engednek gépi letöltést / a művek nagy része védett → nem forrás.
+4. **Hitelesség** (`fetchAuthenticTexts`): több forrás esetén a normalizált szövegeknek egyezniük kell (vagy az egyik a másik része
+   ≥ 95%-os hosszaránnyal); eltérés → `mismatch`, nem használjuk. Egy forrásnál csak megbízható szolgáltató (wikisource) + a kért
+   szerző/cím pontos (normalizált: kisbetű, írásjel nélkül, ékezet MARAD) egyezése fogadható el.
+5. **Gyorsítótár migráció nélkül**: a beszerzett szövegek a job kimenetére kerülnek (`output.fetchedAuthenticTexts`, a folytatás
+   ugyanazt használja, új letöltés nélkül) + folyamaton belüli memória-gyorsítótár. Új DB-tábla NINCS → tulajdonosi migráció-
+   jóváhagyás nem kell.
+6. **Motor** (`single-run/engine.ts`, `runQuoteGate`): irodalmi leckén a csatolt szöveg és a cím szerinti korpusz mellé (a) a
+   leckében megnevezett művek korpuszpéldánya, (b) a mentett `fetchedAuthenticTexts`, (c) a még hiányzó közkincs művek automatikus
+   beszerzése (függőségként injektált `authenticFetcher`; élesben `live.ts` adja, `STUDIO_AUTHENTIC_AUTOFETCH=off` kikapcsolja).
+   A beszerzett szöveg `origin: "fetched"`, `source` = a wikisource-lap URL-je (forrásmegjelölés a `quoteGate.authentic`-ban és
+   `authentic_text_fetched` minőségi jelzésben). Ha így sincs hiteles szöveg: a mai megállás, az üzenet végén a beszerzés
+   műveként kiírt oka (védett / nem található / eltérő források / hálózati hiba). A beszerzés hibája soha nem dönti el a futást.
+7. **Kapu**: változatlan ítélet — a beszerzett szöveg ugyanúgy hiteles forrás, mint a csatolt vagy a korpusz; minden ≥ 3 szavas,
+   a műnek tulajdonított idézetnek szó szerint (normalizálva) benne kell lennie.
+
+## Elfogadás
+
+- RED tesztek mockolt HTTP-vel (rögzített, közkincs wikisource-válaszok `tests/fixtures/wikisource-hu.json`): találat, egyértelműsítés,
+  szakasz-találat (Rege), fordítás elutasítása, nincs találat, védett szerző (nincs HTTP-hívás), ismeretlen szerző, két forrás
+  eltérése, hálózati hiba / 429.
+- Motorteszt: irodalmi lecke csatolt szöveg nélkül + beszerző → a kapu a beszerzett szöveggel ítél, közzététel, forrásmegjelölés a
+  kimeneten; beszerző hálózati hibával → `enforce` megállás érthető üzenettel; a beszerzett szöveg a folytatásnál újrahasznosul.
+- Kézi, csak olvasó hálózati próba a két draft műveire (`source/scripts/measure/irodalom-szoveg-proba.mts`).
+- `npm run check`, `npm run check:test` zöld; preflight zöld.
+
+## Kockázat / nyitott
+
+- A szerzőtábla gondozott (bővítés kóddal); ismeretlen szerzőnél nincs letöltés (konzervatív).
+- A hu.wikisource szövegminősége változó (`{{szövegminőség}}`); a kapu így is csak a lecke idézeteit méri hozzá.
+- Védett művek (Weöres, Kányádi): a leckébe tulajdonított idézet továbbra is csak csatolt, forrásmegjelölt részlettel ítélhető.
