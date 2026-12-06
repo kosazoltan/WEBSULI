@@ -11,4 +11,11 @@ Terv: docs/specs/2026-12-06-result-ragados-sor.md
 4. Ellenőrzés: célzott e2e (nehez.sh), unit, `npm run check`, `npm run check:test`, eslint, `git diff --check`, preflight.
 
 ## Eltérés a tervtől
-- (kitöltendő, ha lesz)
+- Nincs. A Menü gomb a sorban 52 px magas (a sor közös `min-height: 52px`-e; eddig 48 px).
+
+## Eredmény (mért, javítás után, ugyanaz a diag)
+- Space Asteroid 360×640: Menü 411–463, Új kör 473–525, Vissza 535–587, sor 399–607 — mindhárom közepe maga a gomb.
+- Tornado 390×600: Tovább 371–423, Újra 433–485, Vissza 495–548, sor 359–568 — mindhárom szabad.
+- 390×844 sorrend változatlan (Menü/Tovább → Újra → Vissza), minden gomb szabad.
+- RED (bae117f7 előtt a mainen): `game-win-paths -g "kis telefonon"` 2 bukott (asteroid, tornado) / 5 zöld; GREEN: a teljes
+  `game-win-paths` + `tornado-j7a` `--repeat-each=2` 62/62 zöld.
