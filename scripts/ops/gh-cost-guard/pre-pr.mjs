@@ -28,15 +28,15 @@ export function listOpenPrs(exec, root) {
 }
 
 /** G3.6 step result. Fail-closed when gh is unavailable. */
-export function slotStep({ exec, root, branch }) {
+export function slotStep({ exec, root, branch, max = MAX_OPEN_AGENT_PRS }) {
   try {
-    const d = decideOpenSlot({ openPrs: listOpenPrs(exec, root), branch });
+    const d = decideOpenSlot({ openPrs: listOpenPrs(exec, root), branch, max });
     if (d.action === 'existing') return { status: STATUS.SKIP, note: 'az ágra már van nyitott PR — nem új nyitás', decision: d };
     if (d.action === 'wait') {
       return { status: STATUS.FAIL, decision: d,
-        note: `PR-NYITAS-VAR: ${d.count} nyitott ügynök-PR (${d.numbers.map((x) => `#${x}`).join(', ')}) ≥ ${MAX_OPEN_AGENT_PRS} — a lánc várjon (pre-pr.mjs --open --wait), a központi merge fogyasztja` };
+        note: `PR-NYITAS-VAR: ${d.count} nyitott ügynök-PR (${d.numbers.map((x) => `#${x}`).join(', ')}) ≥ ${max} — a lánc várjon (pre-pr.mjs --open --wait), a központi merge fogyasztja` };
     }
-    return { status: STATUS.PASS, note: `${d.count}/${MAX_OPEN_AGENT_PRS} nyitott ügynök-PR`, decision: d };
+    return { status: STATUS.PASS, note: `${d.count}/${max} nyitott ügynök-PR`, decision: d };
   } catch (e) {
     return { status: STATUS.FAIL, note: `G3.6 nem ellenőrizhető (fail-closed): ${msg(e)}` };
   }
