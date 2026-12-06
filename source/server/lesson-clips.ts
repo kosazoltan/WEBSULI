@@ -18,6 +18,12 @@ import type { ClipMediaKind } from "./lesson-clip-media";
  * lesson-clips-db.ts és a lesson-clips-providers.ts. A lecke `json`-ját csak olvassa.
  */
 export const CLIP_FRESH_DAYS = 3;
+/**
+ * KISFILM-NAPI-KERET-EHEZES: the server's production window. A lesson that missed its clips inside the 3-day fresh window (e.g. the
+ * daily cap was full) is still picked up for this many days — newest first, within the daily cap. The client's `pending` spinner
+ * keeps the 3-day fresh window.
+ */
+export const CLIP_CATCHUP_DAYS = 14;
 export const CLIP_MAX_ATTEMPTS = 2;
 /**
  * Egyszerre ennyi fejezet készül (egy fejezet jelenetei párhuzamosak). Élesben mérve (2026-11-10): két fejezet párhuzamos
@@ -82,15 +88,17 @@ export const clipSourceHash = (source: string): string => createHash("sha256").u
 
 export type ClipRow = { lessonId: string; sectionIndex: number; heading: string; sourceHash: string | null; status: "ready" | "failed"; clip: unknown; attempts: number };
 export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
+/** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
+export type ClipProducer = "server" | "backfill" | "revoice";
 export type PutMedia = (kind: ClipMediaKind, mime: string, bytes: Buffer) => Promise<string>;
 /** Az adatréteg (élesben a `dbClipStore`, tesztben memóriabeli). */
 export type ClipStore = {
   lesson(id: string): Promise<ClipLesson | null>;
-  /** Publikált, legfeljebb `days` napja közzétett leckék, a legfrissebb elöl. */
+  /** Publikált, legfeljebb `days` napja közzétett leckék, a legfrissebb elöl (a gyártási ablak: `CLIP_CATCHUP_DAYS`). */
   freshLessons(days: number): Promise<ClipLesson[]>;
   rows(lessonId: string): Promise<ClipRow[]>;
-  upsert(row: ClipRow & { model: string }): Promise<void>;
-  /** A mai (UTC) napon gyártást kapott leckék azonosítói — a napi plafonhoz. */
+  upsert(row: ClipRow & { model: string; producer: ClipProducer }): Promise<void>;
+  /** A mai (UTC) napon a SZERVER saját gyártását kapott leckék (`producer = server`) — a napi plafonhoz. */
   lessonsToday(): Promise<string[]>;
   putMedia: PutMedia;
   /** A tárolt média összmérete bájtban — a tárkerethez. */
@@ -585,7 +593,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
     const pruned = await store.pruneOrphanMedia(CLIP_ORPHAN_GRACE_MS);
     if (pruned.rows) logger.info(`[lesson-clips] ${pruned.rows} árva média törölve (${Math.round(pruned.bytes / 1024)} kB)`);
     const today = new Set(await store.lessonsToday());
-    for (const lesson of await store.freshLessons(CLIP_FRESH_DAYS)) {
+    for (const lesson of await store.freshLessons(CLIP_CATCHUP_DAYS)) {
       const parsed = parseLesson(lesson.json);
       if (!parsed) continue;
       const code = chapterUsesCode(opts.genMode ?? "video", parsed.subject);
@@ -604,10 +612,10 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
         if (report.stoppedByMemory || overMemory(rss(), "a következő fejezet")) { report.stoppedByMemory = true; return; }
         // Leállításkor új fejezet nem indul (vak kör L5).
         if (stopped || signal?.aborted || opts.shouldStop?.()) { stopped = true; return; }
-        const base = { lessonId: lesson.id, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: section.attempts + 1, model: opts.model };
+        const base = { lessonId: lesson.id, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: section.attempts + 1, model: opts.model, producer: "server" as const };
         if (code) {
           // KISFILM-KODBOL K3: kódos kisfilm (JSON + hang, kép és mozgókép nélkül).
-          const done = await makeAndStoreCodeClip(store, deps, { lessonId: lesson.id, lesson: parsed, section, attempts: section.attempts + 1, band, textModel: opts.textModel });
+          const done = await makeAndStoreCodeClip(store, deps, { lessonId: lesson.id, lesson: parsed, section, attempts: section.attempts + 1, band, textModel: opts.textModel, producer: "server" });
           if (done.status === "abort") { stopped = true; return; }
           if (done.status === "ready") report.made++; else report.failed++;
           return;
@@ -647,9 +655,9 @@ export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: numbe
  * KISFILM-KODBOL K3: egy fejezet kódos kisfilmje és a sora (kész / sikertelen). A pótló szkript (scripts/kisfilm-kod-potlas.mts) is
  * ezt hívja — egy út, egy költségnapló. "abort": leállítás miatt megszakadt (nincs sor, nem ég el próbálkozás).
  */
-export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string }): Promise<CodeClipOutcome> {
+export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string; producer: ClipProducer }): Promise<CodeClipOutcome> {
   const { lesson, section } = job;
-  const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}` };
+  const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}`, producer: job.producer };
   let result: Awaited<ReturnType<typeof makeChapterCodeClip>>;
   try {
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
