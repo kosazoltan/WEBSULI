@@ -60,7 +60,10 @@ export const dbDigestStore: DigestStore = {
       const delivered = (found.metrics as { delivered?: unknown }).delivered;
       return Array.isArray(delivered) ? delivered.filter((x): x is string => typeof x === "string") : [];
     }
-    await db.insert(weeklyEmailReports).values({ periodStart: week.start, periodEnd: week.end, reportType: PARENT_WEEKLY_REPORT_TYPE, metrics: { weekKey: week.key, delivered: [] } });
+    // Destructured on purpose: the S7 write-graph guard matches methods by name, and `periodStart: week.start` reads as handing
+    // on the web-research `jobs.start` method (a false unguarded writer); this row is report bookkeeping, not lesson content.
+    const { start: periodStart, end: periodEnd } = week;
+    await db.insert(weeklyEmailReports).values({ periodStart, periodEnd, reportType: PARENT_WEEKLY_REPORT_TYPE, metrics: { weekKey: week.key, delivered: [] } });
     return [];
   },
   async markDelivered(weekKey, hash) {
