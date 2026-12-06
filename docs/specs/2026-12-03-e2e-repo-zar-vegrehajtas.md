@@ -46,3 +46,16 @@ Terv: `docs/specs/2026-12-03-e2e-repo-zar.md` („Kiegészítés 2026-12-06”).
    új `e2e-harness-lock.mjs`, `gate-e2e.mjs`, `ci-local.mjs`, `source/scripts/run-e2e-tests.ts`.
 3. Ellenőrzés: `node --test scripts/qa/*.test.mjs`, `npm run check && npm run check:test` (nehez.sh), `git diff --check`,
    `git merge-tree --write-tree HEAD origin/main`, preflight.
+
+## Kiegészítés 2026-12-06 (2) — valódi nehez-tesztek izolációja
+
+Terv: `docs/specs/2026-12-03-e2e-repo-zar.md` („Kiegészítés 2026-12-06 (2)”).
+
+1. RED (mért, a régi teszten): `GATE_E2E_NO_NEHEZ=1 node --test --test-name-pattern="real nehez" ci-local + gate-e2e` →
+   2 bukás 3 s alatt; 48 pörgő ciklus mellett 2/2 `waitUntil timeout`, az első futás lógott (rc=124); a bukás injektálása a
+   várakozó tartó mellett → rc=124 (150 s).
+2. Javítás: `ci-local.test.mjs`, `gate-e2e.test.mjs` (izolált env, tartó-nyilvántartás + fa-leállítás `finally`-ban és
+   `t.signal`-ra, esemény-alapú élőség, gát az átfedésre, új env-izolációs teszt); `gate-e2e.mjs`: `defaultSpawnHolder` export.
+3. Ellenőrzés: a három környezet (gate:push-szerű, párhuzamos valódi tartó, sima) `scripts/qa/*.test.mjs`, 48 pörgő ciklusos
+   stresszfutás, bukás-injektálás (kilép, árva nélkül), `npm run check && npm run check:test` (nehez.sh), `git diff --check`,
+   preflight.
