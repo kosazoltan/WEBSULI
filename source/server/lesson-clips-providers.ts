@@ -498,7 +498,9 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   /** KISFILM-HANG-NAPI-KVOTA: one log line per Pacific quota day and process; a free-tier project is also a billing alert. */
   const noticeDailyQuota = (state: GeminiDayQuotaState) => {
     if (!dayQuota.firstNotice(state.day)) return;
-    const line = `[lesson-clips] Gemini napi kvóta kimerült (${state.quotaId}) — ${state.day} végéig (Pacific éjfél) OpenAI-hang`;
+    // KISFILM-ELEVENLABS-KOLTSEG: with LESSON_CLIP_TTS_FALLBACK=off the chain is Gemini only — no voice until the reset.
+    const fallbackVoice = deps.ttsOrder?.find((name) => name !== "gemini");
+    const line = `[lesson-clips] Gemini napi kvóta kimerült (${state.quotaId}) — ${state.day} végéig (Pacific éjfél) ${fallbackVoice ? `${fallbackVoice === "openai" ? "OpenAI" : fallbackVoice}-hang` : "nincs hang (LESSON_CLIP_TTS_FALLBACK=off, nincs tartalék)"}`;
     if (/FreeTier/.test(state.quotaId)) logger.error(`🚨 ${line}; ingyenes szint — a számlázás ellenőrizendő`);
     else logger.warn(line);
   };
