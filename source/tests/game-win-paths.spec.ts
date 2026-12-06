@@ -103,6 +103,46 @@ for (const g of GAMES) {
   });
 }
 
+// RESULT-RAGADOS-SOR-KIS-KEPERNYO: the sticky action row (#849) covered in-body buttons on small phones (measured on main
+// 126e4dc1: Space Asteroid "Menü" 525–573 px under the row 461–607 px at 360×640; Tornado "Tovább" under "Újra" at 390×600).
+// Every result button must be on screen and hit-testable at its centre WITHOUT scrolling (elementFromPoint = the button).
+const SMALL_PHONES = [
+  { width: 360, height: 640 },
+  { width: 390, height: 600 },
+  { width: 375, height: 667 },
+];
+
+for (const g of GAMES) {
+  test(`${g.path}: kis telefonon minden eredménygomb látszik és nincs eltakarva`, async ({ page }) => {
+    test.setTimeout(90_000);
+    for (const vp of SMALL_PHONES) {
+      await page.setViewportSize(vp);
+      await page.clock.setFixedTime(dailyChallengeNoon(g.path.replace("/games/", "") as DailyGameId));
+      await forceWin(page, g.path, g.force);
+      await expect(page.getByTestId(g.resultTestId)).toBeVisible({ timeout: 10_000 });
+      await waitForStable(page, `[data-testid="${g.resultTestId}"] button`);
+      const report = await page.evaluate((sel) => {
+        const root = document.querySelector(sel);
+        if (!root) return [{ label: "missing result root", ok: false }];
+        return Array.from(root.querySelectorAll("button")).map((b) => {
+          const r = b.getBoundingClientRect();
+          const inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 2 && r.right <= innerWidth + 2;
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const ok = inView && hit != null && (hit === b || b.contains(hit));
+          const hitLabel = hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? "").trim().slice(0, 24)}"` : "null";
+          return {
+            label: `"${(b.textContent ?? "").trim().slice(0, 24)}" y=${Math.round(r.top)}–${Math.round(r.bottom)} → ${hitLabel}`,
+            ok,
+          };
+        });
+      }, `[data-testid="${g.resultTestId}"]`);
+      expect(report.length, `${vp.width}×${vp.height}: legalább egy gomb`).toBeGreaterThan(0);
+      const covered = report.filter((r) => !r.ok).map((r) => r.label);
+      expect(covered, `${vp.width}×${vp.height}: takart vagy képernyőn kívüli gomb`).toEqual([]);
+    }
+  });
+}
+
 test("Szólétra: data-correct attribútum a hook alatt", async ({ page }) => {
   await page.goto("/games/word-ladder-hu-en?seed=7");
   await page.getByTestId("wl-start").click();
