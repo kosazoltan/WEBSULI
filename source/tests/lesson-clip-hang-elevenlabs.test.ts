@@ -178,7 +178,17 @@ test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba; grade
       assert.ok(Math.abs((r.stats.ttsUsd ?? -1) - chars * 40 / 1e6) < 1e-9, `ttsUsd ${r.stats.ttsUsd} vs ${chars}`);
       const withoutTts = codeClipCostUsd({ ...r.stats, ttsUsd: undefined });
       const withTts = codeClipCostUsd(r.stats);
-      assert.ok(Math.abs((withTts - withoutTts) - (chars * 40 / 1e6 - r.stats.speeches * 0.002)) < 2e-4, `${withTts} ${withoutTts}`);
+      // KISFILM-ELEVENLABS-KOLTSEG (main #855): the metered fee comes ON TOP of the flat per-call estimate (upper bound for the cap).
+      assert.ok(Math.abs((withTts - withoutTts) - chars * 40 / 1e6) < 2e-4, `${withTts} ${withoutTts}`);
     }
   }
+});
+
+test("KISFILM-ELEVENLABS-KOLTSEG × KISFILM-HANG-TERMESZETES: LESSON_CLIP_TTS_FALLBACK=off keeps only the OpenRouter ElevenLabs narrator", () => {
+  const avail = { gemini: true, openai: true, elevenlabs: true, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true };
+  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", avail, false), ["openrouter-elevenlabs"], "no alt narrator, no Gemini / OpenAI fallback");
+  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", avail, true), ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "gemini", "openai", "elevenlabs"]);
+  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", { ...avail, "openrouter-elevenlabs": false }, false), [], "unavailable primary → no voice at all");
+  const deps = clipProviders({ openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova", fallback: false } } as ClipKeys);
+  assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs"]);
 });

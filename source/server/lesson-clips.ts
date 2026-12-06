@@ -64,7 +64,7 @@ export const CLIP_ORPHAN_GRACE_MS = 24 * 3_600_000;
 /** A szerver leállása miatt megszakított munka (pl. leállított átkódolás): a fejezet NEM kap hibás sort, a következő induláskor újra próbál. */
 export class ClipAbortError extends Error {
   /** Partial cost from TTS calls that completed before the abort. */
-  partialStats?: { speeches: number; chats: number };
+  partialStats?: { speeches: number; chats: number; ttsUsd?: number; ttsCredits?: number };
 }
 export type ClipMode = "off" | "idle" | "auto";
 /** `LESSON_CLIPS=0`: vészfék. `LESSON_CLIPS_AUTO=on` + OpenRouter-kulcs: gyártás. Egyébként csak kiszolgál (nem költ). */
@@ -170,7 +170,8 @@ export type ClipDeps = {
    * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "gemini", "openai"). `only`: csak ez a szolgáltató
    * (KISFILM-HANG-EGYSEG: vegyes hangú fejezet egységesítése).
    */
-  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string; usd?: number }>;
+  /** `usd` / `credits`: the metered fee of a provider that bills per character (ElevenLabs, KISFILM-ELEVENLABS-KOLTSEG). */
+  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string; usd?: number; credits?: number }>;
   /** A hangszolgáltatók sorrendje (elöl a fő narrátor); a vegyes hangú fejezet a sorban leghátsó használt szolgáltatóra egységesül. */
   ttsOrder?: readonly string[];
   /** A kész hang visszaírása szöveggé (a hangkapuhoz); hiányában a hang ellenőrzés nélkül megy tovább. */
@@ -665,7 +666,8 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
   });
 }
 
-export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: number; variant?: string; steps?: number; ms?: number; problems?: string[] };
+/** `credits`: ElevenLabs credits of the chapter (KISFILM-ELEVENLABS-KOLTSEG; the fee is already inside `usd`). */
+export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: number; credits?: number; variant?: string; steps?: number; ms?: number; problems?: string[] };
 /**
  * KISFILM-KODBOL K3: egy fejezet kódos kisfilmje és a sora (kész / sikertelen). A pótló szkript (scripts/kisfilm-kod-potlas.mts) is
  * ezt hívja — egy út, egy költségnapló. "abort": leállítás miatt megszakadt (nincs sor, nem ég el próbálkozás).
@@ -682,19 +684,20 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
       // K5d review T2: carry partial cost (TTS calls already made) so the spend log is accurate
       const partialUsd = error.partialStats ? codeClipCostUsd({ ...{ chats: 0, speeches: 0, hears: 0, timings: 0, audioRetries: 0, audioImperfect: 0, ms: 0, bytes: 0 }, ...error.partialStats }) : 0;
       logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos, ≈${partialUsd} USD részköltség)`);
-      return { status: "abort", usd: partialUsd, problems: [error.message] };
+      return { status: "abort", usd: partialUsd, ...(error.partialStats?.ttsCredits ? { credits: error.partialStats.ttsCredits } : {}), problems: [error.message] };
     }
     throw error;
   }
   const usd = codeClipCostUsd(result.stats);
+  const credits = result.stats.ttsCredits ? { credits: result.stats.ttsCredits } : {};
   if ("clip" in result) {
     await store.upsert({ ...base, status: "ready", clip: result.clip });
     logger.info(`[lesson-clips] kódos kész: ${job.lessonId} / ${section.sectionIndex + 1}. fejezet — változat ${result.clip.variant}, ${result.clip.steps.length} lépés, ${Math.round(result.stats.ms / 100) / 10} mp hang (${result.stats.audioRetries} újrapróba, ${result.stats.audioImperfect} pontatlan), ${Math.round(result.stats.bytes / 1024)} kB — hívások: ${result.stats.chats} szöveg, ${result.stats.speeches} hang, ${result.stats.hears} hangkapu, ${result.stats.timings} szóidő; becsült költség ≈${usd} USD`);
-    return { status: "ready", usd, variant: result.clip.variant, steps: result.clip.steps.length, ms: result.stats.ms };
+    return { status: "ready", usd, ...credits, variant: result.clip.variant, steps: result.clip.steps.length, ms: result.stats.ms };
   }
   await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: usd } });
   logger.warn(`[lesson-clips] kódos nem készült el (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, ${job.attempts}. kör, ≈${usd} USD): ${result.problems.join(" | ").slice(0, 300)}`);
-  return { status: "failed", usd, problems: result.problems.slice(0, 8) };
+  return { status: "failed", usd, ...credits, problems: result.problems.slice(0, 8) };
 }
 
 const START_DELAY_MS = 90_000, INTERVAL_MS = 3 * 60_000;

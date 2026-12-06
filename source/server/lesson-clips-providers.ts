@@ -13,7 +13,7 @@ import type { ClipFrameVerdict } from "../shared/clip-style";
 import { clipAltVoice } from "../shared/clip-style";
 import { OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, OPENAI_TTS_MODEL, mp3Concat, openRouterTtsBody } from "./lesson-clips-tts";
 import type { ClipForeignLang } from "../shared/clip-lang";
-import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, elevenLabsCredits, elevenLabsQuota, ELEVENLABS_DEFAULT_USD_PER_CREDIT, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -501,7 +501,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   // Hangszolgáltatók sorrendje (spec 2026-11-29-kisfilm-gemini-hang): Gemini Aoede → OpenAI nova → ElevenLabs (csak kulccsal);
   // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
   const tts = keys.tts ?? clipTtsSettings({});
-  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true });
+  // KISFILM-ELEVENLABS-KOLTSEG: `LESSON_CLIP_TTS_FALLBACK=off` → only the primary provider (no silent fallback voice).
+  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true }, tts.fallback !== false);
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
   const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
   /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
@@ -563,8 +564,18 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     const key = keys.elevenLabs;
     speakers.elevenlabs = { voice: (fallback) => fallback, speak: async (text, voice) => {
       const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice.id}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: voice.model, language_code: "hu" }) })));
-      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("hang", res.status); }
-      return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      if (!res.ok) {
+        // KISFILM-ELEVENLABS-KOLTSEG: an exhausted credit quota (measured 12-05: HTTP 401 `quota_exceeded`) is a billing matter like
+        // a Gemini 402 — named so the chain's billing check (and `billingAbort`) stops instead of using the fallback voice.
+        const quota = res.status === 401 || res.status === 402 || res.status === 429 ? elevenLabsQuota(await readLimitedText(res, CLIP_RESPONSE_LIMITS.text).catch(() => "")) : null;
+        if (quota) throw new Error(`elevenlabs-hang: HTTP 429 kvóta (quota_exceeded)${quota.remaining !== undefined ? ` — ${quota.remaining}/${quota.limit} kredit maradt, ${quota.required} kellett` : ""}`);
+        await res.body?.cancel().catch(() => undefined);
+        throw fail("hang", res.status);
+      }
+      // KISFILM-ELEVENLABS-KOLTSEG: the fee of this call (credits × unit price) rides on the buffer; the chapter cost sums it.
+      const credits = elevenLabsCredits(text, voice.model, res.headers.get("character-cost"));
+      const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      return Object.assign(bytes, { credits, usd: credits * (tts.elevenLabsUsdPerCredit ?? ELEVENLABS_DEFAULT_USD_PER_CREDIT) });
     } };
     // Hangkapu tartaléka: az ElevenLabs saját felismerője — csak ha az ElevenLabs a sor eleje (más hangra nem ő ítél: a kvótahiánya
     // nem terhelheti a jelenetet). Mérve 2026-11-10: a saját hangját a független felismerőnél elnézőbben hallja (egy érthetetlen
