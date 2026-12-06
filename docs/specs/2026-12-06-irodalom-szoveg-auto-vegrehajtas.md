@@ -17,4 +17,17 @@ Terv: docs/specs/2026-12-06-irodalom-szoveg-auto.md
 
 ## Eltérés a tervtől
 
-(kitöltve a végrehajtás végén)
+- MEK: nincs gépi címkereső → az első szeletben nem forrás (a `TextProvider` felület kész); DIA/PIM: nem forrás (ToS / védett művek).
+- Mérés után két kiegészítés (külön RED-del): szigorú tulajdonítás a csak említett művekre (`quoteGate({ attribution: "strict" })`)
+  és a szándékosan hibás szerző–cím párok kezelése (`count`, domináns szerző, már ismert cím) — nélkülük a két draft hamis
+  „nem hiteles idézet”-tel, ill. a 12-es kereten kiszorult valódi művel állt volna.
+- A Wikimedia UA-szabály mért: névtelen UA → HTTP 429; azonosító UA (repó-URL) → 200.
+
+## Ellenőrzések (2026-12-06)
+
+- `tests/authentic-fetch.test.ts` 21/21, `tests/quote-gate.test.ts` 19/19, `tests/single-run-engine.test.ts` 86/86 (nehez.sh),
+  a kapcsolódó 42 tesztfájl 506/506 (nehez.sh).
+- Hibainjektálás (javítás-commit után, tiszta fán): 9/9 mutáció megölve (védett szerző, szerző-egyezés, két forrás egyezése,
+  nem megbízható egyetlen forrás, hibás pár keresése, dobó beszerző, szigorú tulajdonítás a motorban és a kapuban, tárolás a jobon).
+- `npm run check`, `npm run check:test` (nehez.sh) 0; eslint a változott fájlokra tiszta.
+- Valódi hálózati próba a két draft műveire: lásd a terv „Mért eredmény” szakaszát.

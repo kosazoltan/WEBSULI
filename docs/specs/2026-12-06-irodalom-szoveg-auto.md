@@ -74,8 +74,17 @@ de az üzenet megmondja, melyik műnél mi történt.
    A beszerzett szöveg `origin: "fetched"`, `source` = a wikisource-lap URL-je (forrásmegjelölés a `quoteGate.authentic`-ban és
    `authentic_text_fetched` minőségi jelzésben). Ha így sincs hiteles szöveg: a mai megállás, az üzenet végén a beszerzés
    műveként kiírt oka (védett / nem található / eltérő források / hálózati hiba). A beszerzés hibája soha nem dönti el a futást.
-7. **Kapu**: változatlan ítélet — a beszerzett szöveg ugyanúgy hiteles forrás, mint a csatolt vagy a korpusz; minden ≥ 3 szavas,
-   a műnek tulajdonított idézetnek szó szerint (normalizálva) benne kell lennie.
+7. **Kapu**: a beszerzett szöveg ugyanúgy hiteles forrás, mint a csatolt vagy a korpusz; minden, a műnek tulajdonított, ≥ 3 szavas
+   idézetnek szó szerint (normalizálva) benne kell lennie.
+8. **Szigorú tulajdonítás** (mérés után került be): ha a hiteles szövegek egyike sem a lecke SAJÁT műve (a lecke/térkép címe egyiket
+   sem nevezi meg, nincs csatolt szöveg — pl. „Mesék és mondák” műfajlecke, amely csak említ műveket), az idézet csak akkor számít
+   műidézetnek, ha közvetlenül előtte műidézet-bevezetés áll (versszak, sor, idéz, „a vers”, „így kezdődik” …). A „mondja” és a
+   szóátfedés itt nem elég. Mért ok: a két draft tárolt leckéjén a beszerzett szövegekkel az alap-tulajdonítás 3, ill. 1 hamis
+   „nem hiteles idézetet” adott (tanulói állítás „Kati azt állítja: …”, „Valaki azt mondja: „A tervem füstbe ment.””, mesefajta-
+   feladat története) — folytatásnál (`stoppedAtQuote`) javító forduló sincs, így a draft továbbra is állt volna.
+9. **Szándékosan hibás szerző–cím párok** (a leckék „ki írta?” javítós feladatai, pl. „Weöres Sándor: Családi kör”): a cím
+   legtöbbször megnevezett szerzője a domináns; nem domináns párra, vagy egy más szerzőnél már megtalált címre keresés nem indul;
+   a már ismert (korpusz/beszerzett) cím más szerzővel nem kér letöltést.
 
 ## Elfogadás
 
@@ -86,6 +95,18 @@ de az üzenet megmondja, melyik műnél mi történt.
   kimeneten; beszerző hálózati hibával → `enforce` megállás érthető üzenettel; a beszerzett szöveg a folytatásnál újrahasznosul.
 - Kézi, csak olvasó hálózati próba a két draft műveire (`source/scripts/measure/irodalom-szoveg-proba.mts`).
 - `npm run check`, `npm run check:test` zöld; preflight zöld.
+
+## Mért eredmény (2026-12-06)
+
+- Valódi, csak olvasó hálózati próba (`scripts/measure/irodalom-szoveg-proba.mts`, élő hu.wikisource):
+  - 8b20e337 (lecke + forrás): 14 megnevezett pár → 4 mű beszerezve: Arany: Családi kör, Petőfi: Egy estém otthon, Petőfi:
+    Füstbement terv, Arany: Rege a csodaszarvasról (Buda halála 6. ének); védett, nem letöltve: Weöres (4 pár), Kányádi: Nagyanyó;
+    a többi szándékosan hibás pár `not_found`. ~1,3 s.
+  - 92988dd6 (lecke): 2 mű beszerezve: Arany: Rege a csodaszarvasról, Petőfi: Magyar vagyok; „Arany János: Magyar vagyok”
+    (hibás pár) `not_found`. ~0,7 s.
+- A két draft tárolt leckéje a beszerzett szövegekkel és a motorral azonos döntéssel (szigorú tulajdonítás): mindkettőn a kapu
+  `ok=true` (8b20e337: 15, 92988dd6: 12 nem műidézet, 0 hibás).
+- A 92988dd6 a kiadási kapun is megállt (tiltott minta a tévhitek között) — ez külön kapu; az újragyártás új leckét ír.
 
 ## Kockázat / nyitott
 
