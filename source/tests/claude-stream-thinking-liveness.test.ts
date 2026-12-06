@@ -12,8 +12,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * FLAKE-CLAUDE-STREAM-LIVENESS (measured: A3 failed under load in two gate runs, 126 ms, "No stream data for 80ms"): the liveness
- * decision (`collectStream`: `Date.now()` deadline + `setTimeout`) and the mock's frame gaps ran on the real clock, so event-loop
- * lag under CPU load pushed a 50 ms gap past the 80 ms idle deadline. Both now run on a virtual clock (node:test mock timers for
+ * decision (`collectStream`: `Date.now()` deadline + `setTimeout`) and the mock's frame gaps ran on the real clock. The idle
+ * deadline starts before the synchronous request setup, the mock's first 50 ms gap only after it, so a >= 30 ms CPU stall in
+ * that window (load, GC) let the 80 ms idle timer win. Both now run on a virtual clock (node:test mock timers for
  * `setTimeout` + `Date`): time advances 1 ms per step, and only after all pending promise work has drained (`setImmediate` is not
  * mocked). The gap/idleMs ordering the assertions rely on is therefore exact and independent of machine load.
  */
