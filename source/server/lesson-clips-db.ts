@@ -45,7 +45,7 @@ export const dbClipStore: ClipStore = {
   async freshLessons(days) {
     const { rows } = await query(sql`SELECT id, published_at, json FROM lessons
       WHERE published_at IS NOT NULL AND published_at >= (now() AT TIME ZONE 'utc') - make_interval(days => ${days})
-      ORDER BY published_at DESC LIMIT 50`);
+      ORDER BY published_at DESC LIMIT 100`);
     return (rows as Array<Record<string, unknown>>).map(toLesson);
   },
   async rows(lessonId) {
@@ -59,14 +59,16 @@ export const dbClipStore: ClipStore = {
   },
   async upsert(row) {
     const clip = row.clip === null ? null : JSON.stringify(row.clip);
-    await query(sql`INSERT INTO lesson_clips (lesson_id, section_index, heading, source_hash, status, clip, origin, model, attempts, voice)
-      VALUES (${row.lessonId}, ${row.sectionIndex}, ${row.heading}, ${row.sourceHash}, ${row.status}, ${clip}::jsonb, 'auto', ${row.model}, ${row.attempts}, ${row.status === "ready" ? (row.voice ?? null) : null})
+    await query(sql`INSERT INTO lesson_clips (lesson_id, section_index, heading, source_hash, status, clip, origin, model, producer, attempts, voice)
+      VALUES (${row.lessonId}, ${row.sectionIndex}, ${row.heading}, ${row.sourceHash}, ${row.status}, ${clip}::jsonb, 'auto', ${row.model}, ${row.producer}, ${row.attempts}, ${row.status === "ready" ? (row.voice ?? null) : null})
       ON CONFLICT (lesson_id, section_index) DO UPDATE SET heading = EXCLUDED.heading, source_hash = EXCLUDED.source_hash, status = EXCLUDED.status,
-        clip = EXCLUDED.clip, origin = 'auto', model = EXCLUDED.model, attempts = EXCLUDED.attempts, voice = EXCLUDED.voice, updated_at = now()`);
+        clip = EXCLUDED.clip, origin = 'auto', model = EXCLUDED.model, producer = EXCLUDED.producer, attempts = EXCLUDED.attempts, voice = EXCLUDED.voice, updated_at = now()`);
   },
   async lessonsToday() {
+    // KISFILM-NAPI-KERET-EHEZES: only the server's own production counts — the backfill / re-voicing scripts write the same table
+    // (measured 2026-12-02: 123 lessons touched by the backfill → the cap of 5 was full every morning, fresh lessons got nothing).
     const { rows } = await query(sql`SELECT DISTINCT lesson_id FROM lesson_clips
-      WHERE updated_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`);
+      WHERE producer = 'server' AND updated_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`);
     return (rows as Array<{ lesson_id: unknown }>).map((r) => String(r.lesson_id));
   },
   async putMedia(kind, mime, bytes) {

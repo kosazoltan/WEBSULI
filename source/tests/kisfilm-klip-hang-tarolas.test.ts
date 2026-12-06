@@ -7,7 +7,7 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
 import { clipVoiceSatisfies, formatClipVoice, OWNER_CHOSEN_VOICES, parseClipVoice } from "../shared/clip-voice";
-import { eligibleSections, makeAndStoreCodeClip, makeChapterClip, type ClipDeps, type ClipRow } from "../server/lesson-clips";
+import { eligibleSections, makeAndStoreCodeClip, makeChapterClip, type ClipDeps, type ClipProducer, type ClipRow } from "../server/lesson-clips";
 import { makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipProviders } from "../server/lesson-clips-providers";
 import { revoiceTodo } from "../server/lesson-clips-voice";
@@ -143,14 +143,17 @@ test("video clip: the chapter result carries the narrating voice", async () => {
 test("makeAndStoreCodeClip: the ready row stores the voice, a failed row stores none; the outcome names it for the ledger", async () => {
   const lesson = lesson6();
   const section = eligibleSections(lesson)[0];
-  const rows: Array<ClipRow & { model: string }> = [];
-  const store = { upsert: async (row: ClipRow & { model: string }) => { rows.push(row); }, putMedia: async (_k: string, _m: string, bytes: Buffer) => mediaId(bytes) };
-  const ok = await makeAndStoreCodeClip(store, codeDeps(), { lessonId: "lecke-1", lesson, section, attempts: 1, band: clipBandFor(6) });
+  const rows: Array<ClipRow & { model: string; producer: ClipProducer }> = [];
+  const store = { upsert: async (row: ClipRow & { model: string; producer: ClipProducer }) => { rows.push(row); }, putMedia: async (_k: string, _m: string, bytes: Buffer) => mediaId(bytes) };
+  const ok = await makeAndStoreCodeClip(store, codeDeps(), { lessonId: "lecke-1", lesson, section, attempts: 1, band: clipBandFor(6), producer: "backfill" });
   assert.equal(ok.status, "ready");
   assert.equal(rows[0].voice, "gemini/Aoede");
+  // Merged with #837 (KISFILM-NAPI-KERET-EHEZES): the same row also keeps its producer for the daily cap.
+  assert.equal(rows[0].producer, "backfill");
   assert.equal(ok.voice, "gemini/Aoede");
-  const bad = await makeAndStoreCodeClip(store, { ...codeDeps(), chat: async () => "nem json" }, { lessonId: "lecke-1", lesson, section, attempts: 2, band: clipBandFor(6) });
+  const bad = await makeAndStoreCodeClip(store, { ...codeDeps(), chat: async () => "nem json" }, { lessonId: "lecke-1", lesson, section, attempts: 2, band: clipBandFor(6), producer: "backfill" });
   assert.equal(bad.status, "failed");
+  assert.equal(rows[1].producer, "backfill");
   assert.equal(rows[1].voice ?? null, null);
 });
 
