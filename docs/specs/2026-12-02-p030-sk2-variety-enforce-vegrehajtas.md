@@ -21,6 +21,13 @@ Terv: docs/specs/2026-12-02-p030-sk2-variety-enforce.md
   `lesson-variety-paths.test.ts` 390. sorában, nem e PR-é).
 - Élő hatás: a kapcsoló kódbeli alapérték → a merge utáni deployjal élesedik (Render/Vercel env-állítás nem kell).
 
+## Mérés és kiegészítés (2026-12-06)
+
+- 0 USD mérés (spec „Mérés a kapcsolás előtt”): téves jelzésarány 1/34 = 2,94% < 5% → a kapcsolás marad `enforce`.
+- Ág frissítve `git merge origin/main`-nel (ütközés nélkül).
+- Új tesztek a VALÓDI kapuval (stub nélkül): a kiosztott mintát követő, változatos lecke (try dragSort + check) közzétéve, változatossági
+  javítókör nélkül; az egyhangú mintalecke (explain, example, animate, recap) javítókört kap a valódi eltérés-szöveggel, és nem publikálható.
+
 ## Eltérés a tervtől
 
-Nincs.
+Nincs (a mérés a tulajdonosi feltételt teljesíti).
