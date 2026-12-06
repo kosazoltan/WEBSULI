@@ -1,5 +1,6 @@
 import type { Block, Lesson } from "../../shared/lesson-schema";
 import { SOURCE_VISUAL_SCHEMA_KINDS } from "../../shared/lesson-visual-params";
+import { visualsOfSourceFiles } from "../../shared/source-visuals";
 import { blockText } from "./grounding";
 
 /**
@@ -73,6 +74,15 @@ export function isBudgetExemptBlock(block: Block, sourceIds: ReadonlySet<string>
 export function lessonBudgetText(lesson: Pick<Lesson, "sections">, sourceIds: ReadonlySet<string>): string {
   if (!sourceIds.size) return lessonVisibleText(lesson);
   return lessonVisibleText({ sections: lesson.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isBudgetExemptBlock(b, sourceIds)) })) });
+}
+
+/**
+ * PR #805 review: the inventory ids a run measured its length budget with — the same list the engine uses (`visualsOn ?
+ * map.meta.visuals : []`, where `map.meta.visuals = visualsOfSourceFiles(sourceFiles)`). With the source-visual feature OFF the
+ * stored inventory is ignored, so callers (e.g. the measurement harness) must pass an empty list.
+ */
+export function runSourceVisualIds(visualsOn: boolean, sourceFiles: unknown): string[] {
+  return visualsOn ? visualsOfSourceFiles(sourceFiles).map((v) => v.id) : [];
 }
 
 export type TermCoverage = { covered: number; total: number; pct: number | null };
