@@ -26,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { usePlayer } from "@/hooks/usePlayer";
 import { GIMI6_TRACK, trackOption } from "@shared/tracks";
 import { filterHomeFiles, groupBySubject, HOME_VIEW_STORAGE_KEY, newestFirst, NEWEST_STRIP, parseHomeView, type HomeView } from "@/lib/home-views";
+import { readHomeFilter, restorableHomeFilter, writeHomeFilter } from "@/lib/home-filter-session";
 
 /** A /api/materials/likes/batch szerveroldali korlátja (server/lib/public-input.ts MAX_MATERIAL_ID_BATCH). */
 export const LIKES_BATCH_LIMIT = 100;
@@ -77,7 +78,16 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
   // Főoldali kabala (docs/specs/2026-11-18-kabala-fooldal.md): a HOME_MASCOT kapcsoló mögött; kikapcsolva semmi nem rajzolódik.
   const mascot = useHomeMascot();
   const hasGrade = (g: number | null) => g != null && files.some((f) => (f.classroom ?? 1) === g);
-  const [selectedClassroom, setSelectedClassroom] = useState<number | null>(() => (!isAdmin && hasGrade(learnerGrade) ? learnerGrade : null));
+  const hasTrackFiles = (track: string) => files.some((f) => Array.isArray(f.tracks) && f.tracks.includes(track));
+  // MOBIL-SZURO-MEGORZES (docs/specs/2026-12-06-mobil-szuro-megorzes.md): the filter picked in this tab survives the trip into a
+  // lesson and back (header "Vissza" or browser back). Admin keeps the "always opens with Mind" rule.
+  const savedFilter = useRef(readHomeFilter());
+  const restoredFilter = () => (isAdmin ? null : restorableHomeFilter(savedFilter.current, (g) => hasGrade(g), hasTrackFiles));
+  const [selectedClassroom, setSelectedClassroom] = useState<number | null>(() => {
+    const restored = restoredFilter();
+    if (restored) return restored.classroom;
+    return !isAdmin && hasGrade(learnerGrade) ? learnerGrade : null;
+  });
   // Csak az évfolyam változására (és az első betöltésre) vált — a lista frissítése nem írja felül a tanuló „Mind” választását.
   const appliedGrade = useRef<number | null | undefined | "admin">(undefined);
   useEffect(() => {
@@ -90,12 +100,25 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
       return;
     }
     if (appliedGrade.current === learnerGrade || files.length === 0) return;
+    const firstApply = appliedGrade.current === undefined;
     appliedGrade.current = learnerGrade;
+    // First apply after (re)mount: the tab's own last filter wins over the learner-grade default.
+    const restored = firstApply ? restoredFilter() : null;
+    if (restored) {
+      setSelectedTrack(restored.track);
+      setSelectedClassroom(restored.classroom);
+      return;
+    }
     // Review #291: törölt évfolyamnál vagy anyag nélküli évfolyamnál „Mind” (nem ragad az előző szűrőn).
     setSelectedClassroom(learnerGrade != null && files.some((f) => (f.classroom ?? 1) === learnerGrade) ? learnerGrade : null);
   }, [learnerGrade, files, isAdmin]);
   // #1986 (docs/specs/2026-11-24-gimi-felveteli-csoport.md): a „Gimi felv.” csoport külön szűrő; az évfolyam-szűrővel kizárják egymást.
-  const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
+  const [selectedTrack, setSelectedTrack] = useState<string | null>(() => restoredFilter()?.track ?? null);
+  useEffect(() => {
+    // Only a settled list is remembered (an empty first render must not overwrite the saved filter).
+    if (files.length === 0) return;
+    writeHomeFilter({ classroom: selectedTrack ? null : selectedClassroom, track: selectedTrack });
+  }, [files.length, selectedClassroom, selectedTrack]);
   const pickClassroom = (classroom: number | null) => { setSelectedTrack(null); setSelectedClassroom(classroom); };
   // Review #582: a kulcs a bejelentkezett kilétet is tartalmazza (Google-fiók + játékos), így fiókváltás után nem a régi válasz látszik.
   const { player } = usePlayer();
