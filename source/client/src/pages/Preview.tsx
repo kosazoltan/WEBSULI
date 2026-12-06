@@ -15,6 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { LessonRepairPanel } from "@/components/LessonRepairPanel";
 import { getLearnerToken, useRecordLearnerView } from "@/lib/learnerProfile";
 import { useSpeechBridgeHost } from "@/lib/speech-bridge-host";
+import { pdfPreviewRedirect } from "@/lib/preview-redirect";
 
 export default function Preview() {
   const [, params] = useRoute("/preview/:id");
@@ -50,6 +51,12 @@ export default function Preview() {
   // Review #275 (P1): hideg, közvetlen megnyitáskor a típus még ismeretlen — ilyenkor is a közös (semleges) lecke-töltő látszik,
   // nem a régi „Betöltés…”; csak az ismerten nem lecke anyag (HTML/PDF) kapja a régi töltőt.
   const showLessonLoader = isLesson || (!material && (!listed?.contentType || listed.contentType === 'lesson'));
+  // MOBIL-PDF-PREVIEW: a PDF never renders in the sandboxed iframe (mobile browsers block the PDF plugin there → blank page);
+  // a direct /preview/<pdf-id> link switches to the PDF.js viewer route, replacing the history entry.
+  const pdfRedirect = pdfPreviewRedirect(params?.id, material?.contentType, listed?.contentType);
+  useEffect(() => {
+    if (pdfRedirect) setLocation(pdfRedirect, { replace: true });
+  }, [pdfRedirect, setLocation]);
 
   // A lecke kérése az anyag-metaadattal PÁRHUZAMOSAN indul (nem utána); ismeretlen típusnál is, mert a lecke a gyakori eset.
   // Nem lecke anyagnál a 404 csendes: a lejátszó nem jelenik meg, az eredményt senki sem olvassa.
@@ -77,7 +84,7 @@ export default function Preview() {
   // Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S2): a párosított eszköz tokenje a keretnek (más eredetű, nem látja a localStorage-ot).
   const learnerToken = getLearnerToken();
   // Review #302: a megnyitás jelzése (a Stúdió-lecke nem a /dev/:id-n át nyílik); a szerver tanuló + anyag szerint óránként egyszer ír.
-  useRecordLearnerView(material ? params?.id : null);
+  useRecordLearnerView(material && !pdfRedirect ? params?.id : null);
   const renderUrl = `${materialOrigin}/dev/${params?.id}${learnerToken ? `?lt=${encodeURIComponent(learnerToken)}` : ""}`;
   // Spec 2026-10-21-diktalas-hid: a kereszt-domaines tananyag-keret diktálását (beszédfelismerés) a főoldal futtatja.
   useSpeechBridgeHost(iframeRef, materialOrigin);
@@ -168,6 +175,9 @@ export default function Preview() {
       </div>
     );
   }
+
+  // MOBIL-PDF-PREVIEW: neutral loader until the redirect lands — never the blank PDF iframe.
+  if (pdfRedirect) return <LessonLoading fullScreen />;
 
   return (
     <div className={isLesson ? "min-h-screen bg-background" : "h-screen supports-[height:100dvh]:h-dvh flex flex-col overflow-hidden bg-background"}>
