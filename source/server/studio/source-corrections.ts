@@ -109,7 +109,7 @@ export function explicitClassroomOf(instruction: string | undefined): number | u
   }
   // EGYFUTAS-EVFOLYAM-KERES-KAPU (measured owner phrasing „7.-eseknek”): a dotted ordinal + plural dative names the class without
   // the noun. The bare „5-ösöknek” stays out (it may be a school mark).
-  for (const m of text.matchAll(/(?:^|[^0-9])(1[0-2]|[1-9])\s*\.\s*-?\s*(?:os|es|as|s)(?:ok|ek)(?:nak|nek)(?![a-z])/g)) {
+  for (const m of text.matchAll(/(?:^|[^0-9])(1[0-2]|[1-9])\s*\.\s*(?:-\s*)?(?:os|es|as|s)(?:ok|ek)(?:nak|nek)(?![a-z])/g)) {
     found.push({ at: m.index ?? 0, grade: Number(m[1]) });
   }
   ORDINALS.forEach((word, grade) => {
