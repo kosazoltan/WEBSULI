@@ -36,10 +36,10 @@ test("C1a: an empty answer says 'Nem válaszoltál', not 'írj legalább 4 szót
 });
 
 test("C1a: verdict headline — the tasks tab uses the quiz's 'Nem válaszoltál' wording", () => {
-  assert.equal(verdictHeadline({ state: "fail", score: 0, reason: NO_ANSWER_REASON }), "Nem válaszoltál");
-  assert.equal(verdictHeadline({ state: "fail", score: 0, reason: "x" }), "Hiányos");
-  assert.equal(verdictHeadline({ state: "partial", score: 0.5, reason: "x" }), "Részben jó");
-  assert.equal(verdictHeadline({ state: "ok", score: 1, reason: "x" }), "Elfogadva");
+  assert.equal(verdictHeadline({ state: "fail", reason: NO_ANSWER_REASON }), "Nem válaszoltál");
+  assert.equal(verdictHeadline({ state: "fail", reason: "x" }), "Hiányos");
+  assert.equal(verdictHeadline({ state: "partial", reason: "x" }), "Részben jó");
+  assert.equal(verdictHeadline({ state: "ok", reason: "x" }), "Elfogadva");
   const view = src("../client/src/lesson-runtime/LessonExperienceView.tsx");
   assert.match(view, /verdictHeadline\(verdict\)/);
   assert.doesNotMatch(view, /"Részben jó" : "Hiányos"/, "the inline three-way label is replaced");
