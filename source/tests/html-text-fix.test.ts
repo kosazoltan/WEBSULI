@@ -87,6 +87,12 @@ test("structure guard: event-handler attribute values are code, not text", () =>
   assert.equal(planHtmlTextFixes(html, one('title="Kerdes"', 'title="Kérdés"')).changes[0].slot, "attribute");
 });
 
+test("structure guard: raw-text containers (noscript, iframe …) are code, not text", () => {
+  const html = page(`<noscript><p>Kapcsold be a JavaScriptet</p></noscript>`);
+  assert.throws(() => planHtmlTextFixes(html, one("Kapcsold be a JavaScriptet", "Kapcsold be a JavaScriptet<img src=x>")), HtmlTextFixError);
+  assert.throws(() => planHtmlTextFixes(html, one("Kapcsold be a JavaScriptet", "Kapcsold be a JavaScriptet!")), HtmlTextFixError);
+});
+
 test("structure guard: style content cannot change", () => {
   assert.throws(() => planHtmlTextFixes(BASE, one(".a{color:red}", ".a{color:blue}")), HtmlTextFixError);
 });
