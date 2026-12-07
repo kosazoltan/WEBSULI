@@ -27,13 +27,27 @@ async function mockApi(page: Page) {
   });
 }
 
+// Entry animations (cards fading / scaling in after a filter click) report a transient sub-pixel box
+// (measured 2026-12-07: 43.99994 px during the scale-in, 44 px once settled). Measure the SETTLED box:
+// read until two consecutive reads agree. A genuinely small target never grows, so the assertion stays strict.
+async function settledBox(el: Locator) {
+  let prev = await el.boundingBox();
+  for (let k = 0; k < 40; k++) {
+    await el.page().waitForTimeout(50);
+    const cur = await el.boundingBox();
+    if (prev && cur && cur.width === prev.width && cur.height === prev.height && cur.x === prev.x && cur.y === prev.y) return cur;
+    prev = cur;
+  }
+  return prev;
+}
+
 async function expectTouchTargets(controls: Locator, label: string, min = 44) {
   const n = await controls.count();
   expect(n, `${label}: no controls found`).toBeGreaterThan(0);
   for (let i = 0; i < n; i++) {
     const el = controls.nth(i);
     if (!(await el.isVisible())) continue;
-    const box = await el.boundingBox();
+    const box = await settledBox(el);
     const name = (await el.getAttribute("aria-label")) ?? (await el.getAttribute("data-testid")) ?? (await el.innerText());
     expect(box, `${label} #${i} (${name}) box`).not.toBeNull();
     expect(box!.width, `${label} #${i} (${name}) width`).toBeGreaterThanOrEqual(min);
