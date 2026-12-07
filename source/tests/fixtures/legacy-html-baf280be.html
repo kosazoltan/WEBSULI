@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>English Grammar with Pictures - 4th Grade</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:linear-gradient(180deg,#fff0f6,#f5e6ff,#e8f0ff);color:#4a3050;min-height:100vh;overflow-x:hidden}
+
+.egp-header{background:linear-gradient(135deg,#e91e90,#b44adb,#7c6aed);color:#fff;padding:18px 14px;text-align:center;position:sticky;top:0;z-index:100;box-shadow:0 3px 16px rgba(185,50,150,.35)}
+.egp-header h1{font-size:clamp(16px,4.2vw,28px);margin-bottom:4px;text-shadow:0 2px 6px rgba(0,0,0,.15)}
+.egp-header p{font-size:clamp(11px,2.5vw,14px);opacity:.92}
+.egp-header .egp-deco{font-size:clamp(20px,5vw,32px);margin-bottom:2px}
+
+.egp-tab-bar{display:flex;background:#fff;border-bottom:2px solid #f0d0ee;position:sticky;top:72px;z-index:99;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.egp-tab-btn{flex:1;min-width:0;padding:12px 6px;border:none;background:transparent;font-size:clamp(11px,2.8vw,15px);cursor:pointer;color:#999;transition:all .3s;white-space:nowrap;min-height:48px;font-weight:700;border-bottom:3px solid transparent}
+.egp-tab-btn.active{color:#d63384;border-bottom-color:#d63384;background:#fff5f9}
+.egp-tab-btn:hover{background:#fef0f5}
+
+.egp-tab-content{display:none;padding:12px;max-width:1200px;margin:0 auto;animation:egpFadeIn .4s ease}
+.egp-tab-content.active{display:block}
+@keyframes egpFadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+/* Cards */
+.egp-card{background:#fff;border-radius:16px;padding:16px;margin-bottom:16px;box-shadow:0 3px 12px rgba(200,100,180,.12);border-left:5px solid #e91e90}
+.egp-card h3{color:#c2185b;font-size:clamp(14px,3.5vw,20px);margin-bottom:10px}
+.egp-card-green{border-left-color:#66bb6a}
+.egp-card-purple{border-left-color:#ab47bc}
+
+/* PICTURE SECTION */
+.egp-pic-block{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 16px rgba(180,80,160,.12);margin-bottom:24px;border:2px solid #f8d7ef}
+.egp-pic-title{background:linear-gradient(135deg,#f06292,#ce93d8);color:#fff;padding:14px 16px;font-weight:700;font-size:clamp(13px,3.2vw,18px);display:flex;align-items:center;gap:8px}
+.egp-pic-img-wrap{width:100%;background:#fef0f5;display:flex;justify-content:center;align-items:center;padding:8px;min-height:120px}
+.egp-pic-img-wrap img{width:100%;max-width:600px;height:auto;border-radius:10px;display:block}
+.egp-pic-inputs{padding:12px 16px 20px}
+.egp-pic-input-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
+.egp-pic-num{background:linear-gradient(135deg,#e91e90,#ab47bc);color:#fff;border-radius:50%;min-width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;margin-top:6px}
+.egp-pic-textarea{flex:1;border:2px solid #f0c0e0;border-radius:10px;padding:8px 12px;font-size:clamp(13px,3vw,15px);font-family:inherit;resize:vertical;min-height:44px;background:#fffafd;transition:border-color .3s;line-height:1.5}
+.egp-pic-textarea:focus{border-color:#d63384;outline:none;background:#fff}
+.egp-pic-textarea.correct{border-color:#66bb6a;background:#f0faf0}
+.egp-pic-textarea.incorrect{border-color:#ef5350;background:#fef0f0}
+.egp-pic-feedback{font-size:clamp(11px,2.5vw,13px);padding:4px 0 0 38px;display:none;line-height:1.4}
+.egp-pic-feedback.show{display:block}
+.egp-pic-feedback.ok{color:#2e7d32}
+.egp-pic-feedback.nok{color:#c62828}
+.egp-pic-sample{color:#888;font-style:italic}
+.egp-pic-tts{background:none;border:none;cursor:pointer;font-size:22px;min-width:40px;min-height:40px;display:flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:50%;transition:background .2s}
+.egp-pic-tts:hover,.egp-pic-tts:active{background:#fce4ec}
+
+/* Grammar exercises */
+.egp-exercise-item{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 2px 8px rgba(180,80,160,.08);border-left:4px solid #66bb6a;position:relative}
+.egp-exercise-sentence{font-size:clamp(13px,3vw,15px);line-height:1.7;padding-left:4px}
+.egp-gap-input{display:inline-block;border:2px solid #ddd;border-radius:8px;padding:4px 10px;font-size:inherit;font-family:inherit;width:clamp(90px,22vw,170px);text-align:center;background:#fffef5;transition:border-color .3s;min-height:38px}
+.egp-gap-input:focus{border-color:#d63384;outline:none;background:#fff}
+.egp-gap-input.correct{border-color:#66bb6a;background:#e8f5e9}
+.egp-gap-input.incorrect{border-color:#ef5350;background:#ffebee}
+.egp-correction{color:#c62828;font-size:12px;font-weight:600;margin-top:4px;display:none;padding-left:4px}
+.egp-grammar-tag{display:inline-block;background:#fce4ec;color:#c2185b;font-size:10px;font-weight:700;padding:2px 10px;border-radius:12px;margin-left:6px;vertical-align:middle}
+
+/* Buttons */
+.egp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 24px;border:none;border-radius:12px;font-size:clamp(13px,3vw,16px);font-weight:700;cursor:pointer;transition:all .3s;min-height:48px;min-width:48px}
+.egp-btn-primary{background:linear-gradient(135deg,#e91e90,#ab47bc);color:#fff;box-shadow:0 3px 12px rgba(233,30,144,.3)}
+.egp-btn-primary:hover{transform:translateY(-2px);box-shadow:0 5px 16px rgba(233,30,144,.4)}
+.egp-btn-secondary{background:#f5f5f5;color:#777}
+.egp-btn-secondary:hover{background:#eee}
+.egp-btn-regen{background:linear-gradient(135deg,#f9a825,#ff8f00);color:#fff}
+.egp-btn-regen:hover{transform:translateY(-2px)}
+.egp-btn-bar{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:16px 0}
+
+/* Quiz */
+.egp-quiz-item{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(180,80,160,.08)}
+.egp-quiz-q{font-size:clamp(13px,3vw,15px);font-weight:600;margin-bottom:10px;line-height:1.5}
+.egp-quiz-q span.egp-q-badge{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#ab47bc,#7c6aed);color:#fff;border-radius:50%;min-width:28px;height:28px;font-size:12px;margin-right:8px}
+.egp-quiz-opts{display:flex;flex-direction:column;gap:6px}
+.egp-quiz-opt{display:flex;align-items:center;gap:10px;padding:10px 14px;border:2px solid #f0d0ee;border-radius:10px;cursor:pointer;transition:all .2s;font-size:clamp(13px,2.8vw,15px);min-height:44px;background:#fffafd}
+.egp-quiz-opt:hover{background:#fef0f5;border-color:#d63384}
+.egp-quiz-opt.selected{border-color:#d63384;background:#fce4ec}
+.egp-quiz-opt.correct-answer{border-color:#66bb6a;background:#e8f5e9}
+.egp-quiz-opt.wrong-answer{border-color:#ef5350;background:#ffebee}
+.egp-quiz-radio{width:20px;height:20px;border:2px solid #ddd;border-radius:50%;flex-shrink:0;position:relative;transition:all .2s}
+.egp-quiz-opt.selected .egp-quiz-radio{border-color:#d63384}
+.egp-quiz-opt.selected .egp-quiz-radio::after{content:'';position:absolute;top:4px;left:4px;width:8px;height:8px;background:#d63384;border-radius:50%}
+
+/* Filter bar */
+.egp-filter-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;padding:8px 0}
+.egp-filter-btn{padding:6px 14px;border:2px solid #f0d0ee;border-radius:20px;background:#fff;font-size:clamp(10px,2.4vw,13px);cursor:pointer;transition:all .2s;min-height:36px;font-weight:600;color:#888}
+.egp-filter-btn.active{background:linear-gradient(135deg,#e91e90,#ab47bc);color:#fff;border-color:transparent}
+.egp-filter-btn:hover{border-color:#d63384}
+
+/* Results */
+.egp-result-box{background:linear-gradient(135deg,#fff,#fff5f9);border:3px solid #e91e90;border-radius:16px;padding:24px;margin:20px 0;text-align:center;display:none}
+.egp-result-score{font-size:clamp(38px,9vw,60px);font-weight:800;background:linear-gradient(135deg,#e91e90,#7c6aed);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.egp-result-grade{font-size:clamp(18px,4.5vw,30px);font-weight:700;margin:8px 0}
+.egp-result-detail{font-size:clamp(12px,2.8vw,15px);color:#888;line-height:1.6}
+.egp-grade-5{color:#2e7d32}.egp-grade-4{color:#1565c0}.egp-grade-3{color:#f9a825}.egp-grade-2{color:#e65100}.egp-grade-1{color:#c62828}
+
+/* Progress */
+.egp-progress{background:#f0d0ee;border-radius:20px;height:10px;margin:12px 0;overflow:hidden}
+.egp-progress-fill{height:100%;border-radius:20px;background:linear-gradient(90deg,#e91e90,#ab47bc,#7c6aed);transition:width .5s ease}
+
+/* Modal */
+.egp-modal-overlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(80,20,60,.45);z-index:1000;align-items:center;justify-content:center;padding:16px}
+.egp-modal-overlay.show{display:flex}
+.egp-modal{background:#fff;border-radius:20px;padding:28px;max-width:400px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(185,50,150,.25);border:2px solid #f8d7ef}
+.egp-modal h3{font-size:clamp(16px,4vw,20px);margin-bottom:12px;color:#c2185b}
+.egp-modal p{font-size:clamp(13px,3vw,15px);color:#888;margin-bottom:20px;line-height:1.5}
+.egp-modal-btns{display:flex;gap:10px;justify-content:center}
+
+/* Responsive */
+@media(max-width:480px){
+ .egp-tab-btn{padding:10px 3px;font-size:11px}
+ .egp-card{padding:12px}
+ .egp-header{padding:14px 10px}
+ .egp-pic-inputs{padding:10px 10px 16px}
+}
+@media(min-width:768px){
+ .egp-exercise-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ .egp-quiz-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+}
+@media(min-width:1200px){
+ .egp-exercise-grid{grid-template-columns:1fr 1fr 1fr}
+ .egp-quiz-grid{grid-template-columns:1fr 1fr 1fr}
+}
+</style>
+</head>
+<body>
+
+<div class="egp-header">
+<div class="egp-deco">&#127800; &#128149; &#127800;</div>
+<h1>English Grammar with Pictures</h1>
+<p>4th Grade &bull; Have/Has got &bull; There is/are &bull; Tenses &bull; Prepositions</p>
+</div>
+
+<div class="egp-tab-bar" id="egpTabBar">
+<button class="egp-tab-btn active" data-tab="egpTab1">&#127756; Pictures</button>
+<button class="egp-tab-btn" data-tab="egpTab2">&#9997;&#65039; Grammar</button>
+<button class="egp-tab-btn" data-tab="egpTab3">&#127919; Quiz</button>
+</div>
+
+<!-- ==================== TAB 1: PICTURES ==================== -->
+<div class="egp-tab-content active" id="egpTab1">
+
+<div class="egp-card">
+<h3>&#127756; Look at the pictures and write sentences!</h3>
+<p style="font-size:clamp(12px,2.8vw,14px);color:#888;line-height:1.6">Nezd meg a kepeket es irj 8 angol mondatot mindegyikrol! Ird le, mit latsz a kepen. A kiertekeles ertelemszeruen fogadja el a valaszokat. &#128155;</p>
+</div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-primary" id="egpCheckPicsBtn">&#9989; Kepek kiertekeles</button>
+</div>
+
+<div class="egp-result-box" id="egpPicResult"></div>
+
+<div id="egpPictureContainer">
+
+<div class="egp-pic-block" id="egpPicBlock1">
+<div class="egp-pic-title">&#127912; Picture 1: Children in the Park – Gyerekek a parkban</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 1: Children in the Park – Gyerekek a parkban">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="1" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="1-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb1_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock2">
+<div class="egp-pic-title">&#127912; Picture 2: Attic Room & Living Room – Tetotéri szoba és nappali</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 2: Attic Room & Living Room – Tetotéri szoba és nappali">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="2" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="2-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb2_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock3">
+<div class="egp-pic-title">&#127912; Picture 3: Rooms of the House – A haz szobai</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 3: Rooms of the House – A haz szobai">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="3" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="3-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb3_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock4">
+<div class="egp-pic-title">&#127912; Picture 4: At the Market – A piacon</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 4: At the Market – A piacon">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="4" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="4-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb4_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock5">
+<div class="egp-pic-title">&#127912; Picture 5: The Messy Room – A rendetlen szoba</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 5: The Messy Room – A rendetlen szoba">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="5" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="5-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb5_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock6">
+<div class="egp-pic-title">&#127912; Picture 6: The Tidy Bedroom – A rendezett haloszoba</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 6: The Tidy Bedroom – A rendezett haloszoba">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="6" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="6-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb6_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock7">
+<div class="egp-pic-title">&#127912; Picture 7: A Day at the Beach – Egy nap a strandon</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 7: A Day at the Beach – Egy nap a strandon">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="7" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="7-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb7_7"></div>
+</div></div>
+
+<div class="egp-pic-block" id="egpPicBlock8">
+<div class="egp-pic-title">&#127912; Picture 8: Playground Fun – Jatszotéri moka</div>
+<div class="egp-pic-img-wrap">
+<img src="data:image/jpeg;base64,AAAA" alt="Picture 8: Playground Fun – Jatszotéri moka">
+</div>
+<div class="egp-pic-inputs">
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">1</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="0" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-0" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_0"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">2</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="1" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-1" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_1"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">3</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="2" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-2" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_2"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">4</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="3" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-3" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_3"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">5</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="4" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-4" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_4"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">6</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="5" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-5" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_5"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">7</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="6" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-6" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_6"></div>
+<div class="egp-pic-input-row">
+<span class="egp-pic-num">8</span>
+<textarea class="egp-pic-textarea" data-pic="8" data-sent="7" rows="2" placeholder="Write an English sentence about the picture..."></textarea>
+<button class="egp-pic-tts" data-tts-sample="8-7" title="Listen to sample">&#128266;</button>
+</div>
+<div class="egp-pic-feedback" id="egpPicFb8_7"></div>
+</div></div>
+
+</div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-primary" id="egpCheckPicsBtn2">&#9989; Kepek kiertekeles</button>
+</div>
+
+<div class="egp-result-box" id="egpPicResult2"></div>
+
+</div>
+
+<!-- ==================== TAB 2: GRAMMAR EXERCISES ==================== -->
+<div class="egp-tab-content" id="egpTab2">
+
+<div class="egp-card egp-card-green">
+<h3>&#9997;&#65039; Fill in the gaps! / Toltsd ki a hianyzo szavakat!</h3>
+<p style="font-size:clamp(12px,2.8vw,14px);color:#888;line-height:1.5">Ird be a hianyzo szot minden mondatba! Kulonbozo nyelvtani szerkezetek gyakorolhatok. &#128156;</p>
+</div>
+
+<div class="egp-filter-bar" id="egpFilterBar"></div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-regen" id="egpRegenExBtn">&#128260; Uj feladatok</button>
+</div>
+
+<div class="egp-progress"><div class="egp-progress-fill" id="egpExProgress" style="width:0%"></div></div>
+<p style="text-align:center;font-size:13px;color:#aaa" id="egpExCount">Kitoltve: 0 / 15</p>
+
+<div class="egp-exercise-area" id="egpExerciseArea"></div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-primary" id="egpCheckExBtn">&#9989; Kiertekeles</button>
+</div>
+
+<div class="egp-result-box" id="egpExResult"></div>
+
+</div>
+
+<!-- ==================== TAB 3: QUIZ ==================== -->
+<div class="egp-tab-content" id="egpTab3">
+
+<div class="egp-card egp-card-purple">
+<h3>&#127919; Quiz - Choose the correct answer!</h3>
+<p style="font-size:clamp(12px,2.8vw,14px);color:#888;line-height:1.5">Valaszd ki a helyes valaszt! 25 kerdes jelenik meg veletlenszeruen. &#128156;</p>
+</div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-regen" id="egpRegenQuizBtn">&#128260; Uj kerdesek</button>
+</div>
+
+<div class="egp-progress"><div class="egp-progress-fill" id="egpQuizProgress" style="width:0%"></div></div>
+<p style="text-align:center;font-size:13px;color:#aaa" id="egpQuizCount">Megvalaszolva: 0 / 25</p>
+
+<div id="egpQuizArea"></div>
+
+<div class="egp-btn-bar">
+<button class="egp-btn egp-btn-primary" id="egpCheckQuizBtn">&#9989; Kiertekeles</button>
+</div>
+
+<div class="egp-result-box" id="egpQuizResult"></div>
+
+</div>
+
+<!-- MODAL -->
+<div class="egp-modal-overlay" id="egpModal">
+<div class="egp-modal">
+<h3 id="egpModalTitle">Figyelem!</h3>
+<p id="egpModalText">Biztosan ujat szeretnel?</p>
+<div class="egp-modal-btns">
+<button class="egp-btn egp-btn-secondary" id="egpModalCancel">Megse</button>
+<button class="egp-btn egp-btn-primary" id="egpModalOk">Igen</button>
+</div>
+</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+var pictureData = [{"id": "pic1", "title": "Picture 1: Children in the Park – Gyerekek a parkban", "keywords": [["children", "play", "park", "playing", "kids"], ["boys", "football", "kick", "soccer", "ball"], ["girl", "slide", "going", "down", "sliding"], ["swing", "next", "slide", "playground"], ["careful", "playground", "must", "safe"], ["boy", "bicycle", "bike", "riding", "path"], ["trees", "tall", "around", "park", "green"], ["dog", "running", "grass", "small", "puppy"]], "sample": ["There are many children playing in the park.", "Two boys have got a football and they are kicking it.", "A girl is going down the slide.", "There is a swing next to the slide.", "The children must be careful on the playground.", "A boy is riding his bicycle on the path.", "There are tall trees around the park.", "A small dog is running on the grass."]}, {"id": "pic2", "title": "Picture 2: Attic Room & Living Room – Tetotéri szoba és nappali", "keywords": [["beanbag", "attic", "room", "big", "upstairs"], ["children", "toys", "many", "have", "got"], ["books", "shelf", "bookshelf", "window"], ["basketball", "ball", "floor", "easel"], ["fireplace", "living", "room", "downstairs", "warm"], ["armchairs", "chairs", "front", "fireplace"], ["fire", "must", "not", "play", "fireplace", "dangerous"], ["stairs", "go", "up", "attic", "staircase"]], "sample": ["There is a big beanbag in the attic room.", "The children have got many toys upstairs.", "There are books on the shelf next to the window.", "A basketball is on the floor near the easel.", "Downstairs, there is a warm fireplace in the living room.", "Two armchairs are in front of the fireplace.", "You must not play with fire near the fireplace.", "The stairs go up to the attic room."]}, {"id": "pic3", "title": "Picture 3: Rooms of the House – A haz szobai", "keywords": [["four", "rooms", "house"], ["man", "bath", "bathroom", "bathing", "washing"], ["boy", "computer", "bedroom", "desk"], ["guitar", "next", "desk", "instrument"], ["girl", "watching", "TV", "television", "living"], ["woman", "cook", "cooking", "kitchen", "dinner"], ["pictures", "walls", "every", "room"], ["kitchen", "fridge", "oven", "table", "refrigerator"]], "sample": ["There are four rooms in this house.", "A man is having a bath in the bathroom.", "The boy has got a computer in his bedroom.", "There is a guitar next to the desk.", "A girl is watching TV in the living room.", "The woman has to cook dinner in the kitchen.", "There are pictures on the walls in every room.", "The kitchen has got a fridge, an oven, and a table."]}, {"id": "pic4", "title": "Picture 4: At the Market – A piacon", "keywords": [["girl", "little", "holding", "oranges", "hands", "two"], ["sunglasses", "yellow", "big", "face", "wearing"], ["oranges", "many", "market", "stall", "fruit"], ["standing", "next", "fruit", "boxes"], ["girl", "must", "pay", "oranges", "buy"], ["headscarf", "head", "scarf", "wearing"], ["likes", "oranges", "sweet", "because", "fruit"], ["market", "different", "fruits", "many", "has"]], "sample": ["The little girl is holding two oranges in her hands.", "She has got big yellow sunglasses on her face.", "There are many oranges on the market stall.", "She is standing next to the fruit boxes.", "The girl must pay for the oranges.", "There is a headscarf on her head.", "She likes oranges because they are sweet.", "The market has got many different fruits."]}, {"id": "pic5", "title": "Picture 5: The Messy Room – A rendetlen szoba", "keywords": [["mess", "messy", "room", "big", "untidy"], ["teddy", "bear", "brown", "floor"], ["balls", "football", "basketball", "beach", "everywhere"], ["laptop", "computer", "lying", "next", "teddy", "floor"], ["children", "tidy", "clean", "must", "have", "room"], ["newspaper", "floor", "near", "desk", "papers"], ["bin", "fallen", "rubbish", "carpet", "green", "spill"], ["desk", "book", "open", "papers", "table"]], "sample": ["There is a big mess in this room.", "The teddy bear has got a brown body and it is on the floor.", "There are balls everywhere: a football, a basketball, and a beach ball.", "A laptop is lying next to the teddy bear.", "The children have to tidy up their room.", "There is a newspaper on the floor near the desk.", "A green bin has fallen over and there is rubbish on the carpet.", "The desk has got an open book and some papers on it."]}, {"id": "pic6", "title": "Picture 6: The Tidy Bedroom – A rendezett haloszoba", "keywords": [["bed", "tidy", "clean", "window", "neat"], ["room", "green", "walls", "blue", "rug", "carpet"], ["clock", "wall", "hanging", "above", "bed", "time"], ["bookshelf", "books", "toy", "car", "shelf"], ["lamp", "yellow", "bedside", "table", "standing"], ["curtains", "green", "window", "next"], ["flower", "pot", "plant", "table", "small"], ["bedroom", "clean", "organised", "tidy", "neat"]], "sample": ["There is a tidy bed next to the window.", "The room has got green walls and a blue rug.", "A clock is hanging on the wall above the bed.", "There is a bookshelf with books and a toy car.", "A yellow lamp is standing on the bedside table.", "The curtains are green and they are next to the window.", "There is a flower pot on the small table.", "This bedroom is very clean and organised."]}, {"id": "pic7", "title": "Picture 7: A Day at the Beach – Egy nap a strandon", "keywords": [["Mel", "Phil", "swimming", "sea", "water", "swim"], ["Lara", "ring", "swim", "orange", "float"], ["Rob", "sandcastle", "building", "sand", "castle"], ["umbrellas", "beach", "two", "sand", "parasol"], ["Lisa", "reading", "book", "umbrella", "blue"], ["Dan", "drink", "water", "hot", "drinking", "thirsty"], ["Jill", "eating", "watermelon", "slice", "melon"], ["Jake", "standing", "middle", "beach", "drink"]], "sample": ["Mel and Phil are swimming in the sea.", "Lara has got a big orange swim ring.", "Rob is building a sandcastle on the beach.", "There are two beach umbrellas on the sand.", "Lisa is reading a book under the blue umbrella.", "Dan has to drink water because it is very hot.", "Jill is eating a big slice of watermelon.", "Jake is standing in the middle of the beach with a drink."]}, {"id": "pic8", "title": "Picture 8: Playground Fun – Jatszotéri moka", "keywords": [["rainbow", "sky", "beautiful", "colourful", "colors"], ["children", "swinging", "swings", "two", "swing"], ["girl", "drawing", "chalk", "path", "ground"], ["houses", "colourful", "behind", "playground", "buildings"], ["boy", "bicycle", "blue", "bike", "riding"], ["must", "not", "push", "slide", "careful", "children"], ["tractor", "toy", "small", "near", "trees"], ["children", "having", "great", "time", "fun", "playground", "happy"]], "sample": ["There is a beautiful rainbow in the sky.", "Two children are swinging on the swings.", "A girl is drawing with chalk on the path.", "There are colourful houses behind the playground.", "A boy has got a blue bicycle and he is riding it.", "The children must not push each other on the slide.", "There is a small tractor toy near the trees.", "The children are having a great time in the playground."]}];
+
+var grammarExercises = [
+  {cat:"have_has",s:"The boy ___ got a red bicycle.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"We ___ got three cats at home.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"She ___ got long brown hair.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"I ___ got a new schoolbag.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"The house ___ got a big garden.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"They ___ got many friends at school.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"My dog ___ got a long tail.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"The children ___ got new toys.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"He ___ got blue eyes.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"You ___ got a beautiful smile.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"The girl ___ got a pink dress.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"We ___ got homework today.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"My mum ___ got a new car.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"The park ___ got a big playground.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"I ___ not got a brother.",ans:"have",hint:"has/have"},
+  {cat:"have_has",s:"She ___ not got a pet.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"___ you got a pencil?",ans:"Have",hint:"Has/Have"},
+  {cat:"have_has",s:"___ he got a sister?",ans:"Has",hint:"Has/Have"},
+  {cat:"have_has",s:"Tom ___ got two hamsters.",ans:"has",hint:"has/have"},
+  {cat:"have_has",s:"The students ___ got their books.",ans:"have",hint:"has/have"},
+  {cat:"there_is_are",s:"There ___ a cat on the sofa.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ many books on the shelf.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a rainbow in the sky.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ two dogs in the garden.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a big tree next to the house.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ five children on the playground.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a clock on the wall.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ some oranges on the table.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"___ there a bathroom upstairs?",ans:"Is",hint:"Is/Are"},
+  {cat:"there_is_are",s:"___ there any sweets in the box?",ans:"Are",hint:"Is/Are"},
+  {cat:"there_is_are",s:"There ___ not a swimming pool here.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ no pencils in my case.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a fireplace in the living room.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ flowers in the garden.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a lamp on the bedside table.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ three rooms in our flat.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a slide in the park.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ many people at the beach.",ans:"are",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ a teddy bear on the floor.",ans:"is",hint:"is/are"},
+  {cat:"there_is_are",s:"There ___ umbrellas on the sand.",ans:"are",hint:"is/are"},
+  {cat:"must_haveto",s:"You ___ brush your teeth every morning.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"She ___ to do her homework after school.",ans:"has",hint:"has/have"},
+  {cat:"must_haveto",s:"We ___ not run in the corridor.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"The children ___ to tidy up their room.",ans:"have",hint:"has/have"},
+  {cat:"must_haveto",s:"You ___ be quiet in the library.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"He ___ to wear a uniform at school.",ans:"has",hint:"has/have"},
+  {cat:"must_haveto",s:"We ___ not swim here, it is dangerous.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"I ___ to get up early on Mondays.",ans:"have",hint:"has/have"},
+  {cat:"must_haveto",s:"She ___ be careful on the slide.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"They ___ to finish the project by Friday.",ans:"have",hint:"has/have"},
+  {cat:"must_haveto",s:"You ___ not touch the hot oven.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"He ___ to walk the dog every evening.",ans:"has",hint:"has/have"},
+  {cat:"must_haveto",s:"Students ___ listen to the teacher.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"We ___ to buy some bread.",ans:"have",hint:"has/have"},
+  {cat:"must_haveto",s:"You ___ not eat in the classroom.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"She ___ to practise the piano every day.",ans:"has",hint:"has/have"},
+  {cat:"must_haveto",s:"They ___ be polite to their grandparents.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"I ___ to clean my room today.",ans:"have",hint:"has/have"},
+  {cat:"must_haveto",s:"He ___ not play near the road.",ans:"must",hint:"must/have to"},
+  {cat:"must_haveto",s:"We ___ to study for the test.",ans:"have",hint:"has/have"},
+  {cat:"simple_present",s:"She ___ to school every day.",ans:"goes",hint:"go/goes"},
+  {cat:"simple_present",s:"They ___ football on Saturdays.",ans:"play",hint:"play/plays"},
+  {cat:"simple_present",s:"He ___ milk for breakfast.",ans:"drinks",hint:"drink/drinks"},
+  {cat:"simple_present",s:"I ___ my teeth every morning.",ans:"brush",hint:"brush/brushes"},
+  {cat:"simple_present",s:"The cat ___ on the sofa.",ans:"sleeps",hint:"sleep/sleeps"},
+  {cat:"simple_present",s:"We ___ English at school.",ans:"learn",hint:"learn/learns"},
+  {cat:"simple_present",s:"My dad ___ the newspaper every day.",ans:"reads",hint:"read/reads"},
+  {cat:"simple_present",s:"The birds ___ in the trees.",ans:"sing",hint:"sing/sings"},
+  {cat:"simple_present",s:"She ___ not like spiders.",ans:"does",hint:"do/does"},
+  {cat:"simple_present",s:"___ he speak English?",ans:"Does",hint:"Do/Does"},
+  {cat:"simple_present",s:"___ they live in Budapest?",ans:"Do",hint:"Do/Does"},
+  {cat:"simple_present",s:"My sister ___ the piano.",ans:"plays",hint:"play/plays"},
+  {cat:"simple_present",s:"The sun ___ in the east.",ans:"rises",hint:"rise/rises"},
+  {cat:"simple_present",s:"We ___ dinner at seven o'clock.",ans:"eat",hint:"eat/eats"},
+  {cat:"simple_present",s:"He ___ his room every week.",ans:"cleans",hint:"clean/cleans"},
+  {cat:"simple_present",s:"Dogs ___ bones.",ans:"like",hint:"like/likes"},
+  {cat:"simple_present",s:"My mum ___ delicious cakes.",ans:"makes",hint:"make/makes"},
+  {cat:"simple_present",s:"I ___ not watch TV at night.",ans:"do",hint:"do/does"},
+  {cat:"simple_present",s:"She ___ her friends after school.",ans:"meets",hint:"meet/meets"},
+  {cat:"simple_present",s:"The bus ___ at 8 o'clock.",ans:"comes",hint:"come/comes"},
+  {cat:"simple_past",s:"Yesterday I ___ to the park.",ans:"went",hint:"went/go"},
+  {cat:"simple_past",s:"She ___ a beautiful picture last week.",ans:"drew",hint:"drew/draw"},
+  {cat:"simple_past",s:"We ___ ice cream at the beach.",ans:"ate",hint:"ate/eat"},
+  {cat:"simple_past",s:"He ___ his homework last night.",ans:"did",hint:"did/do"},
+  {cat:"simple_past",s:"They ___ football yesterday afternoon.",ans:"played",hint:"played/play"},
+  {cat:"simple_past",s:"The children ___ in the sea.",ans:"swam",hint:"swam/swim"},
+  {cat:"simple_past",s:"I ___ a new book at the shop.",ans:"bought",hint:"bought/buy"},
+  {cat:"simple_past",s:"She ___ to music after dinner.",ans:"listened",hint:"listened/listen"},
+  {cat:"simple_past",s:"We ___ a great time at the party.",ans:"had",hint:"had/have"},
+  {cat:"simple_past",s:"He ___ his bike to school.",ans:"rode",hint:"rode/ride"},
+  {cat:"simple_past",s:"The dog ___ after the ball.",ans:"ran",hint:"ran/run"},
+  {cat:"simple_past",s:"I ___ TV in the evening.",ans:"watched",hint:"watched/watch"},
+  {cat:"simple_past",s:"She ___ her grandma on Sunday.",ans:"visited",hint:"visited/visit"},
+  {cat:"simple_past",s:"They ___ a sandcastle on the beach.",ans:"built",hint:"built/build"},
+  {cat:"simple_past",s:"We ___ English songs at the concert.",ans:"sang",hint:"sang/sing"},
+  {cat:"simple_past",s:"He ___ the window because it was cold.",ans:"closed",hint:"closed/close"},
+  {cat:"simple_past",s:"I ___ up at 7 o'clock this morning.",ans:"woke",hint:"woke/wake"},
+  {cat:"simple_past",s:"She ___ a letter to her friend.",ans:"wrote",hint:"wrote/write"},
+  {cat:"simple_past",s:"The cat ___ the mouse.",ans:"caught",hint:"caught/catch"},
+  {cat:"simple_past",s:"We ___ goodbye to our teacher.",ans:"said",hint:"said/say"},
+  {cat:"present_continuous",s:"I ___ reading a book right now.",ans:"am",hint:"am/is/are"},
+  {cat:"present_continuous",s:"She ___ playing in the garden.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"They ___ swimming in the pool.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"He ___ eating his lunch.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"We ___ watching a film.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"The baby ___ sleeping in the cot.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"Look! The children ___ running.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"I ___ not listening to music now.",ans:"am",hint:"am/is/are"},
+  {cat:"present_continuous",s:"___ she drawing a picture?",ans:"Is",hint:"Am/Is/Are"},
+  {cat:"present_continuous",s:"What ___ you doing?",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"The dog ___ chasing a butterfly.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"Mum ___ cooking dinner in the kitchen.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"The boys ___ kicking the ball.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"I ___ writing in my notebook.",ans:"am",hint:"am/is/are"},
+  {cat:"present_continuous",s:"___ they building a sandcastle?",ans:"Are",hint:"Am/Is/Are"},
+  {cat:"present_continuous",s:"He ___ riding his bike now.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"The girls ___ dancing together.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"She ___ sitting on the bench.",ans:"is",hint:"am/is/are"},
+  {cat:"present_continuous",s:"We ___ having a great day.",ans:"are",hint:"am/is/are"},
+  {cat:"present_continuous",s:"Dad ___ washing the car outside.",ans:"is",hint:"am/is/are"},
+  {cat:"object_pronouns",s:"I like this book. Give it to ___.",ans:"me",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"She is my friend. I play with ___.",ans:"her",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"Tom is here. Look at ___!",ans:"him",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"We are hungry. Please help ___.",ans:"us",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"The dogs are cute. I love ___.",ans:"them",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"This is for you and ___.",ans:"me",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"My sister is sad. Talk to ___.",ans:"her",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"The cake is ready. Eat ___!",ans:"it",hint:"it/me/him/her"},
+  {cat:"object_pronouns",s:"Where are the keys? I cannot find ___.",ans:"them",hint:"it/them"},
+  {cat:"object_pronouns",s:"My brother is ill. Visit ___ today.",ans:"him",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"The teacher is speaking. Listen to ___!",ans:"her",hint:"him/her"},
+  {cat:"object_pronouns",s:"I have got a cat. I feed ___ every day.",ans:"it",hint:"it/him/her"},
+  {cat:"object_pronouns",s:"We are your friends. Come with ___.",ans:"us",hint:"me/us/them"},
+  {cat:"object_pronouns",s:"The ball is over there. Throw it to ___!",ans:"me",hint:"me/him/her/us/them"},
+  {cat:"object_pronouns",s:"Anna and Ben are late. Wait for ___.",ans:"them",hint:"him/her/them"},
+  {cat:"object_pronouns",s:"I see a bird. Look at ___!",ans:"it",hint:"it/him/her"},
+  {cat:"object_pronouns",s:"My dad is outside. Call ___.",ans:"him",hint:"me/him/her"},
+  {cat:"object_pronouns",s:"This present is for ___. Happy birthday!",ans:"you",hint:"you/me/her"},
+  {cat:"object_pronouns",s:"The flowers are beautiful. Smell ___!",ans:"them",hint:"it/them"},
+  {cat:"object_pronouns",s:"I do not understand. Explain it to ___.",ans:"me",hint:"me/him/her/us"},
+  {cat:"prepositions",s:"The cat is ___ the table.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"There is a ball ___ the bed.",ans:"under",hint:"on/in/under"},
+  {cat:"prepositions",s:"The book is ___ the shelf.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"She is sitting ___ the chair.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"The dog is ___ the garden.",ans:"in",hint:"on/in/at"},
+  {cat:"prepositions",s:"He is standing ___ the door.",ans:"next to",hint:"next to/behind/in front of"},
+  {cat:"prepositions",s:"The clock is ___ the wall.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"There are fish ___ the sea.",ans:"in",hint:"on/in/under"},
+  {cat:"prepositions",s:"The lamp is ___ the bedside table.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"The children are playing ___ the park.",ans:"in",hint:"on/in/at"},
+  {cat:"prepositions",s:"The picture is ___ the wall.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"She is hiding ___ the curtain.",ans:"behind",hint:"behind/in front of/under"},
+  {cat:"prepositions",s:"The shoes are ___ the door.",ans:"next to",hint:"next to/on/in"},
+  {cat:"prepositions",s:"We sit ___ our desks at school.",ans:"at",hint:"on/in/at"},
+  {cat:"prepositions",s:"The bird is ___ the tree.",ans:"in",hint:"on/in/under"},
+  {cat:"prepositions",s:"My bag is ___ the classroom.",ans:"in",hint:"on/in/at"},
+  {cat:"prepositions",s:"Put the cup ___ the table please.",ans:"on",hint:"on/in/under"},
+  {cat:"prepositions",s:"The toys are ___ the box.",ans:"in",hint:"on/in/under"},
+  {cat:"prepositions",s:"The girl is standing ___ her mother.",ans:"next to",hint:"next to/behind/under"},
+  {cat:"prepositions",s:"The flowers are ___ the vase.",ans:"in",hint:"on/in/under"}
+];
+
+var quizData = [
+  {q:"___ is a cat on the sofa.",a:"There",b:"Their",c:"They",correct:"a"},
+  {q:"She ___ got a new bike.",a:"have",b:"has",c:"is",correct:"b"},
+  {q:"The children ___ playing outside.",a:"is",b:"am",c:"are",correct:"c"},
+  {q:"He ___ to school yesterday.",a:"go",b:"went",c:"goes",correct:"b"},
+  {q:"You ___ not touch the fire!",a:"must",b:"has",c:"are",correct:"a"},
+  {q:"Look at ___! She is dancing.",a:"she",b:"her",c:"hers",correct:"b"},
+  {q:"The ball is ___ the table.",a:"at",b:"under",c:"of",correct:"b"},
+  {q:"___ they got any pets?",a:"Has",b:"Do",c:"Have",correct:"c"},
+  {q:"There ___ many children at the beach.",a:"is",b:"are",c:"has",correct:"b"},
+  {q:"I ___ reading a book now.",a:"am",b:"is",c:"are",correct:"a"},
+  {q:"She ___ her room every Saturday.",a:"clean",b:"cleans",c:"cleaning",correct:"b"},
+  {q:"We ___ ice cream at the park yesterday.",a:"eat",b:"eated",c:"ate",correct:"c"},
+  {q:"The dog is ___ the garden.",a:"in",b:"on",c:"at",correct:"a"},
+  {q:"Give the ball to ___!",a:"I",b:"me",c:"my",correct:"b"},
+  {q:"___ he playing football now?",a:"Is",b:"Does",c:"Do",correct:"a"},
+  {q:"She ___ to practise piano every day.",a:"have",b:"must",c:"has",correct:"c"},
+  {q:"There ___ a clock on the wall.",a:"are",b:"is",c:"has",correct:"b"},
+  {q:"They ___ homework last night.",a:"do",b:"did",c:"does",correct:"b"},
+  {q:"The books are ___ the shelf.",a:"on",b:"in",c:"at",correct:"a"},
+  {q:"I like Tom. I play with ___.",a:"he",b:"his",c:"him",correct:"c"},
+  {q:"___ there any oranges in the bag?",a:"Is",b:"Are",c:"Has",correct:"b"},
+  {q:"She ___ not like spiders.",a:"do",b:"does",c:"is",correct:"b"},
+  {q:"We ___ to buy some bread.",a:"has",b:"must",c:"have",correct:"c"},
+  {q:"The lamp is ___ the bedside table.",a:"in",b:"on",c:"under",correct:"b"},
+  {q:"They ___ football every weekend.",a:"plays",b:"playing",c:"play",correct:"c"},
+  {q:"My sister ___ got long hair.",a:"have",b:"has",c:"is",correct:"b"},
+  {q:"___ you doing your homework?",a:"Is",b:"Are",c:"Do",correct:"b"},
+  {q:"He ___ a new bike last birthday.",a:"got",b:"getted",c:"gets",correct:"a"},
+  {q:"The cat is sitting ___ the chair.",a:"at",b:"on",c:"in",correct:"b"},
+  {q:"Please listen to ___!",a:"I",b:"my",c:"me",correct:"c"},
+  {q:"There ___ not a pool in our garden.",a:"is",b:"are",c:"has",correct:"a"},
+  {q:"She ___ dancing right now.",a:"am",b:"are",c:"is",correct:"c"},
+  {q:"I ___ up early this morning.",a:"wake",b:"woke",c:"waked",correct:"b"},
+  {q:"He ___ to wear a uniform at school.",a:"have",b:"must",c:"has",correct:"c"},
+  {q:"The flowers are ___ the vase.",a:"on",b:"in",c:"under",correct:"b"},
+  {q:"We visited ___ at the hospital.",a:"she",b:"her",c:"hers",correct:"b"},
+  {q:"___ he speak English?",a:"Do",b:"Is",c:"Does",correct:"c"},
+  {q:"The children ___ a sandcastle yesterday.",a:"build",b:"built",c:"building",correct:"b"},
+  {q:"I ___ got two brothers.",a:"has",b:"am",c:"have",correct:"c"},
+  {q:"The bird is ___ the tree.",a:"in",b:"on",c:"at",correct:"a"},
+  {q:"Look at ___! The dog is so cute.",a:"he",b:"it",c:"its",correct:"b"},
+  {q:"Mum ___ cooking dinner now.",a:"are",b:"am",c:"is",correct:"c"},
+  {q:"They ___ to the cinema last Friday.",a:"go",b:"went",c:"goes",correct:"b"},
+  {q:"You ___ not eat in the classroom.",a:"has",b:"must",c:"are",correct:"b"},
+  {q:"The picture is ___ the wall.",a:"in",b:"on",c:"under",correct:"b"},
+  {q:"She wrote a letter to ___.",a:"they",b:"their",c:"them",correct:"c"},
+  {q:"There ___ four rooms in the house.",a:"is",b:"has",c:"are",correct:"c"},
+  {q:"He ___ milk every morning.",a:"drink",b:"drinks",c:"drinking",correct:"b"},
+  {q:"I ___ not watching TV now.",a:"am",b:"is",c:"are",correct:"a"},
+  {q:"The shoes are ___ the door.",a:"in",b:"on",c:"next to",correct:"c"},
+  {q:"___ there a slide in the park?",a:"Are",b:"Is",c:"Has",correct:"b"},
+  {q:"We ___ having a great time!",a:"am",b:"is",c:"are",correct:"c"},
+  {q:"She ___ TV every evening.",a:"watch",b:"watches",c:"watching",correct:"b"},
+  {q:"The boy ___ his bike to school.",a:"ride",b:"riding",c:"rode",correct:"c"},
+  {q:"Put your toys ___ the box!",a:"in",b:"on",c:"at",correct:"a"},
+  {q:"This present is for ___.",a:"you",b:"your",c:"yours",correct:"a"},
+  {q:"There ___ a big mess in the room.",a:"are",b:"is",c:"has",correct:"b"},
+  {q:"We ___ English at school.",a:"learns",b:"learning",c:"learn",correct:"c"},
+  {q:"She ___ a beautiful picture yesterday.",a:"draw",b:"drew",c:"drawed",correct:"b"},
+  {q:"The children ___ to tidy up.",a:"has",b:"must",c:"have",correct:"c"},
+  {q:"My bag is ___ the classroom.",a:"at",b:"on",c:"in",correct:"c"},
+  {q:"I see Anna. I like ___.",a:"she",b:"her",c:"hers",correct:"b"},
+  {q:"___ he got a sister?",a:"Has",b:"Have",c:"Is",correct:"a"},
+  {q:"The girls ___ singing a song.",a:"is",b:"am",c:"are",correct:"c"},
+  {q:"He ___ the window yesterday.",a:"close",b:"closing",c:"closed",correct:"c"},
+  {q:"There ___ oranges on the table.",a:"is",b:"are",c:"has",correct:"b"},
+  {q:"Wait for ___! We are coming.",a:"we",b:"our",c:"us",correct:"c"},
+  {q:"She ___ be quiet in the library.",a:"have",b:"must",c:"has",correct:"b"},
+  {q:"The sun ___ in the east.",a:"rise",b:"rising",c:"rises",correct:"c"},
+  {q:"The teddy bear is ___ the floor.",a:"on",b:"in",c:"at",correct:"a"},
+  {q:"He ___ his grandma last Sunday.",a:"visit",b:"visited",c:"visiting",correct:"b"},
+  {q:"___ you got a pencil?",a:"Has",b:"Have",c:"Do",correct:"b"},
+  {q:"They ___ swimming in the sea.",a:"is",b:"am",c:"are",correct:"c"},
+  {q:"The woman ___ to cook dinner.",a:"have",b:"has",c:"must",correct:"b"},
+  {q:"Where is the ball? I cannot find ___.",a:"him",b:"them",c:"it",correct:"c"}
+];
+
+var categories = [
+  {key:"all",label:"Mind"},
+  {key:"have_has",label:"Have/Has got"},
+  {key:"there_is_are",label:"There is/are"},
+  {key:"must_haveto",label:"Must/Have to"},
+  {key:"simple_present",label:"Simple Present"},
+  {key:"simple_past",label:"Simple Past"},
+  {key:"present_continuous",label:"Present Continuous"},
+  {key:"object_pronouns",label:"Object Pronouns"},
+  {key:"prepositions",label:"Prepositions"}
+];
+
+var currentExercises = [];
+var currentQuiz = [];
+var activeFilter = "all";
+var modalCallback = null;
+
+function init(){
+  renderTabs();
+  renderFilterBar();
+  generateExercises();
+  generateQuiz();
+  bindEvents();
+}
+
+function renderTabs(){
+  var btns = document.querySelectorAll(".egp-tab-btn");
+  for(var i=0;i<btns.length;i++){
+    btns[i].addEventListener("click",function(){showTab(this.getAttribute("data-tab"));});
+  }
+}
+
+function showTab(tabId){
+  var c = document.querySelectorAll(".egp-tab-content");
+  var b = document.querySelectorAll(".egp-tab-btn");
+  for(var i=0;i<c.length;i++){c[i].classList.remove("active");c[i].style.display="none";}
+  for(var j=0;j<b.length;j++){b[j].classList.remove("active");}
+  var el = document.getElementById(tabId);
+  if(el){el.style.display="block";el.classList.add("active");}
+  var btn = document.querySelector('[data-tab="'+tabId+'"]');
+  if(btn){btn.classList.add("active");}
+  window.scrollTo(0,0);
+}
+
+/* ======= PICTURE CHECKING (semantic keyword match) ======= */
+function checkPictures(){
+  var totalSentences = 0;
+  var correctSentences = 0;
+  for(var p=0;p<pictureData.length;p++){
+    var pic = pictureData[p];
+    var picIdx = p+1;
+    for(var s=0;s<8;s++){
+      totalSentences++;
+      var textarea = document.querySelector('textarea[data-pic="'+picIdx+'"][data-sent="'+s+'"]');
+      var fb = document.getElementById("egpPicFb"+picIdx+"_"+s);
+      if(!textarea || !fb) continue;
+      var val = textarea.value.trim().toLowerCase();
+      textarea.classList.remove("correct","incorrect");
+      fb.classList.remove("show","ok","nok");
+      if(val.length < 3){
+        textarea.classList.add("incorrect");
+        fb.className = "egp-pic-feedback show nok";
+        fb.innerHTML = "&#10060; Irj egy mondatot! <span class='egp-pic-sample'>Pelda: "+escapeHtml(pic.sample[s])+"</span>";
+        continue;
+      }
+      var keywords = pic.keywords[s];
+      var matchCount = 0;
+      for(var k=0;k<keywords.length;k++){
+        if(val.indexOf(keywords[k].toLowerCase()) !== -1) matchCount++;
+      }
+      var threshold = Math.max(2, Math.floor(keywords.length * 0.35));
+      if(matchCount >= threshold){
+        textarea.classList.add("correct");
+        fb.className = "egp-pic-feedback show ok";
+        fb.innerHTML = "&#9989; Helyes! Szuper mondat!";
+        correctSentences++;
+      } else {
+        textarea.classList.add("incorrect");
+        fb.className = "egp-pic-feedback show nok";
+        fb.innerHTML = "&#10060; Probald ujra! <span class='egp-pic-sample'>Pelda: "+escapeHtml(pic.sample[s])+"</span>";
+      }
+    }
+  }
+  var pct = totalSentences > 0 ? Math.round((correctSentences/totalSentences)*100) : 0;
+  showResult("egpPicResult", correctSentences, totalSentences, pct);
+  showResult("egpPicResult2", correctSentences, totalSentences, pct);
+}
+
+/* ======= TTS ======= */
+function speakText(text){
+  if(!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  var u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-GB";u.rate = 0.85;u.pitch = 1.0;
+  window.speechSynthesis.speak(u);
+}
+
+// TTS for sample sentences
+document.addEventListener("click", function(e){
+  var btn = e.target.closest(".egp-pic-tts");
+  if(!btn) return;
+  var key = btn.getAttribute("data-tts-sample");
+  if(!key) return;
+  var parts = key.split("-");
+  var picIdx = parseInt(parts[0])-1;
+  var sentIdx = parseInt(parts[1]);
+  if(pictureData[picIdx] && pictureData[picIdx].sample[sentIdx]){
+    speakText(pictureData[picIdx].sample[sentIdx]);
+  }
+});
+
+/* ======= FILTER BAR ======= */
+function renderFilterBar(){
+  var bar = document.getElementById("egpFilterBar");
+  var html = "";
+  for(var i=0;i<categories.length;i++){
+    var c = categories[i];
+    html += '<button class="egp-filter-btn'+(c.key==="all"?" active":"")+'" data-filter="'+c.key+'">'+c.label+'</button>';
+  }
+  bar.innerHTML = html;
+  var btns = bar.querySelectorAll(".egp-filter-btn");
+  for(var j=0;j<btns.length;j++){
+    btns[j].addEventListener("click",function(){
+      activeFilter = this.getAttribute("data-filter");
+      var all = bar.querySelectorAll(".egp-filter-btn");
+      for(var x=0;x<all.length;x++){all[x].classList.remove("active");}
+      this.classList.add("active");
+      generateExercises();
+    });
+  }
+}
+
+/* ======= EXERCISES ======= */
+function generateExercises(){
+  var pool = [];
+  if(activeFilter==="all"){pool=grammarExercises.slice();}
+  else{for(var i=0;i<grammarExercises.length;i++){if(grammarExercises[i].cat===activeFilter)pool.push(grammarExercises[i]);}}
+  shuffle(pool);
+  currentExercises = pool.slice(0,Math.min(15,pool.length));
+  renderExercises();
+  document.getElementById("egpExResult").style.display="none";
+  updateExProgress();
+}
+
+function renderExercises(){
+  var area = document.getElementById("egpExerciseArea");
+  var html = '<div class="egp-exercise-grid">';
+  for(var i=0;i<currentExercises.length;i++){
+    var ex = currentExercises[i];
+    var parts = ex.s.split("___");
+    var catLabel = getCatLabel(ex.cat);
+    html += '<div class="egp-exercise-item">';
+    html += '<div class="egp-exercise-sentence">';
+    html += '<strong>'+(i+1)+'. </strong>';
+    html += escapeHtml(parts[0]);
+    html += '<input type="text" class="egp-gap-input" data-idx="'+i+'" placeholder="'+ex.hint+'" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">';
+    if(parts[1]) html += escapeHtml(parts[1]);
+    html += ' <span class="egp-grammar-tag">'+catLabel+'</span>';
+    html += '</div>';
+    html += '<div class="egp-correction" id="egpCorr'+i+'"></div>';
+    html += '</div>';
+  }
+  html += '</div>';
+  area.innerHTML = html;
+  var inputs = area.querySelectorAll(".egp-gap-input");
+  for(var j=0;j<inputs.length;j++){inputs[j].addEventListener("input",function(){updateExProgress();});}
+}
+
+function getCatLabel(cat){for(var i=0;i<categories.length;i++){if(categories[i].key===cat)return categories[i].label;}return cat;}
+
+function updateExProgress(){
+  var inputs = document.querySelectorAll("#egpExerciseArea .egp-gap-input");
+  var filled=0;
+  for(var i=0;i<inputs.length;i++){if(inputs[i].value.trim()!=="")filled++;}
+  var pct = currentExercises.length>0?Math.round((filled/currentExercises.length)*100):0;
+  document.getElementById("egpExProgress").style.width=pct+"%";
+  document.getElementById("egpExCount").textContent="Kitoltve: "+filled+" / "+currentExercises.length;
+}
+
+function checkExercises(){
+  var inputs = document.querySelectorAll("#egpExerciseArea .egp-gap-input");
+  var correct=0;
+  for(var i=0;i<inputs.length;i++){
+    var val=inputs[i].value.trim().toLowerCase();
+    var ans=currentExercises[i].ans.toLowerCase();
+    var corrDiv=document.getElementById("egpCorr"+i);
+    inputs[i].classList.remove("correct","incorrect");
+    if(val===ans){inputs[i].classList.add("correct");corrDiv.style.display="none";correct++;}
+    else{inputs[i].classList.add("incorrect");corrDiv.textContent="Helyes: "+currentExercises[i].ans;corrDiv.style.display="block";}
+  }
+  var total=currentExercises.length;
+  var pct=total>0?Math.round((correct/total)*100):0;
+  showResult("egpExResult",correct,total,pct);
+}
+
+/* ======= QUIZ ======= */
+function generateQuiz(){
+  var pool=quizData.slice();shuffle(pool);
+  currentQuiz=pool.slice(0,25);renderQuiz();
+  document.getElementById("egpQuizResult").style.display="none";
+  updateQuizProgress();
+}
+
+function renderQuiz(){
+  var area=document.getElementById("egpQuizArea");
+  var html='<div class="egp-quiz-grid">';
+  for(var i=0;i<currentQuiz.length;i++){
+    var q=currentQuiz[i];
+    html+='<div class="egp-quiz-item" id="egpQItem'+i+'">';
+    html+='<div class="egp-quiz-q"><span class="egp-q-badge">'+(i+1)+'</span>'+escapeHtml(q.q)+'</div>';
+    html+='<div class="egp-quiz-opts">';
+    var opts=[{key:"a",text:q.a},{key:"b",text:q.b},{key:"c",text:q.c}];
+    for(var j=0;j<opts.length;j++){
+      html+='<div class="egp-quiz-opt" data-qi="'+i+'" data-val="'+opts[j].key+'">';
+      html+='<span class="egp-quiz-radio"></span>';
+      html+='<span>'+opts[j].key.toUpperCase()+") "+escapeHtml(opts[j].text)+'</span>';
+      html+='</div>';
+    }
+    html+='</div></div>';
+  }
+  html+='</div>';
+  area.innerHTML=html;
+  var allOpts=area.querySelectorAll(".egp-quiz-opt");
+  for(var k=0;k<allOpts.length;k++){
+    allOpts[k].addEventListener("click",function(){
+      var qi=this.getAttribute("data-qi");
+      var sibs=document.querySelectorAll('.egp-quiz-opt[data-qi="'+qi+'"]');
+      for(var x=0;x<sibs.length;x++){sibs[x].classList.remove("selected");}
+      this.classList.add("selected");
+      updateQuizProgress();
+    });
+  }
+}
+
+function updateQuizProgress(){
+  var answered=0;
+  for(var i=0;i<currentQuiz.length;i++){
+    if(document.querySelector('.egp-quiz-opt[data-qi="'+i+'"].selected'))answered++;
+  }
+  var pct=currentQuiz.length>0?Math.round((answered/currentQuiz.length)*100):0;
+  document.getElementById("egpQuizProgress").style.width=pct+"%";
+  document.getElementById("egpQuizCount").textContent="Megvalaszolva: "+answered+" / "+currentQuiz.length;
+}
+
+function checkQuiz(){
+  var correct=0;
+  for(var i=0;i<currentQuiz.length;i++){
+    var sel=document.querySelector('.egp-quiz-opt[data-qi="'+i+'"].selected');
+    var allO=document.querySelectorAll('.egp-quiz-opt[data-qi="'+i+'"]');
+    var ck=currentQuiz[i].correct;
+    for(var j=0;j<allO.length;j++){
+      allO[j].style.pointerEvents="none";
+      if(allO[j].getAttribute("data-val")===ck)allO[j].classList.add("correct-answer");
+    }
+    if(sel){if(sel.getAttribute("data-val")===ck){correct++;}else{sel.classList.add("wrong-answer");}}
+  }
+  var total=currentQuiz.length;
+  var pct=total>0?Math.round((correct/total)*100):0;
+  showResult("egpQuizResult",correct,total,pct);
+}
+
+/* ======= RESULTS ======= */
+function showResult(elId,correct,total,pct){
+  var gradeClass,gradeText;
+  if(pct>=90){gradeClass="egp-grade-5";gradeText="Jeles (5) \u2B50";}
+  else if(pct>=75){gradeClass="egp-grade-4";gradeText="Jo (4) \uD83D\uDC4D";}
+  else if(pct>=60){gradeClass="egp-grade-3";gradeText="Kozepes (3)";}
+  else if(pct>=40){gradeClass="egp-grade-2";gradeText="Elegseges (2)";}
+  else{gradeClass="egp-grade-1";gradeText="Elegtelen (1)";}
+  var el=document.getElementById(elId);
+  el.innerHTML='<div class="egp-result-score">'+pct+'%</div><div class="egp-result-grade '+gradeClass+'">'+gradeText+'</div><div class="egp-result-detail">Helyes: '+correct+' / '+total+'</div>';
+  el.style.display="block";
+  el.scrollIntoView({behavior:"smooth",block:"center"});
+}
+
+/* ======= MODAL ======= */
+function showModal(title,text,cb){
+  document.getElementById("egpModalTitle").textContent=title;
+  document.getElementById("egpModalText").textContent=text;
+  document.getElementById("egpModal").classList.add("show");
+  modalCallback=cb;
+}
+function hideModal(){document.getElementById("egpModal").classList.remove("show");modalCallback=null;}
+
+/* ======= EVENTS ======= */
+function bindEvents(){
+  document.getElementById("egpCheckPicsBtn").addEventListener("click",function(){
+    showModal("Kepek kiertekeles","Biztosan kiertekeled a kepekhez irt mondatokat?",function(){checkPictures();});
+  });
+  document.getElementById("egpCheckPicsBtn2").addEventListener("click",function(){
+    showModal("Kepek kiertekeles","Biztosan kiertekeled a kepekhez irt mondatokat?",function(){checkPictures();});
+  });
+  document.getElementById("egpRegenExBtn").addEventListener("click",function(){
+    showModal("Uj feladatok","Biztosan uj feladatokat szeretnel? A jelenlegi kitoltesed elveszik.",function(){generateExercises();});
+  });
+  document.getElementById("egpCheckExBtn").addEventListener("click",function(){
+    showModal("Kiertekeles","Biztosan kiertekeled a feladatokat?",function(){checkExercises();});
+  });
+  document.getElementById("egpRegenQuizBtn").addEventListener("click",function(){
+    showModal("Uj kerdesek","Biztosan uj kerdeseket szeretnel?",function(){generateQuiz();});
+  });
+  document.getElementById("egpCheckQuizBtn").addEventListener("click",function(){
+    showModal("Kiertekeles","Biztosan kiertekeled a kvizt?",function(){checkQuiz();});
+  });
+  document.getElementById("egpModalOk").addEventListener("click",function(){if(typeof modalCallback==="function")modalCallback();hideModal();});
+  document.getElementById("egpModalCancel").addEventListener("click",function(){hideModal();});
+  document.getElementById("egpModal").addEventListener("click",function(e){if(e.target===this)hideModal();});
+}
+
+/* ======= UTILS ======= */
+function shuffle(arr){for(var i=arr.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=arr[i];arr[i]=arr[j];arr[j]=t;}return arr;}
+function escapeHtml(s){var d=document.createElement("div");d.appendChild(document.createTextNode(s));return d.innerHTML;}
+
+if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init);}else{init();}
+})();
+</script>
+</body>
+</html>

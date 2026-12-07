@@ -1,0 +1,188 @@
+[
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pics-intro",
+  "find": "Nezd meg a kepeket es irj 8 angol mondatot mindegyikrol! Ird le, mit latsz a kepen. A kiertekeles ertelemszeruen fogadja el a valaszokat.",
+  "replace": "Nézd meg a képeket, és írj 8 angol mondatot mindegyikről! Írd le, mit látsz a képen. A kiértékelés értelemszerűen fogadja el a válaszokat."
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pics-btn-1",
+  "find": "id=\"egpCheckPicsBtn\">&#9989; Kepek kiertekeles<",
+  "replace": "id=\"egpCheckPicsBtn\">&#9989; Képek kiértékelése<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pics-btn-2",
+  "find": "id=\"egpCheckPicsBtn2\">&#9989; Kepek kiertekeles<",
+  "replace": "id=\"egpCheckPicsBtn2\">&#9989; Képek kiértékelése<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "ex-intro",
+  "find": "Ird be a hianyzo szot minden mondatba! Kulonbozo nyelvtani szerkezetek gyakorolhatok.",
+  "replace": "Írd be a hiányzó szót minden mondatba! Különböző nyelvtani szerkezetek gyakorolhatók."
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "ex-regen-btn",
+  "find": "id=\"egpRegenExBtn\">&#128260; Uj feladatok<",
+  "replace": "id=\"egpRegenExBtn\">&#128260; Új feladatok<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "ex-check-btn",
+  "find": "id=\"egpCheckExBtn\">&#9989; Kiertekeles<",
+  "replace": "id=\"egpCheckExBtn\">&#9989; Kiértékelés<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "quiz-intro",
+  "find": "Valaszd ki a helyes valaszt! 25 kerdes jelenik meg veletlenszeruen.",
+  "replace": "Válaszd ki a helyes választ! 25 kérdés jelenik meg véletlenszerűen."
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "quiz-regen-btn",
+  "find": "id=\"egpRegenQuizBtn\">&#128260; Uj kerdesek<",
+  "replace": "id=\"egpRegenQuizBtn\">&#128260; Új kérdések<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "quiz-check-btn",
+  "find": "id=\"egpCheckQuizBtn\">&#9989; Kiertekeles<",
+  "replace": "id=\"egpCheckQuizBtn\">&#9989; Kiértékelés<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-default-text",
+  "find": ">Biztosan ujat szeretnel?<",
+  "replace": ">Biztosan újat szeretnél?<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-cancel-btn",
+  "find": "id=\"egpModalCancel\">Megse<",
+  "replace": "id=\"egpModalCancel\">Mégse<"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pic-feedback-empty",
+  "find": "&#10060; Irj egy mondatot!",
+  "replace": "&#10060; Írj egy mondatot!"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pic-feedback-empty-sample",
+  "find": "'egp-pic-sample'>Pelda: \"+escapeHtml(pic.sample[s])+\"</span>\";\n        continue;",
+  "replace": "'egp-pic-sample'>Példa: \"+escapeHtml(pic.sample[s])+\"</span>\";\n        continue;"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pic-feedback-wrong",
+  "find": "&#10060; Probald ujra!",
+  "replace": "&#10060; Próbáld újra!"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "pic-feedback-wrong-sample",
+  "find": "'egp-pic-sample'>Pelda: \"+escapeHtml(pic.sample[s])+\"</span>\";\n      }",
+  "replace": "'egp-pic-sample'>Példa: \"+escapeHtml(pic.sample[s])+\"</span>\";\n      }"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "grade-4",
+  "find": "gradeText=\"Jo (4) ",
+  "replace": "gradeText=\"Jó (4) "
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "grade-3",
+  "find": "gradeText=\"Kozepes (3)\"",
+  "replace": "gradeText=\"Közepes (3)\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "grade-2",
+  "find": "gradeText=\"Elegseges (2)\"",
+  "replace": "gradeText=\"Elégséges (2)\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "grade-1",
+  "find": "gradeText=\"Elegtelen (1)\"",
+  "replace": "gradeText=\"Elégtelen (1)\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-pics-1-title",
+  "find": "egpCheckPicsBtn\").addEventListener(\"click\",function(){\n    showModal(\"Kepek kiertekeles\"",
+  "replace": "egpCheckPicsBtn\").addEventListener(\"click\",function(){\n    showModal(\"Képek kiértékelése\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-pics-1-text",
+  "find": "\"Biztosan kiertekeled a kepekhez irt mondatokat?\",function(){checkPictures();});\n  });\n  document.getElementById(\"egpCheckPicsBtn",
+  "replace": "\"Biztosan kiértékeled a képekhez írt mondatokat?\",function(){checkPictures();});\n  });\n  document.getElementById(\"egpCheckPicsBtn"
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-pics-2-title",
+  "find": "2\").addEventListener(\"click\",function(){\n    showModal(\"Kepek kiertekeles\"",
+  "replace": "2\").addEventListener(\"click\",function(){\n    showModal(\"Képek kiértékelése\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-pics-2-text",
+  "find": "\"Biztosan kiertekeled a kepekhez irt mondatokat?\",function(){checkPictures();});\n  });\n  document.getElementById(\"egpRegenExBtn\"",
+  "replace": "\"Biztosan kiértékeled a képekhez írt mondatokat?\",function(){checkPictures();});\n  });\n  document.getElementById(\"egpRegenExBtn\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-ex-regen-title",
+  "find": "showModal(\"Uj feladatok\"",
+  "replace": "showModal(\"Új feladatok\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-ex-regen-text",
+  "find": "\"Biztosan uj feladatokat szeretnel? A jelenlegi kitoltesed elveszik.\"",
+  "replace": "\"Biztosan új feladatokat szeretnél? A jelenlegi kitöltésed elvész.\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-ex-check-title",
+  "find": "egpCheckExBtn\").addEventListener(\"click\",function(){\n    showModal(\"Kiertekeles\"",
+  "replace": "egpCheckExBtn\").addEventListener(\"click\",function(){\n    showModal(\"Kiértékelés\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-ex-check-text",
+  "find": "\"Biztosan kiertekeled a feladatokat?\"",
+  "replace": "\"Biztosan kiértékeled a feladatokat?\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-quiz-regen-title",
+  "find": "showModal(\"Uj kerdesek\"",
+  "replace": "showModal(\"Új kérdések\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-quiz-regen-text",
+  "find": "\"Biztosan uj kerdeseket szeretnel?\"",
+  "replace": "\"Biztosan új kérdéseket szeretnél?\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-quiz-check-title",
+  "find": "egpCheckQuizBtn\").addEventListener(\"click\",function(){\n    showModal(\"Kiertekeles\"",
+  "replace": "egpCheckQuizBtn\").addEventListener(\"click\",function(){\n    showModal(\"Kiértékelés\""
+ },
+ {
+  "fileId": "baf280be-54ea-4707-84e4-048b9f089faa",
+  "label": "modal-quiz-check-text",
+  "find": "\"Biztosan kiertekeled a kvizt?\"",
+  "replace": "\"Biztosan kiértékeled a kvízt?\""
+ }
+]
