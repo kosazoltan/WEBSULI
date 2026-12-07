@@ -1,0 +1,37 @@
+# G4 temp-munkafa takarítása nem buktatja a merge-kaput (LANC-ELAKADAS-GYOKEROK, #860)
+
+## Mért hiba (2026-12-07 14:22, #860)
+A `scripts/ops/gh-cost-guard/pre-merge.mjs` `simulateMerge` lefuttatta a G4.3 teljes kaput a merge-eredményen, a G4-cache
+(`D:/tmp/gh-push-szamlalo/g4/3adea24a….json`) már meg is íródott — majd a `finally` ág a temp-munkafa
+(`%TEMP%\g4-860-d8PrvV`) törlésénél `EPERM, Permission denied`-et dobott. A `finally`-ból kirepülő kivétel felülírta a
+visszatérési értéket (a G4.1–G4.3 PASS lépések elvesztek), a `pre-merge-gate.mjs` `catch`-e pedig „adatgyűjtés (gh / hálózat)
+FAIL”-ként rögzítette. Kár: ≈2,5 óra (a teljes kapu újrafutása / kézi diagnózis).
+
+Gyökérok: a takarítás lépései (merge --abort, junction-unlink, `git worktree remove --force`, `rmSync`, `git worktree prune`)
+nincsenek egyenként védve, és a Windows-fájlzár (rövid ideig élő zárolás: víruskereső / indexelő, vagy a teljes kapu életben
+maradt gyerekfolyamata, amelynek a cwd-je vagy nyitott fájlja a temp-munkafában van) egyetlen próbálkozással kivételt dob.
+A 14:22-es futás eredeti naplóját a későbbi futás felülírta (`D:/tmp/merge-860.log` 15:06), a zároló folyamat utólag nem
+azonosítható; 15:10-kor nincs `g4-<n>-` parancssorú élő folyamat és nincs `g4-*` maradvány a Temp-ben.
+
+## Követelmények
+- T1: a takarítás hibája SOHA nem dob kivételt a `simulateMerge`-ből; a már rögzített G4.1–G4.3 eredmény (PASS is) megmarad.
+- T2: minden takarítási lépés külön try/catch-ben; a munkafa-eltávolítás rövid visszalépéssel újrapróbál
+  (`git worktree remove --force` → `rmSync` (beépített `maxRetries`) → várakozás; 3 kör), a végén `git worktree prune`.
+- T3: ha a mappa a próbák után is megmarad: WARN-lépés `G4 temp-munkafa takarítása` — „takarítás elmaradt: <út> (<ok>)”.
+  A WARN nem buktat (a gate összesítője csak FAIL-re bukik).
+- T4: a futás egy tulajdonos-jelölőt ír a munkafa mellé (`<tmp>/g4-<n>-XXXX.owner`: pid + repó-gyökér). A következő futás
+  ELEJE takarítja a `g4-<n>-*` maradványokat, ha nincs élő használójuk: jelölő van és a pid halott (ugyanazon repóhoz), vagy
+  jelölő nincs (régi futás) és a mappa régebbi, mint a teljes kapu felső határa (4 h) + tartalék (= 5 h).
+- T5: a teljes kapu (G4.3 tényleges futása) után a temp-munkafa útját a parancssorában hordozó, életben maradt folyamatok fája
+  leáll (`taskkill /T /F`, Windows; POSIX: `kill`), MIELŐTT a takarítás indul; a leállított folyamatok száma a WARN/PASS
+  megjegyzésbe kerül (ha volt ilyen, az maga is hiba-jel: a kapu gyereke nem állt le).
+- T6: minden külső hatás injektálható (`exec`, `fs`, `sleep`, `reapStrays`, `tmpRoot`, `isAlive`) — a tesztek a valódi Temp-et
+  és a valódi folyamatlistát nem érintik.
+
+## Tesztek (RED → GREEN)
+- Injektált exec, amely a `worktree remove`-nál EPERM-et dob, + injektált fs, amelynek `rmSync`-je EPERM-et dob → a
+  `simulateMerge` nem dob, a G4.3 PASS megmarad, van WARN „takarítás elmaradt” lépés, a próbák száma = 3.
+- Átmeneti zár (az első két `rmSync` EPERM, a harmadik sikerül) → nincs WARN, a mappa eltűnt.
+- Maradvány-takarítás: halott pid-ű jelölő → eltávolítva; élő pid-ű jelölő → marad; jelölő nélküli friss mappa → marad;
+  jelölő nélküli régi mappa → eltávolítva; idegen repó jelölője → marad.
+- A G4.3 tényleges futása után a `reapStrays` a temp-munkafa útjával hívódik, a takarítás ELŐTT.
