@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -252,6 +252,110 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
     : { code: 0, stderr: '', stdout: JSON.stringify(args[1] === '--paginate' ? [[{ filename: 'a.ts' }]] : []) });
   const s = costGuardMergeSteps({ exec, root: d, n: 5, headSha: head, dir, prerequisitesOk: false, env: { GH_COST_GUARD_MODE: 'transition' } });
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
+});
+
+// ---- LANC-ELAKADAS-GYOKEROK #860 (docs/specs/2026-12-07-g4-takaritas-eperm.md): the cleanup of the temp worktree must not
+// fail the merge gate. Measured 12-07 14:22: G4.3 PASS + cache written, then `rmSync` in `finally` threw EPERM (Windows file
+// lock) → the whole step became "adatgyűjtés (gh / hálózat) FAIL".
+const eperm = (p) => Object.assign(new Error(`EPERM, Permission denied: '${p}'`), { code: 'EPERM' });
+const isWorktree = (p) => existsSync(join(String(p), '.git'));
+const okGate = (head) => ({ mergeResultSha }) => ({ ok: null, ev: ev({ head_sha: head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) });
+
+test('#860 EPERM: worktree remove + rmSync throw EPERM → no throw, the G4.3 PASS stays, a WARN "takarítás elmaradt" step, 3 tries', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const tmpRoot = tmp();
+  let removes = 0;
+  let rms = 0;
+  const sleeps = [];
+  let wtSeen = null;
+  const exec = (cmd, args, o) => {
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') { removes += 1; wtSeen = args.at(-1); throw eperm(args.at(-1)); }
+    return realExec(cmd, args, o);
+  };
+  const fs = { rmSync: (p, o) => { if (isWorktree(p)) { rms += 1; throw eperm(p); } return rmSync(p, o); } };
+  let s;
+  assert.doesNotThrow(() => { s = simulateMerge({ exec, root: d, n: 860, headSha: head, base: 'main', mode: 'strict', runGate: okGate(head),
+    fs, sleep: (ms) => sleeps.push(ms), reapStrays: () => 0, tmpRoot }); });
+  const byName = Object.fromEntries(s.map((x) => [x.name, x]));
+  assert.equal(byName['G4.3 teljes kapu a merge-eredményen'].status, 'PASS');
+  const w = byName['G4 temp-munkafa takarítása'];
+  assert.ok(w, 'a cleanup WARN step');
+  assert.equal(w.status, 'WARN');
+  assert.match(w.note, /takarítás elmaradt: .*g4-860-/);
+  assert.match(w.note, /EPERM/);
+  assert.equal(removes, 3); assert.equal(rms, 3); assert.equal(sleeps.length, 2, 'back-off between the tries');
+  assert.ok(existsSync(wtSeen), 'the locked folder is left for the next run');
+  assert.ok(existsSync(`${wtSeen}.owner`), 'the owner marker stays so the next run can sweep it');
+  realExec('git', ['worktree', 'remove', '--force', wtSeen], { cwd: d });
+});
+
+test('#860 EPERM: a short lock (rmSync fails twice, then works) → no WARN, the folder is gone, the branch did not move', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  let fails = 2;
+  let wtSeen = null;
+  const exec = (cmd, args, o) => {
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') { wtSeen = args.at(-1); return { code: 1, stdout: '', stderr: `error: failed to delete '${args.at(-1)}': Permission denied` }; }
+    return realExec(cmd, args, o);
+  };
+  const fs = { rmSync: (p, o) => { if (isWorktree(p) && fails > 0) { fails -= 1; throw eperm(p); } return rmSync(p, o); } };
+  const s = simulateMerge({ exec, root: d, n: 861, headSha: head, base: 'main', mode: 'strict', runGate: okGate(head), fs, sleep: () => {}, reapStrays: () => 0, tmpRoot: tmp() });
+  assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'PASS']);
+  assert.ok(wtSeen && !existsSync(wtSeen) && !existsSync(`${wtSeen}.owner`));
+  assert.equal(g('rev-parse', 'pr'), head);
+  assert.equal(g('worktree', 'list').split('\n').length, 1, 'pruned');
+});
+
+test('#860 sweep: the next run removes g4-<n>-* leftovers without a live user; live / fresh unmarked / foreign ones stay', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const tmpRoot = tmp();
+  const DEAD = 999_999_001;
+  const mk = (name, owner, ageMs = 0) => {
+    const p = join(tmpRoot, name);
+    mkdirSync(join(p, 'source'), { recursive: true }); writeFileSync(join(p, 'source', 'x.txt'), 'x');
+    if (owner) writeFileSync(`${p}.owner`, JSON.stringify(owner));
+    if (ageMs) { const t = new Date(Date.now() - ageMs); utimesSync(p, t, t); }
+    return p;
+  };
+  const dead = mk('g4-7-dead01', { pid: DEAD, root: d });
+  const live = mk('g4-7-live01', { pid: process.pid, root: d });
+  const fresh = mk('g4-7-fresh1');
+  const old = mk('g4-7-old001', null, 6 * 3600_000);
+  const foreign = mk('g4-7-forei1', { pid: DEAD, root: join(d, 'other-repo') });
+  const other = mk('g4x-7-keep01', null, 6 * 3600_000);
+  const s = simulateMerge({ exec: realExec, root: d, n: 8, headSha: head, base: 'main', mode: 'transition', tmpRoot, isAlive: (pid) => pid === process.pid, sleep: () => {} });
+  assert.ok(!existsSync(dead) && !existsSync(`${dead}.owner`), 'dead owner → swept');
+  assert.ok(!existsSync(old), 'unmarked and older than the full-gate limit → swept');
+  for (const keep of [live, fresh, foreign, other]) assert.ok(existsSync(keep), `kept: ${keep}`);
+  const sw = s.find((x) => x.name === 'G4 korábbi temp-munkafa maradványa');
+  assert.ok(sw && sw.status === 'PASS' && /2 eltávolítva/.test(sw.note), JSON.stringify(sw));
+  assert.equal(s.find((x) => x.name === 'G4.2 merge-szimuláció').status, 'PASS');
+});
+
+test('#860 process tree: after the real G4.3 run the strays holding the temp worktree are stopped BEFORE the cleanup', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const order = [];
+  const exec = (cmd, args, o) => {
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') order.push('remove');
+    return realExec(cmd, args, o);
+  };
+  const reapStrays = ({ wt }) => { order.push(`reap:${existsSync(wt) ? 'present' : 'gone'}`); return 2; };
+  const s = simulateMerge({ exec, root: d, n: 862, headSha: head, base: 'main', mode: 'strict', runGate: okGate(head), reapStrays, tmpRoot: tmp(), sleep: () => {} });
+  assert.deepEqual(order.slice(0, 2), ['reap:present', 'remove']);
+  const w = s.find((x) => x.name === 'G4 temp-munkafa takarítása');
+  assert.ok(w && w.status === 'WARN' && /árva folyamat leállítva: 2/.test(w.note), JSON.stringify(w));
+  assert.equal(s.find((x) => x.name === 'G4.3 teljes kapu a merge-eredményen').status, 'PASS');
+  // a throwing reaper is a WARN too, never an exception; without a real G4.3 run (dry) no reaper is called
+  const r2 = repo();
+  writeFileSync(join(r2.d, 'b.txt'), 'main\n'); r2.g('commit', '-qam', 'main moved');
+  const t = simulateMerge({ exec: realExec, root: r2.d, n: 863, headSha: r2.head, base: 'main', mode: 'strict', runGate: okGate(r2.head), reapStrays: () => { throw new Error('powershell missing'); }, tmpRoot: tmp(), sleep: () => {} });
+  assert.match(t.find((x) => x.name === 'G4 temp-munkafa takarítása')?.note ?? '', /árva folyamatok leállítása sikertelen: powershell missing/);
+  let reaped = 0;
+  simulateMerge({ exec: realExec, root: r2.d, n: 864, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, reapStrays: () => { reaped += 1; return 0; }, tmpRoot: tmp(), sleep: () => {} });
+  assert.equal(reaped, 0);
 });
 
 test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {
