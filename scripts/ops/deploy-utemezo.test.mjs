@@ -68,3 +68,97 @@ test('#750 review: the started deploy is followed by its own id, independent of 
   assert.deepEqual([bad.action, bad.pending.healthFails], ['health-var', 1], 'keeps the pending marker and retries');
   assert.equal(followPending({ ...p, healthFails: 2 }, 'live', { ok: false, detail: 'HTTP 503' }).action, 'health-bukott');
 });
+
+// ELO-PROBA-DEPLOY (LANC-ELAKADAS-GYOKEROK S8, owner D5 2026-12-07: "Igen, az élő próba a deploy-ütemező része legyen, az
+// élesítés után"; docs/specs/2026-12-07-elo-proba-deploy.md). Fake git / probe / task DB — no Render, no live calls.
+const S8 = await import('./deploy-utemezo.mjs');
+const SHA = 'c'.repeat(40);
+const PREV = 'd'.repeat(40);
+
+test('S8: PR numbers of the deployed range — squash "(#N)" and "Merge pull request #N", unique, no PR-less commit', () => {
+  const log = `h1\tfix(x): y (#860)\nh2\tMerge pull request #858 from kosazoltan/fix/e2e-repo-zar\nh3\tchore: no pr\nh4\tfeat: z (#860)\n`;
+  assert.deepEqual(S8.prsFromLog(log), [860, 858]);
+});
+
+test('S8: collectProbe gathers the *-elo-proba.txt lines of EVERY commit in prev..sha (not only the last merge)', () => {
+  const calls = [];
+  const git = (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'log') return `h1\tfix: a (#901)\nh2\tfix: b (#902)\n`;
+    if (args[0] === 'diff') return 'docs/specs/2026-12-07-a-elo-proba.txt\ndocs/specs/x.md\ndocs/specs/2026-12-07-b-elo-proba.txt\n';
+    if (args[0] === 'show' && args[1].endsWith('a-elo-proba.txt')) return 'URL|/api/a|ok\n';
+    if (args[0] === 'show') throw new Error('deleted in the range');
+    return '';
+  };
+  const r = S8.collectProbe({ prev: PREV, sha: SHA, git });
+  assert.deepEqual(r.prs, [901, 902]);
+  assert.match(r.probeText, /URL\|\/api\/a\|ok/);
+  assert.deepEqual(r.files, ['docs/specs/2026-12-07-a-elo-proba.txt']);
+  assert.ok(calls.includes(`log --first-parent --format=%H%x09%s ${PREV}..${SHA}`), calls.join(' | '));
+  const first = S8.collectProbe({ prev: null, sha: SHA, git: (a) => { calls.push(a.join(' ')); return a[0] === 'log' ? 'h\tx (#5)\n' : ''; } });
+  assert.deepEqual(first.prs, [5]);
+  assert.ok(calls.includes(`log --first-parent --format=%H%x09%s ${SHA}^..${SHA}`), 'no previous live sha → only the tip commit');
+});
+
+function probeRun(code, line = `ELO-PROBA X ${SHA.slice(0, 8)} | napló`) {
+  const said = [];
+  const db = [];
+  return {
+    said, db,
+    opts: {
+      sha: SHA, prev: PREV, say: (m) => said.push(m), writeProbeFile: () => 'probe.txt',
+      git: (a) => (a[0] === 'log' ? 'h1\tfix: a (#901)\nh2\tfix: b (#902)\n' : ''),
+      runProbe: ({ sha, probeFile }) => { assert.equal(sha, SHA); assert.equal(probeFile, 'probe.txt'); return { code, line }; },
+      feladat: (pr, verdict, sha, evidence) => { db.push(`${pr} ${verdict} ${sha.slice(0, 8)} ${evidence ? 'bizonyitek' : '-'}`); return { pr, tasks: [] }; },
+    },
+  };
+}
+
+test('S8: after ÉLES the live probe runs once for the range; OK → every PR into the task DB as OK (elo_ellenorizve)', async () => {
+  const t = probeRun(0);
+  const r = await S8.liveProbeAfterDeploy(t.opts);
+  assert.equal(r.verdict, 'OK');
+  assert.equal(r.retry, false);
+  assert.deepEqual(t.db, [`901 OK ${SHA.slice(0, 8)} bizonyitek`, `902 OK ${SHA.slice(0, 8)} bizonyitek`]);
+  assert.ok(t.said.some((m) => /ÉLŐ PRÓBA OK/.test(m)), t.said.join('|'));
+});
+
+test('S8: FAIL / GYANUS → alert + task-DB event per PR; infra (2) → no DB write, retry', async () => {
+  for (const [code, verdict] of [[1, 'FAIL'], [3, 'GYANUS']]) {
+    const t = probeRun(code);
+    const r = await S8.liveProbeAfterDeploy(t.opts);
+    assert.equal(r.verdict, verdict);
+    assert.equal(t.db.length, 2);
+    assert.ok(t.db.every((l) => l.includes(` ${verdict} `)));
+    assert.ok(t.said.some((m) => m.startsWith('🚨') && m.includes(verdict)), t.said.join('|'));
+  }
+  const t = probeRun(2);
+  const r = await S8.liveProbeAfterDeploy(t.opts);
+  assert.equal(r.verdict, 'INFRA');
+  assert.equal(r.retry, true);
+  assert.equal(t.db.length, 0);
+});
+
+test('S8: a pending probe blocks new deploys; a running one (live pid, < 30 min) is not restarted; a failed sha is not redeployed', () => {
+  const now = 10_000_000;
+  const alive = () => true;
+  const dead = () => false;
+  assert.equal(S8.probeStep({}, { mainSha: SHA, now, isAlive: alive }), null);
+  assert.equal(S8.probeStep({ probe: { sha: SHA, tries: 0 } }, { mainSha: SHA, now, isAlive: alive }), 'futtat');
+  assert.equal(S8.probeStep({ probe: { sha: SHA, tries: 1, pid: 42, startedAt: now - 60_000 } }, { mainSha: SHA, now, isAlive: alive }), 'fut');
+  assert.equal(S8.probeStep({ probe: { sha: SHA, tries: 1, pid: 42, startedAt: now - 60_000 } }, { mainSha: SHA, now, isAlive: dead }), 'futtat');
+  assert.equal(S8.probeStep({ probe: { sha: SHA, tries: 1, pid: 42, startedAt: now - 31 * 60_000 } }, { mainSha: SHA, now, isAlive: alive }), 'futtat');
+  assert.equal(S8.probeStep({ probe: { sha: SHA, tries: 3 } }, { mainSha: SHA, now, isAlive: alive }), 'feladva');
+  assert.equal(S8.probeStep({ probeFailed: { sha: SHA } }, { mainSha: SHA, now, isAlive: alive }), 'bukott');
+  assert.equal(S8.probeStep({ probeFailed: { sha: PREV } }, { mainSha: SHA, now, isAlive: alive }), null, 'a new main HEAD may deploy');
+});
+
+test('S8: main runs the live probe after ÉLES and before any new deploy decision', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./deploy-utemezo.mjs', import.meta.url), 'utf8');
+  const main = src.slice(src.indexOf('async function main('));
+  const eles = main.indexOf("f.action === 'eles'");
+  const probe = main.indexOf('liveProbeAfterDeploy(');
+  const decide = main.indexOf('decideDeploy(');
+  assert.ok(eles > 0 && probe > eles && probe < decide, `order: eles ${eles} < probe ${probe} < decide ${decide}`);
+});
