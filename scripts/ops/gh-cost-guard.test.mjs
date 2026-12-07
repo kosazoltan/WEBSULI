@@ -11,7 +11,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, haltStep, reapWorktreeProcesses, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -322,9 +322,9 @@ test('#860 sweep: the next run removes g4-<n>-* leftovers without a live user; l
   const dead = mk('g4-7-dead01', { pid: DEAD, root: d });
   const live = mk('g4-7-live01', { pid: process.pid, root: d });
   const fresh = mk('g4-7-fresh1');
-  const old = mk('g4-7-old001', null, 6 * 3600_000);
+  const old = mk('g4-7-old001', null, 10 * 3600_000);
   const foreign = mk('g4-7-forei1', { pid: DEAD, root: join(d, 'other-repo') });
-  const other = mk('g4x-7-keep01', null, 6 * 3600_000);
+  const other = mk('g4x-7-keep01', null, 10 * 3600_000);
   const s = simulateMerge({ exec: realExec, root: d, n: 8, headSha: head, base: 'main', mode: 'transition', tmpRoot, isAlive: (pid) => pid === process.pid, sleep: () => {} });
   assert.ok(!existsSync(dead) && !existsSync(`${dead}.owner`), 'dead owner → swept');
   assert.ok(!existsSync(old), 'unmarked and older than the full-gate limit → swept');
@@ -356,6 +356,22 @@ test('#860 process tree: after the real G4.3 run the strays holding the temp wor
   let reaped = 0;
   simulateMerge({ exec: realExec, root: r2.d, n: 864, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, reapStrays: () => { reaped += 1; return 0; }, tmpRoot: tmp(), sleep: () => {} });
   assert.equal(reaped, 0);
+});
+
+test('#860 reaper (real process list): a live process carrying the temp worktree path is stopped; an unrelated one is not', { timeout: 120_000 }, async () => {
+  const { spawn } = await import('node:child_process');
+  const wt = join(tmp(), 'g4-865-AbCdEf');
+  mkdirSync(wt, { recursive: true });
+  const stray = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 90000)', join(wt, 'source', 'server.js')], { stdio: 'ignore', windowsHide: true });
+  const bystander = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 90000)', join(tmp(), 'other.js')], { stdio: 'ignore', windowsHide: true });
+  const exited = new Promise((r) => stray.once('exit', () => r(true)));
+  try {
+    await new Promise((r) => setTimeout(r, 500));
+    const k = reapWorktreeProcesses({ wt });
+    assert.equal(k, 1);
+    assert.equal(await Promise.race([exited, new Promise((r) => setTimeout(() => r(false), 30_000).unref())]), true, 'the stray exited');
+    assert.equal(bystander.exitCode, null, 'the unrelated process is alive');
+  } finally { stray.kill(); bystander.kill(); }
 });
 
 test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {

@@ -5,9 +5,9 @@
 // a temporary detached worktree (`git merge --no-commit --no-ff`) → G4.3 strict: `gate:full` + `gate:evidence` on the merge result
 // (GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA) and the E1 check; transition: WARN. The branch never moves.
 // --dry-run: the simulation runs (cheap), the G4.3 heavy run is reported, not executed.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
 import { approvalReasons, checkEvidence, counterDir, decideApproval, guardMode, haltFile, isHalted, readPkg } from './lib.mjs';
 
@@ -60,18 +60,139 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   return { ok: null, ev };
 }
 
+// ---- #860 (docs/specs/2026-12-07-g4-takaritas-eperm.md): the temp worktree cleanup never fails the gate ----
+const NODE_FS = { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync };
+/** Windows file locks (AV scan, indexer, a stray child of the full gate) are usually short: 3 tries, back-off between them. */
+export const CLEANUP_BACKOFF_MS = [1000, 3000];
+/** An unmarked leftover (older code, or the marker write failed) is stale only after the longest possible G4.3 run
+ *  (gate:full 4 h + gate:evidence 4 h runner timeouts) + 1 h margin — a live run is never swept. */
+export const STALE_UNMARKED_MS = 9 * 3600_000;
+const G4_TMP = /^g4-\d+-[A-Za-z0-9]+$/;
+const G4_OWNER = /^(g4-\d+-[A-Za-z0-9]+)\.owner$/;
+
+export const sleepSync = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+export function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; }
+}
+const samePath = (a, b) => {
+  const norm = (x) => resolve(String(x ?? '')).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+};
+
+/**
+ * Removes a temp worktree step by step — every step guarded, so a Windows file lock (EPERM / EBUSY) can never escape as an
+ * exception: merge --abort, junction unlink (BEFORE the removal: never recurse into the main node_modules), then up to
+ * `backoffMs.length + 1` tries of `git worktree remove --force` + `rmSync` (with its own short retries), `git worktree prune`.
+ * The owner marker is removed only when the folder is gone (a left folder is swept by the next run). → { ok, tries, errors }.
+ */
+export function removeTempWorktree({ git, wt, junction = null, fs = {}, sleep = sleepSync, backoffMs = CLEANUP_BACKOFF_MS }) {
+  const f = { ...NODE_FS, ...fs };
+  const errors = [];
+  const guarded = (label, fn) => { try { fn(); } catch (e) { errors.push(`${label}: ${msg(e)}`); } };
+  const present = () => { try { return f.existsSync(wt); } catch { return true; } };
+  if (present()) guarded('merge --abort', () => git(['merge', '--abort'], wt));
+  if (junction) guarded('junction unlink', () => { try { f.unlinkSync(junction); } catch (e) { if (e?.code !== 'ENOENT') throw e; } });
+  let tries = 0;
+  for (let i = 0; i <= backoffMs.length; i += 1) {
+    tries += 1;
+    guarded('git worktree remove', () => {
+      const r = git(['worktree', 'remove', '--force', wt]);
+      if (r && r.code !== 0 && present()) throw new Error((r.stderr || r.stdout || '').trim().split('\n')[0] || `exit ${r.code}`);
+    });
+    guarded('rmSync', () => { if (present()) f.rmSync(wt, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); });
+    if (!present()) break;
+    if (i < backoffMs.length) guarded('sleep', () => sleep(backoffMs[i]));
+  }
+  guarded('git worktree prune', () => git(['worktree', 'prune']));
+  const ok = !present();
+  if (ok) guarded('owner marker', () => f.rmSync(`${wt}.owner`, { force: true }));
+  return { ok, tries, errors };
+}
+
+/**
+ * Start of a run: removes the `g4-<n>-*` leftovers in `tmpRoot` without a live user — owner marker of THIS repo with a dead pid,
+ * or no marker and older than STALE_UNMARKED_MS. A live owner, a young unmarked folder and another repo's folder stay.
+ * Never throws. → { removed: [path], left: [path] }.
+ */
+export function sweepStaleWorktrees({ git, root, tmpRoot = tmpdir(), fs = {}, isAlive = pidAlive, now = Date.now(), sleep = sleepSync }) {
+  const f = { ...NODE_FS, ...fs };
+  const removed = [];
+  const left = [];
+  let names = [];
+  try { names = f.readdirSync(tmpRoot); } catch { return { removed, left }; }
+  const owner = (p) => { try { return JSON.parse(f.readFileSync(`${p}.owner`, 'utf8')); } catch { return null; } };
+  for (const name of names) {
+    const p = join(tmpRoot, name);
+    try {
+      const orphan = name.match(G4_OWNER);
+      if (orphan) { // a marker whose folder is gone and whose owner is dead
+        const o = owner(join(tmpRoot, orphan[1]));
+        if (!f.existsSync(join(tmpRoot, orphan[1])) && o && samePath(o.root, root) && !isAlive(Number(o.pid))) f.rmSync(p, { force: true });
+        continue;
+      }
+      if (!G4_TMP.test(name) || !f.statSync(p).isDirectory()) continue;
+      const o = owner(p);
+      if (o ? !samePath(o.root, root) || isAlive(Number(o.pid)) : now - f.statSync(p).mtimeMs < STALE_UNMARKED_MS) continue;
+      (removeTempWorktree({ git, wt: p, fs, sleep, backoffMs: [] }).ok ? removed : left).push(p);
+    } catch { /* one unreadable entry must not stop the sweep */ }
+  }
+  return { removed, left };
+}
+
+/**
+ * After the real G4.3 run: stops the processes still holding the temp worktree (their command line carries its path — e.g.
+ * a dev server / worker of gate:full that outlived the npm shell spawnSync waited for). Such a process keeps the folder
+ * locked on Windows (EPERM on removal). → the number of stopped process trees. Limitation: a process whose only tie is its
+ * cwd is not visible here — the retrying removal and the next-run sweep cover it.
+ */
+export function reapWorktreeProcesses({ wt, exec = realExec, platform = process.platform }) {
+  const needles = [...new Set([String(wt), String(wt).replace(/\\/g, '/')].map((x) => x.toLowerCase()))];
+  let pids = [];
+  if (platform === 'win32') {
+    const list = needles.map((x) => `'${x.replace(/'/g, "''")}'`).join(',');
+    const script = `$n=@(${list}); Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and ($c=$_.CommandLine.ToLower()) -and ($n | Where-Object { $c.Contains($_) }) } | ForEach-Object { $_.ProcessId }`;
+    const r = exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeoutMs: 120_000 });
+    if (r.code !== 0) throw new Error(`process list: ${(r.stderr || '').trim().split('\n')[0] || `exit ${r.code}`}`);
+    pids = (r.stdout || '').split(/\s+/).map(Number).filter((x) => Number.isInteger(x) && x > 0 && x !== process.pid);
+    for (const pid of pids) exec('taskkill', ['/PID', String(pid), '/T', '/F'], { timeoutMs: 60_000 });
+  } else {
+    const r = exec('ps', ['-eo', 'pid=,args='], { timeoutMs: 60_000 });
+    if (r.code !== 0) throw new Error(`ps: exit ${r.code}`);
+    pids = (r.stdout || '').split('\n').map((l) => l.trim().match(/^(\d+)\s+(.*)$/)).filter(Boolean)
+      .filter(([, , a]) => needles.some((x) => a.toLowerCase().includes(x))).map(([, pid]) => Number(pid)).filter((x) => x !== process.pid);
+    for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+  }
+  return pids.length;
+}
+
 /**
  * G4.1–G4.3. Detached temporary worktree at the PR head, `merge --no-commit --no-ff <base>`, merge-result SHA as an unreferenced
- * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed).
+ * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed); a cleanup
+ * that cannot finish (Windows lock) is a WARN step, never an exception (#860), and the next run sweeps the leftover.
  */
-export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null }) {
+export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null,
+  fs = {}, sleep = sleepSync, tmpRoot = tmpdir(), isAlive = pidAlive, backoffMs = CLEANUP_BACKOFF_MS,
+  reapStrays = runGate === runFullGate ? reapWorktreeProcesses : () => 0 }) {
+  const f = { ...NODE_FS, ...fs };
   const git = (args, cwd = root, env) => exec('git', args, { cwd, timeoutMs: 600_000, env: env ? { ...process.env, ...env } : undefined });
   const steps = [];
-  const wt = mkdtempSync(join(tmpdir(), `g4-${n}-`));
-  rmSync(wt, { recursive: true, force: true });
+  // #860: the leftovers of an earlier run whose cleanup failed (Windows lock) — only those without a live user.
+  const sw = sweepStaleWorktrees({ git, root, tmpRoot, fs, isAlive, now: clock(), sleep });
+  if (sw.removed.length || sw.left.length) {
+    steps.push({ name: 'G4 korábbi temp-munkafa maradványa', status: sw.left.length ? STATUS.WARN : STATUS.PASS,
+      note: `${sw.removed.length} eltávolítva${sw.left.length ? `; nem törölhető (a következő futás újra próbálja): ${sw.left.join(', ')}` : ''}` });
+  }
+  const wt = f.mkdtempSync(join(tmpRoot, `g4-${n}-`));
+  try { f.writeFileSync(`${wt}.owner`, `${JSON.stringify({ pid: process.pid, root, n: Number(n), started: new Date(clock()).toISOString() })}\n`); } catch { /* unmarked: swept by age */ }
+  f.rmSync(wt, { recursive: true, force: true });
   const add = git(['worktree', 'add', '--detach', wt, headSha]);
-  if (add.code !== 0) return [{ name: 'G4.1 PR-fej helyben', status: STATUS.FAIL, note: `worktree add ${headSha.slice(0, 12)}: ${(add.stderr || '').trim().split('\n')[0]}` }];
+  if (add.code !== 0) {
+    try { if (!f.existsSync(wt)) f.rmSync(`${wt}.owner`, { force: true }); } catch { /* swept by the next run */ }
+    return [...steps, { name: 'G4.1 PR-fej helyben', status: STATUS.FAIL, note: `worktree add ${headSha.slice(0, 12)}: ${(add.stderr || '').trim().split('\n')[0]}` }];
+  }
   const junction = join(wt, 'source', 'node_modules');
+  let gateRan = false;
   try {
     const h = git(['rev-parse', 'HEAD'], wt).stdout.trim();
     steps.push({ name: 'G4.1 PR-fej helyben', status: h === headSha ? STATUS.PASS : STATUS.FAIL, note: `HEAD ${h.slice(0, 12)} ${h === headSha ? '==' : '≠'} PR head ${headSha.slice(0, 12)}` });
@@ -111,6 +232,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
+    gateRan = true;
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
     if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
     // Review #843 (Codex P2): the time AFTER the (≈100 min) full run — the entry time would make fresh evidence look future.
@@ -120,11 +242,18 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
 `); }
     return steps;
   } finally {
-    git(['merge', '--abort'], wt);
-    try { unlinkSync(junction); } catch { /* no junction was created */ }
-    git(['worktree', 'remove', '--force', wt]);
-    if (existsSync(wt)) rmSync(wt, { recursive: true, force: true });
-    git(['worktree', 'prune']);
+    // #860: nothing in here may throw — an exception from `finally` replaces the result (a G4.3 PASS became "adatgyűjtés FAIL").
+    // `steps` is the array already returned above: the WARN is appended to the same result.
+    const notes = [];
+    if (gateRan) {
+      try {
+        const k = reapStrays({ wt, exec });
+        if (k > 0) notes.push(`árva folyamat leállítva: ${k} (a teljes kapu gyereke a kapu után is élt)`);
+      } catch (e) { notes.push(`árva folyamatok leállítása sikertelen: ${msg(e)}`); }
+    }
+    const r = removeTempWorktree({ git, wt, junction, fs, sleep, backoffMs });
+    if (!r.ok) notes.push(`takarítás elmaradt: ${wt} (${r.errors.at(-1) ?? 'ismeretlen ok'}; ${r.tries} próba) — a következő futás eleje takarítja`);
+    if (notes.length) steps.push({ name: 'G4 temp-munkafa takarítása', status: STATUS.WARN, note: notes.join('; ') });
   }
 }
 

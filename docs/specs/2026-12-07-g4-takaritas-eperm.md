@@ -21,7 +21,7 @@ azonosítható; 15:10-kor nincs `g4-<n>-` parancssorú élő folyamat és nincs 
   A WARN nem buktat (a gate összesítője csak FAIL-re bukik).
 - T4: a futás egy tulajdonos-jelölőt ír a munkafa mellé (`<tmp>/g4-<n>-XXXX.owner`: pid + repó-gyökér). A következő futás
   ELEJE takarítja a `g4-<n>-*` maradványokat, ha nincs élő használójuk: jelölő van és a pid halott (ugyanazon repóhoz), vagy
-  jelölő nincs (régi futás) és a mappa régebbi, mint a teljes kapu felső határa (4 h) + tartalék (= 5 h).
+  jelölő nincs (régi futás) és a mappa régebbi, mint a leghosszabb G4.3 futás (gate:full 4 h + gate:evidence 4 h) + 1 h tartalék (= 9 h).
 - T5: a teljes kapu (G4.3 tényleges futása) után a temp-munkafa útját a parancssorában hordozó, életben maradt folyamatok fája
   leáll (`taskkill /T /F`, Windows; POSIX: `kill`), MIELŐTT a takarítás indul; a leállított folyamatok száma a WARN/PASS
   megjegyzésbe kerül (ha volt ilyen, az maga is hiba-jel: a kapu gyereke nem állt le).
