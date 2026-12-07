@@ -67,6 +67,10 @@ test("structure guard: changing a tag name is rejected", () => {
   assert.throws(() => planHtmlTextFixes(BASE, one('<button id="noBtn">Megse</button>', '<a id="noBtn">Megse</a>')), HtmlTextFixError);
 });
 
+test("slot guard: tag-internal edits that keep the DOM signature are still rejected", () => {
+  assert.throws(() => planHtmlTextFixes(BASE, one('<button id="noBtn">Megse</button>', '<BUTTON  id=noBtn>Megse</button>')), HtmlTextFixError);
+});
+
 test("structure guard: inserting markup into a text node is rejected", () => {
   assert.throws(() => planHtmlTextFixes(BASE, one(">Megse<", ">Meg<b>se</b><")), HtmlTextFixError);
 });
@@ -75,6 +79,12 @@ test("structure guard: renaming an attribute key is rejected, changing an attrib
   assert.throws(() => planHtmlTextFixes(BASE, one('title="Kepek"', 'data-title="Kepek"')), HtmlTextFixError);
   const out = planHtmlTextFixes(BASE, one('title="Kepek"', 'title="Képek"'));
   assert.equal(out.changes[0].slot, "attribute");
+});
+
+test("structure guard: event-handler attribute values are code, not text", () => {
+  const html = page(`<button id="b" onclick="checkQuiz()" title="Kerdes">Ok</button>`);
+  assert.throws(() => planHtmlTextFixes(html, one('onclick="checkQuiz()"', 'onclick="stealCookies()"')), HtmlTextFixError);
+  assert.equal(planHtmlTextFixes(html, one('title="Kerdes"', 'title="Kérdés"')).changes[0].slot, "attribute");
 });
 
 test("structure guard: style content cannot change", () => {
@@ -207,7 +217,7 @@ test("runner apply: requires an admin user id and a backup dir", async () => {
 
 // ---- the storage write path is a text-literal-only path, the general HTML apply gate is untouched ----
 test("storage: applyHtmlTextFix re-plans the fixes under lock and never takes a free-form HTML", () => {
-  const src = readFileSync(path.join(import.meta.dirname, "..", "server", "storage.ts"), "utf8");
+  const src = readFileSync(path.join(import.meta.dirname, "..", "server", "storage.ts"), "utf8").replace(/\r\n/g, "\n");
   const start = src.indexOf("async applyHtmlTextFix(");
   assert.ok(start > 0, "storage.applyHtmlTextFix missing");
   const body = src.slice(start, src.indexOf("\n  }\n", start) > 0 ? src.indexOf("\n  }\n", start) : start + 4000);
