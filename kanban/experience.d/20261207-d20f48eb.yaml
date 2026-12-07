@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-d20f48eb"
+    status: fixed
+    date: "2026-12-07"
+    observed: "3. o. kiegészítő »___ − 6 = 6 … ___ − 8 = ?«: a 12, 13 válasz »Nem stimmel«, mert a 2. hely alulhatározott (= ?) és a kulcs 3"
+    fix: "MOBIL-KIEG-KETERTELMU ág (1fc72409): shared/fill-blank-math (solved/open/text), FillBlank kiszámított érték + kétértelmű semleges üzenet, generatedTryProblems javító kör; élő felmérés: 274-ből 1 lecke érintett"
+    rule: "Kitöltős hely csak egyértelműen kiszámítható egyenletben álljon; a kulcsnak ki kell elégítenie a hely egyenletét (gyártási kapu ellenőrzi)"
