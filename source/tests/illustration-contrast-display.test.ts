@@ -74,7 +74,7 @@ test("display mode keeps today's behaviour for a non-contrast rejection (unsuppo
 test("300 generated colour pairs: >= 4.5:1, hue kept, an already readable colour unchanged", () => {
   const { adjustLightnessForContrast, toOklch } = colourApi();
   const r = rng(20261207);
-  let adjusted = 0;
+  let adjusted = 0, colourful = 0, keptHue = 0;
   for (let i = 0; i < 300; i++) {
     const color = hexOf(r), bg = hexOf(r);
     const out = adjustLightnessForContrast(color, bg);
@@ -84,9 +84,12 @@ test("300 generated colour pairs: >= 4.5:1, hue kept, an already readable colour
     if (contrastRatio(color, bg) >= MIN_TEXT_CONTRAST) { assert.equal(out, color, `${color} on ${bg}: already readable, unchanged`); continue; }
     adjusted++;
     const a = toOklch(color), b = toOklch(out);
-    if (a.c >= 0.04 && b.c >= 0.04) assert.ok(hueGap(a.h, b.h) <= 6, `${color} -> ${out}: hue ${a.h.toFixed(1)} -> ${b.h.toFixed(1)}`);
+    if (a.c >= 0.04) colourful++;
+    if (a.c >= 0.04 && b.c >= 0.04) { assert.ok(hueGap(a.h, b.h) <= 6, `${color} -> ${out}: hue ${a.h.toFixed(1)} -> ${b.h.toFixed(1)}`); keptHue++; }
   }
   assert.ok(adjusted >= 100, `the sample exercises the adjustment (${adjusted} adjusted)`);
+  // The hue is really kept, not dropped to grey: most colourful labels stay colourful (only the darkest steps lose chroma).
+  assert.ok(keptHue >= colourful / 3, `colourful labels that keep a visible hue: ${keptHue}/${colourful}`);
 });
 
 test("the live palette: white on brick / water / plant gets a readable colour, a coloured label keeps its hue", () => {
