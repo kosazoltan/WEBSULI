@@ -38,6 +38,8 @@ const ALLOWLIST: Record<string, Allowed> = {
   "route:PATCH /concepts/:id@server/studio/routes.ts": { category: "manual-admin", reason: "Tanári kurálás a tudástárban; a verbatimOk-ot a szerver számolja (D1), jóváhagyott térkép nem módosítható." },
   "route:POST /maps/:id/approve@server/studio/routes.ts": { category: "manual-admin", reason: "Emberi jóváhagyás a canApprove kapun át; csak az állapot változik, tartalom nem." },
   "route:DELETE /maps/:id@server/studio/routes.ts": { category: "manual-admin", reason: "Piszkozat-térkép kézi törlése (csak draft); nincs gépi tartalom-előállítás." },
+  // STUDIO-TERKEP-EVFOLYAM-JAVITAS: the DB store of PATCH /api/studio/maps/:id/classroom (admin-only studioRouter).
+  "value:writeMapClassroom@server/studio/map-classroom.ts": { category: "manual-admin", reason: "Kézi évfolyam-javítás a Stúdióban (PATCH /maps/:id/classroom): csak a térkép célévfolyama és updated_at változik, feltételes írással; a forrás és a fogalmak nem." },
   // ── Mentés/visszaállítás/szinkron: katasztrófa-helyreállítás, korábbi állapot visszatöltése.
   "route:POST /backups/:id/restore@server/routes.ts": { category: "backup-restore", reason: "Adatbázis-mentés kézi visszaállítása; korábbi, már ellenőrzött állapot kerül vissza." },
   "route:POST /backups/import@server/routes.ts": { category: "backup-restore", reason: "Exportált mentés kézi importja; korábbi, már ellenőrzött állapot kerül vissza." },

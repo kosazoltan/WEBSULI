@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, CheckCircle2, Loader2, Quote, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, GraduationCap, Loader2, Quote, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CLASSROOMS } from "@shared/classrooms";
 import { apiRequest } from "@/lib/queryClient";
 import { SourceUploadForm } from "@/components/studio/SourceUploadForm";
 import { useToast } from "@/hooks/use-toast";
@@ -202,6 +204,24 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
     onError: (e: Error) => toast({ title: "Nem hagyható jóvá", description: e.message, variant: "destructive" }),
   });
 
+  // STUDIO-TERKEP-EVFOLYAM-JAVITAS: the map's target grade is what remake / from-map / continue inherit — correctable here,
+  // on approved maps too (only the target grade changes; the source and its concepts stay).
+  const [gradeDraft, setGradeDraft] = useState<string | null>(null);
+  const changeGrade = useMutation({
+    mutationFn: (classroom: number) =>
+      apiRequest<{ map: { classroom: number; previousClassroom: number }; unchanged?: boolean }>("PATCH", `/api/studio/maps/${mapId}/classroom`, { classroom }),
+    onSuccess: (r) => {
+      setGradeDraft(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/studio/maps", mapId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/studio/maps"] });
+      toast({
+        title: r.unchanged ? "Az évfolyam nem változott" : "Az évfolyam módosítva",
+        description: `A forrásjegyzék célévfolyama: ${r.map.classroom}. — az újragyártás és a térképről indított gyártás ezzel megy.`,
+      });
+    },
+    onError: (e: Error) => toast({ title: "Az évfolyam nem módosítható", description: e.message, variant: "destructive" }),
+  });
+
   const recheck = useMutation({
     mutationFn: () => apiRequest<{ checked: number; failing: number }>("POST", `/api/studio/maps/${mapId}/recheck`),
     onSuccess: (r) => {
@@ -235,9 +255,52 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
           <CardTitle className="text-base flex flex-wrap items-center gap-2">
             {data.map.title}
             <Badge variant="outline">{data.map.subject}</Badge>
-            <Badge variant="outline">{data.map.classroom}. osztály</Badge>
+            <Badge variant="outline" data-testid="map-classroom-badge">{data.map.classroom}. osztály</Badge>
             {readOnly && <Badge className="bg-emerald-600">Jóváhagyva</Badge>}
           </CardTitle>
+          {gradeDraft === null ? (
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-11 gap-1"
+                onClick={() => setGradeDraft(String(data.map.classroom))}
+                data-testid="map-classroom-edit"
+              >
+                <GraduationCap className="w-4 h-4" />
+                Évfolyam módosítása
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2" data-testid="map-classroom-form">
+              <Select value={gradeDraft} onValueChange={setGradeDraft}>
+                <SelectTrigger className="min-h-11 w-56" data-testid="map-classroom-select" aria-label="Új évfolyam">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="ws-studio-portal">
+                  {CLASSROOMS.map((c) => (
+                    <SelectItem key={c.value} value={String(c.value)}>{c.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                className="min-h-11 gap-1"
+                disabled={changeGrade.isPending}
+                onClick={() => changeGrade.mutate(Number(gradeDraft))}
+                data-testid="map-classroom-save"
+              >
+                {changeGrade.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Mentés
+              </Button>
+              <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setGradeDraft(null)} disabled={changeGrade.isPending}>
+                Mégse
+              </Button>
+              <p className="w-full text-xs text-muted-foreground">
+                Csak a célévfolyam változik; az eredeti forrás, a gépi besorolás és a fogalmak megmaradnak.
+              </p>
+            </div>
+          )}
           <CardDescription className="text-xs">
             Források: {data.map.sourceFiles.map((f) => f.name).join(", ")}
           </CardDescription>
