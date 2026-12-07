@@ -11,6 +11,7 @@
  * Ítélet: pont = max → „teljes”; 0 < pont < max → „részleges”; 0 → „rossz”.
  */
 import { wordGridProblems } from "./word-grid";
+import { fillBlankSpecProblems } from "./fill-blank-math";
 export const V2_TRY_KINDS = ["trueFalseSeries", "highlight", "categorize", "numberLine", "estimate"] as const;
 export type V2TryKind = (typeof V2_TRY_KINDS)[number];
 /** V3a: kártyaformák és döntés–következmény (a `try` keretben; pontozás csak a döntésnél: legjobb = 1, más = 0). */
@@ -219,5 +220,10 @@ export function newTryProblems(before: TryHost | null, after: TryHost): string[]
 export function generatedTryProblems(kind: string, spec: unknown): string[] {
   // Review #612: leírás nélkül csak „Becsüld meg:” és egy csúszka látszana — nem derülne ki, mit kell megbecsülni.
   if (kind === "estimate" && !readEstimate(spec).prompt) return ["A becsléshez leírás (prompt) kell: mit kell megbecsülni."];
+  // MOBIL-KIEG-KETERTELMU: a blank in an equation whose other side is "?" is not computable, and a key must satisfy its equation.
+  if (kind === "fillBlank" && spec && typeof spec === "object") {
+    const { text, answers } = spec as { text?: unknown; answers?: unknown };
+    if (typeof text === "string" && Array.isArray(answers)) return fillBlankSpecProblems(text, answers.filter((a): a is string => typeof a === "string"));
+  }
   return [];
 }

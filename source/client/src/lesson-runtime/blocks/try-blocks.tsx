@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, RotateCcw, XCircle } from "lucide-rea
 
 import type { TryKind } from "@shared/lesson-schema";
 import { matchRightOrder } from "@shared/match-order";
-import { textAnswerMatches } from "@shared/text-answer";
+import { checkFillBlank, fillBlankAmbiguousNote } from "@shared/fill-blank-math";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TrySnapshot } from "../useLessonProgress";
@@ -137,11 +137,9 @@ function FillBlank({ spec, persisted, onPersist }: TryProps) {
     );
   }
 
-  const isCorrect =
-    checked &&
-    answers.length > 0 &&
-    // Spec 2026-11-17-szoveges-valasz-irasjel: a mondatvégi írásjel, a szóköz és a tipográfiai változat nem hiba; az ékezet számít.
-    answers.every((a, i) => textAnswerMatches(values[i] ?? "", a));
+  // Spec 2026-11-17-szoveges-valasz-irasjel: a mondatvégi írásjel, a szóköz és a tipográfiai változat nem hiba; az ékezet számít.
+  // MOBIL-KIEG-KETERTELMU: a computable blank also accepts its computed value; an open ("= ?") blank is ambiguous, not wrong.
+  const verdict = checked && answers.length > 0 ? checkFillBlank(text, answers, values) : null;
 
   return (
     <div className="border rounded-lg bg-card p-4 space-y-3" data-try="fillBlank">
@@ -171,12 +169,16 @@ function FillBlank({ spec, persisted, onPersist }: TryProps) {
         >
           Ellenőrzés
         </Button>
-        {checked && (
-          isCorrect
+        {verdict && (
+          verdict.state === "correct"
             ? <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="w-4 h-4" /> Helyes!</span>
-            : <span className="inline-flex items-center gap-1 text-red-500" data-testid="try-feedback">
-                <XCircle className="w-4 h-4" /> {hint || "Nem stimmel minden — nézd át újra!"}
-              </span>
+            : verdict.state === "ambiguous"
+              ? <span className="inline-flex items-center gap-1 text-amber-700" data-testid="try-feedback" data-state="ambiguous">
+                  <CheckCircle2 className="w-4 h-4" /> {fillBlankAmbiguousNote(answers, verdict.blanks)}
+                </span>
+              : <span className="inline-flex items-center gap-1 text-red-500" data-testid="try-feedback">
+                  <XCircle className="w-4 h-4" /> {hint || "Nem stimmel minden — nézd át újra!"}
+                </span>
         )}
       </div>
     </div>
