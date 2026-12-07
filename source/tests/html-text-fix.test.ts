@@ -91,6 +91,7 @@ test("structure guard: raw-text containers (noscript, iframe …) are code, not 
   const html = page(`<noscript><p>Kapcsold be a JavaScriptet</p></noscript>`);
   assert.throws(() => planHtmlTextFixes(html, one("Kapcsold be a JavaScriptet", "Kapcsold be a JavaScriptet<img src=x>")), HtmlTextFixError);
   assert.throws(() => planHtmlTextFixes(html, one("Kapcsold be a JavaScriptet", "Kapcsold be a JavaScriptet!")), HtmlTextFixError);
+  assert.notEqual(htmlStructureSignature(html.replace("JavaScriptet", "JavaScriptet!")), htmlStructureSignature(html));
 });
 
 test("structure guard: style content cannot change", () => {
