@@ -27,7 +27,9 @@ export function registerMaterialSubjectRoutes(app: Express, deps: MaterialSubjec
     const parsed = subjectOverrideBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Ismeretlen tantárgy" });
     const value = parsed.data.subjectOverride;
-    const userId = (req.user as { id: string }).id;
+    // Defence in depth: the guard already demands an admin; never write without a known actor.
+    const userId = (req.user as { id?: string } | undefined)?.id;
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     try {
       const change = await deps.save(id, value, userId);
       if (!change) return res.status(404).json({ message: "Nincs ilyen tananyag" });

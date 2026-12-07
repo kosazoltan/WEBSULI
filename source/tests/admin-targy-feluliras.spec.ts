@@ -44,8 +44,8 @@ test("360 px: a Bolyai card (computed Biológia) is overridden to Természettudo
   await expect(page.getByTestId("button-save-edit")).toBeDisabled();
   await picker.click();
   const option = page.getByRole("option", { name: "Természettudomány" });
-  const optionBox = await option.boundingBox();
-  expect(optionBox!.height, "option height").toBeGreaterThanOrEqual(44);
+  // The list opens with a zoom-in-95 animation: measure the settled size (mid-animation the 44 px item reads 42 px).
+  await expect.poll(async () => (await option.boundingBox())?.height ?? 0, { message: "option height" }).toBeGreaterThanOrEqual(44);
   await option.click();
   await expect(picker).toContainText("Természettudomány");
   await page.getByTestId("button-save-edit").click();

@@ -101,6 +101,7 @@ async function server(save: (id: string, value: string | null, userId: string) =
     method: "PUT",
     headers: { "content-type": "application/json", ...(user ? { "x-test-user": JSON.stringify(user) } : {}) },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000), // a hung handler is a failure, not a stuck run
   });
   return { calls, put, close: () => new Promise((r) => srv.close(r)) };
 }
