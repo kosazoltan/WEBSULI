@@ -1,0 +1,75 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { checkFillBlank, classifyFillBlank, fillBlankAmbiguousNote, fillBlankSpecProblems } from "../shared/fill-blank-math";
+import { generatedTryProblems } from "../shared/try-scoring";
+
+// MOBIL-KIEG-KETERTELMU (docs/specs/2026-12-07-mobil-kieg-ketertelmu.md): the live 3rd-grade block (lesson c6e58c75…, chapter 5).
+const LIVE = {
+  text: "Ha 742 − 586-ot számolunk, először az egyeseknél: ___ − 6 = 6, mert kölcsönöztünk. A tízeseknél: ___ − 8 = ? (itt is kell kölcsönzés!)",
+  answers: ["12", "3"],
+};
+
+test("live block: the first blank is computable (12), the second is open (= ?)", () => {
+  assert.deepEqual(classifyFillBlank(LIVE.text), [{ kind: "solved", value: 12 }, { kind: "open" }]);
+});
+
+test("live block: 12, 13 is not 'wrong' — the open blank is ambiguous, the key still passes", () => {
+  assert.deepEqual(checkFillBlank(LIVE.text, LIVE.answers, ["12", "13"]), { state: "ambiguous", blanks: ["ok", "ambiguous"] });
+  assert.deepEqual(checkFillBlank(LIVE.text, LIVE.answers, ["12", "3"]), { state: "correct", blanks: ["ok", "ok"] });
+  assert.equal(checkFillBlank(LIVE.text, LIVE.answers, ["11", "3"]).state, "wrong");
+  assert.equal(checkFillBlank(LIVE.text, LIVE.answers, ["11", "13"]).state, "wrong", "a wrong computable blank stays wrong");
+  assert.equal(checkFillBlank(LIVE.text, LIVE.answers, ["12", "asdf"]).state, "wrong", "a non-number in the open blank is wrong");
+  assert.equal(checkFillBlank(LIVE.text, LIVE.answers, ["12", ""]).state, "wrong", "an empty blank is wrong");
+});
+
+test("ambiguous note names the lesson's expected value", () => {
+  assert.equal(fillBlankAmbiguousNote(LIVE.answers, ["ok", "ambiguous"]), "Jól számoltál! Ez a hely többféleképpen is érthető — a lecke itt ezt várta: 3.");
+  assert.equal(fillBlankAmbiguousNote(["4", "5"], ["ambiguous", "ambiguous"]), "Jól számoltál! Ezek a helyek többféleképpen is érthetők — a lecke itt ezeket várta: 4, 5.");
+});
+
+test("a computable blank accepts the mathematically correct value even when the key is wrong", () => {
+  const text = "5 + ___ = 12";
+  assert.deepEqual(classifyFillBlank(text), [{ kind: "solved", value: 7 }]);
+  assert.equal(checkFillBlank(text, ["8"], ["7"]).state, "correct");
+  assert.equal(checkFillBlank(text, ["8"], ["8"]).state, "correct", "the stored key keeps passing");
+  assert.equal(checkFillBlank(text, ["8"], ["9"]).state, "wrong");
+});
+
+test("equation forms: result blank, division, reversed sides, decimal comma", () => {
+  assert.deepEqual(classifyFillBlank("12 − 4 = ___"), [{ kind: "solved", value: 8 }]);
+  assert.deepEqual(classifyFillBlank("___ : 3 = 4"), [{ kind: "solved", value: 12 }]);
+  assert.deepEqual(classifyFillBlank("20 = ___ × 4"), [{ kind: "solved", value: 5 }]);
+  assert.deepEqual(classifyFillBlank("7,5 + ___ = 10"), [{ kind: "solved", value: 2.5 }]);
+  assert.equal(checkFillBlank("7,5 + ___ = 10", ["2,5"], ["2.5"]).state, "correct");
+  assert.deepEqual(classifyFillBlank("6 · 7 = ___ és 3 - 1 = ___"), [{ kind: "solved", value: 42 }, { kind: "solved", value: 2 }]);
+});
+
+test("not an equation, or not uniquely computable → text (key-only check, unchanged)", () => {
+  assert.deepEqual(classifyFillBlank("5 + ___ − 2 = 7"), [{ kind: "text" }], "multi-operator expressions are skipped");
+  assert.deepEqual(classifyFillBlank("___ − ___ = 6"), [{ kind: "text" }, { kind: "text" }]);
+  assert.deepEqual(classifyFillBlank("Magyarország fővárosa ___."), [{ kind: "text" }]);
+  assert.deepEqual(classifyFillBlank("Ha 742 − 586-ot számolunk, ___ marad."), [{ kind: "text" }]);
+  assert.deepEqual(classifyFillBlank("___ : 0 = 4"), [{ kind: "text" }], "division by zero is not solvable");
+  assert.equal(checkFillBlank("Magyarország fővárosa ___.", ["Budapest"], ["budapest"]).state, "correct");
+  assert.equal(checkFillBlank("Magyarország fővárosa ___.", ["Budapest"], ["Pécs"]).state, "wrong");
+});
+
+test("generation gate: an open blank and a key contradicting its equation get a repair message", () => {
+  const live = fillBlankSpecProblems(LIVE.text, LIVE.answers);
+  assert.equal(live.length, 1);
+  assert.match(live[0], /2\. hely.*nem számolható ki egyértelműen/);
+  const wrongKey = fillBlankSpecProblems("5 + ___ = 12", ["8"]);
+  assert.equal(wrongKey.length, 1);
+  assert.match(wrongKey[0], /1\. hely.*\(8\).*7/);
+  assert.deepEqual(fillBlankSpecProblems("5 + ___ = 12", ["7"]), []);
+  assert.deepEqual(fillBlankSpecProblems("Magyarország fővárosa ___.", ["Budapest"]), []);
+  assert.equal(generatedTryProblems("fillBlank", LIVE).length, 1, "wired into the generation boundary");
+  assert.deepEqual(generatedTryProblems("fillBlank", { text: "5 + ___ = 12", answers: ["7"] }), []);
+});
+
+test("source guard: the learner-side FillBlank uses the shared checker", () => {
+  const src = readFileSync(new URL("../client/src/lesson-runtime/blocks/try-blocks.tsx", import.meta.url), "utf8");
+  assert.match(src, /from "@shared\/fill-blank-math"/);
+  assert.match(src, /checkFillBlank\(/);
+});
