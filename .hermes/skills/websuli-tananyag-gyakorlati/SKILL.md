@@ -56,6 +56,10 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
   friss `practice-audit --db` alacsony − már bankjavított (`improved_html_files`) − kizárt/rejtett; csak `ok=true` (lektoron
   átment) jelöltet alkalmazz, utána élő visszaolvasás leckénként. Bukás főleg a régi TANÍTÁS tényhibája (a csak-bank mód nem
   javíthatja → kézi `P7C-<id8>` feladat); ~20% a `magas` sávba lő túl. Futtató-minta: `D:/tmp/p7c115/run115.sh` (plafon-őrrel).
+- Illusztráció-kontraszt (ILLUSZTRACIO-KONTRASZT-REJTES): a megjelenítő `sanitizeIllustration(svg, { display: true })`-val
+  tisztít — a 4,5:1 alatti felirat OKLCH-világossága a jobb végpont felé lép (színezet marad), az ábra NEM tűnik el; a gyártási
+  (alap) mód szigorú marad. Megjelenítő-változtatás után offline söprés az élő exporton: strict vs display, a strict által
+  elfogadott ábrák kimenete bájtra azonos legyen (mért 12-07: 945/960 azonos, 15 megmentve, 0 rejtett).
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
