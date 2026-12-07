@@ -12,6 +12,8 @@ import type { OpenTask } from "../shared/lesson-experience";
 import { standardFusionFixture } from "../shared/fixtures/lesson-fusion";
 
 // MOBIL-KOZMETIKAI-KOR (docs/specs/2026-12-07-mobil-kozmetikai-kor.md) — live mobile walkthrough 2026-12-06, findings C1–C5.
+// The client components use the classic JSX runtime under tsx (tsconfig "jsx": "preserve") — same as pdf-view-header.test.ts.
+(globalThis as { React?: typeof React }).React = React;
 const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const base = (over: Partial<OpenTask>): OpenTask => ({
   ...standardFusionFixture().experience!.tasks[0],
@@ -111,5 +113,6 @@ test("C5: no 11 px learner text on the home sponsor label, the grade badge and t
   const css = src("../client/src/index.css");
   for (const m of css.matchAll(/[^\n}]*sponsor-bar-label[^{]*\{[^}]*\}/g)) assert.doesNotMatch(m[0], /font-size:\s*11px/, m[0]);
   assert.doesNotMatch(src("../client/src/components/ClassroomBadge.tsx"), /text-\[11px\]/);
+  assert.doesNotMatch(src("../client/src/components/UserFileList.tsx"), /text-\[11px\][^"]*">Egyszerre mindkettő/, "the home filter hint");
   assert.doesNotMatch(src("../client/src/lesson-runtime/clips/code/code-clip.css"), /\.cc-role[^}]*clamp\(11px/);
 });

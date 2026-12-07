@@ -8,6 +8,7 @@
  *
  * Szándékosan import-szegény (csak a közös kifejezés-kiértékelő): a kliens és a szerver ugyanezt futtatja.
  */
+import { huPartAllative, huPartSubject } from "./hu-part-label";
 import { ATOM, NUM, OPS, SIGN, atomValue, evaluateExpression } from "./arithmetic-expression";
 import { formatPolynomial, isExpanded, isFactored, parsePolynomial, polyEquals, polynomialCandidates } from "./polynomial";
 
@@ -114,7 +115,7 @@ function unitAfter(answer: string, pos: number, unit: string): number | null {
 }
 
 /** Betűs végeredmény ítélete: a válasz polinom-jelöltjei közül a `from`-tól az első, értékazonos és a kért alakú. */
-function findPolynomial(answer: string, expected: TypedAnswer, from: number): { index: number; end: number; reason?: string } {
+function findPolynomial(answer: string, expected: TypedAnswer, from: number, partCount: number): { index: number; end: number; reason?: string } {
   const ref = parsePolynomial(expected.value);
   if (!ref) return { index: -1, end: from };
   const candidates = polynomialCandidates(answer);
@@ -136,9 +137,9 @@ function findPolynomial(answer: string, expected: TypedAnswer, from: number): { 
     }
     return { index: i, end: candidates[i].end };
   }
-  if (wrongUnit && !sameValueWrongForm) return { index: -1, end: from, reason: `A(z) ${expected.part} rész eredménye a(z) ${expected.unit} mértékegységgel hiányzik vagy hibás.` };
+  if (wrongUnit && !sameValueWrongForm) return { index: -1, end: from, reason: `${huPartSubject(expected.part, partCount)} eredménye ${expected.unit} mértékegységgel hiányzik vagy hibás.` };
   const wanted = (expected.form ?? "expanded") === "factored" ? "szorzattá alakított (zárójeles)" : "kifejtett, összevont";
-  return { index: -1, end: from, reason: sameValueWrongForm ? `A(z) ${expected.part} részhez ${wanted} alakot várunk.` : undefined };
+  return { index: -1, end: from, reason: sameValueWrongForm ? `${huPartAllative(expected.part, partCount)} ${wanted} alakot várunk.` : undefined };
 }
 
 /**
@@ -252,23 +253,23 @@ function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade:
   let textPos = 0;
   for (const expected of answers) {
     if (expected.kind === "polynomial") {
-      if (!isValidReference(expected)) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `A(z) ${expected.part} rész referenciaértéke nem értelmezhető.` }); continue; }
-      const hit = findPolynomial(answer, expected, textPos);
+      if (!isValidReference(expected)) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `${huPartSubject(expected.part, answers.length)} referenciaértéke nem értelmezhető.` }); continue; }
+      const hit = findPolynomial(answer, expected, textPos, answers.length);
       if (hit.index >= 0) { textPos = hit.end; verdicts.push({ part: expected.part, ok: true, reason: "Helyes kifejezés." }); }
-      else verdicts.push({ part: expected.part, ok: false, reason: hit.reason ?? `A(z) ${expected.part} rész eredménye hiányzik vagy hibás.` });
+      else verdicts.push({ part: expected.part, ok: false, reason: hit.reason ?? `${huPartSubject(expected.part, answers.length)} eredménye hiányzik vagy hibás.` });
       continue;
     }
     if (expected.form === "intermediate-step") {
-      if (!isExpressionText(expected.value)) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `A(z) ${expected.part} rész kért köztes alakja nem értelmezhető.` }); continue; }
+      if (!isExpressionText(expected.value)) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `${huPartSubject(expected.part, answers.length)} kért köztes alakja nem értelmezhető.` }); continue; }
       // Spec 2026-11-17-szoveges-valasz-irasjel: a lépés utáni mondatvégi írásjel („35 + 64 − 12.”) nem számfolytatás — csak a VÁLASZ
       // oldalán, szóköz vagy szövegvég előtt; a tizedes („12.5”) és a hosszabb szám („120”) továbbra sem egyezik.
       const want = normalizeExpressionText(expected.value);
       const ok = answerExpressionForms(answer).some((form) => containsExpressionState(form, want));
-      verdicts.push({ part: expected.part, ok, reason: ok ? "A kért lépés szerepel." : `A(z) ${expected.part} részhez a kért alak (${expected.value}) hiányzik — értékazonos más alak nem elég.` });
+      verdicts.push({ part: expected.part, ok, reason: ok ? "A kért lépés szerepel." : `${huPartAllative(expected.part, answers.length)} a kért alak (${expected.value}) hiányzik — értékazonos más alak nem elég.` });
       continue;
     }
     const ref = referenceValue(expected.value);
-    if (ref === null) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `A(z) ${expected.part} rész referenciaértéke nem értelmezhető.` }); continue; }
+    if (ref === null) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `${huPartSubject(expected.part, answers.length)} referenciaértéke nem értelmezhető.` }); continue; }
     let found = -1;
     for (let i = cursor; i < atoms.length; i++) {
       const a = atoms[i];
@@ -280,7 +281,7 @@ function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade:
       found = i; break;
     }
     if (found >= 0) { numberHits.push(atoms[found].index); cursor = found + 1; textPos = atoms[found].index + atoms[found].text.length; verdicts.push({ part: expected.part, ok: true, reason: "Helyes érték." }); }
-    else verdicts.push({ part: expected.part, ok: false, reason: expected.form === "simplified-fraction" ? `A(z) ${expected.part} rész eredményét egyszerűsített törtként várjuk.` : expected.unit ? `A(z) ${expected.part} rész eredménye a(z) ${expected.unit} mértékegységgel hiányzik vagy hibás.` : `A(z) ${expected.part} rész eredménye hiányzik vagy hibás.` });
+    else verdicts.push({ part: expected.part, ok: false, reason: expected.form === "simplified-fraction" ? `${huPartSubject(expected.part, answers.length)} eredményét egyszerűsített törtként várjuk.` : expected.unit ? `${huPartSubject(expected.part, answers.length)} eredménye ${expected.unit} mértékegységgel hiányzik vagy hibás.` : `${huPartSubject(expected.part, answers.length)} eredménye hiányzik vagy hibás.` });
   }
   return { grade: { total: answers.length, correct: verdicts.filter((v) => v.ok).length, verdicts, undecidable }, numberHits };
 }

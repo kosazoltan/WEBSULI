@@ -281,6 +281,10 @@ export const SHORT_COMPLETE_SCORE = 0.5;
 /** S7a: a nyílt válasz szabályszövegének verziója (a csomag-hash és a telemetria része; a lenyomat-őr teszt vele együtt változik). */
 export const OPEN_ANSWER_RULES_VERSION = "open-answer-2" as const;
 
+/** MOBIL-KOZMETIKAI-KOR (C1a): an empty answer is "not answered" (the quiz's wording), not "write at least N words" (same 0 points). */
+export const NO_ANSWER_REASON = "Nem válaszoltál.";
+const noAnswer = (): AnswerScore => ({ state: "fail", score: 0, reason: NO_ANSWER_REASON });
+
 function shortVerdict(complete: boolean, minWords: number): AnswerScore {
   return complete ? { state: "partial", score: SHORT_COMPLETE_SCORE, reason: shortButCompleteReason(minWords) } : { state: "fail", score: 0, reason: shortAndIncompleteReason(minWords) };
 }
@@ -353,6 +357,7 @@ export function missingPhrases(answer: string, task: Pick<OpenTask, "requiredPhr
 
 /** v1 — a régi kulcsszó-pontozó, változatlan viselkedéssel (régi leckék, HTML-pontozó paritás). */
 export function evaluateOpenAnswerV1(rawAnswer: string, task: OpenTask): AnswerScore {
+  if (!rawAnswer.trim()) return noAnswer();
   // T-2: a „nem tudom” szavai nem számítanak; a csak a kérdést ismétlő válasz 0; ékezetes válaszban a rövid szó ékezete is számít.
   const answer = stripNonAnswer(rawAnswer, task.sample);
   if (copiesQuestionOnly(answer, task.q)) return questionCopy();
@@ -407,6 +412,7 @@ function contentCompleteV2(answer: string, tokens: string[], task: OpenTask, raw
  * a `required` a szöveges részt méri; minWords/needsSentence/tagadás a v1 szabálya szerint.
  */
 export function evaluateOpenAnswerV2(rawAnswer: string, task: OpenTask): AnswerScore {
+  if (!rawAnswer.trim()) return noAnswer();
   // Review #159: a v2 tokenlista műveleti jelet is tartalmaz — a szószám (1. szabály: az írásjel 0 szó) és a típusos érték
   // ugyanabból az 500 szavas ablakból számol.
   // T-2: a „nem tudom” szavai nem számítanak; a csak a kérdést ismétlő válasz 0 (a v1-gyel azonos szabály).
@@ -447,9 +453,17 @@ export function evaluateOpenAnswerV2(rawAnswer: string, task: OpenTask): AnswerS
   return { state: "ok", score: 1, reason: "A végeredmény, a szükséges fogalmak és a megfogalmazás is rendben vannak." };
 }
 
+
 /** A tanulói és a mintaválasz pontozója: a feladat mezői döntik el az utat (típusos → v2, különben a változatlan v1). */
 export function evaluateOpenAnswer(answer: string, task: OpenTask): AnswerScore {
   return isTypedTask(task) ? evaluateOpenAnswerV2(answer, task) : evaluateOpenAnswerV1(answer, task);
+}
+
+/** The verdict headline on the Feladatok tab ("Elfogadva · 1 pont"); an empty answer reads like the quiz: "Nem válaszoltál". */
+export function verdictHeadline(verdict: Pick<AnswerScore, "state" | "reason">): string {
+  if (verdict.state === "ok") return "Elfogadva";
+  if (verdict.state === "partial") return "Részben jó";
+  return verdict.reason === NO_ANSWER_REASON ? "Nem válaszoltál" : "Hiányos";
 }
 
 /**
