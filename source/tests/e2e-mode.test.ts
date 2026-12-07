@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -107,7 +108,44 @@ test("review #296: e2e módban a migrációs futtató nem-loopback URL-t megtaga
   } finally {
     if (prev === undefined) delete process.env.WEBSULI_E2E; else process.env.WEBSULI_E2E = prev;
   }
-  const harness = readFileSync(join(root, "scripts", "run-e2e-tests.ts"), "utf8");
-  assert.match(harness, /for \(const signal of \["SIGINT", "SIGTERM"\] as const\)/);
-  assert.match(harness, /process\.once\(signal, \(\) => \{[\s\S]*cleanup\(\);/);
+});
+
+// S9 (docs/specs/2026-12-07-forras-regex-tesztek.md; K20 (g): the old regex on the harness SOURCE broke a behaviour-preserving
+// rewrite, pgtakaritas 12-06): the harness signal handling is tested as behaviour with an injected process — on Windows a real
+// SIGTERM does not run handlers, so a child-process test could not prove it.
+test("review #296 / S9: SIGINT and SIGTERM stop the running child tree, then container cleanup, lock release and exit 130 — once", async () => {
+  const { installSignalCleanup } = await import("../scripts/e2e-signal-cleanup");
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    const proc = new EventEmitter();
+    const calls: string[] = [];
+    let done!: () => void;
+    const exited = new Promise<void>((resolve) => { done = resolve; });
+    installSignalCleanup({
+      proc, getActive: () => ({ pid: 4242 }), log: () => {},
+      stopTree: async (child) => { calls.push(`stop:${child?.pid}`); },
+      cleanup: () => { calls.push("cleanup"); }, release: () => { calls.push("release"); },
+      exit: (code) => { calls.push(`exit:${code}`); done(); },
+    });
+    proc.emit(signal);
+    await exited;
+    assert.deepEqual(calls, ["stop:4242", "cleanup", "release", "exit:130"], signal);
+    assert.equal(proc.listenerCount(signal), 0, `${signal}: one-shot handler`);
+  }
+});
+
+test("S9: a failing child-tree stop still runs the container cleanup and the lock release", async () => {
+  const { installSignalCleanup } = await import("../scripts/e2e-signal-cleanup");
+  const proc = new EventEmitter();
+  const calls: string[] = [];
+  let done!: () => void;
+  const exited = new Promise<void>((resolve) => { done = resolve; });
+  installSignalCleanup({
+    proc, getActive: () => undefined, log: () => {},
+    stopTree: async () => { throw new Error("taskkill failed"); },
+    cleanup: () => { calls.push("cleanup"); }, release: () => { calls.push("release"); },
+    exit: (code) => { calls.push(`exit:${code}`); done(); },
+  });
+  proc.emit("SIGTERM");
+  await exited;
+  assert.deepEqual(calls, ["cleanup", "release", "exit:130"]);
 });

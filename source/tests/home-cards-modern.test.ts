@@ -1,20 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Router } from "wouter";
+
+// forras-regex-indok: the CSS touch-target values and the admin branches of WelcomeCard / UserFileList stay source checks —
+// CSS values need a browser (the e2e measures the rendered size), the admin branches hang on auth/query hooks. The game grid
+// below is a behaviour test (static render), S9 docs/specs/2026-12-07-forras-regex-tesztek.md.
+(globalThis as { React?: typeof React }).React = React;
 
 // Spec 2026-11-03-udvozlo-jatekkartyak-szulo: az üdvözlő kártya és a játékkártyák a fejléc üvegnyelvén (minta nélkül); az admin
 // (szülő) mindig az összes tananyaggal nyit.
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-test("az üdvözlő kártya és a játékrács nem a régi cikcakkos glass-card stílusú", () => {
+test("a játékrács (renderelve): mind a 7 játék közös game-card kártyán, 3 nehézség-link, nincs régi glass-card", async () => {
+  const { default: HomePracticeGames } = await import("../client/src/components/HomePracticeGames");
+  const html = renderToStaticMarkup(createElement(Router, { ssrPath: "/", children: createElement(HomePracticeGames) }));
+  const classes = [...html.matchAll(/class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+  assert.equal(classes.filter((c) => c.includes("game-card")).length, 7);
+  assert.equal(classes.filter((c) => c.includes("game-diff")).length, 3);
+  assert.deepEqual(classes.filter((c) => c.includes("game-diff")).map((c) => c.find((x) => x.startsWith("game-diff--"))), ["game-diff--easy", "game-diff--normal", "game-diff--hard"]);
+  assert.equal(classes.some((c) => c.includes("glass-card")), false);
+});
+
+test("az üdvözlő kártya nem a régi cikcakkos glass-card stílusú; az érintési célok", () => {
   const welcome = read("client/src/components/WelcomeCard.tsx");
-  const games = read("client/src/components/HomePracticeGames.tsx");
   assert.doesNotMatch(welcome, /glass-card/);
-  assert.doesNotMatch(games, /glass-card/);
   assert.match(welcome, /className="home-panel welcome-panel/);
-  // mind a 7 játék közös game-card kártyán
-  assert.equal(games.match(/className="game-card"/g)?.length, 7);
-  assert.equal(games.match(/className="game-diff game-diff--/g)?.length, 3);
   const css = read("client/src/index.css");
   // SPEC-VÁLTOZÁS 2026-11-15 (docs/specs/2026-11-15-jatekok-mobil-szobank.md M2; végrehajtás S13/2): a nehézség-link
   // érintési célja 40 → legalább 48 px (a közös --game-touch-min). A követelmény szigorodik, nem lazul.
