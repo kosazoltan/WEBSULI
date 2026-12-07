@@ -1,5 +1,6 @@
 // S9 (docs/specs/2026-12-07-forras-regex-tesztek.md): the source-regex test guard — a test that reads code and matches a regex
 // on its TEXT needs a written reason (`forras-regex-indok:`) or a place on the shrink-only baseline.
+// forras-regex-indok: the guard's own fixtures carry source-regex test text as plain data (no product file is read).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

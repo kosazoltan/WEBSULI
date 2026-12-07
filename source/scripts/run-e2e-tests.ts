@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { installSignalCleanup } from "./e2e-signal-cleanup";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const docker = process.platform === "win32" ? "docker.exe" : "docker";
@@ -81,18 +82,8 @@ function cleanup() {
     catch { console.error(`[E2E-HARNESS] A konténer leállítása nem sikerült: ${name}`); }
   }
 }
-// Review #296: Ctrl+C / SIGTERM esetén a finally nem fut — a jelkezelő is leállítja a saját konténert.
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    console.error(`[E2E-HARNESS] ${signal} — a futó gyerek-folyamatfa és a saját konténer leállítása…`);
-    // #858: stop the running child tree and wait for its exit BEFORE the lock is released.
-    void stopTree(active).finally(() => {
-      cleanup();
-      releaseLock();
-      process.exit(130);
-    });
-  });
-}
+// Review #296: Ctrl+C / SIGTERM esetén a finally nem fut — a jelkezelő is leállítja a saját konténert (e2e-signal-cleanup.ts).
+installSignalCleanup({ getActive: () => active, stopTree, cleanup, release: releaseLock });
 try {
   containerId = command(docker, ["run", "--rm", "-d", "--name", name, "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=websuli_e2e", "-p", "127.0.0.1::5432", "postgres:17"]);
   if (!/^[a-f0-9]{64}$/.test(containerId)) throw new Error("Unexpected container identity");

@@ -119,7 +119,10 @@ test("review #296 / S9: SIGINT and SIGTERM stop the running child tree, then con
     const proc = new EventEmitter();
     const calls: string[] = [];
     let done!: () => void;
-    const exited = new Promise<void>((resolve) => { done = resolve; });
+    const exited = new Promise<void>((resolve, reject) => {
+      done = resolve;
+      setTimeout(() => reject(new Error(`${signal}: the harness handler did not run`)), 5000).unref();
+    });
     installSignalCleanup({
       proc, getActive: () => ({ pid: 4242 }), log: () => {},
       stopTree: async (child) => { calls.push(`stop:${child?.pid}`); },

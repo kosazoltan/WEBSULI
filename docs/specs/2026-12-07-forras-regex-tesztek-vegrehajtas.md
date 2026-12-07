@@ -10,4 +10,11 @@ Terv: docs/specs/2026-12-07-forras-regex-tesztek.md
    kivétele; kártyaosztály átnevezése), preflight.
 
 ## Mért számok (kitöltve a kód után)
-- lásd a commit-üzenetet és a PR-leírást (alapvonal mérete = az őr által ma jelzett fájlok száma).
+- Az őr 761 tesztfájlt néz (`source/tests/**/*.test.ts(x)`, `source/scripts/**/*.test.ts`, `scripts/**/*.test.mjs`).
+- Forrás-regex tesztfájl a mai állapotban: 220 = 218 alapvonal (`source/tests` 197, `scripts/qa` 20, `scripts/ops` 1) + 2 indokolt
+  (`home-cards-modern.test.ts` CSS/admin része, az őr saját fixture-tesztje).
+- Átírva viselkedésre: `e2e-mode.test.ts` (a K20 (g) mért lánc-bukás, kikerült a jelzettek közül), `home-cards-modern.test.ts`
+  játékrács-része (statikus renderelés).
+- Történeti módosítás-gyakoriság (git log 10-15 óta, a felmérés melléktermékeként: `D:/tmp/forrasregex-felmeres.txt`): a
+  leggyakrabban módosuló forrás-regex fájlok a kapu-tesztek (`gate-e2e.test.mjs` 21, `ci-local.test.mjs` 11,
+  `design-assets.test.ts` 11) — ezek a következő átírási jelöltek (külön tétel, a forrás-regex őr alapvonalán).
