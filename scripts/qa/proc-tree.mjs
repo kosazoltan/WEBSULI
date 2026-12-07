@@ -11,8 +11,19 @@ function defaultRun(platform) {
   return execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
 }
 
+function spaceControlChars(out) {
+  const s = String(out);
+  let r = '';
+  for (let i = 0; i < s.length; i++) r += s.charCodeAt(i) < 0x20 ? ' ' : s[i];
+  return r;
+}
+
 function parse(out, platform) {
-  if (platform === 'win32') return [].concat(JSON.parse(out)).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
+  // PROC-TREE-VEZERLOKARAKTER (2026-12-08): ConvertTo-Json leaves raw control characters (U+001A from a mis-encoded "→" in a
+  // foreign command line) unescaped → JSON.parse threw → the whole table read as "unknown" → every heavy ci-local job "not
+  // run". The -Compress output is one line: control characters can only sit inside strings (invalid JSON there anyway) or be
+  // the trailing CRLF (valid whitespace as a space) — replacing them with a space keeps the structure and every pid.
+  if (platform === 'win32') return [].concat(JSON.parse(spaceControlChars(out))).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine || '' }));
   return String(out).split(/\r?\n/).filter(Boolean).map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
     return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : null;
