@@ -166,6 +166,7 @@ describe("migration 0054 ↔ Drizzle schema", () => {
       assert.match(migration, new RegExp(`ADD COLUMN IF NOT EXISTS ${name}\\b`), `migration: ${name}`);
     }
     assert.match(migration, /REFERENCES users\(id\) ON DELETE SET NULL/);
-    assert.doesNotMatch(migration, /DROP\s+(TABLE|COLUMN)(?![^\n]*Rollback)/i, "no destructive statement outside the rollback comment");
+    const statements = migration.split(/\r?\n/).filter((l) => !l.trim().startsWith("--")).join("\n");
+    assert.doesNotMatch(statements, /DROP\s+(TABLE|COLUMN)/i, "no destructive statement (the rollback is a comment)");
   });
 });
