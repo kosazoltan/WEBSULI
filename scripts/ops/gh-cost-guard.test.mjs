@@ -173,11 +173,11 @@ test('G4.5: workflow / migration / auth / money / deploy need the owner label', 
   assert.equal(approvalStep({ exec: () => ({ code: 1, stdout: '', stderr: 'net' }), root: '.', n: 7 }).status, 'FAIL');
 });
 
-test('G2.8 / R7: push ≤ 10/day/repo/agent → 76; dispatch ≤ 5/day/repo → 77', () => {
+test('G2.8 / R7: push ≤ 30/day/repo/agent (owner 2026-12-04, #328) → 76; dispatch ≤ 5/day/repo → 77', () => {
   const dir = tmp();
-  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
   const r = counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' });
-  assert.equal(r.code, 76); assert.equal(r.count, 10);
+  assert.equal(r.code, 76); assert.equal(r.count, 30);
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'y', day: 'd' }).code, 0, 'other agent');
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd2' }).code, 0, 'next day');
   for (let i = 0; i < 5; i += 1) counterRecord({ dir, kind: 'dispatch', repo: 'o/r', agent: `a${i}`, day: 'd' });
