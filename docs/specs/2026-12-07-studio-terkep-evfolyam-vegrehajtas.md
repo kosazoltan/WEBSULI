@@ -13,3 +13,16 @@ Terv: docs/specs/2026-12-07-studio-terkep-evfolyam.md
 ## Jegyzet
 
 - Nincs migráció, nincs promptváltozás, nincs élő DB-írás, nincs modellhívás.
+- S7 írás-őr (`tests/s7-workflow-guard.test.ts`): az új `knowledge_maps`-írás kézi admin-művelet → engedélylista-sor
+  (`value:writeMapClassroom@server/studio/map-classroom.ts`, manual-admin). A DB-tár névvel ellátott függvényekből áll: az inline
+  `update()` metódus a szkennerben minden `.update(` hívásra illeszkedett volna (mért első futás: 6 hamis `module@…` végpont).
+
+## Mérés / ellenőrzés (2026-12-07)
+
+- RED (b0434779): `node --import tsx --test tests/studio-map-classroom.test.ts` → ERR_MODULE_NOT_FOUND (nincs modul/végpont).
+- GREEN (dc10b242): ugyanez → 21 pass / 0 fail; + `s7-workflow-guard`, `admin-access-source-guard`, `admin-route-guard` → 45 pass.
+- Hibainjektálás a kódcommit után (másolat/visszaállítás, a fa utána tiszta): tartomány 0–99 → 2 fail; 409-ág nélkül → 1 fail;
+  naplósor nélkül → 2 fail; „unchanged” ág nélkül → 1 fail; útvonal törölve → 1 fail.
+- eslint (5 fájl) → tiszta; preflight (check, check:test, három-fázis, PR-leírás) → ZÖLD.
+- Megállító üzenet linkje: NEM készült — az üzenet a be nem olvadt `fix/egyfutas-evfolyam-kapu` ágban van, és a futás
+  hibaállapota nem hordozza a térkép azonosítóját; a javítás útja a térképnézet gombja (követő kis szelet az EGYFUTAS után).
