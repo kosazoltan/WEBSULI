@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261204-685ccd6b"
+    status: rule
+    date: "2026-12-04"
+    observed: "test:e2e ran unlocked beside the chain gate:e2e (admin page flaky)"
+    fix: "run-e2e-tests.ts takes the repo lock; GATE_E2E_LOCK_HELD inheritance"
+    rule: "Every E2E entry point takes the per-repo lock; children inherit only from the live matching holder"
