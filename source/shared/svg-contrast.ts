@@ -116,6 +116,83 @@ export function keepHueContrast(color: Rgb, bg: Rgb, min: number): string {
   return readableOn(bg);
 }
 
+/* ----------------------------------------------------- OKLCH lightness shift */
+
+// ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md): the strict guard only offers the dark ink or
+// white. On the palette's mid tones (brick #b5651d, water #3b82c4) neither reaches 4.5:1 (best ~4.23:1 where they cross), while
+// pure black or white always reaches >= 4.58:1. The renderer therefore moves the label's OKLCH lightness towards the better end,
+// keeping its hue (OKLab: Björn Ottosson, 2020).
+export type Oklch = { l: number; c: number; h: number };
+
+const toLinear = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const fromLinear = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
+function rgbToOklab({ r, g, b }: Rgb): [number, number, number] {
+  const lr = toLinear(r), lg = toLinear(g), lb = toLinear(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function oklabToLinear(L: number, a: number, b: number): [number, number, number] {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** OKLCH of a colour: lightness 0–1, chroma, hue in degrees. */
+export function toOklch(color: string | Rgb): Oklch {
+  const [l, a, b] = rgbToOklab(asRgb(color));
+  return { l, c: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 };
+}
+
+/** sRGB colour of the given OKLCH lightness and hue; the chroma shrinks (bisection) only as far as the sRGB gamut requires. */
+function oklchToRgb(l: number, c: number, h: number): Rgb {
+  const rad = (h * Math.PI) / 180;
+  const at = (chroma: number) => oklabToLinear(l, chroma * Math.cos(rad), chroma * Math.sin(rad));
+  const fits = (v: number[]) => v.every((x) => x >= -1e-7 && x <= 1 + 1e-7);
+  let lin = at(c);
+  if (!fits(lin)) {
+    let lo = 0, hi = c;
+    for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(at(mid))) lo = mid; else hi = mid; }
+    lin = at(lo);
+  }
+  const [r, g, b] = lin.map((v) => fromLinear(clamp(v, 0, 1)));
+  return { r, g, b };
+}
+
+const LIGHTNESS_STEPS = 100;
+
+/**
+ * Display-only (ILLUSZTRACIO-KONTRASZT-REJTES): a colour readable on `background` (>= `min`) with the hue of `color`. An already
+ * readable colour comes back unchanged (as hex); otherwise the OKLCH lightness steps (1/100 of the way per step) towards black or
+ * white — whichever contrasts more with the background — and the first readable step wins, so the result is deterministic and as
+ * close to the original as the step allows. `null` only if even the end point fails (impossible on an opaque background for 4.5).
+ */
+export function adjustLightnessForContrast(color: string | Rgb, background: string | Rgb, min: number = MIN_TEXT_CONTRAST): string | null {
+  const fg = asRgb(color), bg = asRgb(background);
+  const start = toHex(fg);
+  if (contrastRatio(start, bg) >= min) return start;
+  const { l, c, h } = toOklch(fg);
+  const towardBlack = contrastRatio({ r: 0, g: 0, b: 0 }, bg) >= contrastRatio({ r: 255, g: 255, b: 255 }, bg);
+  for (let i = 1; i <= LIGHTNESS_STEPS; i++) {
+    const k = i / LIGHTNESS_STEPS;
+    const hex = toHex(oklchToRgb(towardBlack ? l * (1 - k) : l + (1 - l) * k, c, h));
+    if (contrastRatio(hex, bg) >= min) return hex;
+  }
+  return null;
+}
+
 /* ---------------------------------------------------------------- geometry */
 
 type Matrix = [number, number, number, number, number, number];
@@ -524,6 +601,15 @@ function liftOutOfFadedGroup(text: Element, root: Element): void {
   root.appendChild(text);
 }
 
+/** Opaque `color` for a label part: full fill opacity, out of any faded group (review #138). */
+function repaintText(el: Element, color: string, root: Element): void {
+  el.setAttribute("fill", color);
+  if (parseFloat(inherited(el, "fill-opacity", root) ?? "1") < 1) el.setAttribute("fill-opacity", "1");
+  const text = el.closest("text");
+  for (let e: Element | null = el; e && e !== text?.parentElement; e = e.parentElement) e.removeAttribute("opacity");
+  if (text && text.parentElement && opacityChain(text.parentElement, root) < 1) liftOutOfFadedGroup(text, root);
+}
+
 /**
  * A feliratok színe a mögöttük lévő színhez (≥ 4,5:1), a csak-körvonalas elemeké a háttérhez (≥ 3:1).
  * Ami megfelel, változatlan; ami nem, sötét tintát vagy fehéret kap — amelyik jobban olvasható; ha egy
@@ -536,11 +622,7 @@ export function enforceIllustrationContrast(root: Element, paper: Surface = ILLU
   for (let round = 0; round < 2; round++) {
     for (const t of measureRoot(root, paper)) {
       if (t.ratio >= MIN_TEXT_CONTRAST) continue;
-      t.el.setAttribute("fill", readableOn(t.bg));
-      if (parseFloat(inherited(t.el, "fill-opacity", root) ?? "1") < 1) t.el.setAttribute("fill-opacity", "1");
-      const text = t.el.closest("text");
-      for (let e: Element | null = t.el; e && e !== text?.parentElement; e = e.parentElement) e.removeAttribute("opacity");
-      if (text && text.parentElement && opacityChain(text.parentElement, root) < 1) liftOutOfFadedGroup(text, root);
+      repaintText(t.el, readableOn(t.bg), root);
       if (!fixed.includes(t.text)) fixed.push(t.text);
     }
   }
@@ -556,6 +638,27 @@ export function enforceIllustrationContrast(root: Element, paper: Surface = ILLU
     if (contrastRatio(over(stroke, bg), bg) >= MIN_GRAPHIC_CONTRAST) continue;
     el.setAttribute("stroke", keepHueContrast(over(stroke, bg), bg, MIN_GRAPHIC_CONTRAST));
     if (parseFloat(inherited(el, "stroke-opacity", root) ?? "1") < 1) el.setAttribute("stroke-opacity", "1");
+  }
+  return fixed;
+}
+
+/**
+ * ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md) — DISPLAY ONLY, never the production gate: the
+ * labels still under 4.5:1 after `enforceIllustrationContrast` get a hue-keeping lightness shift (`adjustLightnessForContrast`)
+ * against what is really painted under them. Already readable labels are untouched. Returns the adjusted label texts; the caller
+ * re-measures with `illustrationTextProblems`, which stays the only success criterion.
+ */
+export function rescueIllustrationContrast(root: Element, paper: Surface = ILLUSTRATION_PAPER): string[] {
+  const fixed: string[] = [];
+  // Two rounds, as in the strict guard: a label lifted out of a faded group lands at the end of the paint order — re-measured.
+  for (let round = 0; round < 2; round++) {
+    for (const t of measureRoot(root, paper)) {
+      if (t.ratio >= MIN_TEXT_CONTRAST) continue;
+      const color = adjustLightnessForContrast(t.color, t.bg);
+      if (!color) continue;
+      repaintText(t.el, color, root);
+      if (!fixed.includes(t.text)) fixed.push(t.text);
+    }
   }
   return fixed;
 }

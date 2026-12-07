@@ -1,5 +1,5 @@
 import DOMPurify from "isomorphic-dompurify";
-import { enforceIllustrationContrast, illustrationTextProblems, ILLUSTRATION_PAPER, themeDependentTexts } from "./svg-contrast";
+import { enforceIllustrationContrast, illustrationTextProblems, ILLUSTRATION_PAPER, rescueIllustrationContrast, themeDependentTexts } from "./svg-contrast";
 
 /**
  * Spec 2026-09-24 (docs/specs/2026-09-24-magyarazo-abrak.md, 2. szelet): szabad SVG-illusztráció.
@@ -108,8 +108,16 @@ function makeThemeIndependent(root: Element, viewBox: number[]): string[] {
   return [...new Set([...dependent, ...fixed])];
 }
 
+/**
+ * `display`: ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md) — the RENDERER's mode for already
+ * published figures. If the strict post-check fails, the labels under 4.5:1 get a hue-keeping lightness shift and the figure is
+ * re-measured; only if that also fails is it rejected (hidden). The default (production) mode stays strict: new model output is
+ * still sent back for a fix. Figures the strict mode accepts are byte-identical in both modes.
+ */
+export type IllustrationOptions = { idPrefix?: string; display?: boolean };
+
 /** Tisztított SVG és feliratai, vagy az elutasítás okai. */
-export function sanitizeIllustration(raw: unknown, opts: { idPrefix?: string } = {}): IllustrationCheck {
+export function sanitizeIllustration(raw: unknown, opts: IllustrationOptions = {}): IllustrationCheck {
   if (typeof raw !== "string" || !raw.trim()) return { ok: false, problems: ["hiányzó svg"] };
   if (raw.length > ILLUSTRATION_OUTPUT_MAX_CHARS + 1000) return { ok: false, problems: [`túl nagy svg (${raw.length} > ${ILLUSTRATION_MAX_CHARS} karakter)`] };
   const content = withoutPaper(raw);
@@ -154,7 +162,11 @@ export function sanitizeIllustration(raw: unknown, opts: { idPrefix?: string } =
   root.setAttribute("role", "img");
   const contrastFixes = makeThemeIndependent(root, vb);
   // Utómérés: csak akkor ok, ha a javítás után MINDEN felirat ≥ 4,5:1 és a helye számolható.
-  const after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  let after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  if (after.length && opts.display) {
+    for (const t of rescueIllustrationContrast(root, ILLUSTRATION_PAPER)) if (!contrastFixes.includes(t)) contrastFixes.push(t);
+    after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  }
   if (after.length) return { ok: false, problems: after };
   // Csak megjelenítéshez (több rajz egy dokumentumban): az azonosítók névterezése a kész DOM-on; a méretkorlát a névterezés előtti
   // tartalomra vonatkozik (az előtag nem a modell tartalma).
