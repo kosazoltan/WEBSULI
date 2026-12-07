@@ -18,4 +18,9 @@ Terv: docs/specs/2026-12-07-admin-targy-feluliras.md
 
 ## Eltérés a tervtől
 
-Nincs.
+- A `s7-workflow-guard` engedélylistája is bővült (`value:setMaterialSubjectOverride@server/routes.ts`, manual-admin): a
+  szkenner a `html_files`-írást a beinjektált `save` függvényen át találja meg.
+- A nyilvános `GET /api/html-files/:id` nem adja ki a `subject_override_by` mezőt (admin-auditadat).
+- Hibainjektálás után (F6: az őr kivétele a kérést lefagyasztotta, nem bukott) az útvonal ismert admin-azonosító nélkül
+  401-et ad, a teszt `fetch`-e 10 s időkorlátot kapott — azóta F6 is állításon bukik.
+- E2E: a választólista `zoom-in-95` nyitóanimációja alatt a 44 px-es elem 42 px-nek mérődik; a teszt a beállt méretet méri.
