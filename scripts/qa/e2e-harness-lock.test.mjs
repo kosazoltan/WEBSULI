@@ -122,14 +122,38 @@ test('#858 harness wiring: run-e2e-tests.ts — locks via the harness module, bo
   const src = readFileSync(join(root, 'source', 'scripts', 'run-e2e-tests.ts'), 'utf8');
   const lockAt = src.indexOf('acquireHarnessLocks(');
   assert.ok(lockAt > 0 && lockAt < src.indexOf('"run", "--rm"'), 'locks before the disposable database starts');
-  // T25: BOTH signals registered, each one stops the tree, then cleans up and releases
-  const sig = src.match(/for \(const signal of \["SIGINT", "SIGTERM"\] as const\) \{([\s\S]*?)\n\}/);
-  assert.ok(sig, 'SIGINT and SIGTERM handlers');
-  assert.match(sig[1], /stopTree\(active\)[\s\S]*cleanup\(\);[\s\S]*releaseLock\(\);[\s\S]*process\.exit\(130\)/);
+  // T25 (S9: the handler lives in e2e-signal-cleanup.ts, its order is tested as behaviour below and in e2e-mode.test.ts):
+  // the harness installs it with ITS running child, its tree stop, its container cleanup and its lock release.
+  assert.match(src, /import \{ installSignalCleanup \} from "\.\/e2e-signal-cleanup";/);
+  assert.match(src, /installSignalCleanup\(\{ getActive: \(\) => active, stopTree, cleanup, release: releaseLock \}\);/);
   // T7: the timeout rejects only after the tree is down; every child is recorded in the lock
   assert.match(src, /stopTree\(child\)\.then\(\(\) => reject\(/);
   assert.match(src, /locks\.setChild\(child\.pid\)/);
   assert.match(src, /\.\.\.locks\.args/);
   assert.doesNotMatch(src, /"test", \.\.\.process\.argv\.slice\(2\)/);
-  assert.ok((src.match(/releaseLock\(\)/g) || []).length >= 2, 'released in finally and on the signals');
+  assert.match(src, /\} finally \{[\s\S]*cleanup\(\);\s*releaseLock\(\);\s*\}/, 'released in finally (the signals release via installSignalCleanup)');
+});
+
+test('#858 / S9 harness signals: SIGINT and SIGTERM stop the REAL child tree first, then cleanup, release, exit 130 — once', { timeout: 60_000 }, async () => {
+  const { installSignalCleanup, HARNESS_SIGNALS } = await import('../../source/scripts/e2e-signal-cleanup.ts');
+  assert.deepEqual([...HARNESS_SIGNALS], ['SIGINT', 'SIGTERM']);
+  const { EventEmitter } = await import('node:events');
+  for (const signal of HARNESS_SIGNALS) {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+    await waitFor(() => pidAlive(child.pid));
+    const proc = new EventEmitter();
+    const calls = [];
+    let done;
+    const exited = new Promise((resolve) => { done = resolve; });
+    installSignalCleanup({
+      proc, getActive: () => child, stopTree, log: quiet,
+      cleanup: () => { calls.push(`cleanup:${child.exitCode !== null || child.signalCode !== null ? 'child-gone' : 'child-alive'}`); },
+      release: () => { calls.push('release'); },
+      exit: (code) => { calls.push(`exit:${code}`); done(); },
+    });
+    proc.emit(signal);
+    await exited;
+    assert.deepEqual(calls, ['cleanup:child-gone', 'release', 'exit:130'], signal);
+    assert.equal(proc.listenerCount(signal), 0, `${signal}: one-shot handler`);
+  }
 });

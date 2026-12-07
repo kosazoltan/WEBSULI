@@ -160,7 +160,9 @@ test('TEST-E2E-ZAR: wiring — run-e2e-tests.ts locks before the container and r
   const lockAt = harness.indexOf('acquireHarnessLocks('); // #858: scripts/qa/e2e-harness-lock.mjs (inherit or nehez + repo lock)
   assert.ok(lockAt > 0, 'run-e2e-tests.ts must take the repo lock');
   assert.ok(lockAt < harness.indexOf('"run", "--rm"'), 'lock before the disposable database starts');
-  assert.ok((harness.match(/releaseLock\(\)/g) || []).length >= 2, 'released in finally and on SIGINT/SIGTERM');
+  // S9: the signal path releases through installSignalCleanup (behaviour: e2e-harness-lock.test.mjs, e2e-mode.test.ts)
+  assert.match(harness, /installSignalCleanup\(\{[^}]*release: releaseLock[^}]*\}\)/, 'released on SIGINT/SIGTERM');
+  assert.match(harness, /\} finally \{[\s\S]*releaseLock\(\);\s*\}/, 'released in finally');
   // #858 (T19): the ACTUAL hand-down — the gate sets it on the env its harness children get, not just a mention of the name
   const gateSrc = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
   assert.match(gateSrc, /if \(!locks\.release\.inherited\) env\.GATE_E2E_LOCK_HELD = String\(process\.pid\);/);
