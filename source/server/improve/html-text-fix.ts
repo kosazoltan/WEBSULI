@@ -97,6 +97,8 @@ const isElement = (n: Node): n is Element => "tagName" in n;
 const attrOf = (n: Element, name: string) => n.attrs.find(a => a.name === name)?.value;
 /** Event-handler and style attributes hold code, not text: their values are part of the structure, never a fix slot. */
 const codeAttribute = (name: string) => /^on/i.test(name) || name.toLowerCase() === "style";
+/** Raw-text containers other than <script>: their text may hold markup or CSS, so it is structure, never a fix slot. */
+const RAW_TEXT = new Set(["style", "noscript", "iframe", "xmp", "noembed", "noframes", "plaintext"]);
 
 function children(n: Node): Node[] {
   const own = "childNodes" in n ? (n as ParentNode).childNodes : [];
@@ -140,7 +142,7 @@ function textSlots(html: string): Slot[] {
     text(n, parent) {
       const loc = n.sourceCodeLocation;
       if (!loc) return;
-      if (parent?.tagName === "style") return;
+      if (parent && RAW_TEXT.has(parent.tagName)) return;
       if (parent?.tagName === "script") {
         const tokens = scriptTokens(n.value, attrOf(parent, "type") ?? "");
         // The raw source of a script text equals its value (no entity decoding inside <script>).
@@ -156,7 +158,7 @@ function textSlots(html: string): Slot[] {
 
 /**
  * Structure signature: element names and order, attribute keys (plus the values of event-handler/style attributes), comments,
- * doctype, <style> text and script code outside string literals. Text-node contents, other attribute values and script
+ * doctype, raw-text container text (<style>, <noscript>, <iframe> …) and script code outside string literals. Text-node contents, other attribute values and script
  * string-literal contents are NOT part of it.
  */
 export function htmlStructureSignature(html: string): string {
@@ -166,7 +168,7 @@ export function htmlStructureSignature(html: string): string {
     comment: c => parts.push(`#c:${c.data}`),
     element: e => parts.push(`<${e.tagName} ${e.attrs.map(a => codeAttribute(a.name) ? `${a.name}=${JSON.stringify(a.value)}` : a.name).join(" ")}>${e.childNodes.length}`),
     text(n, parent) {
-      if (parent?.tagName === "style") parts.push(`#style:${n.value}`);
+      if (parent && RAW_TEXT.has(parent.tagName)) parts.push(`#raw:${parent.tagName}:${n.value}`);
       else if (parent?.tagName === "script") {
         const tokens = scriptTokens(n.value, attrOf(parent, "type") ?? "");
         parts.push(tokens ? `#js:${maskLiterals(n.value, tokens)}` : `#opaque:${n.value}`);
