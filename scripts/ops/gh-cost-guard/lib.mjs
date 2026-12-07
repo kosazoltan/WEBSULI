@@ -18,7 +18,9 @@ export function maxOpenAgentPrs(env = process.env) {
   return Number.isInteger(n) && n > 0 ? n : DEFAULT_MAX_OPEN_AGENT_PRS;
 }
 export const MAX_OPEN_AGENT_PRS = maxOpenAgentPrs();
-export const MAX_PUSHES_PER_DAY = 10;
+/** G2.8 daily push budget of the shared `websuli` agent. Owner 2026-12-04 (#328): 30 (12-03: 20, 12-02: 10). Registry test:
+ * scripts/ops/tulajdonosi-dontesek.test.mjs. */
+export const MAX_PUSHES_PER_DAY = 30;
 export const MAX_DISPATCH_PER_DAY = 5;
 export const SAME_CI_FAILURE_LIMIT = 3;
 export const EVIDENCE_MAX_AGE_MS = 24 * 3600_000;

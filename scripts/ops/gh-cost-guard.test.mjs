@@ -259,21 +259,21 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
 });
 
-test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {
+test('G2.8 owner decision: shared websuli push budget; over 30 (#328) only with a written owner permit (limit 30 + N)', () => {
   const dir = tmp(); const permitDir = tmp();
   const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
-  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord(base).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord(base).code, 0);
   const blocked = counterCheck(base);
-  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 10); assert.equal(blocked.permit, 0);
-  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 10\/10 /);
+  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 30); assert.equal(blocked.permit, 0);
+  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 30\/30 /);
   assert.equal(readPermit({ permitDir, day: 'd' }), 0, 'no file = no permit');
   writeFileSync(join(permitDir, 'd.txt'), 'engedély: +2 push, tulajdonos űrlap 2026-12-02 21:10\nmegjegyzés: nem számít\nengedély: +1 push, tulajdonos űrlap 21:30\n');
   assert.equal(readPermit({ permitDir, day: 'd' }), 3);
   const allowed = counterCheck(base);
-  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 13);
+  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 33);
   for (let i = 0; i < 3; i += 1) assert.equal(counterRecord(base).code, 0);
   assert.equal(counterRecord(base).code, 76, 'the permit is used up');
-  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 10, 'a permit is per day');
+  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 30, 'a permit is per day');
   for (let i = 0; i < 5; i += 1) counterRecord({ ...base, kind: 'dispatch' });
   assert.equal(counterCheck({ ...base, kind: 'dispatch' }).code, 77, 'the permit does not raise the dispatch limit');
 });

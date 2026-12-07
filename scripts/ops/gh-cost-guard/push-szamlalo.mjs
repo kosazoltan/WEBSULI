@@ -6,11 +6,12 @@
 //   node push-szamlalo.mjs ci-hiba record --pr N --sig "<failing checks>"   exit 78 + HALT file + TRAP candidate at the 3rd same in a row
 //   node push-szamlalo.mjs ci-hiba ok --pr N                                  success: history + HALT cleared
 //   node push-szamlalo.mjs ci-hiba status --pr N                              exit 78 when halted
-// push = max 10/day/repo/agent (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
+// push = max MAX_PUSHES_PER_DAY (30, owner 2026-12-04 #328)/day/repo/agent (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
 // WEBSULI system, owner decision 2026-12-02 | current branch elsewhere); dispatch (workflow run / rerun) = max 5/day/repo.
-// Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”): over 10 pushes only with a written owner permit:
+// Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”, budget since raised): over the daily budget only
+// with a written owner permit:
 // <GH_COST_GUARD_PERMIT_DIR|D:/tmp/gh-push-engedely>/<YYYY-MM-DD>.txt, lines `engedély: +N push, tulajdonos űrlap <time>` → limit
-// 10 + ΣN. Only the main session writes that file, after the owner's form answer. Blocked → `PUSH-ENGEDELY-KELL` line, exit 76.
+// MAX_PUSHES_PER_DAY + ΣN. Only the main session writes that file, after the owner's form answer. Blocked → `PUSH-ENGEDELY-KELL` line, exit 76.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { argValue, isMain, makeGit, realExec } from '../../qa/gates/lib.mjs';
@@ -39,7 +40,7 @@ export function defaultAgent({ repo, env = process.env, branch }) {
 }
 
 export function pushLimitMessage({ count, limit, who, day = localDay(), permitDir = permitDirOf() }) {
-  return `PUSH-ENGEDELY-KELL: ${count}/${limit} ma (${who}) — BLOCK; 10 push felett csak írásos tulajdonosi engedéllyel: a fő session `
+  return `PUSH-ENGEDELY-KELL: ${count}/${limit} ma (${who}) — BLOCK; a napi keret (${limit}) felett csak írásos tulajdonosi engedéllyel: a fő session `
     + `űrlapon kérdez, majd sort ír: ${join(permitDir, `${day}.txt`).replace(/\\/g, '/')} ← "engedély: +N push, tulajdonos űrlap <időpont>"; `
     + 'addig kötegeld a commitokat helyben';
 }

@@ -9,7 +9,7 @@ Terv: `docs/specs/2026-12-02-gh-cost-guard-g3g4.md`. Teszt: `node --test scripts
 | `pre-pr.mjs --open --head <ág> --title <t> --body-file <f> [--wait]` | draft PR + `agent` címke → ellenőrzés → `gh pr ready` | 75 = PR-NYITAS-VAR (a sor újrapróbálja), 21 = nincs érvényes E1 (szigorú) |
 | `pre-pr.mjs --check` | G3.6 + G3.1 csak olvasva | 0 / 1 |
 | `pre-merge.mjs --pr <N> [--dry-run]` | a `gate:merge` GH-COST-GUARD lépései önállóan (száraz: a nehéz futás nélkül) | 0 / 1 |
-| `push-szamlalo.mjs check\|record [--kind push\|dispatch] [--agent A]` | push ≤10/nap a KÖZÖS `websuli` ügynökre (tulajdonos 12-02), felette csak írásos engedéllyel: `D:/tmp/gh-push-engedely/<nap>.txt` `engedély: +N push, tulajdonos űrlap <idő>` (csak a fő session írja) → keret 10+ΣN; dispatch/rerun ≤5/nap/repó; napló `D:/tmp/gh-push-szamlalo/<nap>.log` | 76 push (`PUSH-ENGEDELY-KELL`), 77 dispatch-keret tele |
+| `push-szamlalo.mjs check\|record [--kind push\|dispatch] [--agent A]` | push ≤30/nap (tulajdonos 2026-12-04, #328; korábban 20, 12-03 előtt 10) a KÖZÖS `websuli` ügynökre (tulajdonos 12-02), felette csak írásos engedéllyel: `D:/tmp/gh-push-engedely/<nap>.txt` `engedély: +N push, tulajdonos űrlap <idő>` (csak a fő session írja) → keret 30+ΣN; dispatch/rerun ≤5/nap/repó; napló `D:/tmp/gh-push-szamlalo/<nap>.log` | 76 push (`PUSH-ENGEDELY-KELL`), 77 dispatch-keret tele |
 | `push-szamlalo.mjs ci-hiba record\|ok\|status --pr <N> [--sig S]` | azonos CI-hiba 3× egymás után ⇒ HALT + `TRAP-jelolt.md` sor | 78 = CI-HALT |
 
 Mód: SZIGORÚ, ha a `package.json`-ban van `gate:evidence` szkript; addig ÁTMENET (G3.1 / G4.3 WARN). Felülírás:

@@ -112,7 +112,7 @@ G2.5  E2E full suite LOCALLY:
         - UI changed ⇒ full-viewport browser render check (overlap, clipped text, unexpected scrollbar, overflow)
 G2.6  dependency audit: npm audit --omit=dev --audit-level=high | pip-audit → high/critical ⇒ BLOCK
 G2.7  write EVIDENCE (E1) bound to HEAD_SHA; commit not required (gitignored) OR attach to PR body (G3.4)
-G2.8  push rate: ≤10 pushes/day/repo/agent; exceed ⇒ BLOCK, batch locally
+G2.8  push rate: ≤30 pushes/day/repo/agent (WEBSULI, owner 2026-12-04 #328; was 20, before 12-03: 10); exceed ⇒ BLOCK, batch locally
 G2.9  MUST NOT push to main/master directly (except repo rule allows AND G4 passed)
 G2.10 commits by bot/agent from workflow context ⇒ message contains [skip ci]
 ```
