@@ -670,6 +670,38 @@ def cmd_attekintes(c, a):
         print(f"… +{len(rows) - len(shown)} további nyitott (lista --nyitott / attekintes --minden); ~ = állapotból becsült %")
 
 
+ELO_VERDIKTEK = ("OK", "FAIL", "GYANUS")
+
+
+def cmd_pr_elo(c, a):
+    """ELO-PROBA-DEPLOY (S8, tulajdonosi D5 2026-12-07): a deploy-ütemező élő próbájának eredménye a PR-hez kapcsolt NYITOTT
+    tételekre. OK → elo_ellenorizve (+ esemény); FAIL / GYANUS → csak esemény. Lezárt tétel érintetlen; tiltott átmenet nem
+    állítja meg a többit (a hiba a kimenetbe kerül)."""
+    pr = int(a.pr)
+    rows = c.execute("SELECT DISTINCT t.code, t.status FROM task_links l JOIN tasks t ON t.id = l.task_id "
+                     "WHERE l.kind = 'pr' AND l.ref = ? ORDER BY t.code", (str(pr),)).fetchall()
+    sha = (a.sha or "")[:12]
+    tasks = []
+    for r in rows:
+        code, old = r["code"], r["status"]
+        res = {"code": code, "regi": old, "uj": old}
+        if old in LEZART:
+            tasks.append(res)
+            continue
+        add_event(c, code, "elo-proba", f"élő próba {a.verdikt} (deploy-ütemező, PR #{pr}, {sha})", actor="deploy-utemezo",
+                  evidence=a.bizonyitek, dedupe=f"elo-proba:{pr}:{sha}:{a.verdikt}:{code}")
+        if a.verdikt == "OK" and old != "elo_ellenorizve":
+            try:
+                set_status(c, code, "elo_ellenorizve", actor="deploy-utemezo", evidence=a.bizonyitek, source="szinkron")
+                res["uj"] = "elo_ellenorizve"
+            except AllapotHiba as e:
+                res["hiba"] = safe(e)
+        tasks.append(res)
+    out = {"pr": pr, "verdikt": a.verdikt, "tasks": tasks}
+    _out(a, out, lambda: print(f"PR #{pr} élő próba {a.verdikt}: "
+                               + (", ".join(f"{t['code']} {t['regi']}→{t['uj']}" for t in tasks) or "nincs kapcsolt feladat")))
+
+
 def cmd_kereses(c, a):
     try:
         rows = _rows(c.execute("SELECT t.code,t.status,t.title FROM tasks_fts f JOIN tasks t ON t.id=f.rowid "
@@ -1161,6 +1193,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("attekintes", cmd_attekintes, "egy képernyős áttekintés")
     p.add_argument("--limit", type=int, default=25)
     p.add_argument("--minden", action="store_true")
+    p = add("pr-elo", cmd_pr_elo, "élő próba eredménye a PR-hez kapcsolt tételekre (deploy-ütemező)")
+    p.add_argument("pr")
+    p.add_argument("verdikt", choices=ELO_VERDIKTEK)
+    p.add_argument("--sha")
+    p.add_argument("--bizonyitek")
     p = add("kereses", cmd_kereses, "FTS-keresés")
     p.add_argument("q")
     p.add_argument("--limit", type=int, default=20)
