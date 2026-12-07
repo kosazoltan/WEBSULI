@@ -24,5 +24,6 @@ Terv: docs/specs/2026-12-07-studio-terkep-evfolyam.md
 - Hibainjektálás a kódcommit után (másolat/visszaállítás, a fa utána tiszta): tartomány 0–99 → 2 fail; 409-ág nélkül → 1 fail;
   naplósor nélkül → 2 fail; „unchanged” ág nélkül → 1 fail; útvonal törölve → 1 fail.
 - eslint (5 fájl) → tiszta; preflight (check, check:test, három-fázis, PR-leírás) → ZÖLD.
+- E2E (csak az új spec, nehez.sh, eldobható Postgres): `test:e2e -- studio-map-classroom` → 1 passed (a teljes készletet a lánc futtatja).
 - Megállító üzenet linkje: NEM készült — az üzenet a be nem olvadt `fix/egyfutas-evfolyam-kapu` ágban van, és a futás
   hibaállapota nem hordozza a térkép azonosítóját; a javítás útja a térképnézet gombja (követő kis szelet az EGYFUTAS után).
