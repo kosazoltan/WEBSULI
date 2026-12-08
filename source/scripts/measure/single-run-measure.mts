@@ -134,7 +134,7 @@ try {
   const { runSingleLesson, singleRunSystemPrompt } = await import("../../server/studio/single-run/engine");
   const { saveSingleRunMap } = await import("../../server/studio/single-run/live");
   const { createDrizzlePipelineStore } = await import("../../server/studio/pipeline-store");
-  const { measureLesson } = await import("../../server/studio/lesson-metrics");
+  const { measureLesson, runSourceVisualIds } = await import("../../server/studio/lesson-metrics");
   const logs: string[] = [];
   const conversation = createLessonConversation(singleRunSystemPrompt(), { onFallback: (reason) => logs.push(`FALLBACK: ${reason}`) });
   let error: string | null = null;
@@ -162,9 +162,10 @@ try {
   if (result) {
     const lesson = (await pool.query("SELECT json FROM lessons WHERE id=$1", [result.lessonId])).rows[0].json;
     const concepts = (await pool.query("SELECT term, definition, quote, exam_weight AS \"examWeight\" FROM km_concepts WHERE map_id=$1", [result.mapId])).rows;
-    const map = (await pool.query("SELECT source_text FROM knowledge_maps WHERE id=$1", [result.mapId])).rows[0];
+    const map = (await pool.query("SELECT source_text, source_files FROM knowledge_maps WHERE id=$1", [result.mapId])).rows[0];
     out.lesson = { title: lesson.title, sections: lesson.sections.length, tasks: lesson.experience?.tasks?.length, quiz: lesson.experience?.quiz?.length, methods: lesson.experience?.methods?.length, concepts: concepts.length };
-    out.metrics = measureLesson(lesson, { sourceText: sourceText || map.source_text, concepts });
+    // PR #805 review: budgetWords with the run's own map inventory (empty when the source-visual feature is OFF) — same as the engine.
+    out.metrics = measureLesson(lesson, { sourceText: sourceText || map.source_text, concepts, sourceVisualIds: runSourceVisualIds(measureSourceVisuals, map.source_files) });
     // Spec 2026-11-08-nyitomese-jatekos-kerdezes (S2b): MEASURE_SAVE_LESSON=1 → a teljes lecke-JSON is a kimenetbe kerül (kézi rubrika:
     // Célkártya, mini mese, IQ-formájú kérdések). Alapból nem — a régi mérések kimenete változatlan.
     if (process.env.MEASURE_SAVE_LESSON === "1") out.lessonJson = lesson;

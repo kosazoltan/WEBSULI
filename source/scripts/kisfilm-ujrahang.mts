@@ -74,7 +74,7 @@ async function main(): Promise<void> {
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
       // #735 review: the lock connection broke → another worker may own the clip now; do not write
       if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
-      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}` });
+      await dbClipStore.upsert({ ...row, status: "ready", clip: result.clip, model: `code:${CLIP_TEXT_MODEL}`, producer: "revoice" });
       return { usd, ms: result.stats.ms };
     });
     if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
