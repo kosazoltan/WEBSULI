@@ -61,6 +61,20 @@ test("E3: a reference that is not a safe attribution stays unchanged and the rel
   assert.deepEqual(forbiddenTextHits(out.lesson).map((h) => h.path), ["lesson.misconceptions[0].text", "lesson.misconceptions[1].text"]);
 });
 
+test("E3: everyday sentences (no false positive) and a question about the source stay unchanged", () => {
+  const texts = [
+    "A forrásvíz tiszta, a patak forrása szerint nevezték el a falut.",
+    "Petőfi szerint a haza mindenekelőtt.",
+    "Ez a forrás szerintem hiteles, a forrás szerinti adatok pontosak.",
+    "A forrásnál kezdődik a patak.",
+    "Melyik állítás igaz a forrás szerint?",
+  ];
+  const out = stripSourceAttributions(lessonWith(texts));
+  assert.deepEqual(out.lesson.misconceptions.map((m) => m.text), texts);
+  assert.deepEqual(out.fixed, []);
+  assert.deepEqual(forbiddenTextHits(out.lesson).map((h) => h.path), ["lesson.misconceptions[4].text"], "the question still stops the gate");
+});
+
 test("E3: machine keys are not rewritten", () => {
   const lesson = lessonWith([MEASURED]);
   const withId = { ...lesson, misconceptions: [{ conceptId: "a forrás szerint x", text: MEASURED }] };
