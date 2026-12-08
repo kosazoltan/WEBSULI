@@ -140,6 +140,11 @@ try {
   const handoffMigration = await readFile(new URL("../migrations/0050_lesson_result_partial_handoff.sql", import.meta.url), "utf8");
   await pool.query(handoffMigration);
   await pool.query(handoffMigration);
+  // KISFILM-KLIP-HANG-TAROLAS: the clip voice column (0052) from the migration file itself, twice — idempotent.
+  await pool.query("ALTER TABLE lesson_clips DROP COLUMN IF EXISTS voice");
+  const clipVoiceMigration = await readFile(new URL("../migrations/0052_lesson_clip_voice.sql", import.meta.url), "utf8");
+  await pool.query(clipVoiceMigration);
+  await pool.query(clipVoiceMigration);
   await pool.end(); pool = undefined;
   console.log("Disposable PostgreSQL 17 ready; real application schema loaded.");
   const code = await new Promise<number>((resolve, reject) => {

@@ -84,3 +84,4 @@ Ellenőrzés: `node D:/repo/Hermes-agent/scripts/zaro-hurok.mjs check --repo <ú
 <!-- zaro-hurok: 2026-12-01T12:48:41.419Z nincs-uj -->
 <!-- zaro-hurok: 2026-12-01T12:59:36.654Z nincs-uj -->
 <!-- zaro-hurok: 2026-12-01T22:41:35.067Z nincs-uj -->
+<!-- zaro-hurok: 2026-12-01T23:12:34.572Z nincs-uj -->
