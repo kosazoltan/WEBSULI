@@ -8,6 +8,7 @@ import { ClipOverlay } from "./clip2-overlays";
 import { narrate, type ClipAudioMode } from "./narrate";
 import "./lesson-clips.css";
 import "./lesson-clips2.css";
+import { huOutOf } from "@shared/hu-number";
 
 /**
  * A v2 kisfilm lejátszója (spec 2026-11-10-fejezet-kisfilmek-v2, 8.): a színpad a rajzolt kép lassú kameramozgással, rajta a programból
@@ -85,7 +86,7 @@ export function Clip2Player({ playlist, audio, onClose, onDone }: { playlist: Cl
     <div ref={dialog} className="clip-player clip2" role="dialog" aria-modal="true" aria-label={`Kisfilm: ${item.heading}`} tabIndex={-1} style={look}
       data-testid="clip-player" data-clip-band={clip.band} data-font={style.look.font} data-chapter={item.sectionIndex} data-scene={sceneIdx} data-audio={mode} data-state={finished ? "finished" : playing ? "playing" : "paused"}>
       <div className="clip-head">
-        <h2><small>{many ? `${chapter + 1}. kisfilm a ${playlist.length}-ből · ` : ""}{item.sectionIndex + 1}. fejezet</small>{clip.title}</h2>
+        <h2><small>{many ? `${chapter + 1}. kisfilm ${huOutOf(playlist.length)} · ` : ""}{item.sectionIndex + 1}. fejezet</small>{clip.title}</h2>
         <button type="button" className="clip-icon-btn" onClick={onClose} aria-label="Kisfilm bezárása" data-testid="clip-close"><X size={22} /></button>
       </div>
       <div className="clip2-stage" data-testid="clip-stage" data-paused={!playing}>

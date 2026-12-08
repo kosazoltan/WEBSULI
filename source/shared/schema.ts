@@ -730,9 +730,13 @@ export const lessonClips = pgTable(
     clip: jsonb("clip"),
     origin: varchar("origin", { length: 8 }).notNull().$type<"handmade" | "auto">(),
     model: varchar("model", { length: 80 }),
+    /** KISFILM-NAPI-KERET-EHEZES: who wrote the row; the server's daily cap counts only `server`. NULL = older row. */
+    producer: varchar("producer", { length: 8 }).$type<"server" | "backfill" | "revoice">(),
     attempts: integer("attempts").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** KISFILM-KLIP-HANG-TAROLAS (0052): the narrating voice, e.g. `gemini/Aoede` (shared/clip-voice.ts). NULL = unknown. */
+    voice: varchar("voice", { length: 160 }),
   },
   (table) => ({ sectionUnique: uniqueIndex("lesson_clips_section_unique").on(table.lessonId, table.sectionIndex) }),
 );
