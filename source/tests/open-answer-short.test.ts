@@ -43,15 +43,13 @@ test("v1: rövid, de minden kötelező fogalom megvan → fél pont a biztató �
 
 test("v1: rövid ÉS hiányos, üres, csak írásjel, töltelék → 0 pont a pontos üzenettel (a megoldást nem árulja el)", () => {
   const task = base({});
-  for (const answer of ["élőhely, természetes, telepített", "fák", "élőhely fák", ".", "?!", "nem tudom", "hát izé szóval"]) {
+  for (const answer of ["élőhely, természetes, telepített", "fák", "élőhely fák", "", "   ", ".", "?!", "nem tudom", "hát izé szóval"]) {
     const verdict = evaluateOpenAnswer(answer, task);
     assert.deepEqual({ state: verdict.state, score: verdict.score }, { state: "fail", score: 0 }, JSON.stringify(answer));
     assert.equal(verdict.reason, "Még nincs benne minden fontos fogalom, és rövid is: írj legalább 8 szót.");
     assert.equal(verdict.reason, shortAndIncompleteReason(8));
     assert.doesNotMatch(verdict.reason, /élőhely|természetes|telepített|fák/);
   }
-  // MOBIL-KOZMETIKAI-KOR (C1a): the truly empty answer says "Nem válaszoltál." (same 0 points) — the quiz's wording.
-  for (const answer of ["", "   "]) assert.deepEqual(evaluateOpenAnswer(answer, task), { state: "fail", score: 0, reason: "Nem válaszoltál." }, JSON.stringify(answer));
   // Tartalmi feltétel nélküli feladat rövid válasza nem bizonyít semmit.
   assert.equal(evaluateOpenAnswerV1("alma körte", base({ required: [], minWords: 5 })).score, 0);
 });
@@ -98,7 +96,7 @@ test("v2 (számolós): helyes végeredmény röviden → fél pont; hibás ért�
     assert.deepEqual({ state: verdict.state, score: verdict.score, reason: verdict.reason }, { state: "partial", score: 0.5, reason: shortButCompleteReason(4) }, answer);
   }
   // Review K1: a rövid, HIBÁS számolós válasznál a tényleges ok jelenik meg (a hosszú ág üzenetével azonos), nem a „fogalom hiányzik”.
-  for (const answer of ["35 cm", "36", "36 m", "cm"]) {
+  for (const answer of ["35 cm", "36", "36 m", "cm", ""]) {
     const verdict = evaluateOpenAnswer(answer, task);
     assert.deepEqual({ state: verdict.state, score: verdict.score, reason: verdict.reason },
       { state: "fail", score: 0, reason: "A feladat eredménye cm mértékegységgel hiányzik vagy hibás." }, JSON.stringify(answer));
