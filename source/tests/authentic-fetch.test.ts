@@ -308,7 +308,7 @@ test("review #862: wikisourceProvider stops issuing requests once the signal is 
 test("review #862: namedWorkRefs never turns private-looking text (phone number, e-mail, URL, long text) into a searchable title", () => {
   const text = [
     "Petőfi Sándor: Hívj fel a 06301234567 számon",
-    "Arany János: Kovács Kati kati@example.hu",
+    "Arany János: Kovács Kati kati@example.com",
     "Petőfi Sándor: Https www példa hu oldal",
     "Arany János: Elküldtem Kovácsnénak Szombathelyre Bajcsy Zsilinszky utcába tegnapelőtt",
     "Petőfi Sándor: Egy estém otthon",
