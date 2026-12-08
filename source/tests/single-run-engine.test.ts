@@ -1532,7 +1532,10 @@ test("review #862: the repair round cannot insert arbitrary text while a fetched
     return true;
   });
   assert.equal(mem.published(), 0);
-  assert.ok(!JSON.stringify(mem.steps.map((st) => st.output)).includes("evil.example"), "the injected text never reaches the stored lesson");
+  // The model's own reply stays in the saved conversation transcript (`singleRun`); the lesson / job state must not carry it.
+  const stored = mem.steps.map((st) => { const { singleRun: _transcript, ...rest } = st.output as Record<string, unknown>; return rest; });
+  assert.ok(!JSON.stringify(stored).includes("evil.example"), "the injected text never reaches the stored lesson / job state");
+  assert.ok(!lessonText(mem).includes("evil.example"), "the injected text never reaches the saved lesson");
 });
 
 /* P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): javító forduló megelőzése és az okok a job kimenetében. */
