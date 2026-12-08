@@ -80,8 +80,8 @@ blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 2. **Szakasz-kapu minden fejlesztési szakasz után:** `npm run gate:stage` (lint gyors mód + a változott fájlok egységtesztjei + minden
    őr-teszt). Csak zöld után lehet továbblépni; előbb a helyi hibát kell javítani.
 3. **Független ellenőr = helyi GPU-ellenőr** (tulajdonosi döntés 2026-11-23, `docs/specs/2026-11-23-vak-kor-kivezetes.md`): a PR
-   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (helyi Ollama-modell, angol megbízás, felhős
-   token nélkül) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
+   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (2026-12-04 óta OpenRouter `deepseek/deepseek-v4.1-flash`,
+   angol megbízás; a GPU szabad az E2E-nek — helyi Gemma csak `--provider ollama`) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
    vélemény csak a script által kockázatosnak jelölt fájloknál, egyszer / PR, ajánlásként. A `high` leletet a kódból ellenőrizd.
 4. **A kapuk sorrendje:** `gate:stage` (szakaszonként) → `gate:push` → `local-review.mjs` →
    `gate:pr -- --body-file <leírás.md>` → push + PR → zöld CI → közvetlenül a merge előtt `gate:merge -- <PR>`. A `git push`,

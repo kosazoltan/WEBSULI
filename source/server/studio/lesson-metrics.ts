@@ -1,4 +1,6 @@
 import type { Block, Lesson } from "../../shared/lesson-schema";
+import { SOURCE_VISUAL_SCHEMA_KINDS } from "../../shared/lesson-visual-params";
+import { visualsOfSourceFiles } from "../../shared/source-visuals";
 import { blockText } from "./grounding";
 
 /**
@@ -54,6 +56,33 @@ export function lessonVisibleText(lesson: Pick<Lesson, "sections">, afterAnswer 
     .flatMap((s) => [afterAnswer ? "" : s.heading, ...s.blocks.map((b) => blockVisibleText(b, afterAnswer))])
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * P-028 S3b-1 (docs/specs/2026-12-02-p028-s3b1-szokeret-forrasabra.md): a forrás saját táblázata / szabálydoboza / kártyája /
+ * döntési fája adat, nem magyarázat — ha a blokk a futás leltárának LÉTEZŐ tételére hivatkozik, a szövege nem számít a lecke
+ * szókeretébe. A kitalált azonosító vagy más blokkfajta (pl. a forrás feladata `example`-ként) a keretbe számít.
+ */
+const BUDGET_EXEMPT_KINDS: ReadonlySet<string> = new Set(SOURCE_VISUAL_SCHEMA_KINDS);
+export function isBudgetExemptBlock(block: Block, sourceIds: ReadonlySet<string>): boolean {
+  const b = block as { kind: string; animKind?: unknown; sourceVisualId?: unknown };
+  return b.kind === "animate" && typeof b.animKind === "string" && BUDGET_EXEMPT_KINDS.has(b.animKind)
+    && typeof b.sourceVisualId === "string" && sourceIds.has(b.sourceVisualId);
+}
+
+/** A szókerethez mért szöveg: a látható szöveg a leltárhoz kötött forrásábrák nélkül (üres leltárnál bájtra a látható szöveg). */
+export function lessonBudgetText(lesson: Pick<Lesson, "sections">, sourceIds: ReadonlySet<string>): string {
+  if (!sourceIds.size) return lessonVisibleText(lesson);
+  return lessonVisibleText({ sections: lesson.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isBudgetExemptBlock(b, sourceIds)) })) });
+}
+
+/**
+ * PR #805 review: the inventory ids a run measured its length budget with — the same list the engine uses (`visualsOn ?
+ * map.meta.visuals : []`, where `map.meta.visuals = visualsOfSourceFiles(sourceFiles)`). With the source-visual feature OFF the
+ * stored inventory is ignored, so callers (e.g. the measurement harness) must pass an empty list.
+ */
+export function runSourceVisualIds(visualsOn: boolean, sourceFiles: unknown): string[] {
+  return visualsOn ? visualsOfSourceFiles(sourceFiles).map((v) => v.id) : [];
 }
 
 export type TermCoverage = { covered: number; total: number; pct: number | null };
@@ -130,6 +159,8 @@ function textFactKeys(text: string): Set<string> {
 export type LessonMetrics = {
   sourceWords: number;
   visibleWords: number;
+  /** S3b-1: a szókerethez mért szószám (a leltárhoz kötött forrásábrák nélkül); leltár nélkül = `visibleWords`. */
+  budgetWords: number;
   afterAnswerWords: number;
   readingMinutes: number;
   sections: number;
@@ -152,7 +183,7 @@ export type LessonMetrics = {
 
 export function measureLesson(
   lesson: Pick<Lesson, "sections">,
-  context: { sourceText: string; concepts: ReadonlyArray<{ term: string; definition?: string | null; quote?: string | null; examWeight?: string | null }> },
+  context: { sourceText: string; concepts: ReadonlyArray<{ term: string; definition?: string | null; quote?: string | null; examWeight?: string | null }>; sourceVisualIds?: ReadonlyArray<string> },
 ): LessonMetrics {
   const visible = lessonVisibleText(lesson);
   const visibleWords = words(visible).length;
@@ -162,6 +193,7 @@ export function measureLesson(
   return {
     sourceWords: words(context.sourceText).length,
     visibleWords,
+    budgetWords: words(lessonBudgetText(lesson, new Set(context.sourceVisualIds ?? []))).length,
     afterAnswerWords: words(lessonVisibleText(lesson, true)).length,
     readingMinutes: Math.round((10 * visibleWords) / READING_WORDS_PER_MINUTE) / 10,
     sections: lesson.sections.length,
