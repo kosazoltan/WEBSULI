@@ -35,3 +35,26 @@ Feladat-DB: `MOBIL-KOZMETIKAI-KOR`.
   - C5: a három szabály legalább 12 px (forrásőr).
 - A meglévő `open-answer-short.test.ts` üzenet-elvárásai az új szöveghez igazodnak (az üres válasz kikerül a „rövid, hibás”
   listából, külön elvárást kap).
+
+## Review-kör (PR #867, Sourcery) — szélső esetek
+
+- **C3b-R1 (biztonság, High):** az `allowViewportZoom` a publikus `/dev/:id` kiszolgálásban fut, a bemenet feltöltött HTML.
+  A régi regex (`<meta\b[^>]*\bname…[^>]*>`) minden `<meta` előtagtól a dokumentum végéig visszalépett: 20 000 lezáratlan
+  `<meta ` előtag → >1 s (mért), 5 000 `<meta name=viewport ` előtag → >180 s (mért, a folyamatot le kellett lőni).
+  **Döntés:** lineáris szkennelés — a `<meta` kezdetet egy előre haladó keresés adja, a tag vége az első utána álló `>`;
+  ha nincs több `>`, a szkennelés megáll (utána nem lehet teljes tag). A tagon belül attribútum-tokenizáló (név = érték, idézett
+  vagy idézetlen érték), visszalépő minta nélkül. Elfogadás: 20 000 × `<meta `, 20 000 × `<meta name=viewport `,
+  20 000 × `<meta name="viewport" content="` (mind `>` nélkül) → változatlan kimenet, `vm`-időkorláton (1 s) belül.
+- **C3b-R2 (helyesség):** a `data-content` (és bármely `…-content`) attribútum nem a `content`; csak a pontosan `content` nevű
+  attribútum íródik át, a `data-content` érintetlen. Ismétlődő attribútumnál az első számít (HTML-szabály). A `name` értéke
+  kis-nagybetűtől független `viewport`, idézet nélkül is.
+- **C1a-R (helyesség, v1-paritás + szabályverzió):** a `docs/lesson-improvement.md` szerint „A v1 pontozó változatlan (régi
+  leckék, HTML-paritás)”, és „A szabályszöveg verziója a csomag-hash és a telemetria része”. **Döntés:** a pontozó (v1 ÉS v2)
+  üres válaszra a főág szerinti eredményt adja (állapot, pont, indoklás változatlan) — így a HTML-referencia (`ee_evaluate`)
+  üzenetparitása és az `open-answer-2` szabályverzió/lenyomat igaz marad, a bank-csomagok kulcsa és a kiadási kapu
+  (`rulesVersion`) nem változik. A „Nem válaszoltál” csak MEGJELENÍTÉS: a Feladatok fül a tanuló tényleges (üres / csak
+  szóköz) válaszából dönt (`verdictHeadline(verdict, answer)` → „Nem válaszoltál · 0 pont”, az ok-sor elmarad).
+  Elfogadás: `evaluateOpenAnswerV1/V2("")` és `"   "` = a rövid-válasz ág eredménye (v1: `shortAndIncompleteReason`), nincs
+  „Nem válaszoltál.” a pontozó kimenetében; `verdictHeadline({fail}, "  ")` → „Nem válaszoltál”, nem üres válasznál
+  „Hiányos”; a nézet a válaszszöveget adja át (forrásőr).
+- **C2-R (tesztminőség, utókövetés helyett olcsón):** a teszt a gomb `onClick`-jét meghívja, és az `onContinue` lefut.
