@@ -735,6 +735,8 @@ export const lessonClips = pgTable(
     attempts: integer("attempts").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** KISFILM-KLIP-HANG-TAROLAS (0052): the narrating voice, e.g. `gemini/Aoede` (shared/clip-voice.ts). NULL = unknown. */
+    voice: varchar("voice", { length: 160 }),
   },
   (table) => ({ sectionUnique: uniqueIndex("lesson_clips_section_unique").on(table.lessonId, table.sectionIndex) }),
 );
