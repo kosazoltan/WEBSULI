@@ -13,7 +13,7 @@ import { hasPreparedAudio, ttsAudioHash } from "../../../shared/tts-audio-key";
 import { registerGate, type GateInput, type GateResult } from "./types";
 
 /** A nem megjelenő (gépi) mezők: ezek szövege nem kerül a gyerek elé, a mintakeresés kihagyja. */
-const MACHINE_KEYS = new Set([
+export const MACHINE_KEYS = new Set([
   "kind", "animKind", "id", "localId", "conceptId", "conceptIds", "tryKind", "lang", "language", "shape", "src", "href", "url", "imageId",
   "sourceId", "assetId", "hash", "mapId", "variety", "openingForm", "marker", "sourceVisualId", "covers", "role", "voice", "audioId", "icon",
   "color", "unit", "format", "layout", "type", "mode", "key", "slug", "version", "sourceHash", "contentHash", "svg", "credit", "sourceUrl",
