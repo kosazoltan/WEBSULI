@@ -40,7 +40,7 @@ import { answerKeysFor, answerKeyTestsEnabled, type AnswerKeyContext } from "../
 import { answerKeyNotes } from "../../../shared/answer-key-tests";
 import { quizBlindProblems } from "../quiz-blind-check";
 import { lessonLengthBudget } from "../../../shared/lesson-length";
-import { lessonVisibleText, words } from "../lesson-metrics";
+import { lessonBudgetText, lessonVisibleText, words } from "../lesson-metrics";
 import { applySourceCorrections, arithmeticSourceCorrections, correctionAuditText, correctionReasonCode, type SourceCorrection } from "../source-corrections";
 import { classifyNotes } from "../lektor";
 import { splitLimitBlockers } from "../limit-policy";
@@ -1068,7 +1068,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   /** J5: egyetlen rövidítő forduló — érvénytelen vagy nem rövidebb válasznál az eredeti lecke marad (nincs további javító kör). */
   async function shortenLesson(base: Lesson, baseWords: number, budget: ReturnType<typeof lessonLengthBudget>, validate: typeof validateLesson, count: (l: Lesson) => number): Promise<Lesson> {
     const request = withRoleRunbook([text([
-      `A PROGRAM ELLENŐRZÉSE (szókeret): a Tananyag lap ${baseWords} látható szó, a keret legfeljebb ${budget.maxWords} (cél ${budget.targetWords}).`,
+      `A PROGRAM ELLENŐRZÉSE (szókeret): a Tananyag lap ${baseWords} látható szó, a keret legfeljebb ${budget.maxWords} (cél ${budget.targetWords}).`
+        // S3b-1: only when source-bound visuals were left out — otherwise the request stays byte-identical.
+        + (words(lessonVisibleText(base)).length > baseWords ? " A forráshoz kötött táblázat / kártya / döntési fa szövege nem számít bele — azokat ne rövidítsd." : ""),
       "Rövidítsd a leckét a keretre: az ismétlést, a díszítő mondatokat és a fölösleges kifejtést hagyd el; minden tanítandó fogalom, a tények,",
       "a példák megoldása és a szerkezet (fejezetek, blokkfajták, azonosítók) maradjon. Add vissza a TELJES lecke JSON-t (gyakorlóbank nélkül).",
     ].join("\n"))], "author");
@@ -1095,7 +1097,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     // Review #213: a terjedelmi keret az éles úton is érvényes. J5 (L7): túllépésnél EGY rövidítő forduló a szerzői beszélgetésben; ha
     // az eredmény érvényes és rövidebb, az megy tovább, különben az eredeti marad. A megmaradó túllépés minőségi jelzés (nem megállás).
     const lengthBudget = lessonLengthBudget(promptMap);
-    const countWords = (l: Lesson) => words(lessonVisibleText(l)).length;
+    // S3b-1: the run inventory's source-bound tables / cards / trees are data, not explanation — outside the budget.
+    const countWords = (l: Lesson) => words(lessonBudgetText(l, visualIds)).length;
     const firstWords = countWords(lesson);
     if (firstWords > lengthBudget.maxWords) {
       log(`[EGYFUTÁS] Terjedelmi keret túllépve: ${firstWords} > ${lengthBudget.maxWords} látható szó — rövidítő forduló`);
