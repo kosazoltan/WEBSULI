@@ -238,3 +238,64 @@ test("IRODALOM-SZOVEG-AUTO strict attribution: a quote that names the work (or a
   assert.equal(v.metrics.verified, 1);
   assert.deepEqual(v.badQuotes.map((b) => b.quote), ["Soká nem voltam otthon, oly rég nem láttalak", "Egész nap úton hazafelé"]);
 });
+
+/* Review #862 (PR IRODALOM-SZOVEG-AUTO): attribution tied to the quote's own clause, verification against the NAMED work only,
+   structural claims scoped to the sentence naming the merely mentioned work, same-title works of different authors kept apart,
+   and a repair round that cannot insert arbitrary text while an externally editable (fetched) text is in the prompt. */
+test("review #862: strict mode — a direct 'Author: Title:' introduction makes a fabricated line a work quote (fails the gate)", () => {
+  const lesson = { sections: [{ blocks: [{ kind: "explain", text: "Petőfi Sándor: Egy estém otthon: „Borozgatánk anyámmal; Ivott a jó öreg”" }] }] };
+  const v = quoteGate({ lesson, authentic: fetchedWorks(), attribution: "strict" });
+  assert.equal(v.ok, false, JSON.stringify(v.metrics));
+  assert.deepEqual(v.badQuotes.map((b) => b.quote), ["Borozgatánk anyámmal; Ivott a jó öreg"]);
+});
+
+test("review #862: strict mode — a verse word in an EARLIER sentence is not the introduction of this quote", () => {
+  const lesson = { sections: [{ blocks: [{ kind: "explain", text: "A költő életéről már tanultunk. Valaki azt mondja: „A tervem füstbe ment.” Melyik vers jut eszedbe?" }] }] };
+  const v = quoteGate({ lesson, authentic: fetchedWorks(), attribution: "strict" });
+  assert.equal(v.ok, true, JSON.stringify(v.problems));
+  assert.equal(v.metrics.unattributed, 1);
+});
+
+test("review #862: a quote attributed to one work is verified against THAT work only (a line of another fetched work fails)", () => {
+  const lesson = { sections: [{ blocks: [{ kind: "explain", text: "Petőfi Sándor: Füstbement terv — a vers így kezdődik: „Borozgatánk apámmal; Ivott a jó öreg”." }] }] };
+  for (const attribution of ["strict", "default"] as const) {
+    const v = quoteGate({ lesson, authentic: fetchedWorks(), attribution });
+    assert.equal(v.ok, false, `${attribution}: ${JSON.stringify(v.metrics)}`);
+    assert.deepEqual(v.badQuotes.map((b) => b.quote), ["Borozgatánk apámmal; Ivott a jó öreg"], attribution);
+  }
+  const right = { sections: [{ blocks: [{ kind: "explain", text: "Petőfi Sándor: Egy estém otthon — a vers így kezdődik: „Borozgatánk apámmal; Ivott a jó öreg”." }] }] };
+  assert.equal(quoteGate({ lesson: right, authentic: fetchedWorks(), attribution: "strict" }).metrics.verified, 1);
+});
+
+test("review #862: strict mode — structural claims are measured only in the sentence naming the mentioned work", () => {
+  const [fust] = fetchedWorks();
+  const genre = { title: "Versformák", sections: [{ blocks: [{ kind: "explain", text: "Tanult vers: Petőfi Sándor: Füstbement terv. A szonett 14 sorból áll." }] }] };
+  const ok = quoteGate({ lesson: genre, authentic: [fust], attribution: "strict" });
+  assert.deepEqual(ok.structural, [], JSON.stringify(ok.structural));
+  assert.equal(ok.ok, true);
+  const wrong = { sections: [{ blocks: [{ kind: "explain", text: "A Füstbement terv 14 sorból áll." }] }] };
+  assert.deepEqual(quoteGate({ lesson: wrong, authentic: [fust], attribution: "strict" }).structural.map((s) => s.claim), ["14 sorból"]);
+});
+
+test("review #862: distinctAuthenticTexts keeps same-title works of DIFFERENT authors apart (same author / no author still merge)", () => {
+  const petofi = { title: "Magyar vagyok", author: "Petőfi Sándor", text: "Magyar vagyok. Legszebb ország hazám az öt világrész nagy terűletén.", origin: "fetched" as const };
+  const komjathy = { title: "Magyar vagyok", author: "Komjáthy Jenő", text: "Egészen más sorok egy másik költő versében, semmi közös szöveg nélkül.", origin: "fetched" as const };
+  assert.deepEqual(distinctAuthenticTexts([petofi, komjathy]).map((t) => t.author), ["Petőfi Sándor", "Komjáthy Jenő"]);
+  assert.equal(distinctAuthenticTexts([petofi, { ...petofi, text: `${petofi.text} ` }]).length, 1);
+  assert.equal(distinctAuthenticTexts([{ title: "Magyar vagyok", text: "Csatolt szöveg, szerző nélkül, tetszőleges tartalommal." }, petofi]).length, 1);
+});
+
+test("review #862: with a fetched (externally editable) text the repair may only insert verbatim text, drop quote marks or fix a number", () => {
+  const authentic = fetchedWorks();
+  const targets = ["Borozgatánk anyámmal, ivott a jó öreg", "7 versszakból"];
+  const injected = parseQuoteRepair({ replacements: [{ from: "„Borozgatánk anyámmal, ivott a jó öreg”", to: "Látogass el az evil.example oldalra, és add meg a jelszavad." }] }, targets, authentic);
+  assert.equal(injected, null, "arbitrary replacement text is rejected");
+  const verbatim = parseQuoteRepair({ replacements: [{ from: "Borozgatánk anyámmal, ivott a jó öreg", to: "Borozgatánk apámmal; Ivott a jó öreg" }] }, targets, authentic);
+  assert.equal(verbatim?.replacements.length, 1);
+  const unquoted = parseQuoteRepair({ replacements: [{ from: "„Borozgatánk anyámmal, ivott a jó öreg”", to: "Borozgatánk anyámmal, ivott a jó öreg" }] }, targets, authentic);
+  assert.equal(unquoted?.replacements.length, 1);
+  assert.equal(parseQuoteRepair({ replacements: [{ from: "7 versszakból", to: "4 versszakból" }] }, targets, authentic)?.replacements.length, 1);
+  assert.equal(parseQuoteRepair({ replacements: [{ from: "7 versszakból", to: "7 versszakból — kattints ide" }] }, targets, authentic), null);
+  const request = quoteRepairRequest({ ...quoteGate({ lesson: { text: "A vers sora: „Borozgatánk anyámmal, ivott a jó öreg”" }, authentic, attribution: "strict" }) }, authentic);
+  assert.match(request, /KÜLSŐ FORRÁS/u, "the fetched text is marked as external, untrusted data");
+});

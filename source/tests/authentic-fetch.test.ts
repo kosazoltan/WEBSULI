@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import recorded from "./fixtures/wikisource-hu.json";
 import {
-  authenticFetchNote, fetchAuthenticTexts, MAX_WORKS, missingWorks, namedWorkRefs, publicDomainStatus, WIKISOURCE_USER_AGENT, wikisourceProvider, wikitextToPlain,
-  type TextProvider, type WikiApi, type WorkRef,
+  authenticFetchNote, fetchAuthenticTexts, liveWikiApi, MAX_WORKS, missingWorks, namedWorkRefs, publicDomainStatus, storedFetchedTexts, WIKISOURCE_USER_AGENT,
+  wikisourceProvider, wikitextToPlain, type FetchWorksOptions, type TextProvider, type WikiApi, type WorkRef,
 } from "../server/studio/gates/authentic-fetch";
-import { quoteGate } from "../server/studio/gates/quote-gate";
+import { AUTHENTIC_TEXT_MAX_CHARS, quoteGate } from "../server/studio/gates/quote-gate";
 
 /* IRODALOM-SZOVEG-AUTO-LETOLTES (docs/specs/2026-12-06-irodalom-szoveg-auto.md): the literary quote gate's authentic text is fetched
    automatically from a public-domain source (hu.wikisource, recorded responses — public-domain works only), with attribution. */
@@ -247,4 +247,120 @@ test("authenticFetchNote: per-work reasons readable for the owner (protected wit
 
 test("WIKISOURCE_USER_AGENT identifies the client with a contact URL (Wikimedia API policy — an anonymous UA got HTTP 429)", () => {
   assert.match(WIKISOURCE_USER_AGENT, /^WebsuliStudio\/\d+(\.\d+)* \(https:\/\/[^;)]+;[^)]+\)/u);
+});
+
+/* Review #862 (PR IRODALOM-SZOVEG-AUTO): live client headers and cancellation, private-looking titles, translator status before the
+   text is used, explicit caps, no silent truncation, same-title works of different authors. */
+const header = (fields: Record<string, string>) => `{{fej\n${Object.entries(fields).map(([k, v]) => `| ${k} = ${v}`).join("\n")}\n}}\n`;
+/** Mocked API over the recorded pages plus `extra` pages; `onCall` sees every call (and its signal). */
+function pagesApi(extra: Record<string, string>, onCall?: (params: Record<string, string>, signal?: AbortSignal) => void) {
+  const calls: Array<Record<string, string>> = [];
+  const api: WikiApi = async (params, signal) => {
+    calls.push(params);
+    onCall?.(params, signal);
+    if (params.list === "search") return { query: { search: (SEARCH[params.srsearch] ?? []).map((title) => ({ ns: 0, title })) } };
+    const titles = params.titles.split("|");
+    const page = (title: string) => extra[title] ?? PAGES[title];
+    return { query: { pages: titles.map((title) => (page(title) ? { ns: 0, title, revisions: [{ slots: { main: { content: page(title) } } }] } : { ns: 0, title, missing: true })) } };
+  };
+  return { api, calls };
+}
+
+test("review #862: liveWikiApi sends the identifying User-Agent (and Api-User-Agent) on every real request", async () => {
+  const seen: Array<{ url: string; init?: RequestInit }> = [];
+  const fetchMock = (async (url: string | URL | Request, init?: RequestInit) => { seen.push({ url: String(url), init }); return new Response(JSON.stringify({ query: {} }), { status: 200 }); }) as typeof fetch;
+  await liveWikiApi(fetchMock)({ action: "query", format: "json" });
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].url, /^https:\/\/hu\.wikisource\.org\/w\/api\.php\?action=query&format=json$/u);
+  const headers = new Headers(seen[0].init?.headers);
+  assert.equal(headers.get("User-Agent"), WIKISOURCE_USER_AGENT);
+  assert.equal(headers.get("Api-User-Agent"), WIKISOURCE_USER_AGENT);
+});
+
+test("review #862: liveWikiApi aborts the in-flight request when the caller's signal aborts (deadline cancellation)", async () => {
+  let inner: AbortSignal | undefined;
+  const fetchMock = ((_url: string | URL | Request, init?: RequestInit) => { inner = init?.signal ?? undefined; return new Promise<Response>(() => {}); }) as typeof fetch;
+  const outer = new AbortController();
+  void liveWikiApi(fetchMock)({ action: "query" }, outer.signal).catch(() => {});
+  await new Promise((r) => setTimeout(r, 5));
+  outer.abort(new Error("deadline"));
+  assert.equal(inner?.aborted, true);
+});
+
+test("review #862: fetchAuthenticTexts aborts the provider's signal at the total deadline", async () => {
+  let got: FetchWorksOptions | undefined;
+  const hanging: TextProvider = { name: "hang", trusted: true, fetchWorks: (_w, opts) => { got = opts; return new Promise(() => {}); } };
+  await fetchAuthenticTexts([PETOFI_ESTEM], { providers: [hanging], year: 2026, deadlineMs: 30 });
+  assert.equal(got?.signal?.aborted, true);
+});
+
+test("review #862: wikisourceProvider stops issuing requests once the signal is aborted", async () => {
+  const ctrl = new AbortController();
+  const signals: Array<AbortSignal | undefined> = [];
+  const { api, calls } = pagesApi({}, (_p, signal) => { signals.push(signal); ctrl.abort(new Error("deadline")); });
+  const results = await wikisourceProvider(api).fetchWorks([ARANY_REGE], { signal: ctrl.signal });
+  assert.equal(calls.length, 1, JSON.stringify(calls));
+  assert.equal(signals[0], ctrl.signal, "the signal is handed to the API call");
+  const r = results.get("arany jános|rege a csodaszarvasról");
+  assert.ok(r && "error" in r && r.error === "network", JSON.stringify(r));
+});
+
+test("review #862: namedWorkRefs never turns private-looking text (phone number, e-mail, URL, long text) into a searchable title", () => {
+  const text = [
+    "Petőfi Sándor: Hívj fel a 06301234567 számon",
+    "Arany János: Kovács Kati kati@example.hu",
+    "Petőfi Sándor: Https www példa hu oldal",
+    "Arany János: Elküldtem Kovácsnénak Szombathelyre Bajcsy Zsilinszky utcába tegnapelőtt",
+    "Petőfi Sándor: Egy estém otthon",
+  ].join("\n");
+  assert.deepEqual(namedWorkRefs({ text }).map((r) => r.title), ["Egy estém otthon"]);
+});
+
+test("review #862: a translation by a protected / unknown translator yields no text in the provider (status checked before use)", async () => {
+  const body = "<poem>\nZöldelt a fa, a lomb alatt\nTe vártál rám a hold alatt\n\nMost hallgat már a dal, a szó\nA csend fölöttünk takaró\n</poem>";
+  const { api } = pagesApi({
+    "Szerenád": header({ "szerző": "Oscar Wilde", "fordító": "Weöres Sándor", "cím": "Szerenád" }) + body,
+    "A hold": header({ "szerző": "Oscar Wilde", "fordító": "Kiss Pista", "cím": "A hold" }) + body,
+  });
+  const results = await wikisourceProvider(api).fetchWorks([{ author: "Oscar Wilde", title: "Szerenád" }, { author: "Oscar Wilde", title: "A hold" }], { year: 2026 });
+  const protectedOne = results.get("oscar wilde|szerenád");
+  assert.ok(protectedOne && "error" in protectedOne && protectedOne.error === "protected", JSON.stringify(protectedOne));
+  assert.match(protectedOne.detail ?? "", /fordító: Weöres Sándor/u);
+  const unknown = results.get("oscar wilde|a hold");
+  assert.ok(unknown && "error" in unknown && unknown.error === "protected", JSON.stringify(unknown));
+  const outcome = await fetchAuthenticTexts([{ author: "Oscar Wilde", title: "Szerenád" }], { providers: [wikisourceProvider(api)], year: 2026 });
+  assert.deepEqual(outcome.skipped.map((s) => [s.reason, s.detail]), [["protected", "fordító: Weöres Sándor"]]);
+});
+
+test("review #862: works over MAX_WORKS and unsearched works over the search budget are reported as 'capped', not dropped / not_found", async () => {
+  const p = fakeProvider("ws", true, ESTEM_TEXT);
+  const works = Array.from({ length: 20 }, (_, i) => ({ author: "Petőfi Sándor", title: `Vers ${i}`, count: i }));
+  const outcome = await fetchAuthenticTexts(works, { providers: [p], year: 2026 });
+  assert.equal(outcome.texts.length, MAX_WORKS);
+  assert.deepEqual(outcome.skipped.map((s) => s.reason), Array(20 - MAX_WORKS).fill("capped"));
+  assert.match(authenticFetchNote(outcome), /korlát/u);
+  const { api, calls } = pagesApi({});
+  const eight = Array.from({ length: 8 }, (_, i) => ({ author: "Petőfi Sándor", title: `Nincs ilyen ${i}` }));
+  const results = await wikisourceProvider(api).fetchWorks(eight);
+  assert.equal(calls.filter((c) => c.list === "search").length, 6);
+  assert.deepEqual(eight.map((w) => (results.get(`petőfi sándor|${w.title.toLowerCase()}`) as { error?: string }).error), [...Array(6).fill("not_found"), "capped", "capped"]);
+});
+
+test("review #862: a page longer than AUTHENTIC_TEXT_MAX_CHARS is not truncated (a late quote would falsely fail) — 'too_long'", async () => {
+  const stanza = "Ez egy nagyon hosszú vers sora itt\nés még egy sor ugyanebből a versből\n\n";
+  const long = header({ "szerző": "Petőfi Sándor", "cím": "Hosszú vers" }) + `<poem>\n${stanza.repeat(Math.ceil((AUTHENTIC_TEXT_MAX_CHARS + 1000) / stanza.length))}</poem>`;
+  const { api } = pagesApi({ "Hosszú vers": long });
+  const outcome = await fetchAuthenticTexts([{ author: "Petőfi Sándor", title: "Hosszú vers" }], { providers: [wikisourceProvider(api)], year: 2026 });
+  assert.equal(outcome.texts.length, 0);
+  assert.deepEqual(outcome.skipped.map((s) => s.reason), ["too_long"]);
+  assert.match(authenticFetchNote(outcome), /túl hosszú/u);
+  assert.deepEqual(storedFetchedTexts([{ title: "Hosszú vers", text: "x".repeat(AUTHENTIC_TEXT_MAX_CHARS + 1) }]), [], "a stored oversize text is dropped, not cut");
+});
+
+test("review #862: missingWorks — a same-title work of another author named as often is a distinct work (still fetched)", () => {
+  const stored = [{ title: "Magyar vagyok", author: "Petőfi Sándor", text: "Magyar vagyok. Legszebb ország hazám", origin: "fetched" as const }];
+  const both: WorkRef[] = [{ ...PETOFI_MAGYAR, count: 1 }, { author: "Arany János", title: "Magyar vagyok", count: 1 }];
+  assert.deepEqual(missingWorks(both, stored).map((w) => w.author), ["Arany János"]);
+  const wrongPair: WorkRef[] = [{ ...PETOFI_MAGYAR, count: 3 }, { author: "Arany János", title: "Magyar vagyok", count: 1 }];
+  assert.deepEqual(missingWorks(wrongPair, stored), [], "named less often than the known author → deliberately wrong pair");
 });

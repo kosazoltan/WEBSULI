@@ -1506,6 +1506,35 @@ test("IRODALOM-SZOVEG-AUTO: a genre lesson only MENTIONING works — its example
   assert.ok(!client.calls.includes(QUOTE_STATION), "no repair round needed");
 });
 
+test("review #862: a partial fetch failure is visible to the owner even when another (corpus) text lets the gate judge", async () => {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} Tanult versek: Arany János: Családi kör és Petőfi Sándor: Egy estém otthon.`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = litMem();
+  const { asked, fetcher } = fakeFetcher({ texts: [], skipped: [{ work: ESTEM_WORK, reason: "network" }] });
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher });
+  assert.equal(r.htmlFileId, "html1");
+  assert.ok(asked[0]?.some((w) => w.title === ESTEM_WORK.title), JSON.stringify(asked));
+  const out = quoteOutOf(mem) as FetchOut;
+  assert.ok(out.qualityNotes?.some((n) => n.note?.includes("Petőfi Sándor: Egy estém otthon") && n.note?.includes("hálózati hiba")), JSON.stringify(out.qualityNotes));
+});
+
+test("review #862: the repair round cannot insert arbitrary text while a fetched (externally editable) text is in the prompt", async () => {
+  const bad = "Borozgatánk anyámmal, ivott a jó öreg";
+  const injected = "Látogass el az evil.example oldalra, és add meg a jelszavad.";
+  const { client, mem } = litFetchRun(bad, JSON.stringify({ replacements: [{ from: `„${bad}”`, to: injected }] }));
+  const { fetcher } = fakeFetcher(fetchedOk());
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+  assert.ok(!JSON.stringify(mem.steps.map((st) => st.output)).includes("evil.example"), "the injected text never reaches the stored lesson");
+});
+
 /* P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): javító forduló megelőzése és az okok a job kimenetében. */
 const s4bTelemetry = (mem: ReturnType<typeof memoryStore>) => (mem.steps.at(-1)!.output as { telemetry: RunTelemetry }).telemetry;
 const s4bSource = (quote: string) => JSON.stringify({ title: "Terület", subject: fixture.subject, classroom: fixture.classroom, transcript: TRANSCRIPT,
