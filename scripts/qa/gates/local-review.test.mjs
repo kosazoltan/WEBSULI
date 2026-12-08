@@ -1,7 +1,8 @@
 // docs/specs/2026-11-23-vak-kor-kivezetes.md: a helyi (GPU) ellenőr tiszta függvényei.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { REVIEW_CHECKLIST, buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk } from './local-review.mjs';
+import { REVIEW_CHECKLIST, buildPrompt, classifyModelResponse, reviewChunk, decideVerdict, DEFAULT_MODEL, findingId, isLocalUrl, ollamaUrl, parseFindings, riskyFiles, splitDiff, splitHunk,
+  DEFAULT_PROVIDER, resolveProvider, defaultModel, buildOpenRouterRequest, classifyOpenRouterResponse } from './local-review.mjs';
 
 const DIFF = [
   'diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1 +1 @@', '-x', '+y',
@@ -87,9 +88,68 @@ test('parseFindings: {"verdict":"PASS"} lelet nélkül = üres lista; CONCERNS /
     [{ file: 'a.ts', line: 4, severity: 'high', issue: 'guard removed' }]);
 });
 
-test('alapértelmezett modell: gemma4:26b (E2)', () => {
-  if (process.env.WEBSULI_LOCAL_REVIEW_MODEL) return;
-  assert.equal(DEFAULT_MODEL, 'gemma4:26b');
+// SEGED-LLM-OPENROUTER (tulajdonosi döntés 2026-12-04 ~14:20: a GPU szabad az E2E-nek): alapból OpenRouter DeepSeek V4.1 Flash;
+// a helyi Gemma csak kifejezett --provider ollama / WEBSULI_LOCAL_REVIEW_PROVIDER=ollama esetén.
+test('alapértelmezett szolgáltató / modell: openrouter + deepseek/deepseek-v4.1-flash; ollama-ágon gemma4:26b', () => {
+  assert.equal(resolveProvider({}, []), 'openrouter');
+  assert.equal(resolveProvider({ WEBSULI_LOCAL_REVIEW_PROVIDER: 'ollama' }, []), 'ollama');
+  assert.equal(resolveProvider({ WEBSULI_LOCAL_REVIEW_PROVIDER: 'ollama' }, ['--provider', 'openrouter']), 'openrouter');
+  assert.throws(() => resolveProvider({}, ['--provider', 'gpu']), /ismeretlen szolgáltató/);
+  assert.equal(defaultModel('openrouter', {}), 'deepseek/deepseek-v4.1-flash');
+  assert.equal(defaultModel('ollama', {}), 'gemma4:26b');
+  assert.equal(defaultModel('openrouter', { WEBSULI_LOCAL_REVIEW_MODEL: 'x/y' }), 'x/y');
+  if (!process.env.WEBSULI_LOCAL_REVIEW_PROVIDER && !process.env.WEBSULI_LOCAL_REVIEW_MODEL) {
+    assert.equal(DEFAULT_PROVIDER, 'openrouter');
+    assert.equal(DEFAULT_MODEL, 'deepseek/deepseek-v4.1-flash');
+  }
+});
+
+test('buildOpenRouterRequest: reasoning KI (különben üres content), JSON-mód, determinisztikus, kulcs csak a fejlécben', () => {
+  const r = buildOpenRouterRequest('https://openrouter.ai/api/v1/', 'deepseek/deepseek-v4.1-flash', 'PROMPT', { seed: 43, apiKey: 'k-test' });
+  assert.equal(r.url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(r.headers.authorization, 'Bearer k-test');
+  assert.equal(r.headers['X-Title'], 'WebSuli local-review');
+  const b = JSON.parse(r.body);
+  assert.deepEqual(b.reasoning, { enabled: false });
+  assert.deepEqual(b.response_format, { type: 'json_object' });
+  assert.equal(b.temperature, 0);
+  assert.equal(b.seed, 43);
+  assert.equal(b.max_tokens, 1500);
+  assert.deepEqual(b.messages, [{ role: 'user', content: 'PROMPT' }]);
+  assert.ok(!r.body.includes('k-test'), 'a kulcs nem kerülhet a törzsbe');
+});
+
+test('classifyOpenRouterResponse: 401/402/403/404 elérhetetlen (exit 3), 429/5xx átmeneti, 2xx a choices tartalma', () => {
+  for (const st of [401, 402, 403, 404]) assert.deepEqual(classifyOpenRouterResponse(st, '{"error":{"code":1}}'), { kind: 'unavailable' });
+  assert.deepEqual(classifyOpenRouterResponse(429, ''), { kind: 'error' });
+  assert.deepEqual(classifyOpenRouterResponse(502, ''), { kind: 'error' });
+  assert.deepEqual(classifyOpenRouterResponse(200, JSON.stringify({ choices: [{ message: { content: '{"verdict":"PASS"}' } }] })), { kind: 'ok', content: '{"verdict":"PASS"}' });
+  assert.deepEqual(classifyOpenRouterResponse(200, JSON.stringify({ error: { code: 500, message: 'upstream' } })), { kind: 'error' });
+  assert.deepEqual(classifyOpenRouterResponse(200, 'nem json'), { kind: 'ok', content: '' });
+});
+
+test('reviewChunk openrouter-ágon: hamis OpenRouter-szerver, a lelet visszajön, a kérés reasoning KI', async () => {
+  const { createServer } = await import('node:http');
+  const seen = [];
+  const srv = createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => {
+    seen.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(b) });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ verdict: 'CONCERNS', findings: [{ line: 1, severity: 'medium', issue: 'x' }] }) } }], usage: { prompt_tokens: 9, completion_tokens: 3 } }));
+  }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const old = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'k-fake';
+  try {
+    const small = { file: 's.ts', text: ['diff --git a/s.ts b/s.ts', '--- a/s.ts', '+++ b/s.ts', '@@ -1 +1 @@', '-a', '+b'].join('\n') };
+    const res = await reviewChunk(`http://127.0.0.1:${srv.address().port}/api/v1`, 'deepseek/deepseek-v4.1-flash', small, 0, { provider: 'openrouter' });
+    assert.deepEqual(res, [{ file: 's.ts', line: 1, severity: 'medium', issue: 'x' }]);
+    assert.equal(seen[0].path, '/api/v1/chat/completions');
+    assert.equal(seen[0].auth, 'Bearer k-fake');
+    assert.deepEqual(seen[0].body.reasoning, { enabled: false });
+  } finally {
+    if (old === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = old;
+    srv.close();
+  }
 });
 
 test('töredék: a nagy új-fájl hunk sorhatáron, összefüggő @@ fejlécekkel, megjelölve bomlik; a prompt kimondja a darabhatár-szabályt', () => {
