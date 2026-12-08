@@ -24,12 +24,14 @@ import { ArrowLeft, ShieldAlert, Sparkles, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   cancelGameFrame,
+  cancelWhenFramesFlow,
   GameHud,
   GameShell,
   PauseMenu,
   ResultScreen,
   StartScreen,
   requestGameFrame,
+  runWhenFramesFlow,
   useBestScore,
   useHaptics,
   useTouchCapable,
@@ -2151,9 +2153,11 @@ export default function SpaceAsteroidQuiz() {
       rezoneNowRef.current();
     };
     handleResize();
-    const ro = new ResizeObserver(handleResize);
+    // Review G-7: during the pause the resize waits for the next real frame (setSize would clear the frozen frame).
+    const onResize = () => runWhenFramesFlow(handleResize);
+    const ro = new ResizeObserver(onResize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", onResize);
 
     /* ===================== Render loop ===================== */
     // FONTOS: ref-eken keresztül hívjuk a tick/render-t, NEM közvetlen
@@ -2186,8 +2190,9 @@ export default function SpaceAsteroidQuiz() {
       sceneDisposed = true;
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      window.removeEventListener("resize", onResize);
+      cancelWhenFramesFlow(handleResize);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
-      window.removeEventListener("resize", handleResize);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
       sparkles.dispose();
