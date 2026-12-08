@@ -232,8 +232,17 @@ test('PROC-TREE-VEZERLOKARAKTER: a raw control character in a foreign command li
   const table = processTable({ run: () => raw, attempts: 1, platform: 'win32' });
   assert.notEqual(table, null);
   assert.deepEqual(table.map((p) => p.pid), [7, 8]);
-  assert.equal(table[0].cmd, 'bash -c "tag   release x"');
+  assert.equal(table[0].cmd, 'bash -c "tag \u001a release\tx"', 'the command line keeps its exact characters (no new separators)');
   assert.equal(table[1].cmd, '');
+});
+
+test('PROC-TREE-VEZERLOKARAKTER: a control character never makes a foreign process look like a nehez.sh holder', () => {
+  const { processTable, runsInsideNehez } = nehezMod;
+  // with a space instead of U+001A this ancestor would read "bash nehez.sh" and match NEHEZ_PROC
+  const raw = '[{"ProcessId":9,"ParentProcessId":1,"CommandLine":"bash\u001anehez.sh"},{"ProcessId":10,"ParentProcessId":9,"CommandLine":"node ci-local.mjs"}]\r\n';
+  const table = processTable({ run: () => raw, attempts: 1, platform: 'win32' });
+  assert.equal(table[0].cmd, 'bash\u001anehez.sh');
+  assert.equal(runsInsideNehez({ pid: 10, procs: table }), false);
 });
 
 test('CI-LOCAL-NEHEZ-HELY: a ci-local started inside nehez.sh (ancestor process, either MSYS runtime) is recognised — no second slot', () => {
