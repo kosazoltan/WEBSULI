@@ -236,6 +236,54 @@ test.describe("kampóval mért szabályok", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe().simTime!), { timeout: 5_000 }).toBeGreaterThan(0);
   });
 
+  test("J5b-1: a rivális látható és a tanító szakasz után mozog; a rossz ketrecből szökött lény a riválisé (HUD-probe)", async ({ page }) => {
+    await startWithQuestion(page);
+    await expect(page.getByTestId("br-rival")).toBeVisible();
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    const p0 = await probe();
+    expect(p0.rivalCaught, "a lap rivális mellett fut").not.toBeNull();
+    const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    const bb = (await bad.boundingBox())!;
+    await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForFunction(
+      (n) => Number((window as unknown as GameWindow).__websuliGame!.probe().rivalCaught ?? -1) > n,
+      Number(p0.rivalCaught),
+      { timeout: 10_000 },
+    );
+    // A rivális a tanító szakasz (5 s világidő) után elindul a legközelebbi szabad lény felé.
+    await page.waitForFunction(
+      (xy) => {
+        const pr = (window as unknown as GameWindow).__websuliGame!.probe();
+        return Number(pr.simTime) > 6000 && String(pr.rivalXY) !== xy;
+      },
+      String(p0.rivalXY),
+      { timeout: 30_000 },
+    );
+  });
+
+  test("J5b-2: Visszalopás-párbaj — gombos kérdés, ketrec nélkül, 0,35× lassítás; a jó válasz visszaszerzi a lényt", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal?seed=7");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    await page.waitForFunction(() => typeof (window as unknown as GameWindow).__websuliGame?.forceState === "function");
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    await page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.forceState({ phase: "duel" }));
+    await page.waitForFunction(() => String((window as unknown as GameWindow).__websuliGame!.probe().duel) === "open", undefined, { timeout: 10_000 });
+    const p = await probe();
+    expect(p.cagesOpen, "a párbaj nem nyit ketrecet").toBe(0);
+    expect(p.timeScale, "párbaj alatt 0,35× lassítás").toBeCloseTo(0.35, 5);
+    const caught0 = Number(p.caught);
+    const rival0 = Number(p.rivalCaught);
+    const good = page.getByTestId(`br-option-${Number(p.correctOption)}`);
+    await expect(good, "gombos mód: a válasz látható gomb").toBeVisible();
+    await good.tap();
+    await page.waitForFunction(() => Number((window as unknown as GameWindow).__websuliGame!.probe().stealBacks) === 1, undefined, { timeout: 10_000 });
+    const after = await probe();
+    expect(after.caught).toBe(caught0 + 1);
+    expect(after.rivalCaught).toBe(rival0 - 1);
+    expect(after.duel).toBeNull();
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
