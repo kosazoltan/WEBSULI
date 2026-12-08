@@ -122,9 +122,10 @@ test("C3b: a legacy HTML material's zoom-blocking viewport is rewritten", () => 
 
 test("C3b review (PR #867, security): unterminated '<meta' prefixes are scanned in linear time (public /dev/:id render)", () => {
   // The old regex rescanned the rest of the document for every '<meta' prefix: 20 000 × '<meta ' > 1 s and 5 000 ×
-  // '<meta name=viewport ' > 180 s (measured). The vm timeout interrupts a runaway scan instead of hanging the suite.
+  // '<meta name=viewport ' > 180 s (measured). 100 000 prefixes also catch a rescan by indexOf (fast, but still quadratic).
+  // The vm timeout interrupts a runaway scan instead of hanging the suite.
   for (const unit of ["<meta ", "<meta name=viewport ", '<meta name="viewport" content="user-scalable=no ', "<META NAME=VIEWPORT\n"]) {
-    const input = `<html><head>${unit.repeat(20_000)}`;
+    const input = `<html><head>${unit.repeat(100_000)}`;
     const started = performance.now();
     const out = runInNewContext("rewrite(input)", { rewrite: allowViewportZoom, input }, { timeout: 1000 }) as string;
     const elapsed = performance.now() - started;
