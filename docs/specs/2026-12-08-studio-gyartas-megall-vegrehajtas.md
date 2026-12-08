@@ -25,7 +25,10 @@ Terv: docs/specs/2026-12-08-studio-gyartas-megall.md
    E4 (az utolsó kísérlet illeszthetetlen javítólistája után mentő kivétel).
 2. Kód: `server/studio/experience-builder.ts` — `fillRepairItemsFromOriginal` (séma előtti kiegészítés), `describePatchError`
    (olvasható hiba), utolsó kísérletnél `salvagePacket` a javítási alapon.
-3. Ellenőrzés: egyfájlos teszt, érintett bank-tesztek, `npm run check` (nehez.sh), eslint a változott fájlokra, preflight.
+3. Review-kör (PR #868, tulajdonosi szabály 12-08: csak helyesség/biztonság a PR-ban): RED E6 (opció-kötött kulcs, fixture
+   háromszögterület-kérdés felcserélt opciókkal), E7 (mentés + válaszkulcs-teszt), E8 (`bonus`/`format`), E9 (ID-escape) →
+   javítás. Utókövetés: STUDIO-BANKJAVITO-METHOD-MEZOK (módszerfajtánkénti feltételes mezők).
+4. Ellenőrzés: egyfájlos teszt, érintett bank-tesztek, `npm run check` (nehez.sh), eslint a változott fájlokra, preflight.
 
 ## A tulajdonos piszkozata
 
