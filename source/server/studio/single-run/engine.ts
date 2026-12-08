@@ -1635,6 +1635,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       }
       const fetched = authentic.filter((t) => t.origin === "fetched");
       if (fetched.length) noteOut("authentic_text_fetched", `${authenticFetchedNote(fetched)}${fetchNote ? ` ${fetchNote}` : ""}`);
+      // Review #862: a partial fetch failure stays visible even when another (corpus / attached) text lets the gate judge.
+      else if (fetchNote && authentic.length) noteOut("authentic_text_fetch_skipped", fetchNote);
       // A continuation that now has the text drops the stale "missing" note of the earlier stop.
       if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
       if (!authentic.length) {
@@ -1653,7 +1655,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
         phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
         try {
           const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true, reason: verdict.problems[0] ?? "nem hiteles idézet" });
-          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
+          // Review #862: with an externally editable (fetched) text in the prompt, only verified replacement values are applied.
+          const untrusted = authentic.some((t) => t.origin === "fetched") ? authentic : undefined;
+          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict), untrusted);
           const patched = patch ? applyQuoteRepair(publishable, patch) : null;
           const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;
           if (parsed?.success && !finalProblems(parsed.data).problems.length) publishable = parsed.data;

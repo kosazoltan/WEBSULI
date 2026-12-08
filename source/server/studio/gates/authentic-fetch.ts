@@ -14,26 +14,34 @@ import { AUTHENTIC_TEXT_MAX_CHARS, lessonStrings, normalizeQuoteText, type Authe
 
 /** A named work; `count`: how often the lesson / source names this author–title pair (wrong-pair exercises name it less often). */
 export type WorkRef = { author: string; title: string; count?: number };
-export type SkipReason = "protected" | "unknown_author" | "not_found" | "mismatch" | "unverified" | "network";
+/** `capped`: over the per-run work / search limit (never requested); `too_long`: the page exceeds `AUTHENTIC_TEXT_MAX_CHARS`. */
+export type SkipReason = "protected" | "unknown_author" | "not_found" | "mismatch" | "unverified" | "network" | "capped" | "too_long";
 export type FetchSkip = { work: WorkRef; reason: SkipReason; deathYear?: number; publicFrom?: number; detail?: string };
 export type FetchOutcome = { texts: AuthenticText[]; skipped: FetchSkip[] };
 /** A provider's answer for one work: the text with attribution, or why there is none. */
 export type ProviderHit = { author: string; title: string; text: string; source: string; translator?: string };
-export type ProviderResult = ProviderHit | { error: "not_found" | "network"; detail?: string };
-/** `searchable`: whether an unresolved work may cost a search request (only the dominant author of a title). */
-export type FetchWorksOptions = { searchable?: (work: WorkRef) => boolean };
+export type ProviderResult = ProviderHit | { error: "not_found" | "network" | "protected" | "capped" | "too_long"; detail?: string };
+/**
+ * `searchable`: whether an unresolved work may cost a search request (only the dominant author of a title); `year`: for the
+ * translator's copyright status; `signal`: aborted at the total deadline — no further request may start (review #862).
+ */
+export type FetchWorksOptions = { searchable?: (work: WorkRef) => boolean; year?: number; signal?: AbortSignal };
 export type TextProvider = { name: string; trusted: boolean; fetchWorks(works: WorkRef[], opts?: FetchWorksOptions): Promise<Map<string, ProviderResult>> };
 /** MediaWiki API call (query parameters → parsed JSON); injected so the tests run on recorded responses. */
-export type WikiApi = (params: Record<string, string>) => Promise<unknown>;
+export type WikiApi = (params: Record<string, string>, signal?: AbortSignal) => Promise<unknown>;
 
 /** Wikimedia API policy: an identifying User-Agent with contact (measured 2026-12-06: an anonymous "probe" UA got HTTP 429). */
 export const WIKISOURCE_USER_AGENT = "WebsuliStudio/1.0 (https://github.com/kosazoltan/WEBSULI; literary public-domain text check for the lesson quote gate)";
 const WIKISOURCE_API = "https://hu.wikisource.org/w/api.php";
 const WIKISOURCE_PAGE = "https://hu.wikisource.org/wiki/";
-/** Upper bound of named works collected, of public works requested per run and of search requests (politeness + run time). */
+/**
+ * Upper bounds (politeness + run time): named author–title PAIRS collected (`NAMED_MAX` — the deliberately wrong pairs are needed to
+ * find each title's dominant author), public works requested per run (`MAX_WORKS`) and search requests (`MAX_SEARCHES`). Works over
+ * a limit are reported as `capped`, never silently dropped (review #862).
+ */
 export const NAMED_MAX = 24;
 export const MAX_WORKS = 12;
-const MAX_SEARCHES = 6;
+export const MAX_SEARCHES = 6;
 /** Total time budget of one provider for a run (the per-request timeout is 15 s; up to ~8 sequential requests). */
 export const FETCH_DEADLINE_MS = 45_000;
 
@@ -101,6 +109,13 @@ const AUTHOR_COLON_TITLE = new RegExp(`(?<!\\p{L})(${AUTHOR_ALT})\\s*:\\s*[„"�
 const TITLE_PAREN_AUTHOR = new RegExp(`(\\p{Lu}[^\\n.;!?:„”"“()\\[\\]]{0,80}?)\\s*\\(\\s*(${AUTHOR_ALT})\\s*\\)`, "gu");
 const AUTHOR_INSIDE = new RegExp(`(?:,|\\s+és|\\s+meg)?\\s+(?:${AUTHOR_ALT})(?!\\p{L})`, "u");
 
+/**
+ * Review #862: a title is sent to the public Wikisource search — text that looks like personal data (phone / ID number, e-mail,
+ * URL) or is longer than any real title is never treated as a work title.
+ */
+const PRIVATE_LOOKING = /\d{5,}|\d[\d /-]{6,}\d|@|https?(?!\p{L})|www(?!\p{L})|:\/\//iu;
+const TITLE_MAX_CHARS = 60;
+
 /** Cleans a raw title capture: cut at a following author, a dash clause, „című …” or a comma; 1–8 words. */
 function cleanTitle(raw: string): string | null {
   let t = raw;
@@ -108,7 +123,7 @@ function cleanTitle(raw: string): string | null {
   if (other) t = t.slice(0, other.index);
   t = t.split(/\s+[–—-]\s+|\s+című(?!\p{L})|,\s/u)[0].replace(/[\s„”"“'’]+$/u, "").replace(/[^\p{L}\p{N}!?]+$/u, "").trim();
   const words = t.split(/\s+/u).filter(Boolean);
-  return words.length >= 1 && words.length <= 8 && /^\p{Lu}/u.test(t) ? t : null;
+  return words.length >= 1 && words.length <= 8 && /^\p{Lu}/u.test(t) && !PRIVATE_LOOKING.test(t) && t.length <= TITLE_MAX_CHARS ? t : null;
 }
 
 /**
@@ -135,12 +150,18 @@ export function namedWorkRefs(lesson: unknown, extra: ReadonlyArray<string> = []
 }
 
 /**
- * Works not yet covered by the given texts. A title already known under an author (same normalized title) is covered for every
- * author — the other pairings are the lesson's deliberately wrong "who wrote it" exercises.
+ * Works not yet covered by the given texts. A title already known under ANOTHER author is a deliberately wrong "who wrote it" pair
+ * when that author's pair is named more often (or is not named at all — e.g. the lesson's own corpus work); named equally often,
+ * the two are distinct same-title works and both are fetched (review #862).
  */
 export function missingWorks(refs: ReadonlyArray<WorkRef>, have: ReadonlyArray<AuthenticText>): WorkRef[] {
-  const titles = new Set(have.filter((t) => t.author).map((t) => normalizeQuoteText(t.title)));
-  return refs.filter((r) => !titles.has(normalizeQuoteText(r.title)));
+  const known = have.filter((t) => t.author).map((t) => ({ title: normalizeQuoteText(t.title), author: normalizeQuoteText(t.author!) }));
+  const countOf = (author: string, title: string) => refs.find((r) => normalizeQuoteText(r.author) === author && normalizeQuoteText(r.title) === title)?.count ?? 1;
+  const named = (author: string, title: string) => refs.some((r) => normalizeQuoteText(r.author) === author && normalizeQuoteText(r.title) === title);
+  return refs.filter((r) => {
+    const title = normalizeQuoteText(r.title), author = normalizeQuoteText(r.author);
+    return !known.some((k) => k.title === title && (k.author === author || !named(k.author, title) || countOf(k.author, title) > (r.count ?? 1)));
+  });
 }
 
 /** Removes nested `{{…}}` templates. */
@@ -204,12 +225,13 @@ type PagesQuery = { query?: { pages?: Array<{ title?: string; missing?: boolean;
   normalized?: Array<{ from: string; to: string }>; redirects?: Array<{ from: string; to: string }> } };
 
 /** Batched page contents (≤ 50 titles per request), keyed by the REQUESTED title (normalization and redirects resolved). */
-async function fetchPages(api: WikiApi, titles: ReadonlyArray<string>): Promise<Map<string, { title: string; content: string }>> {
+async function fetchPages(api: WikiApi, titles: ReadonlyArray<string>, signal?: AbortSignal): Promise<Map<string, { title: string; content: string }>> {
   const out = new Map<string, { title: string; content: string }>();
   const unique = [...new Set(titles)];
   for (let i = 0; i < unique.length; i += 50) {
+    signal?.throwIfAborted();
     const chunk = unique.slice(i, i + 50);
-    const res = await api({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", redirects: "1", titles: chunk.join("|"), format: "json", formatversion: "2", maxlag: "5" }) as PagesQuery;
+    const res = await api({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", redirects: "1", titles: chunk.join("|"), format: "json", formatversion: "2", maxlag: "5" }, signal) as PagesQuery;
     const q = res.query ?? {};
     const norm = new Map((q.normalized ?? []).map((n) => [n.from, n.to]));
     const redir = new Map((q.redirects ?? []).map((n) => [n.from, n.to]));
@@ -231,29 +253,48 @@ export function wikisourceProvider(api: WikiApi): TextProvider {
     trusted: true,
     async fetchWorks(works, opts = {}) {
       const results = new Map<string, ProviderResult>();
+      const year = opts.year ?? new Date().getFullYear();
+      const signal = opts.signal;
+      /** A page is final for a work when it matches (author + title): the text, or why it cannot be used. */
       const accept = (work: WorkRef, page: { title: string; content: string } | undefined): boolean => {
         if (!page) return false;
         const match = pageMatches(page.content, work);
-        const text = match ? wikitextToPlain(page.content) : "";
-        if (!match || !text) return false;
-        results.set(workKey(work), { author: work.author, title: work.title, text: text.slice(0, AUTHENTIC_TEXT_MAX_CHARS), source: pageUrl(page.title), ...match });
+        if (!match) return false;
+        // Review #862: the translator's copyright status is checked BEFORE the text is extracted — a protected / unknown
+        // translation never becomes a hit (it is neither parsed, returned, stored nor cached).
+        if (match.translator && publicDomainStatus(match.translator, year).status !== "public") {
+          results.set(workKey(work), { error: "protected", detail: `fordító: ${match.translator}` });
+          return true;
+        }
+        const text = wikitextToPlain(page.content);
+        if (!text) return false;
+        // Review #862: never truncated — a cut text would make a late, authentic quote fail; the owner gets the reason instead.
+        if (text.length > AUTHENTIC_TEXT_MAX_CHARS) {
+          results.set(workKey(work), { error: "too_long", detail: `${text.length} karakter > ${AUTHENTIC_TEXT_MAX_CHARS}` });
+          return true;
+        }
+        results.set(workKey(work), { author: work.author, title: work.title, text, source: pageUrl(page.title), ...match });
         return true;
       };
       try {
-        const direct = await fetchPages(api, works.flatMap((w) => [w.title, `${w.title} (${w.author})`]));
+        const direct = await fetchPages(api, works.flatMap((w) => [w.title, `${w.title} (${w.author})`]), signal);
         const open = works.filter((w) => !accept(w, direct.get(`${w.title} (${w.author})`)) && !accept(w, direct.get(w.title)));
         // A title already found for another author, or a non-dominant pair, is a deliberately wrong pairing — no search for it.
         const resolvedTitles = new Set(works.filter((w) => results.has(workKey(w))).map((w) => normalizeQuoteText(w.title)));
         const toSearch = open.filter((w) => !resolvedTitles.has(normalizeQuoteText(w.title)) && opts.searchable?.(w) !== false);
         const hitsByWork = new Map<string, string[]>();
         for (const w of toSearch.slice(0, MAX_SEARCHES)) {
-          const res = await api({ action: "query", list: "search", srsearch: `"${w.title}" ${w.author}`, srnamespace: "0", srlimit: "5", format: "json", formatversion: "2", maxlag: "5" }) as { query?: { search?: Array<{ title?: string }> } };
+          signal?.throwIfAborted();
+          const res = await api({ action: "query", list: "search", srsearch: `"${w.title}" ${w.author}`, srnamespace: "0", srlimit: "5", format: "json", formatversion: "2", maxlag: "5" }, signal) as { query?: { search?: Array<{ title?: string }> } };
           hitsByWork.set(workKey(w), (res.query?.search ?? []).map((h) => h.title).filter((t): t is string => !!t));
         }
+        // Review #862: eligible works over the search budget were never searched — `capped`, not `not_found`.
+        const capped = new Set(toSearch.slice(MAX_SEARCHES).map(workKey));
         const hitTitles = [...hitsByWork.values()].flat();
-        const hitPages = hitTitles.length ? await fetchPages(api, hitTitles) : new Map<string, { title: string; content: string }>();
+        const hitPages = hitTitles.length ? await fetchPages(api, hitTitles, signal) : new Map<string, { title: string; content: string }>();
         for (const w of open) {
-          if (!(hitsByWork.get(workKey(w)) ?? []).some((t) => accept(w, hitPages.get(t)))) results.set(workKey(w), { error: "not_found" });
+          if (capped.has(workKey(w))) results.set(workKey(w), { error: "capped", detail: `keresési korlát: ${MAX_SEARCHES}` });
+          else if (!(hitsByWork.get(workKey(w)) ?? []).some((t) => accept(w, hitPages.get(t)))) results.set(workKey(w), { error: "not_found" });
         }
       } catch (error) {
         const detail = error instanceof Error ? error.message.slice(0, 200) : String(error);
@@ -264,12 +305,14 @@ export function wikisourceProvider(api: WikiApi): TextProvider {
   };
 }
 
-/** Live MediaWiki API client (GET, identifying User-Agent, 15 s timeout; HTTP / API error → throw). */
+/** Live MediaWiki API client (GET, identifying User-Agent, 15 s timeout or the caller's abort; HTTP / API error → throw). */
 export function liveWikiApi(fetchImpl: typeof fetch = fetch, timeoutMs = 15_000): WikiApi {
-  return async (params) => {
+  return async (params, signal) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const res = await fetchImpl(`${WIKISOURCE_API}?${new URLSearchParams(params).toString()}`, {
       headers: { "User-Agent": WIKISOURCE_USER_AGENT, "Api-User-Agent": WIKISOURCE_USER_AGENT, Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
+      // Review #862: the caller's deadline also cancels the in-flight request.
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
     const json = await res.json() as { error?: { code?: string; info?: string } };
@@ -317,15 +360,22 @@ export async function fetchAuthenticTexts(works: ReadonlyArray<WorkRef>, opts: {
     else toFetch.push(work);
   }
   if (!toFetch.length) return { texts, skipped };
-  toFetch = toFetch.sort((a, b) => (b.count ?? 1) - (a.count ?? 1)).slice(0, MAX_WORKS);
+  toFetch = toFetch.sort((a, b) => (b.count ?? 1) - (a.count ?? 1));
+  // Review #862: works over the per-run limit are reported, not silently dropped.
+  for (const work of toFetch.slice(MAX_WORKS)) skipped.push({ work, reason: "capped", detail: `futásonkénti korlát: ${MAX_WORKS} mű` });
+  toFetch = toFetch.slice(0, MAX_WORKS);
   const networkMap = (detail: string) => new Map<string, ProviderResult>(toFetch.map((w) => [workKey(w), { error: "network", detail }]));
-  // Total deadline per provider: a hanging source must not hold the gate (sequential requests × per-request timeout).
+  // Total deadline per provider: a hanging source must not hold the gate (sequential requests × per-request timeout); at the
+  // deadline the provider's signal is aborted, so its in-flight and further requests stop too (review #862).
   const deadlineMs = opts.deadlineMs ?? FETCH_DEADLINE_MS;
   const answers = await Promise.all(opts.providers.map(async (p) => {
+    const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<Map<string, ProviderResult>>((resolve) => { timer = setTimeout(() => resolve(networkMap(`időtúllépés (${deadlineMs} ms)`)), deadlineMs); });
+    const deadline = new Promise<Map<string, ProviderResult>>((resolve) => {
+      timer = setTimeout(() => { ctrl.abort(new Error(`időtúllépés (${deadlineMs} ms)`)); resolve(networkMap(`időtúllépés (${deadlineMs} ms)`)); }, deadlineMs);
+    });
     try {
-      return await Promise.race([p.fetchWorks(toFetch, { searchable }).catch((error: unknown) => networkMap(error instanceof Error ? error.message.slice(0, 200) : String(error))), deadline]);
+      return await Promise.race([p.fetchWorks(toFetch, { searchable, year, signal: ctrl.signal }).catch((error: unknown) => networkMap(error instanceof Error ? error.message.slice(0, 200) : String(error))), deadline]);
     } finally {
       clearTimeout(timer);
     }
@@ -334,8 +384,13 @@ export async function fetchAuthenticTexts(works: ReadonlyArray<WorkRef>, opts: {
     const key = workKey(work);
     const all = opts.providers.map((p, i) => ({ p, r: answers[i].get(key) }));
     const hits = all.filter((x): x is { p: TextProvider; r: ProviderHit } => !!x.r && "text" in x.r && workKey(x.r) === key && !!x.r.text.trim());
-    const network = all.find((x) => x.r && "error" in x.r && x.r.error === "network");
-    if (!hits.length) { skipped.push({ work, reason: network ? "network" : "not_found", ...(network && "detail" in network.r! && network.r.detail ? { detail: network.r.detail } : {}) }); continue; }
+    if (!hits.length) {
+      // The most telling provider error wins: a definite reason (protected translation, too long, capped) over a network error over not found.
+      const errors = all.map((x) => x.r).filter((r): r is Extract<ProviderResult, { error: string }> => !!r && "error" in r);
+      const pick = (["protected", "too_long", "capped", "network"] as const).map((e) => errors.find((r) => r.error === e)).find(Boolean);
+      skipped.push({ work, reason: pick?.error ?? "not_found", ...(pick?.detail ? { detail: pick.detail } : {}) });
+      continue;
+    }
     // A translation is a separate work: the translator must be public domain too.
     const lawful = hits.filter((h) => !h.r.translator || publicDomainStatus(h.r.translator, year).status === "public");
     if (!lawful.length) { skipped.push({ work, reason: "protected", detail: `fordító: ${hits[0].r.translator}` }); continue; }
@@ -368,6 +423,8 @@ export function authenticFetchNote(outcome: FetchOutcome): string {
   list("mismatch", "a források szövege eltér, nem hiteles");
   list("unverified", "csak nem megbízható forrásban található");
   list("network", "hálózati hiba a letöltéskor (a folytatás újrapróbálja)");
+  list("too_long", "a közkincs-forrás szövege túl hosszú az ellenőrzéshez (nem vágjuk le, mert a késői idézet hamisan bukna)");
+  list("capped", `nem került sorra a futásonkénti korlát miatt (legfeljebb ${MAX_WORKS} mű, ${MAX_SEARCHES} keresés) — a folytatás újrapróbálja`);
   return `Automatikus műszöveg-beszerzés: ${parts.join("; ")}.`;
 }
 
@@ -379,8 +436,10 @@ export function authenticFetchedNote(texts: ReadonlyArray<AuthenticText>): strin
 /** The fetched texts stored on a job output (continuation): well-formed entries only. */
 export function storedFetchedTexts(raw: unknown): AuthenticText[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((t): t is Record<string, unknown> => !!t && typeof t === "object" && typeof (t as { text?: unknown }).text === "string" && typeof (t as { title?: unknown }).title === "string")
-    .map((t) => ({ title: String(t.title), text: String(t.text).slice(0, AUTHENTIC_TEXT_MAX_CHARS), origin: "fetched" as const,
+  // Review #862: an oversize stored text is dropped, never cut (a cut text would fail a late, authentic quote).
+  return raw.filter((t): t is Record<string, unknown> => !!t && typeof t === "object" && typeof (t as { text?: unknown }).text === "string" && typeof (t as { title?: unknown }).title === "string"
+    && (t as { text: string }).text.length <= AUTHENTIC_TEXT_MAX_CHARS)
+    .map((t) => ({ title: String(t.title), text: String(t.text), origin: "fetched" as const,
       ...(typeof t.author === "string" ? { author: t.author } : {}), ...(typeof t.source === "string" ? { source: t.source } : {}) }));
 }
 
