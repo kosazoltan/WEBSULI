@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-a1bdfac6"
+    status: fixed
+    date: "2026-12-02"
+    observed: "A pótló a szerver napi kisfilm-keretét elhasználta, friss leckék kimaradtak"
+    fix: "lesson_clips.producer + csak server-sorok a keretben + 14 napos ablak (PR a LÁNC-SORBAN)"
+    rule: "Közös gyártási táblába író szkript jelölje a gyártót; a szerver kvótája csak a saját írását számolja"
