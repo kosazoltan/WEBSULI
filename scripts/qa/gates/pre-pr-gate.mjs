@@ -198,7 +198,7 @@ async function main() {
     return missing.length ? { status: STATUS.FAIL, note: `hiányzik (${from}): ${missing.join('; ')}` } : { status: STATUS.PASS, note: from };
   });
 
-  // GH-COST-GUARD G3.6 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): ≤ 2 open agent PRs for a NEW PR — checked before the expensive
+  // GH-COST-GUARD G3.6 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): ≤ MAX_OPEN_AGENT_PRS (6, owner 2026-12-06) open agent PRs for a NEW PR — checked before the expensive
   // steps; over the limit the gate stops here (PR-NYITAS-VAR) and the chain waits (`pre-pr.mjs --open --wait`).
   const slot = await gate.step(`GH-COST-GUARD G3.6 nyitott ügynök-PR (≤${MAX_OPEN_AGENT_PRS})`, () => (gh
     ? slotStep({ exec, root, branch: git.branch() })
