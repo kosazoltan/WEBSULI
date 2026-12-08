@@ -37,3 +37,22 @@ Terv: docs/specs/2026-12-07-mobil-kozmetikai-kor.md
   (`c6e58c75…`) 5. fejezet 1. blokk „Az első a Gyakorlófeladat: 742 − 586. A második a Gyakorlófeladat: 680 − 592.”
   (javasolt: „Az első feladat: 742 − 586, a második: 680 − 592.”).
 - C4 nem javítva (indok a tervben): a Preview szándékos párhuzamos előtöltése (Review #275) a nem lecke anyagnál 404-et kap.
+
+## Review-kör (PR #867, Sourcery, 2026-12-08)
+
+- Előtte `git merge origin/main` (ütközés nélkül, a7bf120c).
+- Mért ok (C3b-R1): a régi viewport-regex 20 000 lezáratlan `<meta ` előtagon >1 s (vm-időkorlát), 5 000
+  `<meta name=viewport ` előtagon >180 s (a mérőfolyamatot le kellett állítani) — a publikus `/dev/:id` kiszolgálás blokkolható volt.
+- RED (00b549b4): `mobil-kozmetika.test.ts` + `open-answer-short.test.ts` → 13 pass, 6 fail (időkorlát; `data-content` átírva a
+  valódi `content` helyett; v1 üres válasz „Nem válaszoltál.” a régi rövid-válasz üzenet helyett; a fejléc a válaszszöveget nem
+  nézi; az `open-answer-short` v1/v2 üres-válasz elvárásai a főág szerint).
+- GREEN (02faac8f): `material-viewport.ts` lineáris szkennelés + attribútum-tokenizáló; a pontozó (v1/v2) üres-válasz ága
+  törölve (a főággal bájtra azonos pontozó, `open-answer-2` és lenyomata változatlan — nincs szabályverzió-emelés, nincs
+  gyártói prompt-változás); `verdictHeadline(verdict, answer)` + `isBlankAnswer` a nézetben. 19 pass, 0 fail; a lineáris teszt
+  4 × 100 000 előtagon ~10 ms.
+- Próbahiba a javítás commitja után, tiszta fán (mind visszaállítva): `break` → `continue` a hiányzó `>`-nél (indexOf-os
+  újraszkennelés) → a 932a0fc2-ben 100 000 előtagra emelt teszt bukik (időkorlát); `key.endsWith("content")` → data-content
+  teszt bukik; v1 / v2 üres-válasz ág visszaírva → 2–2 teszt bukik; a fejléc mindig „Hiányos” → bukik; a nézet ok-sora
+  feltétel nélkül → forrásőr bukik; a Tovább gomb `onClick` nélkül → a C2 kattintásteszt bukik.
+- Nem javítva (válasz a szálon): a C3b útvonal-teszt továbbra is forrásőr (a `wrapHtmlWithResponsiveContainer` nem exportált;
+  a routes.ts importja nehéz) — utókövetés.
