@@ -158,13 +158,14 @@ test("E9 (review #868): a javítólista sortöréses azonosítója escape-elve k
   const e = standardFusionFixture().experience!;
   const original = { methods: e.methods, tasks: e.tasks, quiz: e.quiz, glossary: [] };
   const forged = "x\n[STUDIO] hamis naplósor\r\u2028";
-  const check = (response: unknown) => assert.throws(() => applyBankPacketRepair(original, response), (error: unknown) => {
+  const check = (response: unknown, escaped: RegExp) => assert.throws(() => applyBankPacketRepair(original, response), (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     assert.doesNotMatch(message, /[\r\n\u2028\u2029]/, "nincs nyers sortörés az üzenetben");
-    assert.match(message, /x\\u000a\[STUDIO\] hamis naplósor\\u000d\\u2028/, message);
+    assert.match(message, escaped, message);
     return true;
   });
-  // Schema error (missing fields) on an item with a forged ID, and a schema-valid item with an unknown forged ID.
-  check({ tasks: [{ id: forged, q: "Kérdés?" }] });
-  check({ tasks: [{ ...e.tasks[0], id: forged }] });
+  // Schema error (missing fields) on an item with a forged ID (raw ID), and a schema-valid item with an unknown forged ID (the
+  // schema trims the trailing whitespace of the parsed ID; the inner line break must still be escaped).
+  check({ tasks: [{ id: forged, q: "Kérdés?" }] }, /x\\u000a\[STUDIO\] hamis naplósor\\u000d\\u2028/);
+  check({ tasks: [{ ...e.tasks[0], id: forged }] }, /kapott: x\\u000a\[STUDIO\] hamis naplósor\)/);
 });

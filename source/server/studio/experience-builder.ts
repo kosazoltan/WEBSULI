@@ -305,7 +305,7 @@ function resolvePatchIds<T extends { id: string }>(items: T[], known: ReadonlySe
 /**
  * Spec 2026-12-08-studio-gyartas-megall: a repair item replaces an EXISTING item, so a field the model left out can be taken from
  * the original item with the same ID — but only where that is unambiguous. Structural slot fields (binding, oral/written mode,
- * length, sentence flag, method kind, quiz intent) are always inherited; when the question text itself is unchanged (or omitted),
+ * length, sentence flag, method kind, quiz intent and format) are always inherited; when the question text itself is unchanged (or omitted),
  * the item is the same question and every missing REQUIRED field is inherited. A rewritten question never inherits content
  * (sample, rubric, options, key, feedback): the old answer belongs to the old question, so that gap stays a schema error.
  * Measured: job 045bb22c (2026-12-08) — the repair patch `tasks[2]` came without `mode` twice, the bank packet and the run died.
@@ -313,8 +313,25 @@ function resolvePatchIds<T extends { id: string }>(items: T[], known: ReadonlySe
 const STRUCTURAL_REPAIR_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = {
   methods: ["sectionIndex", "coversConceptIds", "kind"],
   tasks: ["sectionIndex", "coversConceptIds", "mode", "minWords", "needsSentence"],
-  quiz: ["sectionIndex", "coversConceptIds", "intent"],
+  // Review #868: the quiz type is the item's slot (like intent); a clash with a rewritten question is a visible schema error.
+  quiz: ["sectionIndex", "coversConceptIds", "intent", "format"],
 };
+/**
+ * Review #868: same-question fields the schema defaults (so a missing one is never reported): an omitted task `bonus` would
+ * silently become `[]` and drop its bonus scoring. It is part of the rubric, so a rewritten question does not inherit it.
+ */
+const SAME_QUESTION_DEFAULTED_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = { methods: [], tasks: ["bonus"], quiz: [] };
+/**
+ * Review #868 (correctness): the answer key and per-option feedback belong to one option list. New or reordered `options` with an
+ * omitted key would inherit the old index and could grade a wrong answer as correct — so they are inherited only when `options`
+ * is omitted or unchanged; otherwise the gap stays a schema error naming the item and the field.
+ */
+const OPTION_BOUND_FIELDS: readonly string[] = ["correctIndex", "feedbackPerOption"];
+/** Review #868 (security): a model-supplied ID goes into errors and server logs — escape control characters, cap the length. */
+export function safeRepairText(value: string, max = 120): string {
+  const escaped = value.replace(/[\p{Cc}\u2028\u2029]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return escaped.length > max ? `${escaped.slice(0, max - 1)}…` : escaped;
+}
 const REPAIR_TEXT_FIELD: Readonly<Record<typeof BANKS[number], string>> = { methods: "prompt", tasks: "q", quiz: "question" };
 function requiredSchemaKeys(schema: z.ZodTypeAny): string[] {
   let inner: z.ZodTypeAny = schema;
@@ -341,8 +358,10 @@ export function fillRepairItemsFromOriginal(original: PacketContent, response: u
       if (!before) return item;
       const textKey = REPAIR_TEXT_FIELD[bank];
       const sameQuestion = item[textKey] === undefined || item[textKey] === null || canonicalJson(item[textKey]) === canonicalJson(before[textKey]);
-      const keys = sameQuestion ? REQUIRED_REPAIR_FIELDS[bank] : STRUCTURAL_REPAIR_FIELDS[bank];
-      const filled = keys.filter((key) => (item[key] === undefined || item[key] === null) && before[key] !== undefined);
+      const optionsChanged = item.options !== undefined && item.options !== null && canonicalJson(item.options) !== canonicalJson(before.options);
+      const keys = sameQuestion ? [...REQUIRED_REPAIR_FIELDS[bank], ...SAME_QUESTION_DEFAULTED_FIELDS[bank], ...STRUCTURAL_REPAIR_FIELDS[bank]]
+        .filter((key) => !(optionsChanged && OPTION_BOUND_FIELDS.includes(key))) : STRUCTURAL_REPAIR_FIELDS[bank];
+      const filled = [...new Set(keys)].filter((key) => (item[key] === undefined || item[key] === null) && before[key] !== undefined);
       if (!filled.length) return item;
       onFilled?.(`${item.id}: hiányzó mező(k) az eredeti tételből: ${filled.join(", ")} — a javítás többi része érvényes.`);
       return { ...item, ...Object.fromEntries(filled.map((key) => [key, structuredClone(before[key])])) };
@@ -359,7 +378,8 @@ export function describeRepairPatchError(issues: readonly z.ZodIssue[], response
     const id = typeof index === "number" && Array.isArray(items) ? (items[index] as { id?: unknown } | undefined)?.id : undefined;
     const where = typeof index === "number" ? `${String(bank)}[${index}]${typeof id === "string" ? ` (${id})` : ""}` : String(bank ?? "a javítólista");
     const missing = issue.code === "invalid_type" && (issue as { received?: unknown }).received === "undefined";
-    return `${where}${rest.length ? ` — mező: ${rest.join(".")}` : ""}: ${missing ? "hiányzik" : issue.message}`;
+    // Review #868: the ID, path keys and Zod message can carry raw model text (e.g. a received enum value) — escaped as a whole.
+    return safeRepairText(`${where}${rest.length ? ` — mező: ${rest.join(".")}` : ""}: ${missing ? "hiányzik" : issue.message}`, 400);
   });
   const more = issues.length > shown.length ? ` (+${issues.length - shown.length} további eltérés)` : "";
   return `A javítólista nem illeszthető — minden javított tételt az eredeti id-val és minden kötelező mezőjével add vissza: ${shown.join("; ")}${more}.`;
@@ -391,7 +411,7 @@ export function applyBankPacketRepair(original: PacketContent, response: unknown
     const known = knownIds(bank);
     const ids = patch[bank].map(item => item.id);
     if (known.size !== original[bank].length || new Set(ids).size !== ids.length || ids.some(id => !known.has(id))) {
-      throw new Error(`${bank}: a javítás csak egyedi, már létező tételazonosítót cserélhet (kapott: ${ids.join(", ")}).`);
+      throw new Error(`${bank}: a javítás csak egyedi, már létező tételazonosítót cserélhet (kapott: ${ids.map((id) => safeRepairText(id)).join(", ")}).`);
     }
     for (const item of patch[bank]) {
       const before = original[bank].find(i => i.id === item.id)!;
@@ -891,6 +911,16 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       const quota = salvageSchema.safeParse(p);
       return quota.success ? validate(quota.data) : quota.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
     };
+    // Review #868 (High): the blocking answer-key gate (too-permissive rubric) of the regular path, for a rescued packet whose repair
+    // base failed validation — there the gate never ran. Same pool, cache and blocking rule as the regular path; no calibration.
+    const answerKeyBlockers = async (p: Packet): Promise<string[]> => {
+      if (!deps.answerKeys) return [];
+      const pool = previousRepair ? p.tasks.filter(t => previousRepairIds.has(t.id)) : p.tasks;
+      const fresh = pool.filter(t => keyCache.get(t.id)?.sig !== JSON.stringify(t));
+      const freshKeys = fresh.length ? await deps.answerKeys(fresh, unit.sectionIndex) : new Map<string, AnswerKeyCases>();
+      for (const t of fresh) keyCache.set(t.id, { sig: JSON.stringify(t), cases: freshKeys.get(t.id) ?? null });
+      return pool.flatMap(t => answerKeyProblems(t, keyCache.get(t.id)?.cases ?? null).filter(problem => problem.includes("válaszkulcs-teszt: a hibás")));
+    };
     for (let attempt = 0; !packet && attempt < PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS; attempt++) {
       const prompt = `${repairBase ? "Kimenet: a lent leírt JAVÍTÁSI MÓD szerinti JSON tételcserék." : "Kimenet: TELJES JSON-csomag methods, tasks, quiz és glossary tömbökkel; a három bank nem lehet üres."}
 A fejezet több külön csomagból állhat. MOST KIZÁRÓLAG sectionIndex=${unit.sectionIndex}, allowedConceptIds=${JSON.stringify(unit.conceptIds)} a megengedett csomag. A fejezet többi fogalma itt nem hivatkozható és nem kérdezhető. Bankterven kívüli tételnél az azonosított kérdés tartalmát, mintáját és rubrikáját is ehhez a csomaghoz igazítsd, eredeti ID-val; puszta fogalomcímke-törlés nem tartalmi javítás.
@@ -944,7 +974,9 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
           // repair base still carries only named item findings. The unchanged salvage runs on it (named items, 20% budget, full re-check);
           // a clean base (e.g. a reviewer round) yields null, so no gate is bypassed.
           const rescued = repairBase && attempt === PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS - 1 ? salvagePacket(repairBase, quotaAndValidate) : null;
-          if (rescued) {
+          const keyBlockers = rescued ? await answerKeyBlockers(rescued.packet) : [];
+          if (keyBlockers.length) errors = `${errors}; a mentett csomag válaszkulcs-tesztje bukott: ${keyBlockers.join("; ")}`;
+          else if (rescued) {
             packet = rescued.packet;
             deps.onToolFix?.("bank-salvage", [`${unit.sectionIndex + 1}. fejezet: a mentő kísérlet javítólistája nem illeszthető — a javítási alapból ${rescued.removed.length} hibás tétel kivéve (${rescued.removed.join(", ")}), a csomag többi része átvéve`]);
           }
