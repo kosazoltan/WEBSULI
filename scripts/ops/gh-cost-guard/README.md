@@ -4,7 +4,7 @@ Terv: `docs/specs/2026-12-02-gh-cost-guard-g3g4.md`. Teszt: `node --test scripts
 
 | Eszköz | Mit csinál | Kilépési kód |
 |---|---|---|
-| `npm run gate:pr -- --body-file <f>` | G3.6 (≤2 nyitott ügynök-PR, a drága lépések ELŐTT) + G3.1 (E1 == HEAD) + zöldnél a „## Helyi kapu eredmény” szakasz és az ügynök-lábléc a `<f>`-be | 1 = BLOCK (`PR-NYITAS-VAR` sorral, ha G3.6) |
+| `npm run gate:pr -- --body-file <f>` | G3.6 (≤6 nyitott ügynök-PR — tulajdonos 2026-12-06; `GH_COST_GUARD_MAX_OPEN_PRS`, a drága lépések ELŐTT) + G3.1 (E1 == HEAD) + zöldnél a „## Helyi kapu eredmény” szakasz és az ügynök-lábléc a `<f>`-be | 1 = BLOCK (`PR-NYITAS-VAR` sorral, ha G3.6) |
 | `npm run gate:merge -- <PR>` | R7 HALT, G4.5 jóváhagyás-címke (`JOVAHAGYAS-KELL #N: <ok>`), G4.1–G4.3 merge-szimuláció + teljes kapu a merge-eredményen | 1 = BLOCK |
 | `pre-pr.mjs --open --head <ág> --title <t> --body-file <f> [--wait]` | draft PR + `agent` címke → ellenőrzés → `gh pr ready` | 75 = PR-NYITAS-VAR (a sor újrapróbálja), 21 = nincs érvényes E1 (szigorú) |
 | `pre-pr.mjs --check` | G3.6 + G3.1 csak olvasva | 0 / 1 |
