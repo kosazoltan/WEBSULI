@@ -449,6 +449,24 @@ test("J5: szókeret-túllépésnél egy rövidítő forduló; az érvényes, rö
   assert.ok(!out.lesson.sections[0].blocks.some((b) => b.kind === "explain" && (b.text ?? "").includes("lefedett rész nagysága. A terület")), "a rövidített változat ment tovább");
 });
 
+// P-028 S3b-1 (docs/specs/2026-12-02-p028-s3b1-szokeret-forrasabra.md, E5): a leltárhoz kötött forrástábla nem számít a szókeretbe.
+test("S3b-1 (E5): a kereten belüli lecke + 300 szavas forrástábla — nincs rövidítő forduló, nincs length_over_budget", async () => {
+  const { experience: _bank, ...teaching } = structuredClone(fixture);
+  const cell = (r: number, c: number) => Array.from({ length: 5 }, (_, i) => `forrásadat${r}${c}${i}`).join(" ");
+  const table = { kind: "animate", animKind: "table", caption: "A terület mértékegységei", coversConceptIds: ["area"], sourceVisualId: "v1",
+    params: { headers: ["mennyiség", "jel", "megjegyzés"], rows: Array.from({ length: 20 }, (_, r) => [0, 1, 2].map((c) => cell(r, c))) } };
+  const blocks = teaching.sections.at(-1)!.blocks as unknown[];
+  blocks.splice(blocks.length - 1, 0, table); // a recap marad az utolsó blokk
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(teaching) : null));
+  const mem = memoryStore();
+  mem.saveVisuals([{ ...VISUAL_TABLE, sourceFile: "forras.txt", conceptIds: ["area"], verified: "text" } as SourceVisual]);
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  assert.equal(client.calls.filter((c) => c === "szókeret").length, 0, `nincs rövidítő forduló: ${client.calls.join(",")}`);
+  const out = mem.steps.at(-1)!.output as { qualityNotes?: Array<{ reason: string }>; telemetry: RunTelemetry };
+  assert.ok(!(out.qualityNotes ?? []).some((n) => n.reason === "length_over_budget"), JSON.stringify(out.qualityNotes));
+  assert.equal(out.telemetry.gates.lengthOverBudget, false);
+});
+
 test("J5: a nem rövidebb rövidítés elvetve — az eredeti lecke marad a jelzéssel", async () => {
   const { experience: _bank, ...teaching } = structuredClone(fixture);
   const long = structuredClone(teaching);
