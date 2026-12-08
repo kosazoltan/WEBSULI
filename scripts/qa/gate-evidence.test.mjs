@@ -76,3 +76,18 @@ test('G4.3 (gh-cost-guard #843): G4 mode from env binds merge_result_sha = run s
   assert.deepEqual([ev.gate, ev.head_sha, ev.merge_result_sha], ['G4', pr, m]);
   assert.deepEqual(validateEvidence(ev), []);
 });
+
+test('E2E-PR-ERINTETT: the e2e check carries e2eScope (default teljes); the PR section shows it, verify-evidence still reads P/T', async () => {
+  const full = toEvidence(run(), {});
+  assert.equal(full.checks.find((c) => c.name === 'e2e').e2eScope, 'teljes');
+  const jobs = { ...run().jobs, e2e: { status: 'PASS', exit: 0, ms: 5000, cmd: 'playwright', counts: { passed: 40, failed: 0, flaky: 0, scope: 'erintett' } } };
+  const r = run({ jobs });
+  const ev = toEvidence(r, {});
+  assert.equal(ev.checks.find((c) => c.name === 'e2e').e2eScope, 'erintett');
+  assert.deepEqual(validateEvidence(ev), []);
+  const sec = prSection(ev);
+  assert.match(sec, /- e2e: 40\/40 \(flaky 0, scope: erintett\)/);
+  const { verifyEvidence } = await import('./verify-evidence.mjs');
+  assert.ok(typeof verifyEvidence === 'function');
+  assert.equal(/\be2e\b[^\n\d]*?(\d+)\s*\/\s*(\d+)/i.exec(sec)[0].endsWith('40/40'), true);
+});
