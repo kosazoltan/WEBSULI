@@ -31,3 +31,10 @@ Terv: docs/specs/2026-12-06-irodalom-szoveg-auto.md
   nem megbízható egyetlen forrás, hibás pár keresése, dobó beszerző, szigorú tulajdonítás a motorban és a kapuban, tárolás a jobon).
 - `npm run check`, `npm run check:test` (nehez.sh) 0; eslint a változott fájlokra tiszta.
 - Valódi hálózati próba a két draft műveire: lásd a terv „Mért eredmény” szakaszát.
+
+## Review #862 (16 nyitott szál, 2026-12-08)
+
+Terv: docs/specs/2026-12-06-irodalom-szoveg-auto.md (10. pont). Sorrend: docs → RED (`tests/quote-gate.test.ts`,
+`tests/authentic-fetch.test.ts`, `tests/single-run-engine.test.ts` — mért bukással) → javítás (`quote-gate.ts`,
+`authentic-fetch.ts`, `engine.ts`) → célzott tesztek + `npm run check` + `npm run check:test` (nehez.sh) → preflight.
+Szálankénti ítélet és válasz: `D:/tmp/irodalomszoveg-szalak.md`.

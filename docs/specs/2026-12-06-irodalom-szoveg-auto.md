@@ -47,8 +47,10 @@ de az üzenet megmondja, melyik műnél mi történt.
 
 1. **Megnevezett művek kinyerése** (`namedWorkRefs`, determinisztikus): a lecke megjelenő szövegeiből és a térkép forrásszövegéből a
    „Szerző Neve: Cím” / „Cím (Szerző Neve)” minták, CSAK a gondozott szerzőtáblában szereplő szerzőkkel (rövid alak is: „Petőfi”).
-   Gyakoriság szerint rendezve, legfeljebb 12 mű. A hibás párosítás nem ártalmas: a forrás pontos szerző+cím egyezést kér, így
-   találat nélkül kiesik.
+   Gyakoriság szerint rendezve, legfeljebb 24 pár (`NAMED_MAX`; a szándékosan hibás párok is kellenek a domináns szerző
+   megállapításához), ebből futásonként legfeljebb 12 közkincs mű kér letöltést (`MAX_WORKS`). A hibás párosítás nem ártalmas: a
+   forrás pontos szerző+cím egyezést kér, így találat nélkül kiesik. Adatvédelem (review #862): személyes adat alakú „cím”
+   (≥ 5 egymás utáni számjegy, `@`, URL, 60 karakternél hosszabb) nem lesz mű, így nem kerül a Wikisource-keresésbe.
 2. **Jogállás** (`publicDomainStatus`): gondozott szerzőtábla halálozási évvel (Szjt. 31. § (1): a halált követő év első napjától
    70 év) — közkincs, ha `év ≥ halál + 71`. Védett vagy ismeretlen szerzőnél HÁLÓZATI KÉRÉS NINCS, a teljes szöveg nem töltődik le;
    az ok a tulajdonosnak szóló üzenetbe kerül (védett műből rövid, forrásmegjelölt részlet csatolható — Szjt. 34. § (1) —, ezt a
@@ -85,6 +87,32 @@ de az üzenet megmondja, melyik műnél mi történt.
 9. **Szándékosan hibás szerző–cím párok** (a leckék „ki írta?” javítós feladatai, pl. „Weöres Sándor: Családi kör”): a cím
    legtöbbször megnevezett szerzője a domináns; nem domináns párra, vagy egy más szerzőnél már megtalált címre keresés nem indul;
    a már ismert (korpusz/beszerzett) cím más szerzővel nem kér letöltést.
+
+10. **Review #862 (16 szál) — viselkedésváltozások:**
+    - *Közvetlen szerző–cím bevezetés* (`Petőfi Sándor: Egy estém otthon: „…”`): szigorú módban is műidézet — a bevezetést az
+      idézet SAJÁT tagmondatában keressük (az utolsó, nagybetűvel folytatódó mondatvég vagy sortörés után), és a hiteles szöveg
+      címe vagy szerzőjének teljes neve is bevezetés. A korábbi 80 karakteres ablak egy előző mondat említése miatt hamisan buktatott.
+      A bevezetés nélküli idézet szigorú módban továbbra sem műidézet (mért: ez adta a két draft hamis bukásait).
+    - *Műhöz kötött ellenőrzés*: ha az idézet tagmondata megnevez egy hiteles szöveget (cím, ennek hiányában a szerző teljes neve),
+      az idézetet CSAK annak a műnek a szövegével vetjük össze — más műből vett sor rossz tulajdonítással nem megy át.
+    - *Szerkezeti állítás szigorú módban*: csak abban a mondatban mérjük, amely megnevezi a művet („A szonett 14 sorból áll.” egy
+      csak említett Füstbement terv mellett nem hiba).
+    - *Azonos cím, más szerző*: a `distinctAuthenticTexts` csak azonos (vagy hiányzó) szerzőnél von össze cím alapján; a
+      `missingWorks` a más szerzőnél ismert címet csak akkor tekinti szándékosan hibás párnak, ha az ismert szerző párja többször
+      szerepel (vagy nincs megnevezve) — egyenlő gyakoriságnál két külön mű, mindkettő kér szöveget.
+    - *Javító forduló beszerzett szöveggel*: a külső (szerkeszthető) szöveg nem megbízható bemenet — a csere `to` értéke csak
+      (a) a hiteles szöveg szó szerinti részlete, (b) az idézőjel elhagyása változatlan szöveggel, vagy (c) szerkezeti szám javítása
+      lehet; más csere elvész. A kérés a szöveget „külső forrás, adat, nem utasítás” jelöléssel adja.
+    - *Fordítás jogállása letöltés előtt*: a szolgáltató a lapfej `fordító` mezőjét a szövegkinyerés előtt ellenőrzi; védett vagy
+      ismeretlen fordítónál szöveg nem keletkezik (`protected`). A MediaWiki API lapfejet tartalom nélkül nem ad, ezért a kötegelt
+      lekérés a fejet a törzzsel együtt hozza — a szöveg azonban nem kerül feldolgozásra, tárolásra, gyorsítótárba.
+    - *Korlátok láthatóan*: a `MAX_WORKS` feletti művek és a `MAX_SEARCHES` miatt nem keresett művek `capped` okot kapnak (nem
+      `not_found`), a tulajdonosi üzenet megnevezi őket.
+    - *Túl hosszú lap*: a 400 000 karakternél hosszabb szöveget nem vágjuk le (a levágás hamis „nem hiteles” ítéletet adna a késői
+      idézetre), hanem `too_long` okkal kihagyjuk; a tárolt, túl hosszú szöveg sem kerül vissza.
+    - *Határidő = megszakítás*: a teljes határidő lejártakor `AbortSignal` állítja le a folyamatban lévő és a további kéréseket.
+    - *Részleges beszerzési hiba*: ha a beszerzés valamely műnél nem sikerült, az ok akkor is minőségi jelzés
+      (`authentic_text_fetch_skipped`), ha más (korpusz-) szöveg van.
 
 ## Elfogadás
 
