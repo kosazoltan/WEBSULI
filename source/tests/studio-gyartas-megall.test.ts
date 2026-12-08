@@ -75,5 +75,6 @@ test("E4: az utolsó kísérlet javítólistája sem érvényes → a mentő kiv
     onToolFix: (tool, list) => { if (tool === "bank-salvage") fixes.push(...list); },
   });
   assert.equal(result.tasks.some((t) => t.id.endsWith("bad-task") || t.q.endsWith("(hibás)")), false, "a hibás feladat nem jut a gyerekhez");
-  assert.match(fixes.join(" "), /hibás tétel kivéve/);
+  assert.equal(calls, 4, "a mentő (utolsó) kísérletig jut, ott a javítási alapon fut a kivétel");
+  assert.match(fixes.join(" "), /javítólistája nem illeszthető — a javítási alapból 1 hibás tétel kivéve \(bad-task\)/);
 });

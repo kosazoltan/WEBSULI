@@ -303,6 +303,69 @@ function resolvePatchIds<T extends { id: string }>(items: T[], known: ReadonlySe
 }
 
 /**
+ * Spec 2026-12-08-studio-gyartas-megall: a repair item replaces an EXISTING item, so a field the model left out can be taken from
+ * the original item with the same ID — but only where that is unambiguous. Structural slot fields (binding, oral/written mode,
+ * length, sentence flag, method kind, quiz intent) are always inherited; when the question text itself is unchanged (or omitted),
+ * the item is the same question and every missing REQUIRED field is inherited. A rewritten question never inherits content
+ * (sample, rubric, options, key, feedback): the old answer belongs to the old question, so that gap stays a schema error.
+ * Measured: job 045bb22c (2026-12-08) — the repair patch `tasks[2]` came without `mode` twice, the bank packet and the run died.
+ */
+const STRUCTURAL_REPAIR_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = {
+  methods: ["sectionIndex", "coversConceptIds", "kind"],
+  tasks: ["sectionIndex", "coversConceptIds", "mode", "minWords", "needsSentence"],
+  quiz: ["sectionIndex", "coversConceptIds", "intent"],
+};
+const REPAIR_TEXT_FIELD: Readonly<Record<typeof BANKS[number], string>> = { methods: "prompt", tasks: "q", quiz: "question" };
+function requiredSchemaKeys(schema: z.ZodTypeAny): string[] {
+  let inner: z.ZodTypeAny = schema;
+  while (inner instanceof z.ZodEffects) inner = inner._def.schema;
+  if (!(inner instanceof z.ZodObject)) return [];
+  return Object.entries(inner.shape as Record<string, z.ZodTypeAny>).filter(([, value]) => !value.isOptional()).map(([key]) => key);
+}
+const REQUIRED_REPAIR_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = {
+  methods: requiredSchemaKeys(methodSchema), tasks: requiredSchemaKeys(openTaskSchema), quiz: requiredSchemaKeys(experienceQuizSchema),
+};
+type RawRepairItem = { id: string } & Record<string, unknown>;
+export function fillRepairItemsFromOriginal(original: PacketContent, response: unknown, scope?: ReadonlySet<string>, onFilled?: (message: string) => void): unknown {
+  if (!response || typeof response !== "object" || Array.isArray(response)) return response;
+  const raw = response as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...raw };
+  for (const bank of BANKS) {
+    const items = raw[bank];
+    if (!Array.isArray(items)) continue;
+    // A malformed list (non-object item, missing id) is left to the schema, which reports it.
+    if (!items.every((item) => !!item && typeof item === "object" && !Array.isArray(item) && typeof (item as { id?: unknown }).id === "string")) continue;
+    const known = new Set(original[bank].map((item) => item.id));
+    out[bank] = resolvePatchIds(items as RawRepairItem[], known, scope).map((item) => {
+      const before = (original[bank] as Array<{ id: string }>).find((candidate) => candidate.id === item.id) as Record<string, unknown> | undefined;
+      if (!before) return item;
+      const textKey = REPAIR_TEXT_FIELD[bank];
+      const sameQuestion = item[textKey] === undefined || item[textKey] === null || canonicalJson(item[textKey]) === canonicalJson(before[textKey]);
+      const keys = sameQuestion ? REQUIRED_REPAIR_FIELDS[bank] : STRUCTURAL_REPAIR_FIELDS[bank];
+      const filled = keys.filter((key) => (item[key] === undefined || item[key] === null) && before[key] !== undefined);
+      if (!filled.length) return item;
+      onFilled?.(`${item.id}: hiányzó mező(k) az eredeti tételből: ${filled.join(", ")} — a javítás többi része érvényes.`);
+      return { ...item, ...Object.fromEntries(filled.map((key) => [key, structuredClone(before[key])])) };
+    });
+  }
+  return out;
+}
+
+/** Spec 2026-12-08-studio-gyartas-megall: a readable, item-addressed patch error (for the next repair prompt and the owner). */
+export function describeRepairPatchError(issues: readonly z.ZodIssue[], response: unknown): string {
+  const shown = issues.slice(0, 4).map((issue) => {
+    const [bank, index, ...rest] = issue.path;
+    const items = response && typeof response === "object" ? (response as Record<string, unknown>)[String(bank)] : undefined;
+    const id = typeof index === "number" && Array.isArray(items) ? (items[index] as { id?: unknown } | undefined)?.id : undefined;
+    const where = typeof index === "number" ? `${String(bank)}[${index}]${typeof id === "string" ? ` (${id})` : ""}` : String(bank ?? "a javítólista");
+    const missing = issue.code === "invalid_type" && (issue as { received?: unknown }).received === "undefined";
+    return `${where}${rest.length ? ` — mező: ${rest.join(".")}` : ""}: ${missing ? "hiányzik" : issue.message}`;
+  });
+  const more = issues.length > shown.length ? ` (+${issues.length - shown.length} további eltérés)` : "";
+  return `A javítólista nem illeszthető — minden javított tételt az eredeti id-val és minden kötelező mezőjével add vissza: ${shown.join("; ")}${more}.`;
+}
+
+/**
  * A repair is a replacement by existing ID, never an incomplete new packet.
  * Spec 2026-09-30 (U2, C9): `permissions` = hibakódból levezetett javítási jogosultság (tétel → cserélhető mezők); a
  * jogosultságon kívüli tétel vagy mező változása elutasított kísérlet. A lektori kör (`reviewedIds`) tételei szabadon
@@ -310,9 +373,13 @@ function resolvePatchIds<T extends { id: string }>(items: T[], known: ReadonlySe
  */
 export function applyBankPacketRepair(original: PacketContent, response: unknown, reviewedIds?: ReadonlySet<string>, bindingRepairIds?: ReadonlySet<string>, permissions?: ReadonlyMap<string, string[] | "*">,
   onIgnored?: (message: string) => void): PacketContent {
-  const parsedPatch = packetPatchSchema.parse(response);
   const knownIds = (bank: typeof BANKS[number]) => new Set(original[bank].map(item => item.id));
   const scope = reviewedIds ?? (permissions ? new Set(permissions.keys()) : undefined);
+  // Spec 2026-12-08-studio-gyartas-megall: missing derivable fields come from the original BEFORE the schema; the rest is a readable error.
+  const filledResponse = fillRepairItemsFromOriginal(original, response, scope, onIgnored);
+  const patchResult = packetPatchSchema.safeParse(filledResponse);
+  if (!patchResult.success) throw new Error(describeRepairPatchError(patchResult.error.issues, filledResponse));
+  const parsedPatch = patchResult.data;
   const patch = { ...parsedPatch, methods: resolvePatchIds(parsedPatch.methods, knownIds("methods"), scope),
     tasks: resolvePatchIds(parsedPatch.tasks, knownIds("tasks"), scope), quiz: resolvePatchIds(parsedPatch.quiz, knownIds("quiz"), scope) };
   // Mért hiba 2026-10-15 (docs/specs/2026-10-15-ujraindulas-utani-folytatas.md, E5; jobok 9262d9ba, 441866e2): a jogosultságon kívüli
@@ -819,6 +886,11 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     }
     // Spec 2026-09-19: three attempts per packet — on 36–48 concept maps a second miss
     // on one packet killed whole runs (studio_jobs 41a94054, 222202f1, 4f853db8).
+    // Review #153 (P1): a kivétel után a csomag-szintű kvóták (packetSchema) is újra mérve — nem csak a tételszabályok.
+    const quotaAndValidate = (p: Packet) => {
+      const quota = salvageSchema.safeParse(p);
+      return quota.success ? validate(quota.data) : quota.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
+    };
     for (let attempt = 0; !packet && attempt < PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS; attempt++) {
       const prompt = `${repairBase ? "Kimenet: a lent leírt JAVÍTÁSI MÓD szerinti JSON tételcserék." : "Kimenet: TELJES JSON-csomag methods, tasks, quiz és glossary tömbökkel; a három bank nem lehet üres."}
 A fejezet több külön csomagból állhat. MOST KIZÁRÓLAG sectionIndex=${unit.sectionIndex}, allowedConceptIds=${JSON.stringify(unit.conceptIds)} a megengedett csomag. A fejezet többi fogalma itt nem hivatkozható és nem kérdezhető. Bankterven kívüli tételnél az azonosított kérdés tartalmát, mintáját és rubrikáját is ehhez a csomaghoz igazítsd, eredeti ID-val; puszta fogalomcímke-törlés nem tartalmi javítás.
@@ -864,7 +936,20 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
         // Az eszköz kivételénél a nyers válasz megy tovább; a hibát az összefésülés utáni autofix-lépés bukott kísérletként jelzi.
         try { patch = (deps.autofix ?? autofixBankPacket)(response, autofixContext).packet; } catch { patch = response; }
         try { candidate = applyBankPacketRepair(repairBase, patch as typeof response, allowedReviewIds ?? (previousRepair ? previousRepairIds : undefined), bindingRepairIds, repairAllowed, (m) => deps.onToolFix?.("bank-repair-scope", [m])); }
-        catch (error) { errors = error instanceof Error ? error.message : "Érvénytelen csomagjavítás."; deps.onAttemptFailure?.(unit.sectionIndex, attempt, errors); await workflowValidationFailure(errors); continue; }
+        catch (error) {
+          errors = error instanceof Error ? error.message : "Érvénytelen csomagjavítás.";
+          deps.onAttemptFailure?.(unit.sectionIndex, attempt, errors);
+          await workflowValidationFailure(errors);
+          // Spec 2026-12-08-studio-gyartas-megall (E4): an unusable patch on the LAST attempt used to skip the rescue valve — the schema-valid
+          // repair base still carries only named item findings. The unchanged salvage runs on it (named items, 20% budget, full re-check);
+          // a clean base (e.g. a reviewer round) yields null, so no gate is bypassed.
+          const rescued = repairBase && attempt === PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS - 1 ? salvagePacket(repairBase, quotaAndValidate) : null;
+          if (rescued) {
+            packet = rescued.packet;
+            deps.onToolFix?.("bank-salvage", [`${unit.sectionIndex + 1}. fejezet: a mentő kísérlet javítólistája nem illeszthető — a javítási alapból ${rescued.removed.length} hibás tétel kivéve (${rescued.removed.join(", ")}), a csomag többi része átvéve`]);
+          }
+          continue;
+        }
       }
       // Eszköz (2026-09-19): formai hibák kódból, a séma előtt — nem ér modell-kört.
       // Spec 2026-10-01-gyokerok-egyben (2.2a): a determinisztikus eszköz (autofix, szabályok) kivétele a NYERS modell-adaton
@@ -944,11 +1029,6 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       const legacyPass = !!deps.keepLegacy && previousRepair && issues.length > 0 && issues.every(i => isPracticeQuotaProblem(i) || legacyIssues.has(i));
       if (parsed?.success && quotaPass) deps.onToolFix?.("practice-quota", issues.filter(isPracticeQuotaProblem).map(i => `${unit.sectionIndex + 1}. fejezet — nyitott lelet (átengedve): ${i}`));
       if (parsed?.success && lastAttempt && arithmeticOnly) { openIssues = issues; deps.onToolFix?.("arithmetic-claims", issues.map(i => `nyitott lelet (átengedve, a kapunál kivehető tétel): ${i}`)); }
-      // Review #153 (P1): a kivétel után a csomag-szintű kvóták (packetSchema) is újra mérve — nem csak a tételszabályok.
-      const quotaAndValidate = (p: Packet) => {
-        const quota = salvageSchema.safeParse(p);
-        return quota.success ? validate(quota.data) : quota.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
-      };
       const salvaged = parsed?.success && removalAttempt && issues.length && !arithmeticOnly && !answerKeyOnly ? salvagePacket(parsed!.data, quotaAndValidate) : null;
       if (salvaged) deps.onToolFix?.(stuck && !lastAttempt ? "bank-stuck" : "bank-salvage", [`${unit.sectionIndex + 1}. fejezet: ${stuck && !lastAttempt ? "ismétlődő hiba — korai kivétel" : "a mentő kísérlet után"} ${salvaged.removed.length} hibás tétel kivéve (${salvaged.removed.join(", ")}), a csomag többi része átvéve`]);
       // Tételgyár T2.1: a T2 soha nem ront a korábbi állapoton — az utolsó kísérletnél a tesztbukott feladat csak a tartalék terhére
