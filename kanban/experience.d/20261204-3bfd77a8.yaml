@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261204-3bfd77a8"
+    status: rule
+    date: "2026-12-04"
+    observed: "node --test fájl gyereke nem lép ki, CPU nélkül, csak terhelés alatt"
+    fix: "3rd-party async folytatás parkolása a kém-környezetben + aktív-erőforrás őr"
+    rule: "beragadt tesztfájlnál preload-dal dumpold a process.getActiveResourcesInfo()-t 20 s után; MessagePort = onmessage-es nyitott csatorna"
