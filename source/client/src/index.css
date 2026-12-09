@@ -738,6 +738,8 @@
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 [data-game-hud] .game-hud-pause[data-testid="game-pause"]:active { transform: scale(.94); }
+/* G-7 (#74, D-10 (a)): szünetben a játékok képkocka-hurka áll — az utolsó képkocka álló, elmosott kép marad. */
+html[data-game-paused="true"] canvas { filter: blur(6px); }
 .game-hud-progress { display: flex; align-items: center; gap: 8px; }
 .game-hud-progress-track {
   flex: 1 1 auto; height: 8px; border-radius: 9999px; overflow: hidden;

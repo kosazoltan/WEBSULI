@@ -103,10 +103,16 @@ function enclosingFunction(node: ts.Node): ts.Node | null {
 /**
  * A method value handed on by name (`loadJob: store.loadJob`). Name-based matching cannot tell `toks[k].start` (data) from a
  * method value elsewhere, so only the property-value form counts; a method passed as a bare call argument is not followed.
+ * A Drizzle row literal (`.values({ periodStart: week.start })`, `.set({ … })`) is column data, never a method table.
  */
+const ROW_DATA_CALLS = new Set(["values", "set"]);
 function methodHandedOn(n: ts.Node): boolean {
   const p = n.parent;
-  return ts.isPropertyAssignment(p) && p.initializer === n;
+  if (!ts.isPropertyAssignment(p) || p.initializer !== n) return false;
+  const row = p.parent, call = row.parent;
+  const isRowData = ts.isObjectLiteralExpression(row) && !!call && ts.isCallExpression(call) && call.arguments.includes(row)
+    && ts.isPropertyAccessExpression(call.expression) && ROW_DATA_CALLS.has(call.expression.name.text);
+  return !isRowData;
 }
 
 function isDeclarationName(n: ts.Identifier): boolean {

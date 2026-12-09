@@ -3,7 +3,7 @@
  * Never loads project ENV files: its own postgres:17 container on loopback, migrations + e2e seed, then the Playwright suite
  * with WEBSULI_E2E=1. Extra arguments go to `playwright test` (e.g. `npm run test:e2e -- tests/websuli.spec.ts`).
  */
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,23 @@ const name = `websuli-e2e-${randomBytes(6).toString("hex")}`;
 const password = randomBytes(24).toString("hex");
 const env: NodeJS.ProcessEnv = { ...process.env, POSTGRES_PASSWORD: password };
 delete env.DATABASE_URL; delete env.DEV_DATABASE_URL; delete env.NEON_DATABASE_URL;
+// E2E-REPO-ZAR (owner #320/#321, docs/specs/2026-12-03-e2e-repo-zar.md): every test:e2e run takes the per-repo E2E lock, so a
+// manual / sub-agent run queues behind the gate's E2E instead of running beside it (measured 12-04: a parallel targeted run made
+// an admin page miss its 5 s load). Under gate:e2e the harness inherits the lock (GATE_E2E_LOCK_HELD = the holder's pid).
+// #858: an own run also holds the exclusive nehez.sh lock (owner rule E2E-UNIT-NEM-FED) and gets the S6.7 worker budget as
+// --workers (scripts/qa/e2e-harness-lock.mjs); every child is recorded in the lock and its tree is stopped before release.
+const harnessLock = await import("../../scripts/qa/e2e-harness-lock.mjs");
+let locks: Awaited<ReturnType<typeof harnessLock.acquireHarnessLocks>>;
+try {
+  locks = await harnessLock.acquireHarnessLocks({ cwd, argv: process.argv.slice(2), log: (line: string) => console.log(`[E2E-HARNESS] ${line}`) });
+} catch (error) {
+  console.error(`[E2E-HARNESS] repo lock: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(2);
+}
+const releaseLock = locks.release;
+/** The running child (migrations, seed, Playwright) — a signal stops its whole tree before the lock is released. */
+let active: ChildProcess | undefined;
+const stopTree = (child: ChildProcess | undefined): Promise<void> => harnessLock.stopTree(child);
 function command(file: string, args: string[]) {
   return execFileSync(file, args, { cwd, env, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -26,17 +43,19 @@ export function playwrightTimeoutMs(env: NodeJS.ProcessEnv = process.env): numbe
 }
 function run(args: string[], childEnv: NodeJS.ProcessEnv, timeoutMs: number, label: string) {
   return new Promise<number>((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd, env: childEnv, windowsHide: true, stdio: "inherit" });
+    // POSIX: own process group, so the tree kill reaches the web server and workers (Windows: taskkill /T in stopTree).
+    const child = spawn(process.execPath, args, { cwd, env: childEnv, windowsHide: true, stdio: "inherit", detached: process.platform !== "win32" });
+    active = child;
+    locks.setChild(child.pid);
+    let timedOut = false;
     const timeout = setTimeout(() => {
-      // On Windows child.kill() ends only the CLI and orphans the web server and workers: end the whole tree.
-      if (process.platform === "win32" && child.pid) {
-        try { execFileSync("taskkill.exe", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore" }); }
-        catch { child.kill(); }
-      } else child.kill();
-      reject(new Error(`${label} timed out`));
+      // child.kill() would end only the CLI and orphan the web server and workers: end the whole tree, wait for its exit,
+      // and only then reject — the lock is released after this run, never while the workload still runs.
+      timedOut = true;
+      void stopTree(child).then(() => reject(new Error(`${label} timed out`)));
     }, timeoutMs);
     child.once("error", error => { clearTimeout(timeout); reject(error); });
-    child.once("exit", status => { clearTimeout(timeout); resolve(status ?? 1); });
+    child.once("exit", status => { if (timedOut) return; clearTimeout(timeout); resolve(status ?? 1); });
   });
 }
 /** A free local port for the e2e web server, so a server another checkout left on 5000 cannot block the run. */
@@ -65,9 +84,13 @@ function cleanup() {
 // Review #296: Ctrl+C / SIGTERM esetén a finally nem fut — a jelkezelő is leállítja a saját konténert.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    console.error(`[E2E-HARNESS] ${signal} — a saját konténer leállítása…`);
-    cleanup();
-    process.exit(130);
+    console.error(`[E2E-HARNESS] ${signal} — a futó gyerek-folyamatfa és a saját konténer leállítása…`);
+    // #858: stop the running child tree and wait for its exit BEFORE the lock is released.
+    void stopTree(active).finally(() => {
+      cleanup();
+      releaseLock();
+      process.exit(130);
+    });
   });
 }
 try {
@@ -89,7 +112,7 @@ try {
   // Same schema path as CI: the migration runner on an empty database, then the e2e seed.
   if (await run(["--import", "tsx", "server/migrate.ts"], dbEnv, 120_000, "Migrations") !== 0) throw new Error("Migrations failed");
   if (await run(["--import", "tsx", "tests/e2e-seed.ts"], dbEnv, 60_000, "E2E seed") !== 0) throw new Error("E2E seed failed");
-  process.exitCode = await run(["node_modules/@playwright/test/cli.js", "test", ...process.argv.slice(2)], {
+  process.exitCode = await run(["node_modules/@playwright/test/cli.js", "test", ...locks.args], {
     ...dbEnv, WEBSULI_E2E: "1", WEBSULI_E2E_PORT: String(await freePort()), SESSION_SECRET: randomBytes(32).toString("hex"), PW_TEST_HTML_REPORT_OPEN: "never",
   }, playwrightTimeoutMs(), "Playwright");
 } catch (error) {
@@ -99,4 +122,5 @@ try {
 } finally {
   await pool?.end();
   cleanup();
+  releaseLock();
 }

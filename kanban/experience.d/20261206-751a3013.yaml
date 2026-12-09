@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-751a3013"
+    status: rule
+    date: "2026-12-06"
+    observed: "valódi nehez.sh-tartót indító teszt bukáskor lógva hagyta a tesztfájlt (gate:push 1800 s)"
+    fix: "tartó-nyilvántartás + fa-leállítás finally/t.signal-ra, izolált env, esemény-alapú várakozás"
+    rule: "teszt által indított hosszú életű gyerekfolyamat: mindig nyilvántartva, leállítva a temp-erőforrás törlése előtt, a teszt-időtúllépésre is"
