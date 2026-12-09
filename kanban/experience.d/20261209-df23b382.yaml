@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261209-df23b382"
+    status: fixed
+    date: "2026-12-09"
+    observed: "gate:full: 78 futásban olcsó láb bukása után 468 perc nehéz láb futott tovább; spawn-hiba összeomlasztotta a gate-et"
+    fix: "runDag fail-fast (NOT RUN, --all-legs), 0/1/2/75 összkód, spawn-hiba = 2"
+    rule: "a kapu az első bukásnál álljon meg; a nem futott láb sosem PASS (fail-closed)"
