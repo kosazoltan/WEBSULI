@@ -1731,7 +1731,7 @@ test("IDEZET-KAPU-TOBB-MU (1): a quote attributed to a work whose fetch failed (
 });
 
 test("IDEZET-KAPU-TOBB-MU (2): the lesson's own work keeps its structure check when a second mentioned work is fetched too", async () => {
-  const { client, mem } = multiWorkRun("A vers 7 versszakból áll. Petőfi Sándor: Egy estém otthon is családi témájú.", "Arany János: Családi kör");
+  const { client, mem } = multiWorkRun("A vers 7 versszakból áll. Hasonló témájú vers: Petőfi Sándor: Egy estém otthon.", "Arany János: Családi kör");
   const { asked, fetcher } = fakeFetcher(fetchedOk());
   await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
     assert.ok(error instanceof SingleRunError);
