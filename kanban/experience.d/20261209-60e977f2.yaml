@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261209-60e977f2"
+    status: rule
+    date: "2026-12-09"
+    observed: "PR #840: kerekített küszöb, deaktivált deploy, elnyelt python3-hiba a fedettseg-auto vezérlőben"
+    fix: "egész számos küszöb, csak live deploy, HIBA-DEPLOY, py() kilépési kód"
+    rule: "vezérlő-szkriptet álcsonkos (curl/gh/git) valódi futtatással tesztelj; | tr mögé ne rejts hibakódot"
