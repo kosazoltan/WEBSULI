@@ -33,3 +33,9 @@ gzip-es 253 KB megy át, tehát a valós Slow 4G-s idő ennél rövidebb. A hoss
 ## Ellenőrzés
 - `node --import tsx --test tests/quiz-bank-url.test.ts` → 3 pass (RED: ERR_MODULE_NOT_FOUND).
 - `npx tsc --noEmit -p .` → 0; preflight (check:test, eslint) → a PR-leírásban.
+
+## Review-javítás (2026-12-09)
+1. docs: terv R5/R6 (HTTP-hiba nem sikeres üres bank; `signal`).
+2. RED: `tests/quiz-bank-url.test.ts` R5 (valódi `QueryClient`, 10 perces `staleTime`: 500 után nincs gyorsítótárazott adat, a
+   második lekérés a hálózathoz fordul) + R6 forrásőr.
+3. Kód: `fetchQuizBank` a `quizBankUrl.ts`-ben, a két lap ezt hívja a query `signal`-jával.

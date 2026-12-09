@@ -34,3 +34,24 @@ P009-S2. Az S1 (szerver: ETag/304, `?classroom=` változat, könnyű `id:xmin` l
 
 ## Nem cél
 S3 (lusta letöltés) — csak az S2 mérése után, külön terv. A szerver változatlan.
+
+## Review-javítás (2026-12-09, PR #804, PRRT_kwDOQlQ6gc6-i8QR + PRRT_kwDOQlQ6gc6-i8Pq)
+Probléma (mért, a kódból): mindkét lap lekérője nem-ok HTTP-válasznál `{ items: [] }`-t AD VISSZA (nem dob), így a React Query
+sikeres adatként tárolja; az S2 `staleTime: 10 perc`-e miatt egy átmeneti 500/429 után 10 percig a visszanavigálás sem kér újra
+(a PR előtt a globális 30 s-os `staleTime` korlátozta). A PR előtti felhasználói viselkedés hibánál: a távoli bank üres, a játék a
+tananyag-kvízeket + a statikus tartalékot (`QUIZ_FALLBACK`, ill. `TSUNAMI_SUBJECT_QUIZ_BANKS`) adja — ez marad.
+
+- R5 Közös lekérő `fetchQuizBank<T>(url, signal?)` (`client/src/lib/quizBankUrl.ts`): nem-ok válasznál `Error`-t dob (a státusszal),
+  ok-nál a JSON-t adja. A hibás lekérés így nem kerül sikerként a gyorsítótárba (`data` marad `undefined` → a lap a meglévő
+  tartalékot mutatja), a következő mountkor a query újrakér (adat nélküli query mindig elavult). Globális `retry: false` marad.
+- R6 Mindkét lap `queryFn: ({ signal }) => fetchQuizBank(bankUrl, signal)` — a leváltott (évfolyam-váltás előtti) teljes-bank
+  letöltés megszakítható.
+
+EARS: HA a bank-végpont nem-ok státuszt ad, AKKOR a lekérő hibát dob, ÉS a gyorsítótárban nincs sikeres adat, ÉS a következő
+lekérés a hálózathoz fordul. HA a query-t leváltják, AKKOR a fetch a query `signal`-jával megszakad.
+
+Szélső esetek: 304 (a böngésző ETag-gyorsítótára `ok` 200-at ad vissza a fetch-nek — változatlan); 401/403 → hiba → tartalék (mint
+eddig); hálózati hiba (fetch dob) → eddig is hiba volt, változatlan.
+
+Nem cél: látható hibaüzenet (a PR előtt sem volt — a statikus tartalék a felidézhető viselkedés); `splitBankItemsByTier`
+szűrés nélküli útja és a mérő `--grade 0` — utókövetés (KERDESBANK-TIER-SZURES-NELKUL, PERF-MERO-GRADE-VALIDACIO).
