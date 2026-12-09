@@ -13,7 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { loadClassroomGrade, useClassroomGrade } from "@/lib/classroomStore";
-import { quizBankUrl } from "@/lib/quizBankUrl";
+import { fetchQuizBank, quizBankUrl } from "@/lib/quizBankUrl";
 import type { GradeSubject } from "@/data/gradeQuizBank";
 import {
   bandShiftForDifficulty,
@@ -771,11 +771,7 @@ export default function TsunamiEscapeEnglish() {
   const bankUrl = quizBankUrl("tsunami-english", userGrade);
   const { data: quizBankResponse } = useQuery<GameQuizBankResponse>({
     queryKey: [bankUrl],
-    queryFn: async () => {
-      const r = await fetch(bankUrl, { credentials: "include" });
-      if (!r.ok) return { gameId: "tsunami-english", items: [] };
-      return r.json() as Promise<GameQuizBankResponse>;
-    },
+    queryFn: ({ signal }) => fetchQuizBank<GameQuizBankResponse>(bankUrl, signal),
     staleTime: 10 * 60 * 1000,
   });
   // Kérdésbank S2: a bank bontása csak a válasz változásakor fut (a tananyag megérkezése nem bontja újra).

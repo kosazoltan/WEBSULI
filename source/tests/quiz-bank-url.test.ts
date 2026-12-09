@@ -27,7 +27,7 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 test("R2/R4: a Kockavadász az URL-képzőt kéri (kulcs = URL, 10 perc staleTime), a távoli ág nem szűr újra", () => {
   const code = read("../client/src/pages/BlockCraftQuiz.tsx");
   assert.match(code, /const bankUrl = quizBankUrl\("block-craft-quiz", userGrade\);/);
-  assert.match(code, /queryKey: \[bankUrl\],[\s\S]{0,200}fetch\(bankUrl,[\s\S]{0,200}staleTime: 10 \* 60 \* 1000/);
+  assert.match(code, /queryKey: \[bankUrl\],[\s\S]{0,200}fetchQuizBank<QuizBankApi>\(bankUrl, signal\),[\s\S]{0,200}staleTime: 10 \* 60 \* 1000/);
   const remote = code.slice(code.indexOf("const remote = useMemo"), code.indexOf("const bank = useMemo"));
   assert.ok(remote.length > 0, "külön remote memo");
   assert.doesNotMatch(remote, /isPlayableQuestion/, "a szerver már szűrt");

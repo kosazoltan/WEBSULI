@@ -7,3 +7,16 @@ export function quizBankUrl(gameId: string, grade: number | null | undefined): s
   const base = `/api/games/quiz-bank/${encodeURIComponent(gameId)}`;
   return typeof grade === "number" && Number.isInteger(grade) && grade >= 0 && grade <= 12 ? `${base}?classroom=${grade}` : base;
 }
+
+/**
+ * Question bank fetcher for the game pages' React Query `queryFn` (review PRRT_kwDOQlQ6gc6-i8QR). A non-ok response THROWS:
+ * returning an empty bank instead would be cached as fresh, successful data for the pages' 10-minute `staleTime`, so a
+ * transient 500/429 would hide the recovered server's bank. On error `data` stays `undefined` and the page keeps its existing
+ * fallback (material quizzes + the static bank); a query without data refetches on the next mount. `signal` lets React Query
+ * abort a superseded download (e.g. the full bank started before the classroom grade was known).
+ */
+export async function fetchQuizBank<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { credentials: "include", signal });
+  if (!res.ok) throw new Error(`quiz bank ${url}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}

@@ -37,7 +37,7 @@ import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { useClassroomGrade } from "@/lib/classroomStore";
-import { quizBankUrl } from "@/lib/quizBankUrl";
+import { fetchQuizBank, quizBankUrl } from "@/lib/quizBankUrl";
 import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import ClassroomGateModal from "@/components/ClassroomGateModal";
@@ -1342,11 +1342,7 @@ export default function BlockCraftQuiz() {
   const bankUrl = quizBankUrl("block-craft-quiz", userGrade);
   const { data: bankData } = useQuery<QuizBankApi>({
     queryKey: [bankUrl],
-    queryFn: async () => {
-      const res = await fetch(bankUrl, { credentials: "include" });
-      if (!res.ok) return { items: [] };
-      return res.json();
-    },
+    queryFn: ({ signal }) => fetchQuizBank<QuizBankApi>(bankUrl, signal),
     staleTime: 10 * 60 * 1000,
   });
   const levels = useGradeLevel("blockcraft", userGrade);
