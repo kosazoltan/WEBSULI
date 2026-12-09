@@ -18,7 +18,7 @@ Terv: docs/specs/2026-12-09-kisfilm-nyelvi-ujrahang-hang-oszlop.md
 
 ## Eredmény
 
-- RED 43b790e1: 8/8 bukik; GREEN 39a02047: 8/8 + az érintett nyelvi/hang tesztfájlok zöldek; hibabeültetés: 8 mutációból 8 elkapva.
+- RED 43b790e1: 8/8 bukik; GREEN 39a02047: 8/8 + az érintett nyelvi/hang tesztfájlok zöldek; hibabeültetés: 7 érdemi mutáció, mind elkapva (egy első, `null ?? x` alakú mutáns hatástalan volt — kicserélve).
 - Offline bizonyíték (másolaton, ál-kulccsal, `--cap 0`): `jelölés-javítás: 43 kisfilm … 0/43, megállt: költségplafon (0 USD)`,
   mentés `audit.json.bak-20261209T225002Z`; az eredeti `D:/tmp/kisfilm-nyelvi/audit.json` sha256-a változatlan (72361e6e…).
 - A felmérés 6. pontja (bővített kör) kód nélkül lefedhető: a `--repair-marks` a nyelvkaput a tárolt jelölésre is lefuttatja,
