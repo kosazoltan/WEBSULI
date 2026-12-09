@@ -348,7 +348,7 @@ function git(args) {
   }
 }
 
-function runStep(step, log, baseEnv) {
+export function runStep(step, log, baseEnv) {
   return new Promise((res) => {
     if (step.ifNonEmpty) {
       let size = 0;

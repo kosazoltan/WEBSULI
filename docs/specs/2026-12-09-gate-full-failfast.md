@@ -57,6 +57,9 @@ utólag INDULÓ lábaké (e2e 231 + unit 146 perc a 468-ból); ezek fail-fast me
 - A NOT RUN láb függője NOT RUN (nem SKIP), mert nem bukás okozta.
 - Egyszerre két FAIL: az első rögzített indok marad; az összkód mindkettőt figyelembe veszi.
 - E2E bukás: a futás végén csak az `e2e-kiegeszito` van hátra, az SKIP (az `ismert-e2e-szuro` feltétele változatlan).
+- Indíthatatlan parancs (spawn-hiba, pl. hiányzó `gitleaks`; mérve 2026-12-09 a fail-fast füstpróbán): ma a gyerek késői
+  `close` eseménye a már lezárt lábnaplóba ír → `ERR_STREAM_WRITE_AFTER_END` → a gate:full összeomlik (az `--all-legs` futás a
+  többi lábat el sem indította). Javítás: a lépés egyszer zárul; a spawn-hiba környezeti FAIL (láb-exit 2 → összkód 2).
 - A lánc a `^FAIL ` sorokból veszi a bukott lábat: a NOT RUN sor `NOT RUN` előtaggal íródik, a „job not run —” ENV-minta
   nem jelenik meg NOT RUN miatt.
 

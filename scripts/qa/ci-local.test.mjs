@@ -530,3 +530,25 @@ test('FULL-FAILFAST: withNehezSlot — a stop during the slot wait ends it (no s
   assert.equal(await withNehezSlot(async () => true, { env: {}, take: null, reason: 'x', id: 'build', log: () => {}, onRefuse: (x) => c.push(x) }), false);
   assert.deepEqual(c, [2]);
 });
+
+test('FULL-FAILFAST: a step whose command cannot start (spawn error, e.g. gitleaks missing) is an environment FAIL (2) and never crashes the gate', async () => {
+  const { runStep } = nehezMod;
+  const dir = mkdtempSync(join(tmpdir(), 'cinh-spawn-'));
+  const errors = [];
+  const onErr = (e) => errors.push(e);
+  process.on('uncaughtException', onErr);
+  try {
+    const { createWriteStream } = await import('node:fs');
+    const log = createWriteStream(join(dir, 'job.log'));
+    log.on('error', onErr);
+    const code = await runStep({ cmd: 'no-such-command-failfast-xyz', args: [], cwd: 'root' }, log, process.env);
+    assert.equal(code, 2);
+    await new Promise((r) => log.end(r)); // the job ends its log right after the step, as main() does
+    await pauseMs(300); // the child's late 'close' event must not write after the end
+    assert.deepEqual(errors.map((e) => e.code ?? e.message), []);
+    assert.match(readFileSync(join(dir, 'job.log'), 'utf8'), /spawn error/);
+  } finally {
+    process.removeListener('uncaughtException', onErr);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
