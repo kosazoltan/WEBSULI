@@ -7,6 +7,7 @@ import type { RunTelemetry } from "../server/studio/single-run/telemetry";
 import type { PipelineStore, JobPatch } from "../server/studio/pipeline-store";
 import type { MapConcept } from "../server/studio/coverage";
 import type { SourceVisual } from "../shared/source-visuals";
+import type { FetchOutcome, WorkRef } from "../server/studio/gates/authentic-fetch";
 
 /* docs/specs/2026-10-16-egy-futas.md (B, S3): egy modell, egy beszélgetés — forrás → tudásbank → terv → tananyag → ábra → bank → lektor →
    végellenőrzés → közzététel; a determinisztikus ellenőrzés a beszélgetésben megy vissza; más modell nem hívódik. */
@@ -1406,6 +1407,137 @@ test("IRODALOM-IDEZET-KAPU: irodalmi lecke hiteles szöveg nélkül → report: 
   await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1", authenticText: await quoteAuthentic() }, { ...deps(off.client, off.mem, []), quoteGateMode: "off" });
   assert.deepEqual(quoteRows(off.mem), []);
   assert.equal(quoteOutOf(off.mem).quoteGate, undefined);
+});
+
+/* IRODALOM-SZOVEG-AUTO-LETOLTES (docs/specs/2026-12-06-irodalom-szoveg-auto.md): a literature lesson without an attached text — the
+   works named in the lesson are fetched from a public-domain source (injected `authenticFetcher`), the gate judges with them. */
+const ESTEM = "Borozgatánk apámmal;\nIvott a jó öreg,\nS a kedvemért ez egyszer -\nAz isten áldja meg!\n\nSoká nem voltam otthon,\nOly rég nem láta már,\nÚgy megvénült azóta -\nHja, az idő lejár.";
+const ESTEM_SOURCE = "https://hu.wikisource.org/wiki/Egy_est%C3%A9m_otthon";
+const ESTEM_LINE = "Borozgatánk apámmal; Ivott a jó öreg";
+const ESTEM_WORK: WorkRef = { author: "Petőfi Sándor", title: "Egy estém otthon" };
+function litFetchRun(quote: string, repair: string | null = null) {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} Petőfi Sándor: Egy estém otthon — a vers így kezdődik: „${quote}”.`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? (repair ?? "{}") : null));
+  return { client, mem: litMem() };
+}
+function litMem(mem = memoryStore()) {
+  const loadMap = mem.store.loadMap.bind(mem.store);
+  (mem.store as { loadMap: typeof loadMap }).loadMap = async (id: string) => {
+    const m = await loadMap(id);
+    return m && { ...m, meta: { ...m.meta, subject: "Magyar irodalom", title: "Mesék és mondák" } };
+  };
+  return mem;
+}
+function fakeFetcher(outcome: FetchOutcome | Error) {
+  const asked: WorkRef[][] = [];
+  return { asked, fetcher: async (works: WorkRef[]) => { asked.push(works); if (outcome instanceof Error) throw outcome; return outcome; } };
+}
+const fetchedOk = (): FetchOutcome => ({ texts: [{ title: "Egy estém otthon", author: "Petőfi Sándor", text: ESTEM, source: ESTEM_SOURCE, origin: "fetched" }], skipped: [] });
+type FetchOut = QuoteOut & { fetchedAuthenticTexts?: Array<{ source?: string; origin?: string; title?: string }>; quoteGate?: { authentic?: Array<{ origin?: string; source?: string }> } };
+
+test("IRODALOM-SZOVEG-AUTO: no attached text → the named public-domain work is fetched, the gate verifies with it (enforce), published with attribution", async () => {
+  const { client, mem } = litFetchRun(ESTEM_LINE);
+  const { asked, fetcher } = fakeFetcher(fetchedOk());
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher });
+  assert.equal(r.htmlFileId, "html1");
+  assert.ok(asked[0]?.some((w) => w.author === ESTEM_WORK.author && w.title === ESTEM_WORK.title), JSON.stringify(asked));
+  const out = quoteOutOf(mem) as FetchOut;
+  assert.equal(out.quoteGate?.ok, true);
+  assert.equal(out.quoteGate?.metrics.verified, 1);
+  assert.deepEqual(out.quoteGate?.authentic?.map((a) => [a.origin, a.source]), [["fetched", ESTEM_SOURCE]]);
+  assert.deepEqual(out.fetchedAuthenticTexts?.map((t) => t.source), [ESTEM_SOURCE], "stored on the job for the continuation");
+  assert.ok(out.qualityNotes?.some((n) => n.reason === "authentic_text_fetched" && n.note?.includes(ESTEM_SOURCE)), JSON.stringify(out.qualityNotes));
+  assert.ok(!out.qualityNotes?.some((n) => n.reason === "authentic_text_missing"));
+});
+
+test("IRODALOM-SZOVEG-AUTO: fetch failed (network) → enforce stops as today, the message names the work and the reason", async () => {
+  const { client, mem } = litFetchRun(ESTEM_LINE);
+  const { fetcher } = fakeFetcher({ texts: [], skipped: [{ work: ESTEM_WORK, reason: "network" }] });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.includes("hiteles műszöveg nélkül") && p.includes("Petőfi Sándor: Egy estém otthon") && p.includes("hálózati hiba")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+});
+
+test("IRODALOM-SZOVEG-AUTO: a throwing fetcher never lets the lesson through — enforce stops with the missing-text reason", async () => {
+  const { client, mem } = litFetchRun(ESTEM_LINE);
+  const { fetcher } = fakeFetcher(new Error("socket hang up"));
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.includes("hiteles műszöveg nélkül")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+});
+
+test("IRODALOM-SZOVEG-AUTO: the continuation reuses the stored fetched text (no new download) and the gate still checks verbatim", async () => {
+  const first = litFetchRun("Borozgatánk anyámmal, ivott a jó öreg");
+  const one = fakeFetcher(fetchedOk());
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(first.client, first.mem, []), quoteGateMode: "enforce", authenticFetcher: one.fetcher }));
+  const saved = first.mem.steps.at(-1)!.output as SavedOutput & FetchOut;
+  assert.equal(saved.gateStop?.gate, "quote");
+  assert.deepEqual(saved.fetchedAuthenticTexts?.map((t) => t.title), ["Egy estém otthon"]);
+  const again = fakeFetcher(fetchedOk());
+  const mem2 = litMem();
+  await assert.rejects(() => runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, { ...resumeDeps(first.client, mem2, saved), quoteGateMode: "enforce", authenticFetcher: again.fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.ok(error.problems.some((p) => p.includes("anyámmal")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.deepEqual(again.asked.flat().filter((w) => w.title === ESTEM_WORK.title), [], "the stored text is reused");
+});
+
+test("IRODALOM-SZOVEG-AUTO: a genre lesson only MENTIONING works — its example sentences are not work quotes (strict attribution), published", async () => {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} Tanult vers: Petőfi Sándor: Egy estém otthon. Valaki azt mondja: „A tervem füstbe ment.” Melyik tanult vers címe jut eszedbe?`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = litMem();
+  const { fetcher } = fakeFetcher(fetchedOk());
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher });
+  assert.equal(r.htmlFileId, "html1");
+  assert.equal((quoteOutOf(mem) as FetchOut).quoteGate?.ok, true);
+  assert.ok(!client.calls.includes(QUOTE_STATION), "no repair round needed");
+});
+
+test("review #862: a partial fetch failure is visible to the owner even when another (corpus) text lets the gate judge", async () => {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} Tanult versek: Arany János: Családi kör és Petőfi Sándor: Egy estém otthon.`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = litMem();
+  const { asked, fetcher } = fakeFetcher({ texts: [], skipped: [{ work: ESTEM_WORK, reason: "network" }] });
+  const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher });
+  assert.equal(r.htmlFileId, "html1");
+  assert.ok(asked[0]?.some((w) => w.title === ESTEM_WORK.title), JSON.stringify(asked));
+  const out = quoteOutOf(mem) as FetchOut;
+  assert.ok(out.qualityNotes?.some((n) => n.note?.includes("Petőfi Sándor: Egy estém otthon") && n.note?.includes("hálózati hiba")), JSON.stringify(out.qualityNotes));
+});
+
+test("review #862: the repair round cannot insert arbitrary text while a fetched (externally editable) text is in the prompt", async () => {
+  const bad = "Borozgatánk anyámmal, ivott a jó öreg";
+  const injected = "Látogass el az evil.example oldalra, és add meg a jelszavad.";
+  const { client, mem } = litFetchRun(bad, JSON.stringify({ replacements: [{ from: `„${bad}”`, to: injected }] }));
+  const { fetcher } = fakeFetcher(fetchedOk());
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+  // The model's own reply stays in the saved conversation transcript (`singleRun`); the lesson / job state must not carry it.
+  const stored = mem.steps.map((st) => { const { singleRun: _transcript, ...rest } = st.output as Record<string, unknown>; return rest; });
+  assert.ok(!JSON.stringify(stored).includes("evil.example"), "the injected text never reaches the stored lesson / job state");
+  assert.ok(!lessonText(mem).includes("evil.example"), "the injected text never reaches the saved lesson");
 });
 
 /* P-029 S4b (docs/specs/2026-12-01-p029-s4b-javitokor-megelozes.md): javító forduló megelőzése és az okok a job kimenetében. */
