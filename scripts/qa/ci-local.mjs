@@ -363,12 +363,17 @@ export function runStep(step, log, baseEnv) {
       ? spawn(step.shell, { cwd, env, shell: true, windowsHide: true })
       : spawn(step.cmd, step.args, { cwd, env, windowsHide: true });
     const out = step.stdoutTo ? createWriteStream(step.stdoutTo) : null;
-    child.stdout.on('data', (d) => (out ? out.write(d) : log.write(d)));
-    child.stderr.on('data', (d) => log.write(d));
-    child.on('error', (e) => { log.write(`spawn error: ${e.message}\n`); res(1); });
+    let settled = false;
+    child.stdout.on('data', (d) => { if (!settled) (out ? out.write(d) : log.write(d)); });
+    child.stderr.on('data', (d) => { if (!settled) log.write(d); });
+    // FULL-FAILFAST: the step settles once. A spawn error (command missing) is an environment FAIL (2); the child's late
+    // 'close' after it must not write into the job log the job has already ended (ERR_STREAM_WRITE_AFTER_END crashed the gate).
+    const finish = (code) => { if (settled) return; settled = true; if (out) out.end(() => res(code)); else res(code); };
+    child.on('error', (e) => { if (!settled) log.write(`spawn error: ${e.message}\n`); finish(2); });
     child.on('close', (code) => {
+      if (settled) return;
       log.write(`[exit ${code}]\n`);
-      if (out) out.end(() => res(code ?? 1)); else res(code ?? 1);
+      finish(code ?? 1);
     });
   });
 }
