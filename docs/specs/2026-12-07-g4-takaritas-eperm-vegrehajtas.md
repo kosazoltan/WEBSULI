@@ -21,3 +21,18 @@ Terv: docs/specs/2026-12-07-g4-takaritas-eperm.md
   15:10-kor nincs `g4-<n>-` parancssorú élő folyamat és nincs `%TEMP%\g4-*` maradvány. Ezért mindkét valószínű okot kezeli a
   javítás: rövid zár (víruskereső / indexelő) → újrapróbálás; a teljes kapu életben maradt gyereke → folyamatfa-leállítás.
 - ESLint: a `scripts/**/*.mjs` a repó lint-kapujában nem lintelhető (`LINTABLE` = `source/(client/src|server)`), nincs mit futtatni.
+
+## Kapubukás 12-09 08:03 (6e06f24e, gate:full three-phase) — gyökérok és javítás
+- Tünet: „G4.1/G4.2: clean simulation …” — várt `[PASS, PASS, WARN]`, kapott `[PASS, PASS, PASS, WARN]`; helyben zöld.
+- Gyökérok: a teszt nem hermetikus. A `simulateMerge` a futás elején a `tmpRoot` `g4-<n>-*` maradványait takarítja, és a
+  tesztek nagy része nem adott `tmpRoot`-ot → az alapérték a VALÓDI `os.tmpdir()` (`%LOCALAPPDATA%\Temp`). A gépen ott voltak a
+  bukott merge-ek régi, jelölő nélküli maradványai (`g4-769-…`, `g4-805-…`, `g4-849-…`, `g4-865-…` stb., > 9 óra) → a takarítás
+  eltávolította őket és egy plusz „G4 korábbi temp-munkafa maradványa” PASS-lépést tett az eredmény elejére. A teszt tehát a
+  gép állapotától függött, és mellékhatásként a közös Temp-mappából törölt. Utána már nem volt maradvány → helyben zöld.
+  A kód viselkedése helyes (a takarítás ezt a lépést kell adja); a hiba a tesztkörnyezetben volt.
+- RED (mért, 6e06f24e): `TEMP=TMP=D:/tmp/g4takaritas-redtemp` + benne egy jelölő nélküli, 12-08 10:00-s `g4-786-Stale1` mappa →
+  `node --test scripts/ops/gh-cost-guard.test.mjs` → 27 PASS / 1 FAIL, `actual: [ 'PASS', 'PASS', 'PASS', 'WARN' ]` (a kapu
+  pontos hibája), és a teszt a beültetett mappát törölte.
+- Javítás: minden `simulateMerge`-hívás a tesztben saját `tmpRoot`-ot kap (`sim()` segéd); a G4.1/G4.2 teszt ráadásul
+  ellenőrzi, hogy a saját `tmpRoot` a futás után üres (temp-munkafa ÉS tulajdonosi jelölő eltűnt). Ugyanazzal a beültetett
+  maradvánnyal: 28/28 PASS, a maradvány érintetlen.
