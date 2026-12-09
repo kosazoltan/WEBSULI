@@ -299,3 +299,44 @@ test("review #862: with a fetched (externally editable) text the repair may only
   const request = quoteRepairRequest({ ...quoteGate({ lesson: { text: "A vers sora: „Borozgatánk anyámmal, ivott a jó öreg”" }, authentic, attribution: "strict" }) }, authentic);
   assert.match(request, /KÜLSŐ FORRÁS/u, "the fetched text is marked as external, untrusted data");
 });
+
+/* IDEZET-KAPU-TOBB-MU (docs/specs/2026-12-09-idezet-kapu-tobb-mu.md): a lesson naming several works. */
+const estemLesson = { sections: [{ blocks: [{ kind: "explain", text: "Tanult versek: Arany János: Családi kör. Petőfi Sándor: Egy estém otthon: „Borozgatánk anyámmal, ivott a jó öreg”." }] }] };
+const ESTEM_UNAVAILABLE = [{ title: "Egy estém otthon", author: "Petőfi Sándor" }];
+
+test("IDEZET-KAPU-TOBB-MU (1): a quote attributed to a named work whose fetch failed (network) is blocking — strict and default", () => {
+  for (const attribution of ["strict", "default"] as const) {
+    const v = quoteGate({ lesson: estemLesson, authentic: csaladiKor(), attribution, unavailable: ESTEM_UNAVAILABLE });
+    assert.equal(v.ok, false, attribution);
+    assert.deepEqual(v.badQuotes.map((b) => [b.quote, b.unverifiable]), [["Borozgatánk anyámmal, ivott a jó öreg", "Petőfi Sándor: Egy estém otthon"]], attribution);
+    assert.equal(v.metrics.unverifiable, 1);
+    assert.ok(v.problems.some((p) => p.startsWith("Ellenőrizhetetlen idézet") && p.includes("Petőfi Sándor: Egy estém otthon") && p.includes("Borozgatánk anyámmal")), JSON.stringify(v.problems));
+    assert.match(quoteGateNote(v), /nem volt beszerezhető/u);
+  }
+});
+
+test("IDEZET-KAPU-TOBB-MU (1): the unavailable work's own title in quote marks is a statement about it; an available named text still verifies", () => {
+  const titleOnly = { text: "Petőfi Sándor: „Egy estém otthon” című verse is családi témájú." };
+  const v = quoteGate({ lesson: titleOnly, authentic: csaladiKor(), attribution: "strict", unavailable: ESTEM_UNAVAILABLE });
+  assert.equal(v.ok, true, JSON.stringify(v.problems));
+  const [fust] = fetchedWorks();
+  // The author's full name names both the fetched Füstbement terv and the unavailable Egy estém otthon → checked against the fetched text.
+  const both = { text: "Petőfi Sándor írja: „Miként fogom szólítani rég nem látott anyám”." };
+  const ok = quoteGate({ lesson: both, authentic: [fust], attribution: "strict", unavailable: ESTEM_UNAVAILABLE });
+  assert.equal(ok.ok, true, JSON.stringify(ok.badQuotes));
+  assert.equal(ok.metrics.verified, 1);
+});
+
+test("IDEZET-KAPU-TOBB-MU (2): the main work (named in the lesson title) keeps its structure check next to a second mentioned work", () => {
+  const [, estem] = fetchedWorks();
+  const lesson = { title: "Arany János: Családi kör", sections: [{ blocks: [
+    { kind: "explain", text: "A vers 7 versszakból áll. Petőfi Sándor: Egy estém otthon is családi témájú." },
+    { kind: "explain", text: "Az Egy estém otthon 5 versszakból áll." },
+  ] }] };
+  const v = quoteGate({ lesson, authentic: [...csaladiKor(), estem], titles: ["Arany János: Családi kör"] });
+  assert.deepEqual(v.structural.map((s) => [s.claim, s.expected]), [["7 versszakból", "14 versszak"]], "the sentence about the other work is not measured");
+  assert.equal(v.verse?.stanzas, 14);
+  assert.equal(v.ok, false);
+  const ambiguous = quoteGate({ lesson, authentic: [...csaladiKor(), estem], titles: ["Arany János: Családi kör és Petőfi Sándor: Egy estém otthon"] });
+  assert.equal(ambiguous.structural.length, 0, "two works in the title → no main work, no structure verdict");
+});

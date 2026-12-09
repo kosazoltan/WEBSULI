@@ -1700,3 +1700,45 @@ test("TGM S3a-2b (review #756): a beszélgetés-szöveg tisztítása kulcsonkén
   const untouched = "A sourceVisualIds mezőbe írd a tétel id-jét: \"sourceVisualIds\": string[]";
   assert.equal(textWithoutSourceVisualRefs(untouched), untouched, "nem tömb értékű (séma-leíró) szöveg változatlan");
 });
+
+/* IDEZET-KAPU-TOBB-MU (docs/specs/2026-12-09-idezet-kapu-tobb-mu.md): a lesson naming several works — a quote attributed to a work
+   whose fetch failed is blocking; the main work (named in the title) keeps its structure check next to a second fetched work. */
+function multiWorkRun(sentence: string, mapTitle: string) {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} ${sentence}`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = memoryStore();
+  const loadMap = mem.store.loadMap.bind(mem.store);
+  (mem.store as { loadMap: typeof loadMap }).loadMap = async (id: string) => {
+    const m = await loadMap(id);
+    return m && { ...m, meta: { ...m.meta, subject: "Magyar irodalom", title: mapTitle } };
+  };
+  return { client, mem };
+}
+
+test("IDEZET-KAPU-TOBB-MU (1): a quote attributed to a work whose fetch failed (network) stops enforce — no silent pass on another text", async () => {
+  const { client, mem } = multiWorkRun("Tanult versek: Arany János: Családi kör. Petőfi Sándor: Egy estém otthon: „Borozgatánk anyámmal, ivott a jó öreg”.", "Mesék és mondák");
+  const { fetcher } = fakeFetcher({ texts: [], skipped: [{ work: ESTEM_WORK, reason: "network" }] });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.startsWith("Ellenőrizhetetlen idézet") && p.includes("Petőfi Sándor: Egy estém otthon")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+});
+
+test("IDEZET-KAPU-TOBB-MU (2): the lesson's own work keeps its structure check when a second mentioned work is fetched too", async () => {
+  const { client, mem } = multiWorkRun("A vers 7 versszakból áll. Petőfi Sándor: Egy estém otthon is családi témájú.", "Arany János: Családi kör");
+  const { asked, fetcher } = fakeFetcher(fetchedOk());
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.includes("7 versszakból") && p.includes("14 versszak")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.ok(asked[0]?.some((w) => w.title === ESTEM_WORK.title), JSON.stringify(asked));
+  assert.equal(mem.published(), 0);
+});
