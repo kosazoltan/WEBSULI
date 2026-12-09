@@ -148,3 +148,18 @@ test("negatív kontroll: a szkenner a workflow nélküli írást jelzi, a workfl
   assert.deepEqual([...analyzeUnits([source], new Set(["executeWorkflow"])).terminals.keys()].sort(),
     ["module@server/fixture.ts", "route:POST /guarded@server/fixture.ts", "route:POST /naked@server/fixture.ts"], "bizonyítatlan futtató nem véd");
 });
+test("negatív kontroll: Drizzle-sor adata (values/set) nem metódus-továbbadás, a továbbadott metódus igen (SZULOI-HETI-OSSZEGZO)", () => {
+  const source = parseUnit("server/fixture.ts", `
+    const jobs = { async start(id: string) { await db.insert(lessons).values({ id }); } };
+    async function report(week: { start: Date; end: Date }) {
+      await db.insert(weeklyEmailReports).values({ periodStart: week.start, periodEnd: week.end });
+      await db.update(weeklyEmailReports).set({ periodStart: week.start });
+    }
+  `);
+  assert.deepEqual([...analyzeUnits([source], RUNNERS).terminals.keys()], [], "a week.start adat, nem a jobs.start metódus");
+  const handed = parseUnit("server/fixture.ts", `
+    const store = { async loadJob(id: string) { await db.insert(lessons).values({ id }); } };
+    export const deps = { loadJob: store.loadJob };
+  `);
+  assert.deepEqual([...analyzeUnits([handed], RUNNERS).terminals.keys()], ["value:loadJob@server/fixture.ts"], "a továbbadott metódus végpont marad");
+});
