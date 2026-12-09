@@ -610,7 +610,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
         if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
         // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
         logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
-        return Object.assign(bytes, { tts: step.name });
+        // KISFILM-KLIP-HANG-TAROLAS: the voice name too (e.g. gemini/Aoede, elevenlabs/Vera) — it is stored with the clip.
+        return Object.assign(bytes, { tts: step.name, ttsVoice: step.voice(voice.name) });
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;

@@ -9,6 +9,7 @@ import type { DesignThemeId } from "../shared/lesson-design";
 import { logger } from "./lib/logger";
 import { mediaId } from "./lesson-clip-media";
 import { ClipAbortError, CLIP_NARRATION_TEMPO, CLIP_SPEECH_ATTEMPTS, clipLogDetail, speakChecked, unifyVoice, type ClipDeps, type ClipInput, type PutMedia } from "./lesson-clips";
+import { recordChapterVoice } from "./lesson-clips-voice";
 
 /**
  * KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos kisfilm szerveres gyártása. A szövegmodell (a meglévő
@@ -321,7 +322,7 @@ export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number
  * Egy fejezet kódos kisfilmje. Hang nélkül (nincs hangszolgáltató) a lépések a felirat-időzítéssel mennek; ha van hangszolgáltató,
  * de egy lépés hangja nem készül el, a fejezet sikertelen (a kódos kisfilm narrációja kötelező — tulajdonosi elv: Aoede).
  */
-export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, opts: { fitNarration?: boolean } = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats } | { problems: string[]; stats: CodeChapterStats }> {
+export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, opts: { fitNarration?: boolean } = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats; voice: string | null } | { problems: string[]; stats: CodeChapterStats }> {
   const family = codeClipFamily(input.classroom);
   const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
   const chat = { chat: (s: string, u: string) => { stats.chats++; return deps.chat(s, u); } };
@@ -333,6 +334,9 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     if (typeof bytes.credits === "number" && bytes.credits > 0) stats.ttsCredits = (stats.ttsCredits ?? 0) + bytes.credits;
     return bytes;
   } };
+  // KISFILM-KLIP-HANG-TAROLAS: provider → voice name of this chapter; the finished (unified) steps give the stored voice label.
+  const voices = recordChapterVoice(deps);
+  deps = voices.deps;
   const written = await writeCodeDraft(input, family, chat);
   if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
   let draft = written.draft;
@@ -431,7 +435,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     steps: steps.map(({ tts: _tts, ...s }) => s),
   });
   if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`), stats };
-  return { clip: clip.data, stats };
+  return { clip: clip.data, stats, voice: voices.label(steps) };
 }
 
 /** KISFILM-AOEDE-UJRAHANG: a kész kódos kisfilm tárolt forgatókönyve vázlat-válaszként (újrahangoláskor nincs szöveghívás). */
