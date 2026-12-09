@@ -53,7 +53,8 @@ test('scheduler: `after` orders without requiring success; learning-db never ove
   assert.equal(res.unit.status, 'PASS');
   assert.ok(order.indexOf('+unit') > order.indexOf('-db'));
   const by = Object.fromEntries(buildPlan({ mode: 'full' }).map((j) => [j.id, j]));
-  assert.deepEqual(by['unit-tests'].after, ['learning-db']);
+  // FULL-FAILFAST: the shorter unit-tests (median 172 s) first, learning-db (433 s) after it — still never side by side
+  assert.deepEqual(by['learning-db'].after, ['unit-tests']);
   assert.deepEqual(by.e2e.after, ['learning-db', 'unit-tests']); // owner 2026-12-02: nothing heavy next to E2E
 });
 
@@ -388,4 +389,144 @@ test('E2E-PR-ERINTETT: --e2e-erintett runs gate:e2e --erintett; the default stay
   assert.ok(!dflt.steps.some((s) => s.args.includes('--erintett')));
   const pr = buildPlan({ mode: 'full', e2eErintett: true }).find((j) => j.id === 'e2e');
   assert.ok(pr.steps.some((s) => s.args.includes('scripts/qa/gate-e2e.mjs') && s.args.includes('--erintett')));
+});
+
+// FULL-FAILFAST (docs/specs/2026-12-09-gate-full-failfast.md; measured: 78 gate:full runs kept running 468 min of heavy legs
+// after a cheap leg had already failed).
+const ffJob = (log, id, needs = [], { ok = true, ms = 15, after } = {}) => ({ id, needs, after, run: async ({ signal } = {}) => {
+  log.push(`+${id}`);
+  await pauseMs(ms);
+  log.push(`-${id}${signal?.aborted ? '!' : ''}`);
+  return ok;
+} });
+const ffPlan = (log) => [
+  ffJob(log, 'lint', [], { ok: false, ms: 5 }),
+  ffJob(log, 'typecheck', [], { ms: 60 }),
+  ffJob(log, 'build', ['typecheck']),
+  ffJob(log, 'e2e', ['build']),
+  ffJob(log, 'secrets', []),
+  ffJob(log, 'lint-dep', ['lint']),
+  ffJob(log, 'lint-dep2', ['lint-dep']),
+];
+
+test('FULL-FAILFAST: after the first FAIL no new leg starts — the rest is NOT RUN, dependents SKIP, the running leg finishes', async () => {
+  const log = [];
+  const res = await runDag(ffPlan(log), { limit: 2, failFast: true });
+  assert.equal(res.lint.status, 'FAIL');
+  assert.equal(res.typecheck.status, 'PASS', 'the leg already running finishes (its own cleanup runs, no orphan)');
+  assert.ok(log.includes('-typecheck!'), 'the running leg is told to stop (AbortSignal) — it starts no further step');
+  for (const id of ['build', 'e2e', 'secrets']) {
+    assert.equal(res[id].status, 'NOT RUN', id);
+    assert.match(res[id].reason, /fail-fast: lint FAIL/, id);
+    assert.ok(!log.includes(`+${id}`), `${id} must not start after the first FAIL`);
+    assert.equal(res[id].ms, 0);
+  }
+  // the existing rule is kept: a failure skips its (transitive) dependents
+  assert.equal(res['lint-dep'].status, 'SKIP');
+  assert.equal(res['lint-dep2'].status, 'SKIP');
+  assert.match(res['lint-dep2'].reason, /needs lint-dep/);
+});
+
+test('FULL-FAILFAST: --all-legs (failFast: false) keeps the old behaviour — every independent leg runs', async () => {
+  const log = [];
+  const res = await runDag(ffPlan(log), { limit: 2, failFast: false });
+  for (const id of ['typecheck', 'build', 'e2e', 'secrets']) assert.equal(res[id].status, 'PASS', id);
+  assert.equal(res['lint-dep'].status, 'SKIP');
+  assert.ok(!log.some((l) => l.endsWith('!')), 'no stop signal without fail-fast');
+  const { dagOptions } = nehezMod;
+  assert.deepEqual(dagOptions([]), { limit: 4, failFast: true }, 'gate:full default: fail-fast');
+  assert.deepEqual(dagOptions(['--no-fix', '--all-legs']), { limit: 4, failFast: false });
+  assert.deepEqual(dagOptions(['--jobs', '2']), { limit: 2, failFast: true });
+});
+
+test('FULL-FAILFAST: a leg stopped between its steps reports NOT RUN (never PASS); a NOT RUN leg\'s dependents are NOT RUN too', async () => {
+  const { NOT_RUN } = nehezMod;
+  assert.equal(NOT_RUN, 'NOT RUN');
+  const res = await runDag([
+    { id: 'bad', needs: [], run: async () => { await pauseMs(5); return false; } },
+    { id: 'multi', needs: [], run: async ({ signal }) => { await pauseMs(30); return signal.aborted ? NOT_RUN : true; } },
+    { id: 'after-multi', needs: ['multi'], run: async () => true },
+  ], { limit: 2, failFast: true });
+  assert.equal(res.multi.status, 'NOT RUN');
+  assert.equal(res['after-multi'].status, 'NOT RUN');
+});
+
+test('FULL-FAILFAST: runSteps — the running step finishes, the next step is not started after the stop signal', async () => {
+  const { runSteps } = nehezMod;
+  const ac = new AbortController();
+  const ran = [];
+  const exec = async (st) => { ran.push(st.id); if (st.id === 1) ac.abort(); return 0; };
+  assert.deepEqual(await runSteps([{ id: 1 }, { id: 2 }], { exec, signal: ac.signal }), { exit: 0, stopped: true });
+  assert.deepEqual(ran, [1]);
+  const ran2 = [];
+  const exec2 = async (st) => { ran2.push(st.id); return st.id === 1 ? 3 : 0; };
+  assert.deepEqual(await runSteps([{ id: 1 }, { id: 2 }], { exec: exec2 }), { exit: 3, stopped: false });
+  assert.deepEqual(ran2, [1]);
+  assert.deepEqual(await runSteps([{ id: 1, allowFail: true }, { id: 2 }], { exec: async (st) => (st.id === 1 ? 1 : 0) }), { exit: 0, stopped: false });
+});
+
+test('FULL-FAILFAST: the gate:full exit code — 0 PASS, 1 test FAIL, 2 environment FAIL, 75 no slot/lock (fail-closed otherwise)', () => {
+  const { gateExitCode } = nehezMod;
+  const J = (status, exit) => ({ status, exit });
+  assert.equal(gateExitCode({ a: J('PASS', 0), b: J('PASS', 0) }), 0);
+  assert.equal(gateExitCode({ a: J('FAIL', 1), b: J('NOT RUN', 1), c: J('SKIP', 1) }), 1);
+  assert.equal(gateExitCode({ a: J('FAIL', 2), b: J('NOT RUN', 1), c: J('SKIP', 1) }), 2);
+  assert.equal(gateExitCode({ a: J('FAIL', 75), b: J('NOT RUN', 1) }), 75);
+  assert.equal(gateExitCode({ a: J('FAIL', 75), b: J('FAIL', 2) }), 2, 'environment beats a lock wait');
+  assert.equal(gateExitCode({ a: J('FAIL', 2), b: J('FAIL', 1) }), 1, 'a real test failure always wins');
+  assert.equal(gateExitCode({ a: J('FAIL', 130) }), 1);
+  assert.equal(gateExitCode({ a: J('PASS', 0), b: J('NOT RUN', 1) }), 1, 'NOT RUN is never PASS');
+  assert.equal(gateExitCode({}), 1, 'nothing ran: not green');
+});
+
+test('FULL-FAILFAST: plan order — legs without dependencies first (measured median ascending), then the dependent legs by measured median; learning-db never overlaps unit-tests / e2e', async () => {
+  const plan = buildPlan({ mode: 'full' });
+  const ids = plan.map((j) => j.id);
+  assert.deepEqual(ids, ['hygiene', 'g1-full-tree', 'secrets', 'native-arch', 'audit', 'lint', 'lint-ratchet', 'three-phase', 'typecheck',
+    'build', 'unit-tests', 'learning-db', 'e2e', 'e2e-kiegeszito']);
+  // simulate the real graph: start order and the learning-db exclusivity
+  const log = [];
+  const span = {};
+  const jobs = plan.map((j) => ({ ...j, run: async () => {
+    span[j.id] = { start: log.length };
+    log.push(`+${j.id}`);
+    await pauseMs(j.id === 'learning-db' ? 25 : 5);
+    log.push(`-${j.id}`);
+    span[j.id].end = log.length;
+    return true;
+  } }));
+  const res = await runDag(jobs, { limit: 4, failFast: true });
+  assert.ok(Object.values(res).every((r) => r.status === 'PASS'));
+  const free = plan.filter((j) => !j.needs.length && !(j.after || []).length).map((j) => j.id);
+  const dep = plan.filter((j) => j.needs.length || (j.after || []).length).map((j) => j.id);
+  const lastFreeStart = Math.max(...free.map((id) => span[id].start));
+  for (const id of dep) assert.ok(span[id].start > lastFreeStart, `${id} started before a cheap leg`);
+  for (const other of ['unit-tests', 'e2e']) {
+    const a = span['learning-db'];
+    const b = span[other];
+    assert.ok(a.end <= b.start || b.end <= a.start, `learning-db overlapped ${other}`);
+  }
+});
+
+test('FULL-FAILFAST: withNehezSlot — a stop during the slot wait ends it (no step runs); a wait timeout is 75, a dead holder / unknown policy is 2', async () => {
+  const { withNehezSlot } = nehezMod;
+  const ac = new AbortController();
+  const codes = [];
+  let ran = 0;
+  const waiting = withNehezSlot(async () => { ran += 1; return true; }, { env: {}, take: true, id: 'build', log: () => {}, signal: ac.signal, onRefuse: (c) => codes.push(c),
+    hold: ({ signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(Object.assign(new Error('slot wait stopped'), { aborted: true })), { once: true })) });
+  ac.abort();
+  assert.equal(await waiting, false);
+  assert.equal(ran, 0);
+  assert.deepEqual(codes, ['aborted']);
+  const refused = async (err) => {
+    const c = [];
+    const ok = await withNehezSlot(async () => true, { env: {}, take: true, id: 'unit-tests', log: () => {}, onRefuse: (x) => c.push(x), hold: async () => { throw err; } });
+    return { ok, c };
+  };
+  assert.deepEqual(await refused(Object.assign(new Error('nehez.sh slot not granted in time'), { env: true, lockTimeout: true })), { ok: false, c: [75] });
+  assert.deepEqual(await refused(Object.assign(new Error('nehez.sh holder exited (1)'), { env: true })), { ok: false, c: [2] });
+  const c = [];
+  assert.equal(await withNehezSlot(async () => true, { env: {}, take: null, reason: 'x', id: 'build', log: () => {}, onRefuse: (x) => c.push(x) }), false);
+  assert.deepEqual(c, [2]);
 });

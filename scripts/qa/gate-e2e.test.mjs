@@ -412,3 +412,22 @@ test('#858: gate:e2e clears its log only after both locks are held (a waiting ru
   assert.ok(trunc > 0, 'the log is still cleared per run');
   assert.ok(trunc > main.indexOf('locks = await acquireE2eLocks()'), 'cleared before the locks are held');
 });
+
+test('FULL-FAILFAST: a stopped slot wait (gate:full fail-fast) kills the waiting holder tree and removes the flag; a wait timeout is marked lockTimeout', async () => {
+  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-abort-'));
+  try {
+    const flag = nehezFlag(79, dir);
+    const killed = [];
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 20);
+    // the holder gets the slot just as we stop: it must not stay behind holding it
+    const kill = (pid) => { killed.push(pid); writeFileSync(flag, 'held 80'); };
+    await assert.rejects(holdNehez({ env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder: () => ({ pid: 4322, exitCode: null }), waitMs: 60_000, pollMs: 5, kill, log: () => {}, signal: ac.signal }),
+      (e) => e.aborted === true && !e.lockTimeout);
+    assert.deepEqual(killed, [4322]);
+    assert.equal(existsSync(flag), false);
+    await assert.rejects(holdNehez({ env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder: () => ({ pid: 4323, exitCode: null }), waitMs: 20, pollMs: 5, kill: () => {}, log: () => {} }),
+      (e) => e.lockTimeout === true && e.env === true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
