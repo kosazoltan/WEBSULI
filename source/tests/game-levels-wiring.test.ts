@@ -113,7 +113,8 @@ const GAMES: { file: string; gameId: string; startBand: RegExp; win: RegExp }[] 
     file: "BrainRotSteal.tsx",
     gameId: "brainrot",
     startBand: /difficultyRef\.current\s*=\s*levelStartBand\(/,
-    win: /phase\s*===\s*"over"\s*&&\s*totalCaught\s*>=\s*BRAIN_ROT_CLEAR_CATCHES[\s\S]{0,200}\.complete\(/,
+    // J5b-1 (P-015): a win is 7 kept creatures AND more than the rival — the rule lives in brainRotWon (brainrot-rival.test.ts).
+    win: /const won\s*=\s*brainRotWon\(totalCaught,\s*rivalCaught\)[\s\S]{0,400}phase\s*===\s*"over"\s*&&\s*won\b[\s\S]{0,200}\.complete\(/,
   },
   {
     file: "TsunamiEscapeEnglish.tsx",
