@@ -63,6 +63,7 @@ import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
@@ -148,6 +149,11 @@ export type SingleRunDeps = {
   coverageGate?: typeof sourceCoverageGate;
   /** IRODALOM-IDEZET-KAPU: az idézet-kapu üzemmódja a futásra (teszt, mérőharness); hiányában `STUDIO_QUOTE_GATE` (alap `report`). */
   quoteGateMode?: QuoteGateMode;
+  /**
+   * IRODALOM-SZOVEG-AUTO-LETOLTES: automatic retrieval of the public-domain texts of the works named in a literature lesson (the live
+   * run passes the hu.wikisource fetcher, `live.ts`); without it the gate behaves as before (attached text + curated corpus only).
+   */
+  authenticFetcher?: (works: WorkRef[]) => Promise<FetchOutcome>;
   /** SK4: a kiadás előtti kapu — csak a teszt cseréli; alapból a `releaseGate`. */
   releaseGate?: typeof releaseGate;
   /** SK4: a TTS-tár meglévő kulcsai (az élő futás a `ttsAudioStore().has`-t adja; nélküle a hangmeglét nem mérhető, kimarad). */
@@ -1602,23 +1608,56 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     try {
       const titles = [publishable.title, map!.meta.title];
       const attached = attachedAuthenticText(output.authenticText, map!.meta.title);
-      // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
-      const authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor(titles)]);
       if (!attached && !isLiteratureLesson({ subject: map!.meta.subject || publishable.subject, titles })) return null;
-      if (!authentic.length) {
-        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [AUTHENTIC_TEXT_MISSING_NOTE], metrics: { noAuthentic: 1 } });
-        log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
-        noteOut("authentic_text_missing", AUTHENTIC_TEXT_MISSING_NOTE);
-        return mode === "enforce" ? [AUTHENTIC_TEXT_MISSING_NOTE] : null;
+      // IRODALOM-SZOVEG-AUTO-LETOLTES: the works named in the lesson / source ("Author: Title") — their corpus copy, the texts
+      // fetched earlier on this job (continuation) and, for the rest, an automatic public-domain download.
+      const refs = namedWorkRefs(publishable, [map!.meta.title, ...(sourceText ? [sourceText] : [])]);
+      const stored = storedFetchedTexts(output.fetchedAuthenticTexts);
+      // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
+      let authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor([...titles, ...refs.map((r) => r.title)]), ...stored]);
+      let fetchNote = "";
+      const wanted = deps.authenticFetcher ? missingWorks(refs, authentic) : [];
+      if (wanted.length) {
+        phase("gate", "Irodalmi műszöveg beszerzése közkincs-forrásból…");
+        let outcome: FetchOutcome;
+        try {
+          outcome = await deps.authenticFetcher!(wanted);
+        } catch (error) {
+          if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
+          outcome = { texts: [], skipped: wanted.map((work) => ({ work, reason: "network" as const, detail: error instanceof Error ? error.message.slice(0, 200) : String(error) })) };
+        }
+        fetchNote = authenticFetchNote(outcome);
+        if (outcome.texts.length) {
+          output = { ...output, fetchedAuthenticTexts: [...stored, ...outcome.texts] };
+          authentic = distinctAuthenticTexts([...authentic, ...outcome.texts]);
+        }
+        log(`[EGYFUTÁS] Irodalmi műszöveg-beszerzés: ${outcome.texts.length}/${wanted.length} mű beszerezve${fetchNote ? ` — ${fetchNote}` : ""}`);
       }
-      let verdict = quoteGate({ lesson: publishable, authentic });
+      const fetched = authentic.filter((t) => t.origin === "fetched");
+      if (fetched.length) noteOut("authentic_text_fetched", `${authenticFetchedNote(fetched)}${fetchNote ? ` ${fetchNote}` : ""}`);
+      // Review #862: a partial fetch failure stays visible even when another (corpus / attached) text lets the gate judge.
+      else if (fetchNote && authentic.length) noteOut("authentic_text_fetch_skipped", fetchNote);
+      // A continuation that now has the text drops the stale "missing" note of the earlier stop.
+      if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
+      if (!authentic.length) {
+        const missing = fetchNote ? `${AUTHENTIC_TEXT_MISSING_NOTE} ${fetchNote}` : AUTHENTIC_TEXT_MISSING_NOTE;
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing], metrics: { noAuthentic: 1 } });
+        log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
+        noteOut("authentic_text_missing", missing);
+        return mode === "enforce" ? [missing] : null;
+      }
+      // Texts only for works MENTIONED in the lesson (none is the lesson's own work) → strict attribution (genre lessons' examples).
+      const attribution = attached || corpusTextsFor(titles, authentic).length ? "default" as const : "strict" as const;
+      let verdict = quoteGate({ lesson: publishable, authentic, attribution });
       // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
       const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
         phase("gate", "Idézet-javítás: a nem hiteles idézetek cseréje a mű szövegére…");
         try {
           const reply = await timed(telemetry, "idézet-javítás", () => conversation.send(withRoleRunbook([text(quoteRepairRequest(verdict, authentic))], "lektor")), { fix: true, reason: verdict.problems[0] ?? "nem hiteles idézet" });
-          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict));
+          // Review #862: with an externally editable (fetched) text in the prompt, only verified replacement values are applied.
+          const untrusted = authentic.some((t) => t.origin === "fetched") ? authentic : undefined;
+          const patch = reply.truncated ? null : parseQuoteRepair(parseModelJson(reply.text).json, quoteRepairTargets(verdict), untrusted);
           const patched = patch ? applyQuoteRepair(publishable, patch) : null;
           const parsed = patched?.applied ? lessonSchema.safeParse(patched.lesson) : null;
           if (parsed?.success && !finalProblems(parsed.data).problems.length) publishable = parsed.data;
@@ -1627,7 +1666,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
           log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
         }
-        verdict = quoteGate({ lesson: publishable, authentic });
+        verdict = quoteGate({ lesson: publishable, authentic, attribution });
       }
       telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
       output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),
