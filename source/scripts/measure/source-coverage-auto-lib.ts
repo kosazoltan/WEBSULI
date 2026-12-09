@@ -19,8 +19,10 @@ export function decideCoverageSwitch(input: { current: string | null; n: number;
   if (input.n < COVERAGE_AUTO_MIN_LESSONS) {
     return { action: "wait", reason: `too few lessons since the dependencies went live: ${input.n} < ${COVERAGE_AUTO_MIN_LESSONS}` };
   }
-  const pct = Math.round((input.pass / input.n) * 1000) / 10;
-  return pct >= COVERAGE_AUTO_THRESHOLD_PCT
+  // Decide on the unrounded rate (integer comparison): rounding first would enforce at 323/404 = 79.95% (review 12-09).
+  // The displayed rate is floored, so a rate below the threshold is never printed as the threshold itself.
+  const pct = Math.floor((input.pass * 10000) / input.n) / 100;
+  return input.pass * 100 >= COVERAGE_AUTO_THRESHOLD_PCT * input.n
     ? { action: "enforce", reason: `${input.pass}/${input.n} = ${pct}% ≥ ${COVERAGE_AUTO_THRESHOLD_PCT}%` }
     : { action: "wait", reason: `${input.pass}/${input.n} = ${pct}% < ${COVERAGE_AUTO_THRESHOLD_PCT}%` };
 }

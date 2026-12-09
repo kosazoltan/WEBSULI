@@ -31,6 +31,7 @@ const rows = await withReadOnlyDb((query) => query<Row>(
   [new Date(since).toISOString()],
 ), { snapshot: true });
 
+let gateErrors = 0;
 const results = rows
   .filter((r): r is Row & { json: GateLesson } => Array.isArray(r.json?.sections))
   .map((r) => ({ r, visuals: visualsOfSourceFiles(r.source_files) }))
@@ -39,9 +40,11 @@ const results = rows
     try {
       return { ok: sourceCoverageGate(r.json, visuals, r.outline?.skippedVisuals ?? []).ok };
     } catch {
+      gateErrors += 1;
       return { ok: false };
     }
   });
+if (gateErrors) console.error(`source-coverage-auto: ${gateErrors} gate exception(s) counted as fail (data/runtime error, not a coverage miss)`);
 
 const summary = coverageSummary(new Date(since).toISOString(), results);
 const decision = decideCoverageSwitch({ current: arg("--current") ?? null, n: summary.n, pass: summary.pass });
