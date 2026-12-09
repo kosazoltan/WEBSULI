@@ -84,7 +84,7 @@ export function defaultSpawnHolder({ nehezSh, flag, env, exclusive = true }) {
  * @returns {() => void} release (removes our own flag → the holder exits and nehez.sh frees the slots)
  */
 export async function holdNehez({ log = console.log, env = process.env, nehezSh = NEHEZ_SH, flag = nehezFlag(), spawnHolder = defaultSpawnHolder,
-  waitMs = waitMinutes(env, ['GATE_E2E_LOCK_WAIT_MIN']) * 60e3, pollMs = 1000, kill = killTree, exclusive = true, label = 'gate:e2e' } = {}) {
+  waitMs = waitMinutes(env, ['GATE_E2E_LOCK_WAIT_MIN']) * 60e3, pollMs = 1000, kill = killTree, exclusive = true, label = 'gate:e2e', signal } = {}) {
   const what = exclusive ? 'nehez.sh exclusive lock' : 'nehez.sh slot';
   if ((exclusive && env.GATE_E2E_NO_NEHEZ === '1') || !existsSync(nehezSh)) {
     log(`${label}: ${what} skipped (${existsSync(nehezSh) ? 'GATE_E2E_NO_NEHEZ=1' : `${nehezSh} missing`})`);
@@ -97,11 +97,18 @@ export async function holdNehez({ log = console.log, env = process.env, nehezSh 
   let logged = t0;
   let owner = '';
   while (!(owner = readText(flag)).startsWith('held')) {
+    // FULL-FAILFAST: a stopped wait (gate:full fail-fast) ends like a timed-out one — the waiting holder tree is killed (no
+    // orphan nehez.sh) and our flag removed — but it is no failure of its own.
+    if (signal?.aborted) {
+      kill(holder.pid);
+      rmSync(flag, { force: true });
+      throw Object.assign(new Error(`${what} wait stopped (fail-fast)`), { aborted: true });
+    }
     if (holder.exitCode !== null) throw Object.assign(new Error(`nehez.sh holder exited (${holder.exitCode})`), { env: true });
     if (Date.now() - t0 > waitMs) {
       kill(holder.pid);
       rmSync(flag, { force: true }); // our per-run file: a holder that got the slot just now must not leave it behind
-      throw Object.assign(new Error(`${what} not granted in time`), { env: true });
+      throw Object.assign(new Error(`${what} not granted in time`), { env: true, lockTimeout: true });
     }
     if (Date.now() - logged > 300e3) { log(`${label}: waiting for the ${what} (${exclusive ? 'heavy steps' : 'an E2E / other heavy steps'} must finish first)`); logged = Date.now(); }
     await new Promise((r) => setTimeout(r, pollMs));
