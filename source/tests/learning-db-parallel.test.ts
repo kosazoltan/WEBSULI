@@ -86,9 +86,41 @@ test("harness: the files run through runBounded on isolated slots, budget stays 
   assert.doesNotMatch(harness, /--test-concurrency=1|retry|--test-skip/i);
 });
 
-// Measured 2026-12-09 (one file at a time, LEARNING_DB_CONCURRENCY-free serial run of the same harness on an idle slot):
-// wall seconds per file incl. process start-up. Serial sum vs. the bounded-parallel schedule against the 600 s budget.
-const MEASURED_FILE_SECONDS: Record<string, number> = {};
+// Measured 2026-12-09 (first full run of the parallel harness, 4 slots, nehez.sh slot + repo lock; D:/tmp/learningdb-utana1.log):
+// wall seconds per file incl. process start-up and the 3 other files running next to it — so the serial sum is pessimistic,
+// the parallel schedule realistic. Serial (the old harness) vs. bounded parallel against the 600 s budget.
+const MEASURED_FILE_SECONDS: Record<string, number> = {
+  "tests/advent-routes-db.integration.ts": 63.8,
+  "tests/advent-db.integration.ts": 37.1,
+  "tests/tracks-db.integration.ts": 37.0,
+  "tests/lesson-result-email-partial-db.integration.ts": 23.7,
+  "tests/quiz-bank-scale-db.integration.ts": 19.7,
+  "tests/lesson-result-handoff-db.integration.ts": 18.6,
+  "tests/player-account-db.integration.ts": 16.6,
+  "tests/learning-db.integration.ts": 14.5,
+  "tests/lesson-result-combined-db.integration.ts": 12.8,
+  "tests/admin-authz-matrix-db.integration.ts": 12.1,
+  "tests/lesson-result-email-db.integration.ts": 8.9,
+  "tests/player-auth-db.integration.ts": 8.1,
+  "tests/newsletter-db.integration.ts": 8.0,
+  "tests/material-classroom-db.integration.ts": 8.0,
+  "tests/admin-allowlist-db.integration.ts": 7.6,
+  "tests/lesson-result-shutdown-db.integration.ts": 7.4,
+  "tests/set-admin-script-db.integration.ts": 5.8,
+  "tests/lesson-draft-db.integration.ts": 5.7,
+  "tests/workflow-db.integration.ts": 5.5,
+  "tests/lesson-clips-db.integration.ts": 3.5,
+  "tests/lesson-skill-db.integration.ts": 3.1,
+  "tests/design-assets-db.integration.ts": 3.0,
+  "tests/review-db.integration.ts": 2.6,
+  "tests/daily-reminder-db.integration.ts": 2.5,
+  "tests/improve-job-dup-db.integration.ts": 2.2,
+  "tests/tts-audio-db.integration.ts": 2.0,
+  "tests/blockcraft-score-version-db.integration.ts": 1.8,
+  "tests/lesson-result-pending-db.integration.ts": 1.8,
+  "tests/source-images-db.integration.ts": 1.8,
+  "tests/advent-announce-db.integration.ts": 1.7,
+};
 
 test("budget: the measured files fit in ≤ 50% of the 600 s budget at the chosen concurrency (serial does not)", () => {
   const durations = INTEGRATION_FILES.map(file => MEASURED_FILE_SECONDS[file]);
