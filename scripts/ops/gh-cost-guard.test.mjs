@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -27,6 +27,9 @@ const ev = (over = {}) => ({
   ...over,
 });
 const tmp = () => mkdtempSync(join(tmpdir(), 'gcg-test-'));
+// #860 gate failure: simulateMerge sweeps `g4-<n>-*` leftovers of its tmpRoot (default: the REAL os.tmpdir()). A stale real
+// leftover on the machine added a sweep step (and the test deleted it) — every simulateMerge call here gets its own tmpRoot.
+const sim = (o) => simulateMerge({ tmpRoot: tmp(), ...o });
 
 test('#846 alignment (I1): the E1 spec version comes from gate-evidence.mjs (2.1.0)', () => {
   assert.equal(E1_SPEC, 'GH-COST-GUARD/2.1.0');
@@ -212,22 +215,24 @@ function repo() {
 test('G4.1/G4.2: clean simulation gives a merge-result sha, the branch does not move, the temp worktree is removed', () => {
   const { d, g, head } = repo();
   writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
-  const s = simulateMerge({ exec: realExec, root: d, n: 1, headSha: head, base: 'main', mode: 'transition' });
+  const tmpRoot = tmp();
+  const s = simulateMerge({ exec: realExec, root: d, n: 1, headSha: head, base: 'main', mode: 'transition', tmpRoot });
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'WARN']);
   assert.match(s[1].note, /merge_result_sha [0-9a-f]{12}/);
   assert.equal(g('rev-parse', 'pr'), head);
   assert.equal(g('worktree', 'list').split('\n').length, 1);
+  assert.deepEqual(readdirSync(tmpRoot), [], 'temp worktree and its owner marker are gone');
 });
 
 test('G4.2: conflict → FAIL; G4.3 strict: the gate runner E1 must carry the merge-result sha', () => {
   const { d, g, head } = repo();
   writeFileSync(join(d, 'a.txt'), 'main\n'); g('commit', '-qam', 'conflict');
-  const c = simulateMerge({ exec: realExec, root: d, n: 2, headSha: head, base: 'main', mode: 'transition' });
+  const c = sim({ exec: realExec, root: d, n: 2, headSha: head, base: 'main', mode: 'transition' });
   assert.equal(c[1].status, 'FAIL'); assert.match(c[1].note, /a\.txt/);
   const r2 = repo();
   writeFileSync(join(r2.d, 'b.txt'), 'main\n'); r2.g('commit', '-qam', 'main moved');
   let seen;
-  const good = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict',
+  const good = sim({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict',
     runGate: ({ wt, mergeResultSha, headSha: prHead }) => {
       // #846 alignment (I3): gate:full needs a clean tree whose HEAD is the commit it runs on.
       assert.equal(realExec('git', ['rev-parse', 'HEAD'], { cwd: wt }).stdout.trim(), mergeResultSha);
@@ -235,9 +240,9 @@ test('G4.2: conflict → FAIL; G4.3 strict: the gate runner E1 must carry the me
       assert.equal(prHead, r2.head);
       seen = mergeResultSha; return { ok: null, ev: ev({ head_sha: r2.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; } });
   assert.equal(good[2].status, 'PASS'); assert.match(seen, /^[0-9a-f]{40}$/);
-  const bad = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', runGate: () => ({ ok: false, note: 'npm run gate:full kilépési kód 1' }) });
+  const bad = sim({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', runGate: () => ({ ok: false, note: 'npm run gate:full kilépési kód 1' }) });
   assert.equal(bad[2].status, 'FAIL');
-  const dry = simulateMerge({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, runGate: () => assert.fail('no heavy run in dry mode') });
+  const dry = sim({ exec: realExec, root: r2.d, n: 3, headSha: r2.head, base: 'main', mode: 'strict', dryRun: true, runGate: () => assert.fail('no heavy run in dry mode') });
   assert.equal(dry[2].status, 'SKIP');
   assert.ok(!existsSync(join(r2.d, '.git', 'worktrees')) || r2.g('worktree', 'list').split('\n').length === 1);
 });
@@ -248,8 +253,8 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
   const cacheDir = tmp();
   let runs = 0;
   const runGate = ({ mergeResultSha }) => { runs += 1; return { ok: null, ev: ev({ head_sha: head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }; };
-  const a = simulateMerge({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
-  const b = simulateMerge({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
+  const a = sim({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
+  const b = sim({ exec: realExec, root: d, n: 5, headSha: head, base: 'main', mode: 'strict', runGate, cacheDir });
   assert.equal(runs, 1); assert.equal(a[2].status, 'PASS'); assert.match(b[2].note, /már lefutott/);
   assert.equal(a[1].note, b[1].note, 'deterministic merge-result sha');
   const dir = tmp();
@@ -409,7 +414,7 @@ test('review #843 RV1: the G4.3 evidence check uses the time AFTER the long full
   writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
   let late = false;
   const clock = () => Date.now() + (late ? 30 * 60e3 : 0);
-  const s = simulateMerge({ exec: realExec, root: d, n: 11, headSha: head, base: 'main', mode: 'strict', clock,
+  const s = sim({ exec: realExec, root: d, n: 11, headSha: head, base: 'main', mode: 'strict', clock,
     runGate: ({ mergeResultSha }) => { late = true; return { ok: null, ev: ev({ head_sha: head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date(Date.now() + 30 * 60e3).toISOString() }) }; } });
   assert.equal(s[2].status, 'PASS', s[2].note);
 });
