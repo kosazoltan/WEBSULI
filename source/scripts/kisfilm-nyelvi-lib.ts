@@ -2,8 +2,10 @@
  * KISFILM-NYELVI-NATIV-HANG: pure helpers of the language-clip audit (`kisfilm-nyelvi-audit.mts`) and re-voice
  * (`kisfilm-nyelvi-ujrahang.mts`) — tested without DB / network (tests/kisfilm-nyelvi-lib.test.ts).
  */
+import { copyFileSync, existsSync } from "node:fs";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
+import { clipVoiceLabel, formatClipVoice, parseClipVoice } from "../shared/clip-voice";
 
 export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string;
   /** The fix went through the focused marking call (its foreign words are marked). */
@@ -140,4 +142,40 @@ export function planRevoice(clip: AuditClip, opts: { fixes: boolean }): RevoiceP
   if (!foreignUnits && !fixes) return null;
   const chars = texts.reduce((n, t) => n + t.replace(/\[\/?[a-z]{2}\]/g, "").length, 0);
   return { key: clip.key, texts, foreignUnits, fixes, estimateUsd: Math.round((chars * USD_PER_CHAR + texts.length * USD_PER_UNIT_CHECKS) * 10000) / 10000 };
+}
+
+/**
+ * KISFILM-NYELVI-UJRAHANG hang-oszlop (docs/specs/2026-12-09-kisfilm-nyelvi-ujrahang-hang-oszlop.md): the upsert row of a re-voiced
+ * language clip. #866 stores the voice (NULL = "re-voice me" for the narrator re-voicer) and the producer (the server's daily cap counts
+ * only `server`): the row gets `producer: "revoice"` and the recorded label (narrator + `|<lang>=` native); without one, the pinned
+ * narrator (`only` is the only provider allowed to speak the Hungarian parts) — never NULL.
+ */
+export function nativeRevoiceRow<R extends { voice?: string | null }>(row: R, o: { clip: unknown; model: string; voice: string | null; only: string; narrator: string }): Omit<R, "voice" | "clip" | "status"> & { status: "ready"; clip: unknown; model: string; producer: "revoice"; voice: string | null } {
+  const recorded = parseClipVoice(o.voice) ? o.voice : null;
+  const pinned = clipVoiceLabel(o.only, o.narrator);
+  return { ...row, status: "ready", clip: o.clip, model: o.model, producer: "revoice", voice: recorded ?? (pinned ? formatClipVoice({ narrator: [pinned] }) : null) };
+}
+
+/**
+ * Cost cap of a paid loop (the `--repair-marks` run): before each item the worst cost seen so far (min 0.02 USD) is reserved; an item
+ * whose reserve would pass the cap is not started. `work` returns the item's USD.
+ */
+export async function runCapped<T>(items: readonly T[], cap: number, work: (item: T) => Promise<number>): Promise<{ usd: number; done: number; stoppedBy?: string }> {
+  let usd = 0, worst = 0.02, done = 0;
+  for (const item of items) {
+    if (usd + worst > cap + 1e-9) return { usd, done, stoppedBy: `költségplafon (${cap} USD)` };
+    const cost = await work(item);
+    usd = Math.round((usd + cost) * 10000) / 10000;
+    worst = Math.max(worst, cost);
+    done++;
+  }
+  return { usd, done };
+}
+
+/** A copy of the audit file before it is overwritten: `<file>.bak-<UTC yyyymmddThhmmssZ>`; null when there is no file yet. */
+export function backupAudit(file: string, now = new Date()): string | null {
+  if (!existsSync(file)) return null;
+  const target = `${file}.bak-${now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}`;
+  copyFileSync(file, target);
+  return target;
 }

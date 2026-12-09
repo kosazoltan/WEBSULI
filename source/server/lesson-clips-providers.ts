@@ -663,7 +663,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
         const bytes = await step.speak(text, lang);
         if (!mp3DurationMs(bytes)) throw new Error(`${step.name}: üres vagy nem mp3 válasz`);
         logger.info(`[lesson-clips] natív hang: ${step.name}/${step.label(lang)} ${lang.locale} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
-        return Object.assign(bytes, { tts: step.name });
+        // KISFILM-NYELVI-UJRAHANG: the native voice name too — stored as `|<lang>=<provider>/<voice>` (KISFILM-KLIP-HANG-TAROLAS).
+        return Object.assign(bytes, { tts: step.name, ttsVoice: step.label(lang) });
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;

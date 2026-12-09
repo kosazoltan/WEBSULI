@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
-import { planRevoice, revoiceLangGate, type AuditClip } from "./kisfilm-nyelvi-lib";
+import { nativeRevoiceRow, planRevoice, revoiceLangGate, type AuditClip } from "./kisfilm-nyelvi-lib";
 
 type State = { totalUsd: number; done: string[]; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
 
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       const model = String((modelRows[0] as { model?: unknown } | undefined)?.model ?? "");
       const media = new Map<string, Buffer>();
       const putMedia = opt.write ? dbClipStore.putMedia : async (_k: string, _m: string, bytes: Buffer) => { const id = (await import("../server/lesson-clip-media")).mediaId(bytes); media.set(id, bytes); return id; };
-      let newClip: unknown, usd = 0, ms: number, oldAudio: string[], newAudio: string[];
+      let newClip: unknown, usd = 0, ms: number, oldAudio: string[], newAudio: string[], voice: string | null;
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
         if (code.data.steps.some((s) => s.langSpans?.length)) return { skipped: "már natív szegmenses", usd: 0 };
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
           usd += codeClipCostUsd(result.stats);
         }
         if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
-        newClip = result.clip; ms = result.stats.ms;
+        newClip = result.clip; ms = result.stats.ms; voice = result.voice;
         oldAudio = code.data.steps.flatMap((s) => (s.audio ? [s.audio] : [])); newAudio = result.clip.steps.flatMap((s) => (s.audio ? [s.audio] : []));
       } else {
         const video = clip2Schema.safeParse(row.clip);
@@ -119,12 +119,13 @@ async function main(): Promise<void> {
         const result = await revoiceVideoClipNative(video.data, plan.texts, clipVoiceForClassroom(lesson.classroom), lang, deps, putMedia, only);
         usd += codeClipCostUsd({ chats: 0, speeches: result.stats.speeches, hears: result.stats.speeches, timings: 0, ttsUsd: result.stats.ttsUsd });
         if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
-        newClip = result.clip; ms = result.clip.scenes.reduce((s, x) => s + (x.ms ?? 0), 0);
+        newClip = result.clip; ms = result.clip.scenes.reduce((s, x) => s + (x.ms ?? 0), 0); voice = result.voice;
         oldAudio = video.data.scenes.flatMap((s) => (s.audio ? [s.audio] : [])); newAudio = result.clip.scenes.flatMap((s) => (s.audio ? [s.audio] : []));
       }
       if (opt.write) {
         if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
-        await dbClipStore.upsert({ ...row, status: "ready", clip: newClip, model });
+        // #866: the row stores its voice (narrator + native) and producer — a NULL voice would make the narrator re-voicer redo it.
+        await dbClipStore.upsert(nativeRevoiceRow(row, { clip: newClip, model, voice, only, narrator: clipVoiceForClassroom(lesson.classroom).name }));
       } else {
         const dir = path.join(outDir, `${a.lessonId.slice(0, 8)}-${a.sectionIndex + 1}`);
         mkdirSync(dir, { recursive: true });
@@ -132,7 +133,7 @@ async function main(): Promise<void> {
         writeFileSync(path.join(dir, "uj.mp3"), await mp3Concat(newAudio.map((id) => ({ bytes: media.get(id)!, ...gap }))));
         const olds = (await Promise.all(oldAudio.map((id) => loadClipMedia(id)))).flatMap((m) => (m ? [{ bytes: m.bytes, ...gap }] : []));
         if (olds.length) writeFileSync(path.join(dir, "regi.mp3"), await mp3Concat(olds));
-        writeFileSync(path.join(dir, "terv.json"), JSON.stringify({ key: plan.key, lesson: a.lessonTitle, heading: a.heading, kind: a.kind, texts: plan.texts, issues: a.issues, usd, ms, clip: newClip }, null, 2));
+        writeFileSync(path.join(dir, "terv.json"), JSON.stringify({ key: plan.key, lesson: a.lessonTitle, heading: a.heading, kind: a.kind, texts: plan.texts, issues: a.issues, usd, ms, voice, clip: newClip }, null, 2));
       }
       return { usd, ms };
     };

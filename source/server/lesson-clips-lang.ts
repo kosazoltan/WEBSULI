@@ -3,6 +3,7 @@ import { LANG_GATE, langGateProblems } from "../shared/clip-lang-gate";
 import { clip2Schema, type Clip2 } from "../shared/lesson-clip";
 import type { ClipBandStyle } from "../shared/clip-style";
 import { CLIP_UNIT_USD, narrationTempo, speakChecked, unifyVoice, type ClipDeps, type PutMedia } from "./lesson-clips";
+import { recordChapterVoice } from "./lesson-clips-voice";
 
 /**
  * KISFILM-NYELVI-NATIV-HANG (spec docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md): the narration of a language-lesson step
@@ -58,10 +59,13 @@ export function articulated(text: string, code = ""): string {
 /**
  * KISFILM-NYELVI-NATIV-HANG re-voice of a stored VIDEO (v2) language clip: the shots / videos / overlays stay, every scene gets a
  * new narration from `texts` (the marked say — foreign segments native, the rest the Hungarian narrator), the narrator tempo,
- * and one voice for the whole clip (KISFILM-HANG-EGYSEG). The stored `say` is the plain text (subtitle).
+ * and one voice for the whole clip (KISFILM-HANG-EGYSEG). The stored `say` is the plain text (subtitle). `voice`: the stored label
+ * (narrator + `|<lang>=` native, KISFILM-KLIP-HANG-TAROLAS).
  */
-export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string[], voice: ClipBandStyle["voice"], lang: ClipForeignLang, deps: ClipDeps, putMedia: PutMedia, only?: string): Promise<{ clip: Clip2; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number } } | { problems: string[]; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number } }> {
+export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string[], voice: ClipBandStyle["voice"], lang: ClipForeignLang, deps: ClipDeps, putMedia: PutMedia, only?: string): Promise<{ clip: Clip2; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number }; voice: string | null } | { problems: string[]; stats: { speeches: number; audioRetries: number; ttsUsd: number; bytes: number } }> {
   const stats = { speeches: 0, audioRetries: 0, ttsUsd: 0, bytes: 0 };
+  const voices = recordChapterVoice(deps);
+  deps = voices.deps;
   if (!deps.speech) return { problems: ["hang: nincs hangszolgáltató"], stats };
   if (texts.length !== clip.scenes.length) return { problems: ["a jelenetszám eltér"], stats };
   const base = deps.speech;
@@ -83,5 +87,5 @@ export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string
   }
   const parsed = clip2Schema.safeParse({ ...clip, scenes: scenes.map(({ tts: _tts, marked: _marked, ...s }) => s) });
   if (!parsed.success) return { problems: parsed.error.issues.slice(0, 6).map((x) => `${x.path.join(".")}: ${x.message}`), stats };
-  return { clip: parsed.data, stats };
+  return { clip: parsed.data, stats, voice: voices.label(scenes) };
 }

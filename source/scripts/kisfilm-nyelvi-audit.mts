@@ -9,12 +9,16 @@
  *
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-nyelvi-audit.mts [--cap 3] [--max n] [--out D:/tmp/kisfilm-nyelvi]
  *   npx tsx scripts/kisfilm-nyelvi-audit.mts --report-only   (AUDIT.md from audit.json, no DB / model)
+ *   bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-nyelvi-audit.mts --repair-marks [--cap <USD of THIS run, default 1>]
+ *     (no DB: re-marks the stored units the nyelvkapu rejects; paid, capped)
+ * Before the first overwrite the audit file is copied to <out>/audit.json.bak-<UTC timestamp>. The audit's own --cap (default 3)
+ * is cumulative: it counts the audit file's totalUsd.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
-import { auditLangGate, auditReport, checkAudit, clipUnits, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
+import { auditLangGate, auditReport, backupAudit, checkAudit, clipUnits, runCapped, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
 
 const SYSTEM = `You audit short narrated lesson clips for Hungarian school children learning a foreign language. The narration is
 Hungarian and was read ENTIRELY by a Hungarian text-to-speech voice. Answer with ONE JSON object only, no prose:
@@ -33,7 +37,7 @@ Rules:
 function args() {
   const a = process.argv.slice(2);
   const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
-  return { cap: Number(get("--cap") ?? 3), max: Number(get("--max") ?? Infinity), out: get("--out") ?? "D:/tmp/kisfilm-nyelvi", reportOnly: a.includes("--report-only"), repairMarks: a.includes("--repair-marks"), only: get("--only") };
+  return { cap: Number(get("--cap") ?? (a.includes("--repair-marks") ? 1 : 3)), max: Number(get("--max") ?? Infinity), out: get("--out") ?? "D:/tmp/kisfilm-nyelvi", reportOnly: a.includes("--report-only"), repairMarks: a.includes("--repair-marks"), only: get("--only") };
 }
 
 function parseJsonObject(text: string): unknown {
@@ -110,28 +114,40 @@ async function main(): Promise<void> {
   mkdirSync(opt.out, { recursive: true });
   const file = path.join(opt.out, "audit.json");
   const audit: AuditFile = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { updatedAt: "", totalUsd: 0, clips: {} };
-  const save = () => { audit.updatedAt = new Date().toISOString(); writeFileSync(file, JSON.stringify(audit, null, 2)); writeFileSync(path.join(opt.out, "AUDIT.md"), auditReport(audit)); };
+  // KISFILM-NYELVI-UJRAHANG: the audit file is the re-voice input — a copy is kept before the first overwrite of a run.
+  let backedUp = false;
+  const save = () => {
+    if (!backedUp) { const bak = backupAudit(file); backedUp = true; if (bak) console.log(`[audit] mentés: ${bak}`); }
+    audit.updatedAt = new Date().toISOString(); writeFileSync(file, JSON.stringify(audit, null, 2)); writeFileSync(path.join(opt.out, "AUDIT.md"), auditReport(audit));
+  };
   const gateSummary = () => { const g = Object.values(audit.clips).map(auditLangGate).filter((p) => p.length); return `${LANG_GATE}-sértés ${g.length} kisfilm, ${g.reduce((n, p) => n + p.length, 0)} hiba`; };
   if (opt.reportOnly) { save(); console.log(`[audit] AUDIT.md kész (${Object.keys(audit.clips).length} kisfilm; ${gateSummary()})`); return; }
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
   if (opt.repairMarks) {
+    if (!(opt.cap >= 0)) { console.error("Érvénytelen --cap."); process.exit(2); }
     // the stored audit's rejected marks get the focused marking call (no DB needed: the unit texts are in the audit)
     const { CLIP_TEXT_MODEL: model } = await import("../server/lesson-clips-providers");
-    for (const c of Object.values(audit.clips)) {
+    const todo = Object.values(audit.clips).flatMap((c) => {
       const lang = clipForeignLang(c.subject);
-      if (!lang) continue;
+      if (!lang || (opt.only && !c.key.startsWith(opt.only))) return [];
       // nyelvkapu on the stored marking too (an older audit has no such problems recorded): violating units join the re-marking.
       const gate = c.error ? [] : checkAudit({ units: c.texts.map((say, i) => ({ i, marked: c.marked[i] ?? say })) }, c.texts.map((say) => ({ say })), lang.code).problems.filter((p) => p.includes(`: ${LANG_GATE}: `));
       c.markProblems = [...new Set([...c.markProblems, ...gate])];
-      if (!c.markProblems.length && !c.issues.some((x) => x.fix && !x.fixMarked)) continue;
+      return c.markProblems.length || c.issues.some((x) => x.fix && !x.fixMarked) ? [{ c, lang }] : [];
+    });
+    console.log(`[audit] jelölés-javítás: ${todo.length} kisfilm, plafon ${opt.cap} USD (e futásra)`);
+    // KISFILM-NYELVI-UJRAHANG: a cost cap on this run; the state is saved after every clip (an interrupted run keeps its work).
+    const run = await runCapped(todo, opt.cap, async ({ c, lang }) => {
       const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, model);
       const fixUsd = await markFixes(c.issues, lang.code, key, model);
       c.markProblems = repaired.problems; c.foreignUnits = c.marked.filter(Boolean).length; c.usd += repaired.usd + fixUsd;
       audit.totalUsd = Math.round((audit.totalUsd + repaired.usd + fixUsd) * 10000) / 10000;
-    }
+      save();
+      return repaired.usd + fixUsd;
+    });
     save();
-    console.log(`[audit] jelölés-javítás kész: még hibás ${Object.values(audit.clips).filter((c) => c.markProblems.length).length} kisfilm, ${audit.totalUsd.toFixed(3)} USD`);
+    console.log(`[audit] jelölés-javítás kész: ${run.done}/${todo.length} kisfilm, e futás ${run.usd.toFixed(3)} USD${run.stoppedBy ? `, megállt: ${run.stoppedBy}` : ""}; még hibás ${Object.values(audit.clips).filter((c) => c.markProblems.length).length} kisfilm, összesen ${audit.totalUsd.toFixed(3)} USD`);
     process.exit(0);
   }
   const { sql } = await import("drizzle-orm");

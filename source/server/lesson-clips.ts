@@ -199,7 +199,7 @@ export type ClipDeps = {
   /** KISFILM-KODBOL K3: mp3 gyorsítása (hangmagasság változatlan), ha a kódos kisfilm hangja a 75 mp-es plafon fölött van. */
   tempo?: (mp3: Buffer, factor: number) => Promise<Buffer>;
   /** KISFILM-NYELVI-NATIV-HANG: a foreign segment by a NATIVE voice of `lang` (never a Hungarian narrator); `tts`: the provider. */
-  foreignSpeech?: (text: string, lang: ClipForeignLang) => Promise<Buffer & { tts?: string; usd?: number }>;
+  foreignSpeech?: (text: string, lang: ClipForeignLang) => Promise<Buffer & { tts?: string; ttsVoice?: string; usd?: number }>;
   /** KISFILM-NYELVI-NATIV-HANG: the segment mp3s joined into one (per part: atempo factor, pause before/after in ms). */
   concat?: (parts: Array<{ bytes: Buffer; tempo?: number; padMs?: number }>) => Promise<Buffer>;
 };

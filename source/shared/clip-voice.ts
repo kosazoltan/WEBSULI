@@ -7,16 +7,19 @@
 
 /**
  * Owner decision 2026-12-02 (KISFILM-AOEDE-UJRAHANG event): the narrators are ElevenLabs Vera (grades 1–4) and Csaba; on 12-05 the
- * owner ruled the finished clips stay as they are. A re-voicer never replaces these voices.
+ * owner ruled the finished clips stay as they are (the narrator swap — the language re-voice of KISFILM-NYELVI-NATIV-HANG is a
+ * separate owner decision, 12-03 / 12-05). A narrator re-voicer never replaces these voices; `openrouter-elevenlabs/…` is the same
+ * ElevenLabs voice through OpenRouter (KISFILM-HANG-TERMESZETES).
  */
-export const OWNER_CHOSEN_VOICES: readonly string[] = ["elevenlabs/Vera", "elevenlabs/Csaba"];
+export const OWNER_CHOSEN_VOICES: readonly string[] = ["elevenlabs/Vera", "elevenlabs/Csaba", "openrouter-elevenlabs/Vera", "openrouter-elevenlabs/Csaba"];
 
 /** Column width of `lesson_clips.voice` (migrations/0052). */
 export const CLIP_VOICE_MAX = 160;
 
 export type ClipVoice = { narrator: string[]; native?: Record<string, string> };
 
-const LABEL = /^[a-z0-9-]{2,40}\/[A-Za-z0-9 _.-]{1,60}$/;
+// The voice name may carry a diacritic (the French native voice Anaïs).
+const LABEL = /^[a-z0-9-]{2,40}\/[\p{L}\p{N} _.-]{1,60}$/u;
 const LANG = /^[a-z]{2}$/;
 
 /** `provider/voice` label, or null when either part is missing. */
@@ -46,6 +49,11 @@ export function parseClipVoice(stored: string | null | undefined): ClipVoice | n
     native[lang] = label;
   }
   return Object.keys(native).length ? { narrator, native } : { narrator };
+}
+
+/** Does the stored label carry native foreign-language segments (`|<lang>=…`)? Such a clip is a language re-voice — kept. */
+export function clipVoiceHasNative(stored: string | null | undefined): boolean {
+  return Object.keys(parseClipVoice(stored)?.native ?? {}).length > 0;
 }
 
 const same = (a: string, b: string) => {
