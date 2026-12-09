@@ -140,7 +140,7 @@ async function main() {
   const ctx = await browser.newContext({ ...VIEWS[VIEW], serviceWorkers: "block", locale: "hu-HU" });
   await ctx.addInitScript(INIT);
   // Question bank S2: `--grade <0-12>` stores the classroom grade before the page loads (the page then asks for the variant).
-  if (args.grade !== undefined && args.grade !== true) await ctx.addInitScript((g) => localStorage.setItem("websuli.classroomGrade", g), String(args.grade));
+  if (args.grade !== undefined && args.grade !== true) await ctx.addInitScript((g) => globalThis.localStorage.setItem("websuli.classroomGrade", g), String(args.grade));
   if (LOCAL) {
     await ctx.route(/^https:\/\/websuli\.vip\/(assets\/.*|games\/.*|$)/, async (route) => {
       const u = new URL(route.request().url());
