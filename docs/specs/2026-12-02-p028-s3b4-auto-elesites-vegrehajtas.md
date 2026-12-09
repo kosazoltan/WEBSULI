@@ -11,3 +11,11 @@ Terv: docs/specs/2026-12-02-p028-s3b4-auto-elesites.md
 5. Ellenőrzés: célzott teszt, `npx tsc --noEmit -p .`, `npm run check:test`, eslint, `bash -n`, a vezérlő száraz futása
    (`FEDETTSEG_DRY=1`) az élő állapoton (függőségek még nyitottak → `VÁR-FÜGGŐSÉG`).
 Eltérés a tervtől: nincs.
+
+## Review-javítás (2026-12-09, PR #840)
+6. docs: E1 kimenet (`decision`, kivétel-számláló), E2 kerekítetlen küszöb, E3 csak az aktív deploy + megszakítatlan sorozat,
+   E7 Render-hiba → `HIBA-DEPLOY`.
+7. RED: `source/tests/source-coverage-auto.test.ts` — 323/404 → `wait`; a vezérlő álcsonkokkal (curl/gh/git/mérő) futtatva:
+   rollback után VÁR-DEPLOY, `--since` a megszakítatlan sorozat eleje, hibás/üres deploy-lista és hiányzó időbélyeg →
+   HIBA-DEPLOY, deploy-őr lekérdezési hibája → HIBA-DEPLOY (előtte PUT nélkül).
+8. Javítás: `source-coverage-auto-lib.ts`, `fedettseg-auto-elesites.sh`, `source-coverage-auto.mts` (stderr-számláló).
