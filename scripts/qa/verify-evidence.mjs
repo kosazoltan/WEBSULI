@@ -53,7 +53,7 @@ export function verifyEvidence({ event, body, headSha, check = 'e2e' }) {
   else if (results.some((r) => r !== 'PASS')) reasons.push(`result ≠ PASS (${results.join(', ')})`);
   // FULL-FAILFAST: a check row marked NOT RUN (gate:full fail-fast) is missing evidence — never accepted (fail-closed).
   for (const r of text.matchAll(/^\s*(?:[-*]\s*([\w.-]+)\s*:|\|\s*([\w.-]+)\s*\|)\s*NOT RUN\b/gm)) {
-    reasons.push(`${r[1] ?? r[2]}: NOT RUN — hiányzó bizonyíték (a gate:full fail-fast után nem futott; teljes zöld futás kell)`);
+    reasons.push(`${r[1] ?? r[2]}: NOT RUN — hiányzó bizonyíték (nem futott le: gate:full fail-fast vagy kihagyott láb; teljes zöld futás kell)`);
   }
   let detail = '';
   if (check === 'e2e') {
