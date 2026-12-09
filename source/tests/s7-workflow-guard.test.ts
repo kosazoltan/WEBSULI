@@ -52,6 +52,8 @@ const ALLOWLIST: Record<string, Allowed> = {
   "module@server/scripts/debugApply.ts": { category: "cli-script", reason: "Hibakereső parancssori szkript (kézi alkalmazás); a szerver nem hívja." },
   "module@server/scripts/repairMaterialTitles.ts": { category: "cli-script", reason: "Címjavító parancssori szkript (visszafordítható); a szerver nem hívja." },
   "module@server/updateClassroom0Titles.ts": { category: "cli-script", reason: "Egyszeri címfrissítő parancssori szkript; a szerver nem hívja." },
+  // Spec 2026-12-07-html-szovegcsere-eszkoz (tulajdonosi döntés): a régi HTML-anyag szövegcseréje a scripts/content-fix CLI-ből.
+  "unreferenced:applyHtmlTextFix@server/storage.ts": { category: "cli-script", reason: "Tulajdonosi szövegcsere-eszköz: előre listázott, determinisztikus szövegliterál-csere régi HTML-anyagon (szerkezet-őr, tartalom-hash, teljes mentés); csak a scripts/content-fix CLI hívja, a szerver nem." },
   // ── Ütemezett, tartalmat nem érintő írás.
   "value:runScheduledPublishingCheck@server/scheduledPublishing.ts": { category: "scheduled", reason: "Ütemezett közzététel: csak a tulajdonos (user_id) áll be a láthatósághoz, a tartalom nem változik." },
   // Spec 2026-11-03-leckeborito-auto (tulajdonosi jóváhagyás): az indexből dinamikusan indított háttérfolyamat.
