@@ -60,12 +60,16 @@ test("bejelentkezve: a „Mentve” csak sikeres válasz után; hibánál a kár
   const posts: unknown[] = [];
   let fail = true;
   let release: () => void = () => {};
+  // FLAKE (measured 12-05, e2erepozar gate): release() could run before the retried request reached the route handler, so
+  // the no-op was called and the response never came. The test now waits until the handler holds the request.
+  let markHeld: () => void = () => {};
+  const held = new Promise<void>(resolve => { markHeld = resolve; });
   await page.route("**/api/auth/user", r => r.fulfill({ json: { id: "tanulo-1" } }));
   await page.route("**/api/lessons/review/practice-probe", r => r.fulfill({ json: { states: {} } }));
   await page.route("**/api/lessons/review/practice-probe/rate", async r => {
     posts.push(r.request().postDataJSON());
     if (fail) return r.fulfill({ status: 500, json: { message: "Most nem sikerült menteni." } });
-    await new Promise<void>(resolve => { release = resolve; });
+    await new Promise<void>(resolve => { release = resolve; markHeld(); });
     return r.fulfill({ json: { cardId: first.id, state: { intervalDays: 1, repetitions: 1, dueAt: "2026-10-18T10:00:00.000Z" } } });
   });
   // Review #269: determinisztikus óra — a mock esedékessége (okt. 18.) a böngésző „most”-ja után van.
@@ -85,6 +89,7 @@ test("bejelentkezve: a „Mentve” csak sikeres válasz után; hibánál a kár
   // Mentés közben a gombok tiltva, „Mentve” még nincs.
   await expect(page.getByRole("button", { name: "Már tudom" })).toBeDisabled();
   await expect(page.getByText(/Mentve\./)).toHaveCount(0);
+  await held;
   release();
   await expect(page.getByRole("status").filter({ hasText: "Mentve." })).toContainText("2026. október 18.");
   await expect(card).toContainText(second.front);
