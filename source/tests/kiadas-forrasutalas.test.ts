@@ -37,7 +37,7 @@ test("R1: a mért fordulatok kitisztulnak, a mondat többi része marad", () => 
 test("R3: a tisztított lecke a kapun source-file / raw-url hiba nélkül megy át — a „PDF” marad hiba", () => {
   const { lesson: out } = scrubSourceReferences(lesson);
   const hits = forbiddenTextHits(out);
-  assert.deepEqual(hits.map((h) => `${h.pattern}@${h.path}`), ["source-file@lesson.sections[0].blocks[3].text"]);
+  assert.deepEqual(hits.map((h) => `${h.pattern} :: ${h.path}`), ["source-file :: lesson.sections[0].blocks[3].text"]);
 });
 
 test("R1: változatlan leckénél 0 módosítás és ugyanaz a tartalom", () => {
