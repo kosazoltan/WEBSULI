@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, reapWorktreeProcesses, removeTempWorktree, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, haltStep, keepGateReports, reapWorktreeProcesses, removeTempWorktree, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -565,4 +565,17 @@ test('G3.6 limit: the gate binding follows GH_COST_GUARD_MAX_OPEN_PRS in a fresh
     { env: { ...process.env, GH_COST_GUARD_MAX_OPEN_PRS: v }, encoding: 'utf8' }).trim();
   assert.equal(run('3'), '3');
   assert.equal(run('nope'), '6');
+});
+
+// G4-JELENTES (docs/specs/2026-12-07-g4-takaritas-eperm.md, 2026-12-10 kiegészítés): the G4 reports survive the temp worktree cleanup.
+test('G4-JELENTES: keepGateReports copies the existing G4 reports and never throws', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g4keep-'));
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  writeFileSync(join(wt, '.gate', 'e2e-summary.txt'), 'gate:e2e FAIL flaky=1 | FLAKY home-mascot.spec.ts:291');
+  writeFileSync(join(wt, '.gate', 'e2e-results.json'), '{}');
+  const dest = join(mkdtempSync(join(tmpdir(), 'g4dest-')), 'sha1');
+  assert.deepEqual(keepGateReports({ wt, dest }), ['e2e-summary.txt', 'e2e-results.json']);
+  assert.match(readFileSync(join(dest, 'e2e-summary.txt'), 'utf8'), /home-mascot/);
+  const boom = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+  assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom } }), []);
 });

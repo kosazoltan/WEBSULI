@@ -62,3 +62,13 @@ e repó régi jelölő nélküli munkafája → törölve; jelölős, de idegen 
 junctionnel egy külső „fő node_modules” mappára → a junction a rekurzív törlés előtt leválasztva, a cél tartalma érintetlen;
 sikertelen junction-leválasztás → nincs törlési kísérlet; beültetett junction (`g4-<n>-*` → e repó élő munkafája, hamis
 jelölővel) → nem fut rajta git-parancs, a cél munkafa érintetlen.
+
+## Kiegészítés 2026-12-10 — G4-JELENTES (a G4 jelentések megőrzése)
+
+Mért: a #815 G4.3 futása (12-10 15:08) 1245 passed / 0 failed / 1 flaky → FAIL, majd a temp-munkafa törlése EPERM-mel
+elfedte; a flaky teszt neve nem volt kideríthető, mert a jelentés (`.gate/e2e-*.json|txt`) csak a törölt temp-munkafában élt.
+
+- R-J1 A teljes kapu lefutása után, a takarítás ELŐTT a `.gate/` jelentései (`e2e-summary.txt`, `e2e-results.json`,
+  `e2e-stats.json`, `e2e-fail-history.json`, `evidence.json`) a `<cacheDir>-jelentes/<merge_result_sha>/` alá másolódnak
+  (`keepGateReports`); a másolás sosem dob, hiba esetén a kapu eredménye változatlan.
+- Teszt: `G4-JELENTES: keepGateReports …` (gh-cost-guard.test.mjs).

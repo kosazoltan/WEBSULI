@@ -5,7 +5,7 @@
 // a temporary detached worktree (`git merge --no-commit --no-ff`) → G4.3 strict: `gate:full` + `gate:evidence` on the merge result
 // (GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA) and the E1 check; transition: WARN. The branch never moves.
 // --dry-run: the simulation runs (cheap), the G4.3 heavy run is reported, not executed.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
@@ -79,6 +79,25 @@ const samePath = (a, b) => {
   const norm = (x) => resolve(String(x ?? '')).replace(/[\\/]+$/, '');
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 };
+
+/** G4-JELENTES (docs/specs/2026-12-07-g4-takaritas-eperm.md, 2026-12-10 kiegészítés): measured 12-10 — the #815 G4.3 run failed on 1 flaky test, and its
+ * report lived only in the temp worktree, which the cleanup deleted: the flaky test could not be named. The G4 reports are kept
+ * (`<dest>/<file>`) before the cleanup. Never throws. → the copied file names. */
+export const G4_REPORT_FILES = ['e2e-summary.txt', 'e2e-results.json', 'e2e-stats.json', 'e2e-fail-history.json', 'evidence.json'];
+export function keepGateReports({ wt, dest, fs = {} }) {
+  const f = { existsSync, mkdirSync, copyFileSync, ...fs };
+  const kept = [];
+  for (const name of G4_REPORT_FILES) {
+    try {
+      const src = join(wt, '.gate', name);
+      if (!f.existsSync(src)) continue;
+      f.mkdirSync(dest, { recursive: true });
+      f.copyFileSync(src, join(dest, name));
+      kept.push(name);
+    } catch { /* best effort: a missing report must not fail the gate */ }
+  }
+  return kept;
+}
 
 /**
  * Removes a temp worktree step by step — every step guarded, so a Windows file lock (EPERM / EBUSY) can never escape as an
@@ -231,6 +250,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
   }
   const junction = join(wt, 'source', 'node_modules');
   let gateRan = false;
+  let ranSha = null; // the merge-result sha the full gate ran on (its reports are kept before the cleanup)
   try {
     const h = git(['rev-parse', 'HEAD'], wt).stdout.trim();
     steps.push({ name: 'G4.1 PR-fej helyben', status: h === headSha ? STATUS.PASS : STATUS.FAIL, note: `HEAD ${h.slice(0, 12)} ${h === headSha ? '==' : '≠'} PR head ${headSha.slice(0, 12)}` });
@@ -271,6 +291,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
     gateRan = true;
+    ranSha = sha;
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
     if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
     // Review #843 (Codex P2): the time AFTER the (≈100 min) full run — the entry time would make fresh evidence look future.
@@ -288,6 +309,11 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
         const k = reapStrays({ wt, exec });
         if (k > 0) notes.push(`árva folyamat leállítva: ${k} (a teljes kapu gyereke a kapu után is élt)`);
       } catch (e) { notes.push(`árva folyamatok leállítása sikertelen: ${msg(e)}`); }
+    }
+    if (gateRan && ranSha && cacheDir) {
+      const dest = join(`${cacheDir}-jelentes`, ranSha);
+      const kept = keepGateReports({ wt, dest });
+      if (kept.length) notes.push(`G4 jelentések megőrizve: ${dest} (${kept.join(', ')})`);
     }
     const r = removeTempWorktree({ git, wt, junction, fs, sleep, backoffMs });
     if (!r.ok) notes.push(`takarítás elmaradt: ${wt} (${r.errors.at(-1) ?? 'ismeretlen ok'}; ${r.tries} próba) — a következő futás eleje takarítja`);
