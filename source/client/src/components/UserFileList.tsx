@@ -513,7 +513,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               {label}
             </Button>
           ))}
-          <span className="w-full text-center text-[11px] text-white/70 sm:w-auto lg:sr-only">Egyszerre mindkettő is bekapcsolható.</span>
+          <span className="w-full text-center text-xs text-white/70 sm:w-auto lg:sr-only">Egyszerre mindkettő is bekapcsolható.</span>
         </div>
         </div>
         {searchAllClassrooms && (
