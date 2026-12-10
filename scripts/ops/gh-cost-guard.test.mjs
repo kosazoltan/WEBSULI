@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -340,4 +340,18 @@ test('G3.6 limit: the gate binding follows GH_COST_GUARD_MAX_OPEN_PRS in a fresh
     { env: { ...process.env, GH_COST_GUARD_MAX_OPEN_PRS: v }, encoding: 'utf8' }).trim();
   assert.equal(run('3'), '3');
   assert.equal(run('nope'), '6');
+});
+
+// G43-ERINTETT-E2E (docs/specs/2026-12-10-g43-erintett-e2e.md): the merge-result gate runs only the affected E2E specs by default.
+test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_GUARD_G43_E2E=teljes restores the full suite', () => {
+  const runWith = (val) => {
+    const calls = [];
+    const prev = process.env.GH_COST_GUARD_G43_E2E;
+    if (val === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = val;
+    try { runFullGate({ exec: (_c, args) => { calls.push(args); return { code: 0 }; }, wt: mkdtempSync(join(tmpdir(), 'g43-')), mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }); }
+    finally { if (prev === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = prev; }
+    return calls.find((a) => a[1] === 'gate:full');
+  };
+  assert.ok(runWith(undefined).includes('--e2e-erintett'));
+  assert.ok(!runWith('teljes').includes('--e2e-erintett'));
 });
