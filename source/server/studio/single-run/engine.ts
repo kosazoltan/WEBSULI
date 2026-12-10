@@ -62,7 +62,7 @@ import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
-import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
@@ -1512,6 +1512,15 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // szöveg + gondozott korpusz) mérve, sosem a feltöltött forráshoz. `report`: jelzés (qualityNotes, warnings, telemetria), közzétesz.
   // `enforce`: PONTOSAN EGY célzott javító forduló; ha utána is bukik (vagy nincs hiteles szöveg), a lecke piszkozat marad (lent).
   const quoteStop = await runQuoteGate();
+  // KIADAS-FORRASUTALAS (docs/specs/2026-12-10-kiadas-forrasutalas.md): a „a forrás szerint” / „a feltöltött anyag” fordulat és a nyers
+  // URL a kiadási kapu ELŐTT kitisztul (mért 12-04, 12-10: egy fordulat miatt állt le a teljes gyártás); a „PDF” marad kapu-hiba.
+  const scrubbed = scrubSourceReferences(publishable);
+  if (scrubbed.count) {
+    publishable = scrubbed.lesson;
+    output = { ...output, lesson: publishable };
+    log(`[EGYFUTÁS] Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező`);
+    warnings.push(`Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező.`);
+  }
   // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
   const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
   if (quoteStop) {

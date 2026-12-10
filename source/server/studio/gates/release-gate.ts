@@ -35,6 +35,42 @@ const BLANK_KEYS = /\.(question|q|prompt|stem|sentence|problem)$|\.options\[\d+\
 
 export type TextHit = { pattern: string; path: string; sample: string };
 
+/**
+ * KIADAS-FORRASUTALAS (docs/specs/2026-12-10-kiadas-forrasutalas.md): a „a forrás szerint” / „a feltöltött anyag…” fordulat és a nyers
+ * URL determinisztikusan kitisztul a gyerek elé kerülő szövegből (a gépi mezők kimaradnak) — egy fordulat miatt nem áll meg a gyártás.
+ * A „PDF” szó nem tisztul (a jelentése gépileg nem állítható vissza): az továbbra is kapu-hiba. A bemenetet nem módosítja.
+ */
+function scrubText(s: string): string {
+  return s
+    .replace(/^(\s*)a forrás szerint,?\s*(\p{L})/iu, (_m, sp: string, c: string) => sp + c.toUpperCase())
+    .replace(/([.!?]\s+)a forrás szerint,?\s*(\p{L})/giu, (_m, p: string, c: string) => p + c.toUpperCase())
+    .replace(/\s*[,—–-]?\s*\ba forrás szerint\b,?\s*/giu, " ")
+    .replace(/\ba feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)/giu, "a tananyag")
+    .replace(/\s*\(\s*https?:\/\/[^\s)]+\s*\)/giu, "")
+    .replace(/\s*https?:\/\/\S+?(?=[.,;:!?)]*(?:\s|$))/giu, "")
+    .replace(/ {2,}/gu, " ")
+    .replace(/ +([.,;:!?])/gu, "$1");
+}
+const SCRUB_NEEDED = /forrás szerint|feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)|https?:\/\//iu;
+export function scrubSourceReferences<T>(lesson: T): { lesson: T; count: number } {
+  let count = 0;
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      if (!SCRUB_NEEDED.test(value)) return value;
+      const next = scrubText(value);
+      if (next !== value) count++;
+      return next;
+    }
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, MACHINE_KEYS.has(k) ? v : walk(v)]));
+    }
+    return value;
+  };
+  const out = walk(lesson) as T;
+  return { lesson: count ? out : lesson, count };
+}
+
 /** A gyereknek megjelenő szövegek bejárása (`path` a hibaüzenethez). A `try` blokkban a kitöltendő hely (`___`) megengedett. */
 export function forbiddenTextHits(value: unknown, path = "lesson", inTry = false): TextHit[] {
   if (typeof value === "string") {
