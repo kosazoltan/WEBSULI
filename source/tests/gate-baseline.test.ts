@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeGateReason, runBudgetVerdicts, summarizeGate } from "../server/studio/gates/baseline";
+import { normalizeGateReason, openerAgnosticVerdict, releaseRulesOf, runBudgetVerdicts, summarizeGate } from "../server/studio/gates/baseline";
 
 /* P-033 SK5b (docs/specs/2026-12-02-p033-sk5b-kapu-alapvonal.md): a kapuk alapvonalának tiszta része — azonosító és idézet nélkül. */
 
@@ -11,6 +11,35 @@ test("B2: az ok normalizált — idézet, fejezetcím, szám, tétel-azonosító
   assert.equal(normalizeGateReason("tiltott minta (todo) itt: lesson.sections.2.blocks.0.text — „TODO: kép”"), "tiltott minta (todo) itt: lesson.sections.N.blocks.N.text — „…”");
   assert.equal(normalizeGateReason("séma: sections.0.blocks.3.params: \"Nagy Imre\" hibás"), "séma: sections.N.blocks.N.params: \"…\" hibás");
   assert.ok(normalizeGateReason("x".repeat(500)).length <= 140, "hosszkorlát");
+});
+
+test("review #807 (B2): beágyazott idézet és üzenetbe ágyazott azonosító sem marad a riportban", () => {
+  // release-gate: a minta maga is tartalmaz „…” párt — a záró rész (CANARY) sem maradhat meg.
+  assert.equal(normalizeGateReason("tiltott minta (todo) itt: lesson.sections.0.blocks.1.text — „TODO: „belső” CANARY”"), "tiltott minta (todo) itt: lesson.sections.N.blocks.N.text — „…”");
+  assert.equal(normalizeGateReason("1. fejezet („A „nagy” Duna-kanyar”): a kiosztott minta a, a kész blokksor b"), "N. fejezet („…”): a kiosztott minta a, a kész blokksor b");
+  assert.equal(normalizeGateReason("hiányzó hang: „félbe"), "hiányzó hang: „…");
+  // source-coverage: a duplicateOf azonosítója az üzenet belsejében; azonos okok egy csoportba esnek.
+  assert.equal(normalizeGateReason("v3 (table): érvénytelen kihagyás (duplicate): a duplicateOf tétel (sourceOther) nem jelent meg"),
+    "(table): érvénytelen kihagyás (duplicate): a duplicateOf tétel (…) nem jelent meg");
+  assert.equal(normalizeGateReason("v4 (photo): érvénytelen kihagyás (Kovács Péter titka): x"), "(photo): érvénytelen kihagyás (…): x");
+});
+
+test("review #807: a bankjelölés a verzió nélkül is a release-kapuhoz megy (mint élesben); hiánya → nincs mező", () => {
+  assert.deepEqual(releaseRulesOf(null), {});
+  assert.deepEqual(releaseRulesOf(undefined), {});
+  assert.deepEqual(releaseRulesOf({ fingerprint: "abc" }), { rulesVersion: undefined, rulesFingerprint: "abc" });
+  assert.ok("rulesVersion" in releaseRulesOf({}));
+  assert.deepEqual(releaseRulesOf({ version: "v2", fingerprint: "f" }), { rulesVersion: "v2", rulesFingerprint: "f" });
+});
+
+test("review #807: a nyitómese-kapcsoló nincs a futással mentve — 0 és 2 nyitóblokkal is ítél; eltérésnél nem dönthető (null)", () => {
+  const r = (ok: boolean) => ({ gate: "variety", ok, problems: ok ? [] : ["x"], metrics: {} });
+  const calls: number[] = [];
+  assert.deepEqual(openerAgnosticVerdict((n) => { calls.push(n); return r(true); }), r(true));
+  assert.deepEqual(calls, [0, 2]);
+  assert.deepEqual(openerAgnosticVerdict(() => r(false)), r(false));
+  assert.equal(openerAgnosticVerdict((n) => r(n === 0)), null);
+  assert.equal(openerAgnosticVerdict((n) => r(n === 2)), null);
 });
 
 test("B2: összesítés — arány, top-5 darabszám szerint, a jelzés külön, nem bukási ok", () => {
