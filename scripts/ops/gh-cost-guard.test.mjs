@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -362,4 +362,32 @@ test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not 
   assert.equal(g43CacheUsable(ev('erintett'), { GH_COST_GUARD_G43_E2E: 'teljes' }), false);
   assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
   assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+});
+
+// G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): measured #815 — an EPERM from the temp worktree cleanup
+// replaced the G4.3 result, and the G4 report was lost with the deleted worktree.
+test('G4-TAKARITAS-SZUK: a failing cleanup keeps the G4.3 result and adds a cleanup WARN', () => {
+  const r = repo();
+  writeFileSync(join(r.d, 'b.txt'), 'main\n'); r.g('commit', '-qam', 'main moved');
+  const eperm = () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); };
+  const exec = (cmd, args, o) => (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove' ? { code: 1, stdout: '', stderr: 'locked' } : realExec(cmd, args, o));
+  const s = simulateMerge({ exec, root: r.d, n: 5, headSha: r.head, base: 'main', mode: 'strict', fsx: { rmSync: eperm },
+    runGate: ({ mergeResultSha }) => ({ ok: null, ev: ev({ head_sha: r.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }) });
+  const g43 = s.find((x) => x.name.startsWith('G4.3'));
+  assert.equal(g43.status, 'PASS');
+  const w = s.find((x) => x.name === 'G4 temp-munkafa takarítása');
+  assert.ok(w, 'cleanup WARN present'); assert.equal(w.status, 'WARN'); assert.match(w.note, /EPERM/);
+  realExec('git', ['worktree', 'prune'], { cwd: r.d });
+});
+
+test('G4-TAKARITAS-SZUK: keepGateReports copies the existing G4 reports and never throws', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g4keep-'));
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  writeFileSync(join(wt, '.gate', 'e2e-summary.txt'), 'gate:e2e FAIL flaky=1');
+  writeFileSync(join(wt, '.gate', 'e2e-results.json'), '{}');
+  const dest = join(mkdtempSync(join(tmpdir(), 'g4dest-')), 'sha1');
+  assert.deepEqual(keepGateReports({ wt, dest }), ['e2e-summary.txt', 'e2e-results.json']);
+  assert.match(readFileSync(join(dest, 'e2e-summary.txt'), 'utf8'), /flaky=1/);
+  const boom = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+  assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom } }), []);
 });
