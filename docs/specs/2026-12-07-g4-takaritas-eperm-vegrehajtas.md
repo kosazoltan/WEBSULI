@@ -43,3 +43,15 @@ Terv: docs/specs/2026-12-07-g4-takaritas-eperm.md
 2. Kód: `pre-merge.mjs` — `worktreeOwnership` (kétirányú gitdir-kapcsolat), `lstat`-alapú jelöltszűrés, junction-biztos sweep,
    a sikertelen junction-leválasztás megállítja a törlést.
 3. Ellenőrzés: célzott teszt, `scripts/qa/gates` tesztjei (nehez.sh), hibabeültetés, preflight.
+
+Mért számok (review #870):
+- RED (3d1b891d): `node --test --test-name-pattern="review #870|#860 sweep" scripts/ops/gh-cost-guard.test.mjs` → 5 teszt,
+  4 bukás: idegen repó régi jelölő nélküli munkafája törölve (`ENOENT … g4-7-forwt1\work.txt`); a sweep a junction
+  leválasztása nélkül indította a törlést (`remove:linked,rm:linked`); sikertelen leválasztás után is futott
+  `git worktree remove` + `rmSync`; a beültetett junctionön `merge --abort` + `worktree remove --force` futott. (Ezen a gépen
+  a git / Node a junctiont nem követte — a cél tartalma megmaradt —, a védelem így a sorrendre és a leállásra épül, nem erre.)
+- GREEN (5634a0a2): `node --test scripts/ops/gh-cost-guard.test.mjs` → 32/32; nehez.sh alatt
+  `node --test scripts/qa/*.test.mjs scripts/qa/*/*.test.mjs scripts/ops/*.test.mjs scripts/ops/*/*.test.mjs` → 573/573.
+- Hibabeültetés a tiszta munkafán (mind visszaállítva): jelölő nélküli tulajdonbizonyítás ki → 1 bukás; a sweep junction
+  nélkül → 1; a sikertelen leválasztás nem állít meg → 1; a jelölős idegen-`.git` ellenőrzés ki → 1; ez + az lstat-szűrés ki →
+  2 (a beültetett-link teszt is bukik; egyedül az lstat-szűrés kivétele 0 — a kétirányú gitdir-ellenőrzés is kiszűri: két réteg).
