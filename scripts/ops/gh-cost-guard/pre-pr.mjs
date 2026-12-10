@@ -91,6 +91,23 @@ export function finishExisting({ exec, root, head, branch, dryRun = false, log =
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+/**
+ * PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — `gh pr ready` seconds after the draft
+ * open let GitHub create the draft run AFTER the ready run; `cancel-in-progress` then cancelled the real run and the draft run's
+ * jobs were skipped (`draft != true`). Waits (≤ tries × stepMs) until the head's ci.yml run exists. → 'megvan' | 'nincs' | 'ismeretlen'.
+ */
+export function waitDraftCiRun({ exec, root, head, sleep = sleepSync, tries = 12, stepMs = 10_000 }) {
+  for (let i = 0; i < tries; i++) {
+    const r = exec('gh', ['run', 'list', '--commit', head, '--workflow', 'ci.yml', '--json', 'databaseId'], { cwd: root, timeoutMs: 60_000 });
+    let n;
+    try { n = JSON.parse(r.stdout).length; } catch { return 'ismeretlen'; }
+    if (r.code !== 0 || !Number.isInteger(n)) return 'ismeretlen';
+    if (n > 0) return 'megvan';
+    if (i < tries - 1) sleep(stepMs);
+  }
+  return 'nincs';
+}
+
 export function openPr({ exec = realExec, root, head, branch, base = 'main', title, bodyFile, wait = false, waitMaxMin = 360,
   pollS = 300, dryRun = false, log = console.log, sleep = sleepSync, now = Date.now, env = process.env }) {
   const mode = guardMode({ pkg: readPkg(root), env });
@@ -123,6 +140,7 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
     log(`[gh-cost-guard] G3.5: a PR draft marad — fej / leírás nem egyezik (${pr ? `#${pr.number}` : 'nincs PR'})`);
     return 1;
   }
+  log(`[gh-cost-guard] draft CI-futás: ${waitDraftCiRun({ exec, root, head, sleep })}`);
   const r = exec('gh', ['pr', 'ready', String(pr.number)], { cwd: root, timeoutMs: 60_000 });
   log(`PR #${pr.number} ${r.code === 0 ? 'ready_for_review' : 'DRAFT (gh pr ready bukott)'}`);
   return r.code === 0 ? 0 : 1;
