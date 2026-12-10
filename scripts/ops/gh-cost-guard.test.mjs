@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, reapWorktreeProcesses, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, haltStep, reapWorktreeProcesses, removeTempWorktree, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -332,7 +332,10 @@ test('#860 sweep: the next run removes g4-<n>-* leftovers without a live user; l
   const dead = mk('g4-7-dead01', { pid: DEAD, root: d });
   const live = mk('g4-7-live01', { pid: process.pid, root: d });
   const fresh = mk('g4-7-fresh1');
-  const old = mk('g4-7-old001', null, 10 * 3600_000);
+  // review #870: an unmarked leftover is swept only as a proven worktree of THIS repo (a plain folder stays — next test)
+  const old = join(tmpRoot, 'g4-7-old001');
+  g('worktree', 'add', '-q', '--detach', old, 'main');
+  { const t = new Date(Date.now() - 10 * 3600_000); utimesSync(old, t, t); }
   const foreign = mk('g4-7-forei1', { pid: DEAD, root: join(d, 'other-repo') });
   const other = mk('g4x-7-keep01', null, 10 * 3600_000);
   const s = simulateMerge({ exec: realExec, root: d, n: 8, headSha: head, base: 'main', mode: 'transition', tmpRoot, isAlive: (pid) => pid === process.pid, sleep: () => {} });
@@ -382,6 +385,103 @@ test('#860 reaper (real process list): a live process carrying the temp worktree
     assert.equal(await Promise.race([exited, new Promise((r) => setTimeout(() => r(false), 30_000).unref())]), true, 'the stray exited');
     assert.equal(bystander.exitCode, null, 'the unrelated process is alive');
   } finally { stray.kill(); bystander.kill(); }
+});
+
+// ---- review #870 (docs/specs/2026-12-07-g4-takaritas-eperm.md T7–T10): the sweep of the SHARED temp folder removes only a
+// proven worktree of this repo, detaches a node_modules junction before any recursive removal, and never follows a link.
+const OLD_MS = 10 * 3600_000;
+const age = (p, ms) => { const t = new Date(Date.now() - ms); utimesSync(p, t, t); };
+const DEAD_PID = 999_999_001;
+const sweepStep = (s) => s.find((x) => x.name === 'G4 korábbi temp-munkafa maradványa');
+
+test('review #870 (Codex P1): an old unmarked g4-* folder is removed only when it is provably a worktree of this repo', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const other = repo();
+  const tmpRoot = tmp();
+  const own = join(tmpRoot, 'g4-7-own001');
+  g('worktree', 'add', '-q', '--detach', own, 'main'); age(own, OLD_MS);
+  const foreignWt = join(tmpRoot, 'g4-7-forwt1');
+  other.g('worktree', 'add', '-q', '--detach', foreignWt, 'main'); writeFileSync(join(foreignWt, 'work.txt'), 'uncommitted'); age(foreignWt, OLD_MS);
+  const plain = join(tmpRoot, 'g4-7-plain1');
+  mkdirSync(plain); writeFileSync(join(plain, 'data.txt'), 'x'); age(plain, OLD_MS);
+  const markedForeign = join(tmpRoot, 'g4-7-mkfor1');
+  other.g('worktree', 'add', '-q', '--detach', markedForeign, 'main');
+  writeFileSync(`${markedForeign}.owner`, JSON.stringify({ pid: DEAD_PID, root: d }));
+  const s = simulateMerge({ exec: realExec, root: d, n: 8, headSha: head, base: 'main', mode: 'transition', tmpRoot, isAlive: () => false, sleep: () => {} });
+  assert.ok(!existsSync(own), 'own old unmarked worktree → swept');
+  assert.equal(readFileSync(join(foreignWt, 'work.txt'), 'utf8'), 'uncommitted', "another repo's old unmarked worktree stays untouched");
+  assert.ok(existsSync(join(plain, 'data.txt')), 'an old folder that is not a worktree of this repo stays');
+  assert.ok(existsSync(join(markedForeign, 'a.txt')), 'a marker naming this repo does not override a .git that points elsewhere');
+  assert.equal(other.g('worktree', 'list').split('\n').length, 3, "the other repo's worktrees are still registered");
+  const sw = sweepStep(s);
+  assert.ok(sw && sw.status === 'WARN' && /1 eltávolítva/.test(sw.note) && /kihagyva/.test(sw.note), JSON.stringify(sw));
+  for (const kept of ['g4-7-forwt1', 'g4-7-plain1', 'g4-7-mkfor1']) assert.ok(sw.note.includes(kept), `logged as skipped: ${kept}`);
+});
+
+test('review #870 (High): a leftover with a source/node_modules junction — detached BEFORE the removal, the main node_modules is intact', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const mainNm = join(tmp(), 'node_modules');
+  mkdirSync(join(mainNm, 'tsx'), { recursive: true }); writeFileSync(join(mainNm, 'tsx', 'index.js'), 'keep');
+  const tmpRoot = tmp();
+  const stale = join(tmpRoot, 'g4-9-junct1');
+  g('worktree', 'add', '-q', '--detach', stale, 'main');
+  mkdirSync(join(stale, 'source'), { recursive: true });
+  const junction = join(stale, 'source', 'node_modules');
+  symlinkSync(mainNm, junction, 'junction');
+  writeFileSync(`${stale}.owner`, JSON.stringify({ pid: DEAD_PID, root: d }));
+  const linked = () => { try { return lstatSync(junction).isSymbolicLink() ? 'linked' : 'dir'; } catch { return 'detached'; } };
+  const order = [];
+  const exec = (cmd, args, o) => {
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove' && args.at(-1) === stale) order.push(`remove:${linked()}`);
+    return realExec(cmd, args, o);
+  };
+  const fs = { rmSync: (p, o) => { if (p === stale) order.push(`rm:${linked()}`); return rmSync(p, o); } };
+  simulateMerge({ exec, root: d, n: 9, headSha: head, base: 'main', mode: 'transition', tmpRoot, fs, isAlive: () => false, sleep: () => {} });
+  assert.equal(readFileSync(join(mainNm, 'tsx', 'index.js'), 'utf8'), 'keep', 'the main node_modules content is intact');
+  assert.ok(order.length > 0 && order.every((x) => x.endsWith(':detached')), `the junction is detached before any recursive removal: ${order}`);
+  assert.ok(!existsSync(stale), 'the stale worktree is removed');
+});
+
+test('review #870 (High): when the junction cannot be detached, no recursive removal starts', () => {
+  const wt = join(tmp(), 'g4-10-nounl1');
+  const junction = join(wt, 'source', 'node_modules');
+  mkdirSync(junction, { recursive: true });
+  const calls = [];
+  const git = (args) => { calls.push(`git ${args.join(' ')}`); return { code: 0, stdout: '', stderr: '' }; };
+  const fs = {
+    lstatSync: (p, o) => (p === junction ? { isSymbolicLink: () => true, isDirectory: () => false } : lstatSync(p, o)),
+    unlinkSync: (p) => { throw eperm(p); },
+    rmSync: (p) => { calls.push(`rm ${p}`); },
+  };
+  const r = removeTempWorktree({ git, wt, junction, fs, sleep: () => {}, backoffMs: [] });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join('; '), /junction unlink: EPERM/);
+  assert.deepEqual(calls.filter((c) => /worktree remove|^rm /.test(c)), [], `neither git worktree remove nor rmSync ran: ${calls}`);
+  assert.ok(existsSync(junction));
+});
+
+test('review #870: a planted g4-* link (junction to a live worktree of this repo, fake dead-owner marker) is never followed', () => {
+  const { d, g, head } = repo();
+  writeFileSync(join(d, 'b.txt'), 'main\n'); g('commit', '-qam', 'main moved');
+  const victim = join(tmp(), 'live-wt');
+  g('worktree', 'add', '-q', '--detach', victim, 'main'); writeFileSync(join(victim, 'wip.txt'), 'work in progress');
+  const tmpRoot = tmp();
+  const link = join(tmpRoot, 'g4-11-plant1');
+  symlinkSync(victim, link, 'junction');
+  writeFileSync(`${link}.owner`, JSON.stringify({ pid: DEAD_PID, root: d }));
+  const touched = [];
+  const exec = (cmd, args, o) => {
+    if (cmd === 'git' && (String(o?.cwd ?? '').startsWith(link) || args.some((a) => String(a).startsWith(link)))) touched.push(args.join(' '));
+    return realExec(cmd, args, o);
+  };
+  const s = simulateMerge({ exec, root: d, n: 11, headSha: head, base: 'main', mode: 'transition', tmpRoot, isAlive: () => false, sleep: () => {} });
+  assert.deepEqual(touched, [], 'no git command on the planted link');
+  assert.equal(readFileSync(join(victim, 'wip.txt'), 'utf8'), 'work in progress');
+  assert.ok(g('worktree', 'list').includes('live-wt'), 'the live worktree is still registered');
+  const sw = sweepStep(s);
+  assert.ok(sw && sw.status === 'WARN' && sw.note.includes('g4-11-plant1'), JSON.stringify(sw));
 });
 
 test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {
