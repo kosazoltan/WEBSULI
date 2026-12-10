@@ -9,14 +9,15 @@ cancelled`), a saját jobjai pedig a `draft != true` feltétel miatt kihagyottak
 `Lint & Typecheck` sem maradt; a `gate:merge` háromszor bukott, egy kézi CI-újrafuttatás sem segített (a rerun ugyanazt a
 draft-payloadot kapja).
 
-## Követelmény
+## Követelmény (review #874 után átírva: a várakozás helyett egyetlen esemény)
 
-- R1 `openPr`: a draft PR megnyitása után a `gh pr ready` ELŐTT megvárja, hogy a fej `ci.yml` futása (a draft-nyitásé)
-  létrejöjjön (`gh run list --commit <head> --workflow ci.yml`), legfeljebb 12 × 10 s; így a ready-futás jön később, és az
-  szakítja meg a (kihagyott jobokból álló) draft-futást, nem fordítva.
-- R2 Ha a lekérdezés nem értelmezhető / hibás → nem vár (a régi viselkedés), a naplóba kerül.
-- R3 Ha a futás 2 percen belül sem jön létre → `gh pr ready` mégis (naplóval).
+- R1 `openPr`: a PR közvetlenül ready állapotban nyílik (`gh pr create` `--draft` nélkül) — a G3.1 a nyitás ELŐTT igazolta a
+  HEAD-re szóló helyi evidence-t, és a leírás teljes; így egy esemény (`opened`) és egy CI-futás van, nincs fordított sorrend.
+  (A „draft, amíg a helyi evidence nem egyezik a HEAD-del” szabály teljesül: a nyitáskor már egyezik.)
+- R2 Ha a megnyitott PR-on a GitHub más fejet / hiányos leírást tárol (G3.2–G3.4) → `gh pr ready <N> --undo` (draft), rc 1.
+- R3 A félbeszakadt korábbi nyitásból maradt draft PR (`finishExisting`) változatlanul ready-re vált (annak draft-futása régen lefutott).
+- Nem cél: a CI workflow (`ci.yml` concurrency) módosítása — workflow-változás tulajdonosi jóváhagyást igényelne (G4.5).
 
 ## Elfogadás
 
-- `gh-cost-guard.test.mjs`: a `run list` két üres válasz után talál futást; a `pr ready` a harmadik `run list` UTÁN jön, két várakozással.
+- `gh-cost-guard.test.mjs`: a nyitás `--draft` és `gh pr ready` nélkül történik; eltérő fejnél `pr ready 9 --undo`, rc 1.

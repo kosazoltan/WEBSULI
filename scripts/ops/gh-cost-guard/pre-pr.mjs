@@ -4,7 +4,7 @@
 //   node scripts/ops/gh-cost-guard/pre-pr.mjs --open --head <ág> --title <t> --body-file <f> [--base main] [--wait]
 //        [--wait-max-min 360] [--poll-s 300] [--dry-run]
 //     G3.6 slot (with --wait: polls, then exit 75 PR-NYITAS-VAR) → G3.1 evidence (strict: exit 21) → G3.4 section in the body
-//     file → `gh pr create --draft --label agent` → G3.1–G3.4 re-verified on the opened PR → `gh pr ready` (G3.5).
+//     file → `gh pr create --label agent` (ready: G3.1 already proved HEAD) → G3.1–G3.4 re-verified on the opened PR; mismatch → draft (G3.5).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
@@ -91,23 +91,6 @@ export function finishExisting({ exec, root, head, branch, dryRun = false, log =
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/**
- * PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — `gh pr ready` seconds after the draft
- * open let GitHub create the draft run AFTER the ready run; `cancel-in-progress` then cancelled the real run and the draft run's
- * jobs were skipped (`draft != true`). Waits (≤ tries × stepMs) until the head's ci.yml run exists. → 'megvan' | 'nincs' | 'ismeretlen'.
- */
-export function waitDraftCiRun({ exec, root, head, sleep = sleepSync, tries = 12, stepMs = 10_000 }) {
-  for (let i = 0; i < tries; i++) {
-    const r = exec('gh', ['run', 'list', '--commit', head, '--workflow', 'ci.yml', '--json', 'databaseId'], { cwd: root, timeoutMs: 60_000 });
-    let n;
-    try { n = JSON.parse(r.stdout).length; } catch { return 'ismeretlen'; }
-    if (r.code !== 0 || !Number.isInteger(n)) return 'ismeretlen';
-    if (n > 0) return 'megvan';
-    if (i < tries - 1) sleep(stepMs);
-  }
-  return 'nincs';
-}
-
 export function openPr({ exec = realExec, root, head, branch, base = 'main', title, bodyFile, wait = false, waitMaxMin = 360,
   pollS = 300, dryRun = false, log = console.log, sleep = sleepSync, now = Date.now, env = process.env }) {
   const mode = guardMode({ pkg: readPkg(root), env });
@@ -129,21 +112,24 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
   log(`[gh-cost-guard] G3.1 ${ev.status} — ${ev.note}`);
   if (ev.status === STATUS.FAIL) return 21;
   if (!bodyComplete(readFileSync(bodyFile, 'utf8'), head)) writeBodySection({ bodyFile, root, head, mode });
-  const create = ['pr', 'create', '--draft', '--head', branch, '--base', base, '--title', title, '--body-file', bodyFile, '--label', AGENT_LABEL];
-  if (dryRun) { log(`[gh-cost-guard] DRY: gh ${create.join(' ')} ; gh pr ready <N>`); return 0; }
+  // PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — `create --draft` + `gh pr ready` seconds
+  // later let GitHub create the draft run AFTER the ready run; `cancel-in-progress` cancelled the real CI and the draft run's jobs
+  // were skipped. G3.1 already proved the evidence for HEAD and the body is complete, so the PR opens ready (one event, one CI
+  // run); if GitHub stored another head / body, it goes back to draft (`gh pr ready --undo`).
+  const create = ['pr', 'create', '--head', branch, '--base', base, '--title', title, '--body-file', bodyFile, '--label', AGENT_LABEL];
+  if (dryRun) { log(`[gh-cost-guard] DRY: gh ${create.join(' ')}`); return 0; }
   exec('gh', ['label', 'create', AGENT_LABEL, '--color', '5319e7', '--description', `GH-COST-GUARD: a lánc nyitotta (max ${maxOpenAgentPrs(env)} nyitott)`, '--force'], { cwd: root, timeoutMs: 60_000 });
   const c = exec('gh', create, { cwd: root, timeoutMs: 120_000 });
   if (c.code !== 0) { log(`[gh-cost-guard] gh pr create bukott: ${(c.stderr || '').trim().split('\n')[0]}`); return 1; }
   const v = exec('gh', ['pr', 'view', branch, '--json', 'number,headRefOid,body,isDraft'], { cwd: root, timeoutMs: 60_000 });
   const pr = v.code === 0 ? JSON.parse(v.stdout) : null;
   if (!pr || pr.headRefOid !== head || !bodyComplete(pr.body ?? '', head)) {
-    log(`[gh-cost-guard] G3.5: a PR draft marad — fej / leírás nem egyezik (${pr ? `#${pr.number}` : 'nincs PR'})`);
+    if (pr) exec('gh', ['pr', 'ready', String(pr.number), '--undo'], { cwd: root, timeoutMs: 60_000 });
+    log(`[gh-cost-guard] G3.5: a PR draftra áll — fej / leírás nem egyezik (${pr ? `#${pr.number}` : 'nincs PR'})`);
     return 1;
   }
-  log(`[gh-cost-guard] draft CI-futás: ${waitDraftCiRun({ exec, root, head, sleep })}`);
-  const r = exec('gh', ['pr', 'ready', String(pr.number)], { cwd: root, timeoutMs: 60_000 });
-  log(`PR #${pr.number} ${r.code === 0 ? 'ready_for_review' : 'DRAFT (gh pr ready bukott)'}`);
-  return r.code === 0 ? 0 : 1;
+  log(`PR #${pr.number} ready_for_review (közvetlen nyitás, G3.1 evidence a HEAD-re)`);
+  return 0;
 }
 
 function main() {
