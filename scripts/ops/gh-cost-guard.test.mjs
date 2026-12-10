@@ -363,3 +363,27 @@ test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not 
   assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
   assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
 });
+
+// PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — the draft-open CI run was created AFTER
+// the ready run and cancelled it (concurrency); `gh pr ready` must wait for the draft run.
+test('PRE-PR-READY-SORREND: openPr marks the PR ready only after the draft CI run exists', () => {
+  const d = tmp();
+  execFileSync('git', ['init', '-q', d]);
+  const f = join(d, 'b.md');
+  writeFileSync(f, 'body
+');
+  const calls = []; let runLists = 0; let slept = 0;
+  const exec = (cmd, args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: '[]', stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ number: 9, headRefOid: H, body: readFileSync(f, 'utf8'), isDraft: true }), stderr: '' };
+    if (args[0] === 'run' && args[1] === 'list') { runLists += 1; return { code: 0, stdout: runLists < 3 ? '[]' : '[{"databaseId":1}]', stderr: '' }; }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  assert.equal(openPr({ exec, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, sleep: () => { slept += 1; }, env: { GH_COST_GUARD_MODE: 'transition' } }), 0);
+  const lastRunList = calls.map((c, i) => (c.startsWith('run list') ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+  const ready = calls.indexOf('pr ready 9');
+  assert.equal(runLists, 3);
+  assert.equal(slept, 2);
+  assert.ok(ready > lastRunList, 'pr ready after the draft run appeared');
+});
