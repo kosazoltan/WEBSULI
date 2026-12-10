@@ -370,8 +370,7 @@ test('PRE-PR-READY-SORREND: openPr marks the PR ready only after the draft CI ru
   const d = tmp();
   execFileSync('git', ['init', '-q', d]);
   const f = join(d, 'b.md');
-  writeFileSync(f, 'body
-');
+  writeFileSync(f, 'body\n');
   const calls = []; let runLists = 0; let slept = 0;
   const exec = (cmd, args) => {
     calls.push(args.join(' '));
