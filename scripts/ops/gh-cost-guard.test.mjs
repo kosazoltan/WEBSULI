@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -377,6 +377,8 @@ test('G4-TAKARITAS-SZUK: a failing cleanup keeps the G4.3 result and adds a clea
   assert.equal(g43.status, 'PASS');
   const w = s.find((x) => x.name === 'G4 temp-munkafa takarítása');
   assert.ok(w, 'cleanup WARN present'); assert.equal(w.status, 'WARN'); assert.match(w.note, /EPERM/);
+  realExec('git', ['worktree', 'remove', '--force', w.note.split('maradt: ')[1] ?? ''], { cwd: r.d });
+  rmSync(w.note.split('maradt: ')[1] ?? '', { recursive: true, force: true });
   realExec('git', ['worktree', 'prune'], { cwd: r.d });
 });
 
