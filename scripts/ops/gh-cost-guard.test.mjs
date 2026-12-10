@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, keepGateReports, reapWorktreeProcesses, removeTempWorktree, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, reapWorktreeProcesses, removeTempWorktree, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -578,4 +578,26 @@ test('G4-JELENTES: keepGateReports copies the existing G4 reports and never thro
   assert.match(readFileSync(join(dest, 'e2e-summary.txt'), 'utf8'), /home-mascot/);
   const boom = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
   assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom } }), []);
+});
+
+// G43-ERINTETT-E2E (docs/specs/2026-12-10-g43-erintett-e2e.md): the merge-result gate runs only the affected E2E specs by default.
+test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_GUARD_G43_E2E=teljes restores the full suite', () => {
+  const runWith = (val) => {
+    const calls = [];
+    const prev = process.env.GH_COST_GUARD_G43_E2E;
+    if (val === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = val;
+    try { runFullGate({ exec: (_c, args) => { calls.push(args); return { code: 0 }; }, wt: mkdtempSync(join(tmpdir(), 'g43-')), mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }); }
+    finally { if (prev === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = prev; }
+    return calls.find((a) => a[1] === 'gate:full');
+  };
+  assert.ok(runWith(undefined).includes('--e2e-erintett'));
+  assert.ok(!runWith('teljes').includes('--e2e-erintett'));
+});
+
+test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
+  const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
+  assert.equal(g43CacheUsable(ev('erintett'), {}), true);
+  assert.equal(g43CacheUsable(ev('erintett'), { GH_COST_GUARD_G43_E2E: 'teljes' }), false);
+  assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+  assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
 });
