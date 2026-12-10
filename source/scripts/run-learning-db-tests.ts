@@ -1,35 +1,37 @@
 /** Disposable PostgreSQL integration harness. Never loads project ENV files. */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import {
+  INTEGRATION_CONCURRENCY, INTEGRATION_FILES, TEMPLATE_DATABASE, TEST_DATABASE, freshDatabaseStatements, parseCounts, runBounded,
+  sumCounts, type TestCounts,
+} from "./learning-db-parallel";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const docker = process.platform === "win32" ? "docker.exe" : "docker";
-const name = `websuli-learning-test-${randomBytes(6).toString("hex")}`;
 const password = randomBytes(24).toString("hex");
 const env: NodeJS.ProcessEnv = { ...process.env, POSTGRES_PASSWORD: password };
 delete env.DATABASE_URL; delete env.DEV_DATABASE_URL;
 function command(file: string, args: string[]) {
   return execFileSync(file, args, { cwd, env, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
-let containerId = "";
-let pool: pg.Pool | undefined;
-try {
-  containerId = command(docker, ["run", "--rm", "-d", "--name", name, "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=websuli_test", "-p", "127.0.0.1::5432", "postgres:17"]);
-  if (!/^[a-f0-9]{64}$/.test(containerId)) throw new Error("Unexpected container identity");
-  const address = command(docker, ["port", containerId, "5432/tcp"]);
-  if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error("Database must bind only to loopback");
-  const databaseUrl = `postgresql://postgres:${password}@${address}/websuli_test`;
-  pool = new pg.Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 1000 });
-  let ready = false;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    try { await pool.query("select 1"); ready = true; break; }
-    catch { await new Promise(resolve => setTimeout(resolve, 500)); }
-  }
-  if (!ready) throw new Error("Disposable PostgreSQL did not become ready");
-  const ddl = command(process.execPath, ["node_modules/drizzle-kit/bin.cjs", "export", "--dialect=postgresql", "--schema=./shared/schema.ts"]);
+/** One parallel slot: its own disposable container (LEARNING-DB-GYORSITAS — files never share a database at once). */
+type Slot = { name: string; containerId: string; address: string };
+const slots: Slot[] = [];
+const pools = new Set<pg.Pool>();
+const running = new Set<ChildProcess>();
+const urlFor = (address: string, database: string) => `postgresql://postgres:${password}@${address}/${database}`;
+function openPool(address: string, database: string) {
+  const pool = new pg.Pool({ connectionString: urlFor(address, database), max: 1, connectionTimeoutMillis: 1000 });
+  pools.add(pool);
+  return pool;
+}
+async function closePool(pool: pg.Pool) { pools.delete(pool); await pool.end(); }
+
+/** Loads the real application schema and exercises the migrations into the slot's own `websuli_test`. */
+async function loadSchema(pool: pg.Pool, ddl: string) {
   await pool.query(ddl);
   // This database was created above, has no external data, and is owned by this run.
   // Exercise the additive migration from the preceding schema, then its repeatability.
@@ -140,33 +142,98 @@ try {
   const handoffMigration = await readFile(new URL("../migrations/0050_lesson_result_partial_handoff.sql", import.meta.url), "utf8");
   await pool.query(handoffMigration);
   await pool.query(handoffMigration);
-  await pool.end(); pool = undefined;
-  console.log("Disposable PostgreSQL 17 ready; real application schema loaded.");
-  const code = await new Promise<number>((resolve, reject) => {
-    // The reconciler intentionally scans all workflow rows; isolate suite-owned lifecycle tests.
-    const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-concurrency=1", "tests/learning-db.integration.ts", "tests/workflow-db.integration.ts", "tests/blockcraft-score-version-db.integration.ts", "tests/lesson-skill-db.integration.ts", "tests/lesson-draft-db.integration.ts", "tests/review-db.integration.ts", "tests/design-assets-db.integration.ts", "tests/advent-announce-db.integration.ts", "tests/improve-job-dup-db.integration.ts", "tests/lesson-result-email-db.integration.ts", "tests/lesson-result-email-partial-db.integration.ts", "tests/lesson-result-shutdown-db.integration.ts", "tests/daily-reminder-db.integration.ts", "tests/newsletter-db.integration.ts", "tests/admin-authz-matrix-db.integration.ts", "tests/player-auth-db.integration.ts", "tests/player-account-db.integration.ts", "tests/material-classroom-db.integration.ts", "tests/admin-allowlist-db.integration.ts", "tests/set-admin-script-db.integration.ts", "tests/quiz-bank-scale-db.integration.ts", "tests/advent-db.integration.ts", "tests/advent-routes-db.integration.ts", "tests/tts-audio-db.integration.ts", "tests/lesson-clips-db.integration.ts", "tests/tracks-db.integration.ts", "tests/lesson-result-pending-db.integration.ts", "tests/lesson-result-combined-db.integration.ts", "tests/source-images-db.integration.ts", "tests/lesson-result-handoff-db.integration.ts"], {
-      cwd, env: { ...env, DATABASE_URL: databaseUrl, NODE_ENV: "test", WEBSULI_DISPOSABLE_DB: name },
-      windowsHide: true, stdio: "inherit",
+  // KISFILM-KLIP-HANG-TAROLAS: the clip voice column (0052) from the migration file itself, twice — idempotent.
+  await pool.query("ALTER TABLE lesson_clips DROP COLUMN IF EXISTS voice");
+  const clipVoiceMigration = await readFile(new URL("../migrations/0052_lesson_clip_voice.sql", import.meta.url), "utf8");
+  await pool.query(clipVoiceMigration);
+  await pool.query(clipVoiceMigration);
+}
+
+/** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */
+async function prepareSlot(slot: Slot, ddl: string) {
+  const pool = openPool(slot.address, TEST_DATABASE);
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try { await pool.query("select 1"); ready = true; break; }
+    catch { await new Promise(resolve => setTimeout(resolve, 500)); }
+  }
+  if (!ready) throw new Error("Disposable PostgreSQL did not become ready");
+  await loadSchema(pool, ddl);
+  await closePool(pool);
+  const admin = openPool(slot.address, "postgres");
+  await admin.query(`ALTER DATABASE "${TEST_DATABASE}" RENAME TO "${TEMPLATE_DATABASE}"`);
+  await closePool(admin);
+}
+
+/** Gives the next file of the slot a fresh database cloned from the migrated template. */
+async function freshDatabase(slot: Slot) {
+  const admin = openPool(slot.address, "postgres");
+  try { for (const statement of freshDatabaseStatements()) await admin.query(statement); }
+  finally { await closePool(admin); }
+}
+
+/** One integration file on the slot's fresh database; its output is printed in one block when it ends. */
+async function runFile(file: string, slot: Slot): Promise<{ file: string; status: number; ms: number; counts: TestCounts | null }> {
+  await freshDatabase(slot);
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-reporter=spec", file], {
+      cwd, env: { ...env, DATABASE_URL: urlFor(slot.address, TEST_DATABASE), NODE_ENV: "test", WEBSULI_DISPOSABLE_DB: slot.name },
+      windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     });
-    // JM7a: az admin-jogosultsági mátrix (~110 végpont × 7 szerep × 2 menet, valódi HTTP) miatt 120 s → 300 s.
-    // Adventi naptár S2b: a kör az S2a után 286 s volt (mérve, 2026-11-18); a végpont-tesztek (valódi HTTP, a 144 írásos
-    // legrosszabb esettel) ~50 s-ot adnak hozzá → 300 s → 480 s. Mérve 2026-11-18 (S2b 2. visszanézés után, terheletlen gépen):
-    // 226 teszt 300 s (a teljes parancs 306 s) → 37% tartalék. Ha a tartalék 15% alá megy, a teszteket kell gyorsítani
-    // (kevesebb kliens azonos fedéssel, párhuzamos kérések), NEM a korlátot emelni.
-    // Owner decision 2026-12-02 (CI-SAJAT-FUTTATO): 480 → 600 s; gate:full runs it under the exclusive nehez.sh lock.
-    const timeout = setTimeout(() => { child.kill(); reject(new Error("Database integration tests timed out")); }, 600_000);
-    child.once("error", error => { clearTimeout(timeout); reject(error); });
-    child.once("exit", status => { clearTimeout(timeout); resolve(status ?? 1); });
+    running.add(child);
+    let output = "";
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+    child.once("error", error => { running.delete(child); reject(error); });
+    child.once("close", status => {
+      running.delete(child);
+      const ms = Date.now() - started;
+      process.stdout.write(`\n# ${file} — ${(ms / 1000).toFixed(1)} s, exit ${status ?? 1}\n${output.replaceAll(password, "[redacted]")}`);
+      resolve({ file, status: status ?? 1, ms, counts: parseCounts(output) });
+    });
   });
-  process.exitCode = code;
+}
+
+try {
+  const ddl = command(process.execPath, ["node_modules/drizzle-kit/bin.cjs", "export", "--dialect=postgresql", "--schema=./shared/schema.ts"]);
+  for (let i = 0; i < INTEGRATION_CONCURRENCY; i++) {
+    const name = `websuli-learning-test-${randomBytes(6).toString("hex")}`;
+    const containerId = command(docker, ["run", "--rm", "-d", "--name", name, "-e", "POSTGRES_PASSWORD", "-e", `POSTGRES_DB=${TEST_DATABASE}`, "-p", "127.0.0.1::5432", "postgres:17"]);
+    if (!/^[a-f0-9]{64}$/.test(containerId)) throw new Error("Unexpected container identity");
+    slots.push({ name, containerId, address: "" });
+    const address = command(docker, ["port", containerId, "5432/tcp"]);
+    if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error("Database must bind only to loopback");
+    slots[i].address = address;
+  }
+  await Promise.all(slots.map(slot => prepareSlot(slot, ddl)));
+  console.log(`Disposable PostgreSQL 17 ready; real application schema loaded (${slots.length} isolated databases, one file each at a time).`);
+  const started = Date.now();
+  const results = await new Promise<Awaited<ReturnType<typeof runFile>>[]>((resolve, reject) => {
+    // The whole parallel run shares the budget. History: 120 → 300 → 480 s (JM7a, advent S2b); owner decision 2026-12-02
+    // (CI-SAJAT-FUTTATO): 480 → 600 s; gate:full runs it under the repo lock. LEARNING-DB-GYORSITAS (2026-12-09, measured):
+    // serial 316–577 s → bounded parallel files; if the headroom shrinks again, speed the tests up, never raise this limit.
+    const timeout = setTimeout(() => { for (const child of running) child.kill(); reject(new Error("Database integration tests timed out")); }, 600_000);
+    runBounded(INTEGRATION_FILES, slots.length, (file, slot) => runFile(file, slots[slot]))
+      .then(value => { clearTimeout(timeout); resolve(value); }, error => { clearTimeout(timeout); reject(error); });
+  });
+  const total = sumCounts(results.flatMap(result => result.counts ? [result.counts] : []));
+  const broken = results.filter(result => result.status !== 0 || !result.counts);
+  console.log("\n# per-file wall time (s): " + [...results].sort((a, b) => b.ms - a.ms).map(r => `${r.file.replace(/^tests\//, "")} ${(r.ms / 1000).toFixed(1)}`).join(", "));
+  for (const key of ["tests", "suites", "pass", "fail", "cancelled", "skipped", "todo"] as const) console.log(`ℹ ${key} ${total[key]}`);
+  console.log(`ℹ duration_ms ${Date.now() - started}`);
+  if (broken.length) console.error(`Failed integration files: ${broken.map(result => result.file).join(", ")}`);
+  process.exitCode = broken.length ? 1 : 0;
 } catch (error) {
   // Do not print an error object that could include a child environment/connection URL.
   console.error(error instanceof Error ? error.message.replaceAll(password, "[redacted]") : "Database test harness failed");
   process.exitCode = 1;
 } finally {
-  await pool?.end();
-  if (/^[a-f0-9]{64}$/.test(containerId)) {
-    command(docker, ["stop", "--time", "2", containerId]);
-    console.log("Owned disposable database removed.");
+  for (const child of running) child.kill();
+  await Promise.allSettled([...pools].map(pool => pool.end()));
+  for (const slot of slots) {
+    try { command(docker, ["stop", "--time", "2", slot.containerId]); }
+    catch { console.error(`Could not stop disposable database ${slot.name}`); }
   }
+  if (slots.length) console.log("Owned disposable database removed.");
 }
