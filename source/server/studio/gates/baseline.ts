@@ -4,20 +4,51 @@
  */
 import { budgetAlerts, type BudgetThresholds } from "../../../shared/run-budget";
 import type { GateResult } from "./types";
+import { SOURCE_VISUAL_SKIP_REASONS } from "../../../shared/source-visuals";
 
 const REASON_MAX = 140;
 const SIGNAL = /^jelzés:\s*/u;
 
-/** A failure reason without identifiers: quotes, inventory ids (`v3 (table):`), numbers and paths collapsed. */
+const SKIP_REASONS = new Set<string>(SOURCE_VISUAL_SKIP_REASONS);
+const QUOTED = "\u0001";
+
+/** Balanced „…” quotes collapsed from the innermost pair outwards; an unclosed quote runs to the end. */
+function collapseQuotes(text: string): string {
+  let out = text;
+  for (let prev = ""; prev !== out;) { prev = out; out = out.replace(/„[^„”]*”/u, QUOTED); }
+  return out.replace(/„[^”]*$/u, "„…").split(QUOTED).join("„…”");
+}
+
+/**
+ * A failure reason without identifiers: quotes, inventory ids (`v3 (table):`), numbers and paths collapsed. Review #807 (B2): quotes are
+ * collapsed as balanced pairs (a quoted sample may itself contain a „…” pair), an unclosed quote to the end; the id inside
+ * `tétel (<id>)` and a model-written skip reason (`érvénytelen kihagyás (<reason>)`, unless it is on the closed list) become „(…)”.
+ */
 export function normalizeGateReason(problem: string): string {
-  return problem
-    .replace(/„[^”]*”/gu, "„…”")
+  return collapseQuotes(problem)
     .replace(/"[^"]*"/gu, "\"…\"")
     .replace(/^\S+ \((\w+)\):/u, "($1):")
+    .replace(/tétel \([^()]*\)/gu, "tétel (…)")
+    .replace(/érvénytelen kihagyás \(([^()]*)\)/gu, (m, reason: string) => (SKIP_REASONS.has(reason) ? m : "érvénytelen kihagyás (…)"))
     .replace(/\d+(?:[.,]\d+)?/gu, "N")
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, REASON_MAX);
+}
+
+/** Review #807 (C3): the live caller passes the run's bank marker whenever it exists — without a version too (a deliberate fail). */
+export function releaseRulesOf(bankRules: { version?: string; fingerprint?: string } | null | undefined): { rulesVersion?: string; rulesFingerprint?: string } {
+  return bankRules ? { rulesVersion: bankRules.version, rulesFingerprint: bankRules.fingerprint } : {};
+}
+
+/**
+ * Review #807 (C1): the opener switch (`STUDIO_LESSON_OPENER`) is not stored with the run, and `openingForm` is saved either way —
+ * so the variety gate is judged with 0 AND 2 opener blocks. The same verdict → that one; differing → null (not decidable, counted apart).
+ */
+export function openerAgnosticVerdict(judge: (openerBlocks: number) => GateResult): GateResult | null {
+  const off = judge(0);
+  const on = judge(2);
+  return off.ok === on.ok ? off : null;
 }
 
 export type ReasonCount = { reason: string; count: number; lessons: number };

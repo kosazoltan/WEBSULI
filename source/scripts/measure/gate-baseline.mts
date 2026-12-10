@@ -15,14 +15,14 @@ import { withReadOnlyDb } from "../lib/read-only-db";
 import { releaseGate } from "../../server/studio/gates/release-gate";
 import { varietyGate, type PlannedShape } from "../../server/studio/gates/variety-gate";
 import { sourceCoverageGate } from "../../server/studio/gates/source-coverage-gate";
-import { runBudgetVerdicts, summarizeGate, type GateSummary } from "../../server/studio/gates/baseline";
+import { openerAgnosticVerdict, releaseRulesOf, runBudgetVerdicts, summarizeGate, type GateSummary } from "../../server/studio/gates/baseline";
 import type { GateLesson, GateResult } from "../../server/studio/gates/types";
 import { runCostUsd, RUN_BUDGET_ALERT } from "../../shared/run-budget";
 import type { RunTelemetry } from "../../shared/run-telemetry";
 import { visualsOfSourceFiles, type SkippedSourceVisual } from "../../shared/source-visuals";
 
 type Outline = { sections?: Array<{ plannedBlocks?: string[]; tryKind?: unknown }>; skippedVisuals?: SkippedSourceVisual[] };
-type LessonRow = { json: GateLesson | null; source_files: unknown; outline: Outline | null; assigned: boolean | null; opener: boolean | null; bank_rules: { version?: string; fingerprint?: string } | null };
+type LessonRow = { json: GateLesson | null; source_files: unknown; outline: Outline | null; assigned: boolean | null; bank_rules: { version?: string; fingerprint?: string } | null };
 type RunRow = { telemetry: RunTelemetry | null; at: string };
 
 const args = process.argv.slice(2);
@@ -32,25 +32,30 @@ const { lessons, runs } = await withReadOnlyDb(async (query) => ({
   lessons: await query<LessonRow>(
     "WITH p AS (SELECT DISTINCT ON (coalesce(l.html_file_id, l.id)) l.id, l.json, l.map_id FROM lessons l WHERE l.published_at IS NOT NULL " +
     "ORDER BY coalesce(l.html_file_id, l.id), l.version DESC, l.published_at DESC) " +
-    "SELECT p.json, km.source_files, j.output->'outline' AS outline, (j.output ? 'sectionShapes') AS assigned, (j.output ? 'openingForm') AS opener, " +
+    "SELECT p.json, km.source_files, j.output->'outline' AS outline, (j.output ? 'sectionShapes') AS assigned, " +
     "j.output->'bankRules' AS bank_rules FROM p LEFT JOIN knowledge_maps km ON km.id = p.map_id " +
     "LEFT JOIN LATERAL (SELECT output FROM studio_jobs WHERE lesson_id = p.id ORDER BY created_at DESC LIMIT 1) j ON true"),
-  runs: await query<RunRow>(`SELECT output->'telemetry' AS telemetry, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at FROM studio_jobs WHERE output ? 'telemetry'`),
+  runs: await query<RunRow>(`SELECT output->'telemetry' AS telemetry, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at FROM studio_jobs WHERE output ? 'telemetry'`),
 }), { snapshot: true });
 
+// Review #807 (C2): the release gate runs on EVERY fetched published lesson (its schema check fails a missing / non-array
+// `sections`); the structural pre-filter only feeds the variety and source-coverage gates.
 const usable = lessons.filter((r): r is LessonRow & { json: GateLesson } => Array.isArray(r.json?.sections));
 const safe = (gate: string, fn: () => GateResult): GateResult => {
   try { return fn(); } catch (error) { return { gate, ok: false, problems: [`a kapu hibát dobott: ${error instanceof Error ? error.name : "ismeretlen"}`], metrics: {} }; }
 };
 
-const release = usable.map((r) => safe("release", () => releaseGate({ lesson: r.json, visuals: [],
-  ...(r.bank_rules?.version ? { rulesVersion: r.bank_rules.version, rulesFingerprint: r.bank_rules.fingerprint } : {}) })));
+const release = lessons.map((r) => safe("release", () => releaseGate({ lesson: r.json as GateLesson, visuals: [], ...releaseRulesOf(r.bank_rules) })));
 
-const variety = usable.filter((r) => r.assigned && r.outline?.sections?.some((s) => s.plannedBlocks?.length)).map((r) => safe("variety", () => {
+// Review #807 (C1): judged with 0 and 2 opener blocks; a differing verdict is not decidable → counted apart, not in the denominator.
+const varietyAll = usable.filter((r) => r.assigned && r.outline?.sections?.some((s) => s.plannedBlocks?.length)).map((r) => {
   const planned = r.outline!.sections!.map((s): PlannedShape | undefined => (s.plannedBlocks?.length
     ? { blocks: s.plannedBlocks, ...(typeof s.tryKind === "string" ? { tryKind: s.tryKind } : {}) } : undefined));
-  return varietyGate({ lesson: r.json, visuals: visualsOfSourceFiles(r.source_files), planned, openerBlocks: r.opener ? 2 : 0 });
-}));
+  const visuals = visualsOfSourceFiles(r.source_files);
+  return openerAgnosticVerdict((openerBlocks) => safe("variety", () => varietyGate({ lesson: r.json, visuals, planned, openerBlocks })));
+});
+const variety = varietyAll.filter((v): v is GateResult => v !== null);
+const varietyOpenerUndetermined = varietyAll.length - variety.length;
 
 const withInventory = usable.map((r) => ({ r, visuals: visualsOfSourceFiles(r.source_files) })).filter((x) => x.visuals.length > 0);
 const sourceCoverage = withInventory.map(({ r, visuals }) => safe("sourceCoverage", () => sourceCoverageGate(r.json, visuals, r.outline?.skippedVisuals ?? [])));
@@ -63,12 +68,12 @@ const summaries: GateSummary[] = [
   summarizeGate("sourceCoverage", sourceCoverage),
   summarizeGate("runBudget", runBudget),
 ];
-const report = { publishedLessons: usable.length, runsWithTelemetry: runBudget.length, thresholds: RUN_BUDGET_ALERT, gates: summaries };
+const report = { publishedLessons: lessons.length, varietyOpenerUndetermined, runsWithTelemetry: runBudget.length, thresholds: RUN_BUDGET_ALERT, gates: summaries };
 
 if (arg("--out")) writeFileSync(arg("--out")!, JSON.stringify(report, null, 2));
 if (args.includes("--json")) console.log(JSON.stringify(report, null, 2));
 else {
-  console.log(`Kiadott leckék: ${report.publishedLessons}; telemetriás futások: ${report.runsWithTelemetry}`);
+  console.log(`Kiadott leckék: ${report.publishedLessons}; telemetriás futások: ${report.runsWithTelemetry}; variety, nyitómese-állapot nem dönthető: ${varietyOpenerUndetermined}`);
   console.log("| kapu | vizsgált | átmegy | arány |");
   console.log("|---|---:|---:|---:|");
   for (const s of summaries) console.log(`| ${s.gate} | ${s.n} | ${s.pass} | ${s.passPct === null ? "—" : `${s.passPct}%`} |`);
