@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { Captions, CaptionsOff, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, X } from "lucide-react";
 import { silentStepMs, visualItems, type CodeClip } from "@shared/clip-scene";
 import { clipVariantById, CLIP_TYPOGRAPHY } from "@shared/clip-variants";
+import { huOutOf } from "@shared/hu-number";
 import { clipMediaUrl } from "@shared/lesson-clip";
 import { ttsAudioUrl } from "@shared/speech-fallback";
 import { narrate, type ClipAudioMode } from "../narrate";
@@ -128,7 +129,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
       data-testid="clip-player" data-clip-kind="code" data-clip-band={clip.band} data-family={clip.family} data-variant={clip.variant} data-chapter={item.sectionIndex} data-step={step} data-role={current.role}
       data-audio={mode} data-render={render} data-quality={quality} data-state={finished ? "finished" : playing ? "playing" : "paused"}>
       <div className="clip-head">
-        <h2><small>{many ? `${chapter + 1}. kisfilm a ${playlist.length}-ből · ` : ""}{item.sectionIndex + 1}. fejezet</small>{clip.title}</h2>
+        <h2><small>{many ? `${chapter + 1}. kisfilm ${huOutOf(playlist.length)} · ` : ""}{item.sectionIndex + 1}. fejezet</small>{clip.title}</h2>
         <button type="button" className="clip-icon-btn" onClick={onClose} aria-label="Kisfilm bezárása" data-testid="clip-close"><X size={22} /></button>
       </div>
       <div className="cc-stage" data-testid="clip-stage" data-paused={!playing}>
