@@ -41,6 +41,11 @@ test("S3b-2 E3: with an inventory the lektor prompt compares each marked block w
   assert.match(prompt, /NEM jelenik meg \(tájékoztatás[^\n]*nem blokkoló jegyzet\): v1\./);
 });
 
+test("S3b-2 review #815 (split table): blocks of the same item are compared together — a row in the other continuation is not missing", () => {
+  const prompt = buildLektorPrompt(lesson, withVisuals, [], undefined, undefined, undefined, undefined, []);
+  assert.match(prompt, /ugyanarra a tételre több blokk[^\n]*együtt[^\n]*nem hiány/);
+});
+
 test("S3b-2 E5: without an inventory the author and lektor prompts carry none of the new rules", () => {
   const author = buildAuthorPrompt(outlineSections, base, []);
   const lektor = buildLektorPrompt(lesson, base);
