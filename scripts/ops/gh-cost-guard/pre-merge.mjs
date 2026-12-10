@@ -48,10 +48,14 @@ const GIT_ID = { GIT_AUTHOR_NAME: 'gh-cost-guard', GIT_AUTHOR_EMAIL: 'gh-cost-gu
 /**
  * Default G4.3 runner: full local gate + E1 writer in the merge-result worktree (HEAD = merge result, clean tree — gate:full
  * requires both). `--no-fix`: the eslint autofix must not touch the simulation; `--no-status`: the merge result is not pushed.
+ * `--e2e-erintett` (G43-ERINTETT-E2E, docs/specs/2026-12-10-g43-erintett-e2e.md): only the affected E2E specs + smoke.
  */
 export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   const env = { ...process.env, GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: mergeResultSha, GH_COST_GUARD_PR_HEAD_SHA: headSha };
-  for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status']], ['gate:evidence', []]]) {
+  // G43-ERINTETT-E2E (owner 2026-12-10): only the affected E2E specs on the merge result; the full suite runs nightly on main.
+  // GH_COST_GUARD_G43_E2E=teljes restores the full suite.
+  const scope = process.env.GH_COST_GUARD_G43_E2E === 'teljes' ? [] : ['--e2e-erintett'];
+  for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status', ...scope]], ['gate:evidence', []]]) {
     const r = exec('npm', ['run', s, ...extra], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
     if (r.code !== 0) return { ok: false, note: `npm run ${s} kilépési kód ${r.code}` };
   }
