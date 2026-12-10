@@ -55,3 +55,15 @@ test("R2: az egyfutásos gyártás a kiadási kapu előtt tisztít, és jelzi", 
   assert.ok(scrub < engine.indexOf("await store.upsertLesson(null, mapId, withVarietyMarker(publishable"));
   assert.match(engine, /Forrásra utaló fordulat kitisztítva/);
 });
+
+test("Review #875: szóhatár, félkövér URL, idézet, üres mező, toldalék, gondolatjel", () => {
+  const one = (text: string) => (scrubSourceReferences({ t: [{ text }] }).lesson as { t: { text: string }[] }).t[0].text;
+  assert.equal(one("A forrás szerinti adatok fontosak."), "A forrás szerinti adatok fontosak.");
+  assert.equal(one("Nézd meg: **https://example.org/x**."), "Nézd meg:.".replace(":.", ":."));
+  assert.equal(one("A vers: „a forrás szerint fut a patak” — ez szép."), "A vers: „a forrás szerint fut a patak” — ez szép.");
+  assert.equal(one("a forrás szerint"), "a forrás szerint");
+  assert.equal(one("Olvasd el a feltöltött fájlt!"), "Olvasd el a tananyagot!");
+  assert.equal(one("Dolgozz a feltöltött forrással."), "Dolgozz a tananyaggal.");
+  assert.equal(one("A feltöltött anyagban van."), "A tananyagban van.");
+  assert.equal(one("Ez, a forrás szerint — fontos."), "Ez fontos.");
+});
