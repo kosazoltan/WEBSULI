@@ -107,6 +107,7 @@ import { vapidSubject } from "./lib/vapid-subject";
 import { normalizeFingerprint, normalizeMaterialIdBatch } from "./lib/public-input";
 import { hasHtmlLessonData } from "../shared/lesson-html-data";
 import { extractClassroomFromTitle } from "@shared/classrooms";
+import { allowViewportZoom } from "./material-viewport";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -177,7 +178,8 @@ const bulkMoveSchema = z.object({
 // IMPORTANT: Detects full HTML documents and only injects helper scripts without wrapper duplication
 function wrapHtmlWithResponsiveContainer(storedHtml: string): string {
   // Régi anyagok eredménye (docs/specs/2026-10-17-regi-anyag-eredmeny.md): a location-értékadás az elfogón át megy
-  const userHtml = rewriteLocationAssignments(storedHtml).html;
+  // MOBIL-KOZMETIKAI-KOR (C3b): an uploaded page's own viewport meta must not forbid pinch-zoom on a phone.
+  const userHtml = allowViewportZoom(rewriteLocationAssignments(storedHtml).html);
   // Check if user HTML is already a complete HTML document
   // More robust detection: DOCTYPE OR (<html> AND <body> tags both present)
   const hasDoctype = /<!DOCTYPE\s+html/i.test(userHtml);
