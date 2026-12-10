@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -354,4 +354,12 @@ test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_
   };
   assert.ok(runWith(undefined).includes('--e2e-erintett'));
   assert.ok(!runWith('teljes').includes('--e2e-erintett'));
+});
+
+test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
+  const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
+  assert.equal(g43CacheUsable(ev('erintett'), {}), true);
+  assert.equal(g43CacheUsable(ev('erintett'), { GH_COST_GUARD_G43_E2E: 'teljes' }), false);
+  assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+  assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
 });

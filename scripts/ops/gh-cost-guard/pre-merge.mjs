@@ -45,6 +45,14 @@ const GIT_ID = { GIT_AUTHOR_NAME: 'gh-cost-guard', GIT_AUTHOR_EMAIL: 'gh-cost-gu
   // fixed dates → the merge-result sha is deterministic for the same head + base (the G4 evidence cache key)
   GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z' };
 
+/** G43-ERINTETT-E2E (review #871): with GH_COST_GUARD_G43_E2E=teljes an affected-scope G4 cache entry must not pass the
+ * full-suite request — the gate reruns with the full suite. Missing scope = full (old runs). */
+export function g43CacheUsable(ev, env = process.env) {
+  if (env.GH_COST_GUARD_G43_E2E !== 'teljes') return true;
+  const e2e = (ev?.checks || []).find((c) => c?.name === 'e2e');
+  return !e2e || (e2e.e2eScope || 'teljes') === 'teljes';
+}
+
 /**
  * Default G4.3 runner: full local gate + E1 writer in the merge-result worktree (HEAD = merge result, clean tree — gate:full
  * requires both). `--no-fix`: the eslint autofix must not touch the simulation; `--no-status`: the merge result is not pushed.
@@ -112,7 +120,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       let cev = null;
       try { cev = JSON.parse(readFileSync(cached, 'utf8')); } catch { /* corrupt cache → rerun */ }
       const cc = checkEvidence(cev, { headSha, gate: 'G4', mergeResultSha: sha, now: clock() });
-      if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
+      if (cc.ok && g43CacheUsable(cev)) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
