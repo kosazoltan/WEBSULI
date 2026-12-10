@@ -34,8 +34,8 @@ folyik.
     tananyagfejlesztők, „letölthető Word-dokumentumként”) és < 3000 karakter folyó szöveg;
   - tanterv: a kerettanterv / óraszám jelei mellett a tantervi kifejezések („tanulási eredmény”, „fejlesztési cél / feladat”,
     „javasolt óraszám”, „a tanuló …”) sűrűsége ≥ 8 / 1000 szó — ez azt írja le, MIT kell tanítani, nem tanítja.
-- R2 Csak `content` forrás számít a gyűjtés feltételébe (MIN_FETCHED_SOURCES) és megy a gyártásba (Claude- és GPT-út, valamint a
-  Studio-átadás is szűr). Ha csak `meta` oldal jött le: célzott újrakérés („a letöltött oldalak tanterv / katalógus / linklista —
+- R2 Csak `content` forrás számít a gyűjtés feltételébe (MIN_FETCHED_SOURCES) és megy a gyártásba (a Claude- és a GPT-gyűjtő is szűr; a
+  Studio-átadás a gyűjtők kimenetét kapja). Ha csak `meta` oldal jött le: célzott újrakérés („a letöltött oldalak tanterv / katalógus / linklista —
   keresd a témakör tényleges tananyagát: magyarázat, definíció, kidolgozott példa, feladat”), a javítási keret után érthető hiba
   („nem találtam tanítható szöveget”), sosem tananyag a tantervről.
 - R3 A gyűjtő feladatleírása: a cél a téma TANANYAGA (magyarázat, definíció, kidolgozott példa, feladat — pl. nkp.hu digitális
@@ -56,6 +56,6 @@ folyik.
 
 - RED → GREEN tesztek: a mért két lap (oktatas.hu linklista, tankönyvkatalógus) `meta`; egy valódi tankönyvi fejezet, egy
   jegyzet és egy feladatsor `content`; kerettanterv-szöveg `meta`; csak-kép forrás nem esik ki; csak meta-forrásnál újrakérés,
-  majd hiba; a Studio-átadás a meta lapot nem adja át; a gyűjtő prompt nem kér „tantervi / NAT-hoz illő” forrást, és tiltja a
+  majd hiba; a GPT-gyűjtő a meta lapot nem adja át; a gyűjtő prompt nem kér „tantervi / NAT-hoz illő” forrást, és tiltja a
   narrációt; a gyártás utasítása tartalmazza a „ne a keresésről / tantervről” szabályt; a narráció nem kerül `content_delta`-ként
   a felhasználóhoz.
