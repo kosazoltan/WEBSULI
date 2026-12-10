@@ -40,17 +40,45 @@ export type TextHit = { pattern: string; path: string; sample: string };
  * URL determinisztikusan kitisztul a gyerek elé kerülő szövegből (a gépi mezők kimaradnak) — egy fordulat miatt nem áll meg a gyártás.
  * A „PDF” szó nem tisztul (a jelentése gépileg nem állítható vissza): az továbbra is kapu-hiba. A bemenetet nem módosítja.
  */
-function scrubText(s: string): string {
+// Review #875: a „szerint” után betű nem állhat („a forrás szerinti …” nem attribúció).
+const NOT_LETTER = "(?![\\p{L}\\p{N}])";
+const ATTR_START = new RegExp(`^(\\s*)a forrás szerint${NOT_LETTER},?\\s*(\\p{L})`, "iu");
+const ATTR_AFTER_SENTENCE = new RegExp(`([.!?]\\s+)a forrás szerint${NOT_LETTER},?\\s*(\\p{L})`, "giu");
+// Review #875: a fordulat előtti ÉS utáni vessző / gondolatjel is elmegy („Ez, a forrás szerint — fontos” → „Ez fontos”).
+const ATTR_INLINE = new RegExp(`\\s*[,—–-]?\\s*\\ba forrás szerint${NOT_LETTER}\\s*[,—–-]?\\s*`, "giu");
+const UPLOADED = /\b(a|A) feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)(\p{L}*)/gu;
+/** Review #875: a toldalék a „tananyag” tőhöz igazítva (forrást / fájlt → tananyagot, forrással / fájllal → tananyaggal). */
+function tananyagSuffix(suffix: string): string {
+  if (suffix === "t") return "ot";
+  const assim = /^(?:s|l|m)(al|el)$/u.exec(suffix);
+  if (assim) return "gal";
+  if (/^(?:s|l|m)(á|é)$/u.test(suffix)) return "gá";
+  return suffix;
+}
+// Review #875: a nyers URL nem nyeli el a záró `**`-t.
+const URL_PAREN = /\s*\(\s*https?:\/\/[^\s)*]+\s*\)/giu;
+const URL_BARE = /\s*https?:\/\/[^\s*]+?(?=[.,;:!?)*]*(?:\s|$))/giu;
+function scrubPlain(s: string): string {
   return s
-    .replace(/^(\s*)a forrás szerint,?\s*(\p{L})/iu, (_m, sp: string, c: string) => sp + c.toUpperCase())
-    .replace(/([.!?]\s+)a forrás szerint,?\s*(\p{L})/giu, (_m, p: string, c: string) => p + c.toUpperCase())
-    .replace(/\s*[,—–-]?\s*\ba forrás szerint\b,?\s*/giu, " ")
-    .replace(/\ba feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)/giu, "a tananyag")
-    .replace(/\s*\(\s*https?:\/\/[^\s)]+\s*\)/giu, "")
-    .replace(/\s*https?:\/\/\S+?(?=[.,;:!?)]*(?:\s|$))/giu, "")
+    .replace(ATTR_START, (_m, sp: string, c: string) => sp + c.toUpperCase())
+    .replace(ATTR_AFTER_SENTENCE, (_m, p: string, c: string) => p + c.toUpperCase())
+    .replace(ATTR_INLINE, " ")
+    .replace(UPLOADED, (_m, a: string, suffix: string) => `${a} tananyag${tananyagSuffix(suffix)}`)
+    .replace(URL_PAREN, "")
+    .replace(URL_BARE, "")
+    .replace(/\*\*\s*\*\*/gu, "")
     .replace(/ {2,}/gu, " ")
     .replace(/ +([.,;:!?])/gu, "$1");
 }
+// Review #875: az idézőjelek („…”, "…") közötti szöveg érintetlen — az irodalmi idézet-kapu a hiteles szöveggel vetette össze.
+const QUOTED = /([„“"][^„”"“]*[”"“])/u;
+function scrubText(s: string): string {
+  const out = s.split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
+  // Review #875: ha a mező csak a fordulatból / URL-ből állt, az eredeti marad (a kiadási kapu jelzi, nem üres mező kerül ki).
+  return out.trim() ? out : s;
+}
+
+
 const SCRUB_NEEDED = /forrás szerint|feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)|https?:\/\//iu;
 export function scrubSourceReferences<T>(lesson: T): { lesson: T; count: number } {
   let count = 0;
