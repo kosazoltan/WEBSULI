@@ -35,3 +35,30 @@ azonosítható; 15:10-kor nincs `g4-<n>-` parancssorú élő folyamat és nincs 
 - Maradvány-takarítás: halott pid-ű jelölő → eltávolítva; élő pid-ű jelölő → marad; jelölő nélküli friss mappa → marad;
   jelölő nélküli régi mappa → eltávolítva; idegen repó jelölője → marad.
 - A G4.3 tényleges futása után a `reapStrays` a temp-munkafa útjával hívódik, a takarítás ELŐTT.
+
+## Review #870 (2026-12-10) — a maradvány-takarítás csak a saját, bizonyítottan e repóhoz tartozó munkafát törli
+Leletek: Codex P1 PRRT_kwDOQlQ6gc7CE46D + Sourcery PRRT_kwDOQlQ6gc7CE706 (idegen jelölő nélküli `g4-<n>-*` mappa törlése),
+Sourcery High PRRT_kwDOQlQ6gc7CE70z (a régi munkafa `source/node_modules` junctionje mellett a sweep junction-kezelés nélkül
+töröl → a FŐ checkout node_modules-a veszélyben), Sourcery PRRT_kwDOQlQ6gc7CE703 (a sweep `statSync`-kel követi a beültetett
+symlinket / junctiont, és a cél munkafában fut a `git merge --abort` / `worktree remove`).
+- T7: a `sweepStaleWorktrees` a jelöltet `lstatSync`-kel vizsgálja; symlink / junction (bármi, ami nem valódi könyvtár) SOHA
+  nem jelölt — semmilyen git-parancs és törlés nem fut rajta; „kihagyva” listába kerül (naplózva).
+- T8: a jelölő NÉLKÜLI maradvány csak akkor törölhető, ha bizonyíthatóan EHHEZ a repóhoz tartozó git-munkafa: a `<mappa>/.git`
+  valódi fájl, `gitdir:` sora a repó közös git-könyvtárának (`git rev-parse --git-common-dir`) `worktrees/<id>` mappájára mutat,
+  és ennek `gitdir` fájlja visszamutat a `<mappa>/.git`-re (kétirányú kapcsolat — ugyanaz, amit a `git worktree list` olvas).
+  Különben marad, és a „kihagyva” listába kerül.
+- T9: a jelölős (e repó gyökerével, halott pid-del) maradványnál, ha van `.git` bejegyzés, annak is e repóra kell mutatnia (T8);
+  `.git` nélkül (a félbemaradt `git worktree remove` már törölte) a jelölő elég.
+- T10: a sweep is a junction-biztos utat használja: a `source/node_modules` bejegyzést `lstat`-tal nézi, és ha link, a törlés
+  ELŐTT leválasztja (unlink, sosem követi). Ha a leválasztás nem sikerül, a mappa törlése EL SEM INDUL (`ok: false`, a
+  következő futás újrapróbálja) — ugyanez a szabály a `simulateMerge` saját takarításánál.
+- A „kihagyva” lista a „G4 korábbi temp-munkafa maradványa” lépésben WARN-ként jelenik meg (nem buktat; kézi átnézés jele).
+
+Nem-cél (utókövetés, közepes leletek): a folyamat-leállító (PID-újrahasznosítás, kis-nagybetű POSIX-on, leszármazottak,
+sikertelen leállítás számolása), a sweep újrapróbálása / folyamatleállítása, a jelölő hitelesítése, az első `rmSync` védelme.
+
+Tesztek (RED → GREEN): idegen repó régi jelölő nélküli munkafája + régi, `.git` nélküli idegen mappa → marad (kihagyva);
+e repó régi jelölő nélküli munkafája → törölve; jelölős, de idegen repóra mutató `.git` → marad; maradvány `source/node_modules`
+junctionnel egy külső „fő node_modules” mappára → a junction a rekurzív törlés előtt leválasztva, a cél tartalma érintetlen;
+sikertelen junction-leválasztás → nincs törlési kísérlet; beültetett junction (`g4-<n>-*` → e repó élő munkafája, hamis
+jelölővel) → nem fut rajta git-parancs, a cél munkafa érintetlen.

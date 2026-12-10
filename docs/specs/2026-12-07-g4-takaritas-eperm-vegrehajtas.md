@@ -36,3 +36,10 @@ Terv: docs/specs/2026-12-07-g4-takaritas-eperm.md
 - Javítás: minden `simulateMerge`-hívás a tesztben saját `tmpRoot`-ot kap (`sim()` segéd); a G4.1/G4.2 teszt ráadásul
   ellenőrzi, hogy a saját `tmpRoot` a futás után üres (temp-munkafa ÉS tulajdonosi jelölő eltűnt). Ugyanazzal a beültetett
   maradvánnyal: 28/28 PASS, a maradvány érintetlen.
+
+## Review #870 (12-10) — T7–T10 végrehajtás
+1. RED: `scripts/ops/gh-cost-guard.test.mjs` — idegen / nem bizonyított maradvány marad; junction a sweepben; sikertelen
+   junction-leválasztás; beültetett junction.
+2. Kód: `pre-merge.mjs` — `worktreeOwnership` (kétirányú gitdir-kapcsolat), `lstat`-alapú jelöltszűrés, junction-biztos sweep,
+   a sikertelen junction-leválasztás megállítja a törlést.
+3. Ellenőrzés: célzott teszt, `scripts/qa/gates` tesztjei (nehez.sh), hibabeültetés, preflight.
