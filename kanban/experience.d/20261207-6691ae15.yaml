@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-6691ae15"
+    status: fixed
+    date: "2026-12-07"
+    observed: "Mobil kozmetikai kör (C1–C6): üres feladat »írj legalább 4 szót«, »A(z) a rész«, kisfilm végén nincs Tovább, régi HTML nagyítás tiltva, 11 px szövegek"
+    fix: "MOBIL-KOZMETIKAI-KOR ág (79a867f9): V1/V2 üres → »Nem válaszoltál«, hu-part-label, ClipEndContinue, allowViewportZoom, 12 px; C4 döntésre, C3a/C6 tartalmi lista"
+    rule: "Tanulói üzenetbe belső címkét/»A(z)«-t ne írj: részcímke huPartSubject-tel, szám elé huOutOf; az üres válasz a kvízzel egyezően »Nem válaszoltál«"
