@@ -38,3 +38,19 @@ bontsa.”
 
 - RED: 4 szintű bemenet → ma 1 db 4 szintű tétel; elvárt 2 db ≤3 szintű, kereszthivatkozással.
 - 5 szintű lánc → 3 tétel; a 24-es beágyazási korlát és a dobó getter védelme változatlan.
+
+## Review #820 (2026-12-10) — ütközésmentes folytatás-azonosító, csak jó alakú fa bomlik
+
+Leletek: Codex PRRT_kwDOQlQ6gc6-nryK, Vercel PRRT_kwDOQlQ6gc6-nunr, Copilot PRRT_kwDOQlQ6gc6-n3A4 (a generált `<id>-<n>`
+azonosító ütközhet a szülővel — `abcdefghij-1` → első folytatása is `abcdefghij-1`, a bontatlan fa jön vissza, a séma eldobja —
+vagy a leltár egy másik tételével — `t1` folytatása `t1-1`, a valódi `t1-1` ismétlődőként kiesik); Copilot PRRT_kwDOQlQ6gc6-n3Bi
+(5 ágú 3. szintű csomópont: a szülő átmegy, a folytatás a 4 ágas korláton kiesik → hiányos fa, nem létező hivatkozással).
+- R7 A folytatás azonosítója a szülőtől és a TELJES bemeneti leltár (mindkét hívóút: `sanitizeSourceVisuals` és
+  `visualsOfSourceFiles`, utóbbinál az összes fájl) azonosítóitól, valamint a már kiosztottaktól különbözik: `n` determinisztikusan
+  nő, amíg szabad azonosítót nem talál.
+- R8 Bontás csak akkor, ha a teljes fa a mélységkorlát nélküli csomópont-sémán (szöveg, ágfelirat, legfeljebb 4 ág) átmegy; a rossz
+  alakú fa változatlanul a sémára kerül (egészében kiesik, nem marad hiányos rész).
+
+Elfogadás: `abcdefghij-1` 4 szintű fa → 2 tétel, a folytatás azonosítója ≠ szülő; `t1` (4 szint) + valódi `t1-1` → mindhárom tétel
+megmarad, egyedi azonosítókkal, a szülő `continuedIn` a ténylegesen kiosztott azonosítóra mutat; ugyanez a betöltőben; 5 ágú 3. szintű
+csomópont → a tétel egészében kiesik (nincs `continuedIn` hivatkozás nem létező tételre).

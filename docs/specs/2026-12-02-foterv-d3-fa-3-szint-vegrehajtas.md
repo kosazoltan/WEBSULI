@@ -24,3 +24,8 @@ Terv: docs/specs/2026-12-02-foterv-d3-fa-3-szint.md
 ## Eltérés a tervtől
 
 Nincs.
+
+## Review #820 (12-10) — R7–R8 végrehajtás
+1. RED: `source/tests/source-visuals.test.ts` — azonosító-ütközés (szülő, másik tétel, betöltő), 5 ágú csomópont.
+2. Kód: `source/shared/source-visuals.ts` — `splitSourceDecisionTree(fields, reserved)`, előzetes `nodeSchema`-ellenőrzés.
+3. Ellenőrzés: célzott teszt, typecheck, lánc.
