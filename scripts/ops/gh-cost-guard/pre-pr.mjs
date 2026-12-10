@@ -124,7 +124,8 @@ export function openPr({ exec = realExec, root, head, branch, base = 'main', tit
   const v = exec('gh', ['pr', 'view', branch, '--json', 'number,headRefOid,body,isDraft'], { cwd: root, timeoutMs: 60_000 });
   const pr = v.code === 0 ? JSON.parse(v.stdout) : null;
   if (!pr || pr.headRefOid !== head || !bodyComplete(pr.body ?? '', head)) {
-    if (pr) exec('gh', ['pr', 'ready', String(pr.number), '--undo'], { cwd: root, timeoutMs: 60_000 });
+    // Review #874 (Vercel): an unreadable `gh pr view` must not leave the new PR ready — undo by branch name then.
+    exec('gh', ['pr', 'ready', pr ? String(pr.number) : branch, '--undo'], { cwd: root, timeoutMs: 60_000 });
     log(`[gh-cost-guard] G3.5: a PR draftra áll — fej / leírás nem egyezik (${pr ? `#${pr.number}` : 'nincs PR'})`);
     return 1;
   }

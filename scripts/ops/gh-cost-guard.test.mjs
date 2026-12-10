@@ -390,4 +390,9 @@ test('PRE-PR-READY-SORREND: opens ready without a draft flip; a mismatch goes ba
   const bad = run('f'.repeat(40));
   assert.equal(bad.rc, 1);
   assert.ok(bad.calls.includes('pr ready 9 --undo'));
+  // review #874: an unreadable view still puts the PR back to draft (by branch name)
+  const calls = [];
+  const viewFails = (cmd, args) => { calls.push(args.join(' ')); if (args[1] === 'list') return { code: 0, stdout: '[]', stderr: '' }; if (args[1] === 'view') return { code: 1, stdout: '', stderr: 'HTTP 502' }; return { code: 0, stdout: '', stderr: '' }; };
+  assert.equal(openPr({ exec: viewFails, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } }), 1);
+  assert.ok(calls.includes('pr ready new --undo'));
 });
