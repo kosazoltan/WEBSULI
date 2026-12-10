@@ -318,3 +318,49 @@ test("review #485 (Vercel 4597845275): ha a vadász a nyitáskor egy ketrec pere
     }
   }
 });
+
+/* J5b-1 — rivális tolvaj (terv `docs/specs/2026-12-02-j5b1-brainrot-rivalis.md`, R4 / R7): a rivális mellett is nyerhető. */
+type RivalRun = ReturnType<typeof createSimGame>;
+function rivalRuns(player: SimPlayer, extra: Record<string, unknown> = {}) {
+  const games: RivalRun[] = [];
+  const f: SimGameFactory = (o) => {
+    const g = createSimGame({ ...o, ...extra, rival: true });
+    games.push(g);
+    return g;
+  };
+  const runs = runSimSeeds(f, player, { gameId: GAME, seconds: 400, ...(extra.questions === false ? { questions: false } : {}) });
+  return { runs, steals: games.map((g) => g.state().rival?.caught ?? -1) };
+}
+
+test("J5b-1 rivális: az erős játékos ≥ 17/20, az átlagos ≥ 50% győzelem; a rivális minden menetben lop", () => {
+  const strong = rivalRuns(SIM_STRONG);
+  const avgR = rivalRuns(SIM_AVERAGE);
+  const sw = strong.runs.filter((r) => r.won).length;
+  const aw = avgR.runs.filter((r) => r.won).length;
+  assert.ok(sw >= 17, `erős: ${sw}/20 (rivális zsákmány: ${strong.steals.join(",")})`);
+  assert.ok(aw >= 10, `átlagos: ${aw}/20 (rivális zsákmány: ${avgR.steals.join(",")})`);
+  assert.ok(avgR.steals.every((n) => n >= 1), `a rivális minden menetben lop: ${avgR.steals.join(",")}`);
+});
+
+test("J5b-1 rivális: a gyengébb játékos ellen a rivális néha nyer (vereség a rivális miatt), kérdés nélkül is lop", () => {
+  const weak = rivalRuns(SIM_WEAK);
+  assert.ok(weak.runs.some((r) => !r.won), "elveszíthető a rivális ellen");
+  // Review #485 K2 a rivális mellett is: a gyengébb néha nyer (≥ 3/20), a 3–4. évfolyamos ≥ 12/20.
+  const ww = weak.runs.filter((r) => r.won).length;
+  assert.ok(ww >= 3, `gyengébb rivális mellett: ${ww}/20 (zsákmány: ${weak.steals.join(",")})`);
+  const young = rivalRuns(SIM_YOUNG, { grade: 4 });
+  const yw = young.runs.filter((r) => r.won).length;
+  assert.ok(yw >= 12, `3–4. évf. rivális mellett: ${yw}/20`);
+  const noQ = rivalRuns(SIM_AVERAGE, { questions: false });
+  assert.ok(noQ.runs.every((r) => Math.abs(r.durationSec - 90) < 0.05), "a kérdés nélküli menet a 90 mp végén zárul");
+  assert.ok(noQ.steals.every((n) => n >= 1), `kérdés nélkül is lop: ${noQ.steals.join(",")}`);
+});
+
+test("J5b-1 rivális: arany visszajátszás (fix seed) — azonos végállapot", () => {
+  const a = createSimGame({ seed: 42, grade: 7, questions: true, rival: true });
+  const b = createSimGame({ seed: 42, grade: 7, questions: true, rival: true });
+  const ra = runSim(() => a, SIM_AVERAGE, { seed: 42, seconds: 400 });
+  const rb = runSim(() => b, SIM_AVERAGE, { seed: 42, seconds: 400 });
+  assert.deepEqual(ra, rb);
+  assert.equal(a.hash(), b.hash());
+});
