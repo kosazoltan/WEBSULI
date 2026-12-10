@@ -202,11 +202,21 @@ const CONTINUATION_TITLE = " (folytatás)";
  * minden fa legfeljebb `SOURCE_VISUAL_TREE_DEPTH` szintű. Kereszthivatkozás: a szülő `data.continuedIn`, a folytatás `data.continues`
  * mezője; a folytatás címe „<csomópont> (folytatás)”, a forrás többi adata a szülőé (a kivágási keret nem öröklődik). Más fajtát, és
  * a nem bontandó vagy rossz alakú fát változatlanul adja vissza (az alakot a séma ítéli meg).
+ * Review #820 (R7): `reserved` = a teljes bemeneti leltár azonosítói; a folytatás azonosítója ezektől, a szülőtől és a már kiosztottaktól
+ * különbözik (`n` determinisztikusan nő), a kiosztott azonosító bekerül a halmazba. (R8): bontás csak akkor, ha a teljes fa a
+ * mélységkorlát nélküli csomópont-sémán átmegy — a rossz alakú fa egészében a sémára kerül, nem marad belőle hiányos rész.
  */
-export function splitSourceDecisionTree(fields: Record<string, unknown>): Record<string, unknown>[] {
+export function splitSourceDecisionTree(fields: Record<string, unknown>, reserved: Set<string> = new Set()): Record<string, unknown>[] {
   const data = fields.data;
   if (fields.kind !== "decisionTree" || typeof fields.id !== "string" || !isRecord(data) || !isRecord(data.root)) return [fields];
+  if (!nodeSchema.safeParse(data.root).success) return [fields];
   const baseId = fields.id;
+  const freeId = (): string => {
+    let id: string;
+    do id = splitTreeId(baseId, ++next); while (id === baseId || reserved.has(id));
+    reserved.add(id);
+    return id;
+  };
   const { crop: _crop, title: _title, ...inherited } = fields;
   const queue: Array<{ id: string; root: Record<string, unknown>; continues?: string }> = [{ id: baseId, root: data.root }];
   const out: Record<string, unknown>[] = [];
@@ -218,7 +228,7 @@ export function splitSourceDecisionTree(fields: Record<string, unknown>): Record
       const branches = node.branches;
       if (!Array.isArray(branches) || branches.length === 0) return node;
       if (level >= SOURCE_VISUAL_TREE_DEPTH) {
-        const id = splitTreeId(baseId, ++next);
+        const id = freeId();
         continuedIn.push(id);
         queue.push({ id, root: node, continues: tree.id });
         const { branches: _cut, ...leaf } = node;
@@ -308,6 +318,11 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
   // dobó getter vagy Proxy is csak az adott tételt (a hossz olvasásának hibája a teljes listát) hagyja ki.
   let length = 0;
   try { length = Array.isArray(raw) ? raw.length : 0; } catch (error) { dropped.push({ reason: `váratlan hiba a bejárásban: ${errorText(error)}` }); }
+  // Review #820 (R7): a folytatás-azonosítók a teljes bemeneti leltár azonosítóitól különböznek.
+  const reservedIds = new Set<string>();
+  for (let index = 0; index < length; index++) {
+    try { const rawId = ((raw as unknown[])[index] as { id?: unknown } | null)?.id; if (typeof rawId === "string") reservedIds.add(cleanModelText(rawId)); } catch { /* the item loop reports it */ }
+  }
   for (let index = 0; index < length; index++) {
     let id: string | undefined;
     const drop = (reason: string) => { dropped.push({ ...(id ? { id } : {}), reason }); };
@@ -325,7 +340,7 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     // mindegyik rész külön megy át a tételszabályokon.
     const ownLinks = cleanedEntry.kind === "decisionTree" && isRecord(cleanedEntry.data)
       ? (({ continues: _c, continuedIn: _ci, ...rest }) => ({ ...cleanedEntry, data: rest }))(cleanedEntry.data) : cleanedEntry;
-    for (const cleaned of splitSourceDecisionTree(ownLinks)) {
+    for (const cleaned of splitSourceDecisionTree(ownLinks, reservedIds)) {
     if (typeof cleaned.id === "string") id = cleanModelText(cleaned.id).slice(0, 40);
     const clippedTexts = clipTableTexts(cleaned);
     const clipped = clippedTexts.clipped;
@@ -362,10 +377,14 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
 
 /** A térkép `source_files` jsonb elemeiből a leltár egy listában (betöltés; hiányzó vagy hibás kulcs → nincs tétel). */
 export function visualsOfSourceFiles(sourceFiles: unknown): SourceVisual[] {
-  return (Array.isArray(sourceFiles) ? sourceFiles : []).flatMap((file) => {
-    const list = (file as { visuals?: unknown } | null)?.visuals;
+  const files = Array.isArray(sourceFiles) ? sourceFiles : [];
+  const listOf = (file: unknown) => (file as { visuals?: unknown } | null)?.visuals;
+  // Review #820 (R7): az összes fájl tételazonosítója foglalt — a folytatás egyikkel sem ütközhet.
+  const reserved = new Set(files.flatMap((file) => { const l = listOf(file); return Array.isArray(l) ? l.map((v) => (isRecord(v) && typeof v.id === "string" ? v.id : null)).filter((x): x is string => !!x) : []; }));
+  return files.flatMap((file) => {
+    const list = listOf(file);
     // FOTERV-D3: a régi, 3 szintnél mélyebb tárolt fa is bontva töltődik be (nem vész el).
-    const parts = (v: unknown) => (isRecord(v) && !nestingExceeds(v, SOURCE_VISUAL_MAX_NESTING) ? splitSourceDecisionTree(v) : [v]);
+    const parts = (v: unknown) => (isRecord(v) && !nestingExceeds(v, SOURCE_VISUAL_MAX_NESTING) ? splitSourceDecisionTree(v, reserved) : [v]);
     return Array.isArray(list) ? list.flatMap(parts).flatMap((v) => { const p = sourceVisualSchema.safeParse(v); return p.success ? [p.data] : []; }) : [];
   });
 }
