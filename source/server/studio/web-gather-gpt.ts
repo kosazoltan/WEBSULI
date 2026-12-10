@@ -2,7 +2,7 @@ import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
 import { workflowCheckpoint, workflowUsage } from "../workflows/engine";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
-import { sourceIsErrorPage, type FetchedTeachingSource } from "./web-teaching-review";
+import { isTeachingContent, sourceIsErrorPage, type FetchedTeachingSource } from "./web-teaching-review";
 import { webResearchGatherParts, type WebResearchChatRequest, type WebResearchEvent } from "./web-research-agent";
 
 /**
@@ -70,6 +70,8 @@ export function usableSource(page: PublicPage): FetchedTeachingSource | undefine
     // Review #592: a dokumentum-mód metaadatai (formátum, képek, szkennelt rész) a W1b-nek megmaradnak.
     ...(page.format ? { format: page.format } : {}), ...(images.length ? { images } : {}), ...(page.needsOcr ? { needsOcr: true } : {}), ...(page.scan ? { scan: page.scan } : {}) };
   if (sourceIsErrorPage(source)) return undefined;
+  // WEB-TANANYAG-VALODI (R2): tanterv, katalógus, linklista nem forrás (a csak-kép / szkennelt forrás az osztályozón is átmegy).
+  if (!isTeachingContent(source)) return undefined;
   if (source.text.trim().length >= MIN_SOURCE_CHARS) return source;
   // W1b: szöveg nélkül is forrás a kép (JPG/PNG…), a szkennelt PDF és a csak képet tartalmazó dokumentum (DOCX/PPTX…) — a
   // gyártás látó útja írja át. Review #593: a döntés a méretszűrés után megmaradt képek jelenlétén múlik, nem a formátumon.
@@ -156,7 +158,8 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
 }): Promise<FetchedTeachingSource[]> {
   const gather = gptGatherRequest(input);
   const system = [
-    "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS: magyar tantervi, tankönyvi vagy NAT/OFI-hoz illő oldalakat keresel a kért témához.",
+    "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS: magyar nyelvű oldalakat keresel, amelyek a kért témakört TANÍTJÁK (magyarázat, definíció, kidolgozott példa, feladat — pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia).",
+    "A tanterv / NAT / tanrend csak a témakör azonosítására szolgál — tanterv, tankönyvkatalógus, webáruház, linklista nem forrás.",
     `Keress legalább ${GPT_GATHER_MAX_SOURCES} különböző, a témához tartozó, nyilvánosan olvasható oldalt, és a válaszban sorold fel a legjobbakat (cím + URL).`,
     "Tananyagot, HTML-t, összefoglalót NE írj — az oldalak szövegét a program tölti le.",
   ].join("\n");

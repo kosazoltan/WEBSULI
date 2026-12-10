@@ -6,7 +6,7 @@ import { logger } from "../lib/logger";
 import { WorkflowConflict, workflowCheckpoint, workflowSavedCheckpoint, savedWorkflowResult, type WorkflowRecord, workflowSkillPrompt, workflowValidationFailure } from "../workflows/engine";
 import { LESSON_METHOD_VERSION } from "../../shared/lesson-experience";
 import { decideWebResearchGatherResult, HTML_START, webResearchGatherParts, WEB_SEARCH_TOOL, WEB_FETCH_TOOL, type WebResearchChatRequest, type WebResearchEvent, type WebSource } from "./web-research-agent";
-import { fetchedTeachingSources, type TeachingReviewEvidence, type FetchedTeachingSource, type TeachingReview } from "./web-teaching-review";
+import { fetchedSourcesSplit, type TeachingReviewEvidence, type FetchedTeachingSource, type TeachingReview } from "./web-teaching-review";
 import { type ExperienceCheckpoint } from "./experience-builder";
 import { enrichWithVisuals, gatherWebSourcesGpt, gptGatherCheckpointInput, gptGatherRequest } from "./web-gather-gpt";
 import { withSupportSkill } from "./support-skills";
@@ -118,6 +118,8 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
     let htmlStarted = false;
     const sources: WebSource[] = [];
     const fetched = new Map<string, FetchedTeachingSource>();
+    // WEB-TANANYAG-VALODI (R2): a letöltött, de nem tanítható oldalak (tanterv, katalógus, linklista) — csak a döntéshez.
+    const metaPages = new Set<string>();
     let stopReason: string | null = null;
     let continuations = 0;
     let repairAttempts = 0;
@@ -174,7 +176,8 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
             onEvent({ type: "status", message: "Forrásgyűjtés: a HTML nem a kész tananyag." });
             continue;
           }
-          onEvent({ type: "content_delta", content: text });
+          // WEB-TANANYAG-VALODI (R5): a gyűjtő szövege (keresési beszámoló, linkek) nem a felhasználó tartalma — csak a
+          // program állapota látszik (a fordulók végén: hány tanítható oldal jött le).
         }
       }
 
@@ -184,7 +187,10 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
       const final = turn.final;
       fullContent = turn.content;
       sources.splice(0, sources.length, ...turn.sources);
-      for (const source of fetchedTeachingSources(final.content)) fetched.set(source.url, source);
+      const split = fetchedSourcesSplit(final.content);
+      for (const source of split.content) { fetched.set(source.url, source); metaPages.delete(source.url); }
+      for (const source of split.meta) if (!fetched.has(source.url)) metaPages.add(source.url);
+      onEvent({ type: "content_replace", content: `Források gyűjtése: ${fetched.size} tanítható oldal letöltve${metaPages.size ? `, ${metaPages.size} nem tananyag (tanterv / katalógus / linklista) kihagyva` : ""}…` });
       stopReason = final.stop_reason;
       await onCandidate?.(fullContent, { stopReason, inputTokens: providerCalled ? final.usage.input_tokens : undefined, outputTokens: providerCalled ? final.usage.output_tokens : undefined, elapsedMs: Date.now() - startedAt });
       logger.info("[WEB-RESEARCH] gather-turn", { stopReason, continuations, repairAttempts, elapsedMs: Date.now() - startedAt,
@@ -195,7 +201,7 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
         logger.info(`[WEB-RESEARCH] pause_turn → folytatás #${continuations}`);
         continue;
       }
-      const gather = decideWebResearchGatherResult({ stopReason, fullContent, repairAttempts, fetchedCount: fetched.size, fewSourcesRetried });
+      const gather = decideWebResearchGatherResult({ stopReason, fullContent, repairAttempts, fetchedCount: fetched.size, fewSourcesRetried, metaCount: metaPages.size });
       if (gather.type === "retry") {
         if (fetched.size >= 1) fewSourcesRetried = true;
         await workflowValidationFailure(gather.reason);

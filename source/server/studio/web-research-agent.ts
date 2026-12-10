@@ -115,9 +115,10 @@ type GatherCompletion = { type: "ready" } | { type: "retry"; instruction: string
 
 /** Search and fetch only. HTML in this phase is never a finished lesson. */
 export function decideWebResearchGatherResult(
-  result: { stopReason: string | null; fullContent: string; repairAttempts: number; fetchedCount: number; fewSourcesRetried?: boolean },
+  result: { stopReason: string | null; fullContent: string; repairAttempts: number; fetchedCount: number; fewSourcesRetried?: boolean; metaCount?: number },
 ): GatherCompletion {
   const { stopReason, repairAttempts, fetchedCount } = result;
+  const metaCount = result.metaCount ?? 0;
   if (stopReason === "max_tokens" || stopReason === "model_context_window_exceeded") {
     return { type: "error", message: "A forrásgyűjtés elérte a hosszkorlátot. Új készítés szükséges." };
   }
@@ -131,6 +132,14 @@ export function decideWebResearchGatherResult(
     const missing = MIN_FETCHED_SOURCES - fetchedCount;
     const reason = `Csak ${fetchedCount} oldal teljes szövege töltődött le; legalább ${MIN_FETCHED_SOURCES} kell.`;
     return { type: "retry", reason, instruction: `${reason} A web_fetch eszközzel tölts le még legalább ${missing} különböző, a témához tartozó oldalt a találatok közül (tantervi, tankönyvi, NAT-hoz illő). HTML tananyagot, pontozó JavaScriptet ne írj; rövid magyar státusz megengedett.` };
+  }
+  // WEB-TANANYAG-VALODI (R2): csak tanterv / katalógus / linklista jött le — ebből nem lehet a témát tanítani.
+  if (metaCount > 0) {
+    const reason = `A letöltött ${metaCount} oldal tanterv, katalógus vagy linklista — nincs benne tanítható szöveg a témáról.`;
+    if (repairAttempts >= MAX_ARTIFACT_REPAIRS) {
+      return { type: "error", message: `Nem találtam tanítható szöveget a témához: a letöltött oldalak tantervek, katalógusok vagy linklisták. Pontosítsd a témát (pl. a témakör nevével).` };
+    }
+    return { type: "retry", reason, instruction: `${reason} A tanterv csak azt mondja meg, MIT tanulnak — azt már tudod. Most a témakör TÉNYLEGES tananyagát keresd és töltsd le web_fetch-csel: magyarázat, definíció, kidolgozott példa, feladat (pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia). Legalább ${MIN_FETCHED_SOURCES} ilyen oldal kell. A keresésről ne írj beszámolót.` };
   }
   const html = extractGeneratedHtml(result.fullContent);
   const reason = html
@@ -156,9 +165,11 @@ export function webResearchGatherParts(classroom: number, title?: string, topicS
     "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS és LETÖLTÉS, nem tananyagírás.",
     "",
     "FELADATOD:",
-    "1. KERESS az interneten (web_search) magyar tantervi, tankönyvi vagy NAT/OFI-hoz illő forrásokat a kért témához.",
-    "2. A web_fetch eszközzel töltsd le a felhasznált oldalak teljes szövegét. A találati cím és a snippet nem elegendő. Hozzáférési hibaoldal (403, blocked, Just a moment) nem forrás.",
-    `3. A gyűjtés akkor kész, ha legalább ${MIN_FETCHED_SOURCES} különböző, témához tartozó oldal teljes szövege le van töltve (ha ennyi nem érhető el, a meglévőkkel). Rövid magyar státusz megengedett.`,
+    "1. Azonosítsd a kért témakört. Ha a kérés tantervet / NAT-ot / tanrendet említ, a tanterv csak arra kell, hogy kiderüljön, MELYIK témakört tanulják — a tanterv nem forrás.",
+    "2. KERESS (web_search) magyar nyelvű oldalakat, amelyek a témakört TANÍTJÁK: magyarázat, definíció, kidolgozott példa, feladat — pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, tételkidolgozás, Wikipédia.",
+    "3. A web_fetch eszközzel töltsd le ezek teljes szövegét. A találati cím és a snippet nem elegendő. Nem forrás: hozzáférési hibaoldal (403, blocked, Just a moment), tanterv / kerettanterv, tankönyvkatalógus vagy webáruház lap, linklista, menü.",
+    `4. A gyűjtés akkor kész, ha legalább ${MIN_FETCHED_SOURCES} különböző, a témát tanító oldal teljes szövege le van töltve (ha ennyi nem érhető el, a meglévőkkel).`,
+    "A keresésről ne írj beszámolót (hol kerestél, milyen linkeket találtál) — ezt a program mutatja; ha írsz, legfeljebb egy rövid sor.",
     "TILOS: HTML tananyag, <!DOCTYPE, ee_evaluate, saját pontozó JavaScript, JSON-bank, ígéret hogy a tananyag kész.",
     "Ne kérj újabb engedélyt. A tanítást a program a letöltött szövegből készített jegyzékből írja.",
   ].join("\n");

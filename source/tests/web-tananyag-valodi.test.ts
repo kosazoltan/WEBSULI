@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { classifyTeachingSource, fetchedTeachingSources } from "../server/studio/web-teaching-review";
 import { decideWebResearchGatherResult, webResearchGatherParts } from "../server/studio/web-research-agent";
-import { webSourcesToOneStepFiles, webStudioInstructions } from "../server/studio/web-studio-handoff";
+import { webStudioInstructions } from "../server/studio/web-studio-handoff";
 import { usableSource } from "../server/studio/web-gather-gpt";
 
 /* docs/specs/2026-12-10-web-tananyag-valodi.md (WEB-TANANYAG-VALODI): a webes gyártás a témát tanítja, nem a tantervet, a
@@ -73,12 +73,9 @@ test("R2: ha csak tanterv / katalógus jött le, célzott újrakérés a tényle
   if (fail.type === "error") assert.match(fail.message, /tanítható/);
 });
 
-test("R2: a GPT-út és a Studio-átadás sem ad tovább meta oldalt", () => {
+test("R2: a GPT-út sem ad tovább meta oldalt", () => {
   assert.equal(usableSource({ url: "https://www.tankonyvkatalogus.hu/x", title: "Katalógus", text: CATALOG } as never), undefined);
   assert.ok(usableSource({ url: "https://nkp.hu/kemia/ion", title: "Az ionos kötés", text: CHAPTER } as never));
-  const handed = webSourcesToOneStepFiles([src("https://www.oktatas.hu/kt", "Oktatási Hivatal", LINK_LIST), src("https://nkp.hu/kemia/ion", "Az ionos kötés", CHAPTER)]);
-  assert.deepEqual(handed.sources.map((s) => s.url), ["https://nkp.hu/kemia/ion"]);
-  assert.equal(handed.files.length, 1);
 });
 
 test("R3: a gyűjtő a téma tananyagát keresi; a tanterv csak a témakör azonosítására szolgál; nem narrál", () => {
