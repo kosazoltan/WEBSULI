@@ -326,6 +326,8 @@ const SOURCE_VISUALS_RULES: Record<SourceVisualsRole, string[]> = {
     "Jelezd, ha a lecke a leltár egy tételének ellentmond.",
     // P-028 S3b-2: the lesson view marks source-bound blocks (`forrástétel: <id>`) so a mismatch is tied to the item and the block.
     "Minden `forrástétel: <id>` jelölésű blokk megjelenített tartalmát vesd össze a leltár azonos azonosítójú tételével: hiányzó sor / pont / kártya, felcserélt oszlop vagy cella, elveszett ág, megváltozott szám vagy szó → source_conflict jegyzet contradicts_source subkinddal (blokkoló), a blokk blockPath-jával.",
+    // Review #815: a long source table is split into continuation blocks with the same sourceVisualId — judge them together.
+    "Ha ugyanarra a tételre több blokk hivatkozik (a hosszú táblázat folytatásai), a tartalmukat együtt vesd össze a tétellel: a másik folytatásban szereplő sor nem hiány.",
   ],
 };
 
