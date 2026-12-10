@@ -5,9 +5,9 @@
 // a temporary detached worktree (`git merge --no-commit --no-ff`) → G4.3 strict: `gate:full` + `gate:evidence` on the merge result
 // (GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA) and the E1 check; transition: WARN. The branch never moves.
 // --dry-run: the simulation runs (cheap), the G4.3 heavy run is reported, not executed.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
 import { approvalReasons, checkEvidence, counterDir, decideApproval, guardMode, haltFile, isHalted, readPkg } from './lib.mjs';
 
@@ -61,7 +61,7 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
 }
 
 // ---- #860 (docs/specs/2026-12-07-g4-takaritas-eperm.md): the temp worktree cleanup never fails the gate ----
-const NODE_FS = { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync };
+const NODE_FS = { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync };
 /** Windows file locks (AV scan, indexer, a stray child of the full gate) are usually short: 3 tries, back-off between them. */
 export const CLEANUP_BACKOFF_MS = [1000, 3000];
 /** An unmarked leftover (older code, or the marker write failed) is stale only after the longest possible G4.3 run
@@ -84,15 +84,17 @@ const samePath = (a, b) => {
  * Removes a temp worktree step by step — every step guarded, so a Windows file lock (EPERM / EBUSY) can never escape as an
  * exception: merge --abort, junction unlink (BEFORE the removal: never recurse into the main node_modules), then up to
  * `backoffMs.length + 1` tries of `git worktree remove --force` + `rmSync` (with its own short retries), `git worktree prune`.
- * The owner marker is removed only when the folder is gone (a left folder is swept by the next run). → { ok, tries, errors }.
+ * Review #870: the junction is checked with lstat (never followed); a link that cannot be detached stops the removal before
+ * it starts (ok: false — the next run retries). The owner marker is removed only when the folder is gone. → { ok, tries, errors }.
  */
 export function removeTempWorktree({ git, wt, junction = null, fs = {}, sleep = sleepSync, backoffMs = CLEANUP_BACKOFF_MS }) {
   const f = { ...NODE_FS, ...fs };
   const errors = [];
-  const guarded = (label, fn) => { try { fn(); } catch (e) { errors.push(`${label}: ${msg(e)}`); } };
+  const guarded = (label, fn) => { try { fn(); return true; } catch (e) { errors.push(`${label}: ${msg(e)}`); return false; } };
   const present = () => { try { return f.existsSync(wt); } catch { return true; } };
   if (present()) guarded('merge --abort', () => git(['merge', '--abort'], wt));
-  if (junction) guarded('junction unlink', () => { try { f.unlinkSync(junction); } catch (e) { if (e?.code !== 'ENOENT') throw e; } });
+  const isLink = (p) => { try { return f.lstatSync(p).isSymbolicLink(); } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return false; throw e; } };
+  if (junction && !guarded('junction unlink', () => { if (isLink(junction)) f.unlinkSync(junction); })) return { ok: false, tries: 0, errors };
   let tries = 0;
   for (let i = 0; i <= backoffMs.length; i += 1) {
     tries += 1;
@@ -111,17 +113,47 @@ export function removeTempWorktree({ git, wt, junction = null, fs = {}, sleep = 
 }
 
 /**
+ * Review #870 (T8): is `p` provably a worktree of the repo whose common git dir is `commonDir`? Two-way link, the same data
+ * `git worktree list` reads: `<p>/.git` is a real file whose `gitdir:` is `<commonDir>/worktrees/<id>`, and that admin dir's
+ * `gitdir` file points back to `<p>/.git`. → 'own' | 'none' (no .git entry at all) | 'foreign' (anything else).
+ */
+export function worktreeOwnership({ p, commonDir, fs = {} }) {
+  const f = { ...NODE_FS, ...fs };
+  const dotGit = join(p, '.git');
+  let st;
+  try { st = f.lstatSync(dotGit); } catch (e) { return e?.code === 'ENOENT' ? 'none' : 'foreign'; }
+  try {
+    const m = st.isFile() && commonDir ? /^gitdir:\s*(.+?)\s*$/m.exec(f.readFileSync(dotGit, 'utf8')) : null;
+    if (!m) return 'foreign';
+    const admin = resolve(p, m[1]);
+    if (!samePath(dirname(admin), join(commonDir, 'worktrees'))) return 'foreign';
+    return samePath(resolve(admin, f.readFileSync(join(admin, 'gitdir'), 'utf8').trim()), dotGit) ? 'own' : 'foreign';
+  } catch { return 'foreign'; }
+}
+
+/**
  * Start of a run: removes the `g4-<n>-*` leftovers in `tmpRoot` without a live user — owner marker of THIS repo with a dead pid,
  * or no marker and older than STALE_UNMARKED_MS. A live owner, a young unmarked folder and another repo's folder stay.
- * Never throws. → { removed: [path], left: [path] }.
+ * Review #870: the shared temp folder may hold other repos' / processes' `g4-*` folders — a candidate is examined with lstat
+ * (a link is never followed: no git command, no removal), an unmarked one is removed only as a proven worktree of this repo,
+ * a marked one only if its `.git` (when still present) points to this repo; the rest stay and are reported in `skipped`.
+ * The removal detaches `source/node_modules` (a junction to the main checkout) first. Never throws. → { removed, left, skipped }.
  */
 export function sweepStaleWorktrees({ git, root, tmpRoot = tmpdir(), fs = {}, isAlive = pidAlive, now = Date.now(), sleep = sleepSync }) {
   const f = { ...NODE_FS, ...fs };
   const removed = [];
   const left = [];
+  const skipped = [];
   let names = [];
-  try { names = f.readdirSync(tmpRoot); } catch { return { removed, left }; }
+  try { names = f.readdirSync(tmpRoot); } catch { return { removed, left, skipped }; }
   const owner = (p) => { try { return JSON.parse(f.readFileSync(`${p}.owner`, 'utf8')); } catch { return null; } };
+  let commonDir;
+  const common = () => {
+    if (commonDir === undefined) {
+      try { const r = git(['rev-parse', '--git-common-dir']); commonDir = r?.code === 0 ? resolve(root, String(r.stdout).trim()) : null; } catch { commonDir = null; }
+    }
+    return commonDir;
+  };
   for (const name of names) {
     const p = join(tmpRoot, name);
     try {
@@ -131,13 +163,18 @@ export function sweepStaleWorktrees({ git, root, tmpRoot = tmpdir(), fs = {}, is
         if (!f.existsSync(join(tmpRoot, orphan[1])) && o && samePath(o.root, root) && !isAlive(Number(o.pid))) f.rmSync(p, { force: true });
         continue;
       }
-      if (!G4_TMP.test(name) || !f.statSync(p).isDirectory()) continue;
+      if (!G4_TMP.test(name)) continue;
+      const st = f.lstatSync(p);
+      if (st.isSymbolicLink()) { skipped.push(p); continue; }
+      if (!st.isDirectory()) continue;
       const o = owner(p);
-      if (o ? !samePath(o.root, root) || isAlive(Number(o.pid)) : now - f.statSync(p).mtimeMs < STALE_UNMARKED_MS) continue;
-      (removeTempWorktree({ git, wt: p, fs, sleep, backoffMs: [] }).ok ? removed : left).push(p);
+      if (o ? !samePath(o.root, root) || isAlive(Number(o.pid)) : now - st.mtimeMs < STALE_UNMARKED_MS) continue;
+      const own = worktreeOwnership({ p, commonDir: common(), fs });
+      if (o ? own === 'foreign' : own !== 'own') { skipped.push(p); continue; }
+      (removeTempWorktree({ git, wt: p, junction: join(p, 'source', 'node_modules'), fs, sleep, backoffMs: [] }).ok ? removed : left).push(p);
     } catch { /* one unreadable entry must not stop the sweep */ }
   }
-  return { removed, left };
+  return { removed, left, skipped };
 }
 
 /**
@@ -179,9 +216,10 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
   const steps = [];
   // #860: the leftovers of an earlier run whose cleanup failed (Windows lock) — only those without a live user.
   const sw = sweepStaleWorktrees({ git, root, tmpRoot, fs, isAlive, now: clock(), sleep });
-  if (sw.removed.length || sw.left.length) {
-    steps.push({ name: 'G4 korábbi temp-munkafa maradványa', status: sw.left.length ? STATUS.WARN : STATUS.PASS,
-      note: `${sw.removed.length} eltávolítva${sw.left.length ? `; nem törölhető (a következő futás újra próbálja): ${sw.left.join(', ')}` : ''}` });
+  if (sw.removed.length || sw.left.length || sw.skipped.length) {
+    steps.push({ name: 'G4 korábbi temp-munkafa maradványa', status: sw.left.length || sw.skipped.length ? STATUS.WARN : STATUS.PASS,
+      note: `${sw.removed.length} eltávolítva${sw.left.length ? `; nem törölhető (a következő futás újra próbálja): ${sw.left.join(', ')}` : ''}${
+        sw.skipped.length ? `; kihagyva, érintetlen (link, vagy nem bizonyítottan e repó munkafája — kézi átnézés): ${sw.skipped.join(', ')}` : ''}` });
   }
   const wt = f.mkdtempSync(join(tmpRoot, `g4-${n}-`));
   try { f.writeFileSync(`${wt}.owner`, `${JSON.stringify({ pid: process.pid, root, n: Number(n), started: new Date(clock()).toISOString() })}\n`); } catch { /* unmarked: swept by age */ }
