@@ -26,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { usePlayer } from "@/hooks/usePlayer";
 import { GIMI6_TRACK, trackOption } from "@shared/tracks";
 import { filterHomeFiles, groupBySubject, HOME_VIEW_STORAGE_KEY, newestFirst, NEWEST_STRIP, parseHomeView, type HomeView } from "@/lib/home-views";
+import { readHomeFilter, restorableHomeFilter, revalidatedHomeFilter, writeHomeFilter } from "@/lib/home-filter-session";
 
 /** A /api/materials/likes/batch szerveroldali korlátja (server/lib/public-input.ts MAX_MATERIAL_ID_BATCH). */
 export const LIKES_BATCH_LIMIT = 100;
@@ -77,29 +78,10 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
   // Főoldali kabala (docs/specs/2026-11-18-kabala-fooldal.md): a HOME_MASCOT kapcsoló mögött; kikapcsolva semmi nem rajzolódik.
   const mascot = useHomeMascot();
   const hasGrade = (g: number | null) => g != null && files.some((f) => (f.classroom ?? 1) === g);
-  const [selectedClassroom, setSelectedClassroom] = useState<number | null>(() => (!isAdmin && hasGrade(learnerGrade) ? learnerGrade : null));
-  // Csak az évfolyam változására (és az első betöltésre) vált — a lista frissítése nem írja felül a tanuló „Mind” választását.
-  const appliedGrade = useRef<number | null | undefined | "admin">(undefined);
-  useEffect(() => {
-    if (isAdmin) {
-      // Egyszer vált „Mind”-re (az auth betöltése után is); a szülő kézi évfolyamválasztását utána nem írja felül.
-      if (appliedGrade.current !== "admin") {
-        appliedGrade.current = "admin";
-        setSelectedClassroom(null);
-      }
-      return;
-    }
-    if (appliedGrade.current === learnerGrade || files.length === 0) return;
-    appliedGrade.current = learnerGrade;
-    // Review #291: törölt évfolyamnál vagy anyag nélküli évfolyamnál „Mind” (nem ragad az előző szűrőn).
-    setSelectedClassroom(learnerGrade != null && files.some((f) => (f.classroom ?? 1) === learnerGrade) ? learnerGrade : null);
-  }, [learnerGrade, files, isAdmin]);
-  // #1986 (docs/specs/2026-11-24-gimi-felveteli-csoport.md): a „Gimi felv.” csoport külön szűrő; az évfolyam-szűrővel kizárják egymást.
-  const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
-  const pickClassroom = (classroom: number | null) => { setSelectedTrack(null); setSelectedClassroom(classroom); };
+  const hasTrackFiles = (track: string) => files.some((f) => Array.isArray(f.tracks) && f.tracks.includes(track));
   // Review #582: a kulcs a bejelentkezett kilétet is tartalmazza (Google-fiók + játékos), így fiókváltás után nem a régi válasz látszik.
   const { player } = usePlayer();
-  const { data: mineData } = useQuery<{ tracks?: string[] }>({
+  const { data: mineData, isPending: minePending } = useQuery<{ tracks?: string[] }>({
     queryKey: ["/api/tracks/mine", authUser?.id ?? null, player?.id ?? null],
     queryFn: async () => {
       const r = await fetch("/api/tracks/mine", { credentials: "include" });
@@ -112,6 +94,65 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
   const gimiOption = trackOption(GIMI6_TRACK)!;
   const gimiAssigned = myTracks.includes(GIMI6_TRACK);
   const showGimiChip = gimiAssigned || files.some((f) => inTrack(f, GIMI6_TRACK));
+  // Review #877: a group is available while it has materials OR the learner is assigned to it (the chip's own rule); while the
+  // assignment is still loading a saved group is accepted provisionally — the revalidation below drops it if it is neither.
+  const trackAvailable = (track: string) => hasTrackFiles(track) || myTracks.includes(track) || minePending;
+  // MOBIL-SZURO-MEGORZES (docs/specs/2026-12-06-mobil-szuro-megorzes.md): the filter picked in this tab survives the trip into a
+  // lesson and back (header "Vissza" or browser back). Admin keeps the "always opens with Mind" rule.
+  const savedFilter = useRef(readHomeFilter());
+  const restoredFilter = () => (isAdmin ? null : restorableHomeFilter(savedFilter.current, (g) => hasGrade(g), trackAvailable));
+  // Review #877: a grade change before the list first loads makes the saved filter stale (the new grade wins).
+  const gradeAtMount = useRef(learnerGrade);
+  const [selectedClassroom, setSelectedClassroom] = useState<number | null>(() => {
+    const restored = restoredFilter();
+    if (restored) return restored.classroom;
+    return !isAdmin && hasGrade(learnerGrade) ? learnerGrade : null;
+  });
+  // #1986 (docs/specs/2026-11-24-gimi-felveteli-csoport.md): a „Gimi felv.” csoport külön szűrő; az évfolyam-szűrővel kizárják egymást.
+  const [selectedTrack, setSelectedTrack] = useState<string | null>(() => restoredFilter()?.track ?? null);
+  // Declared before the grade effect: in the same commit the grade effect's decision wins.
+  useEffect(() => {
+    // Review #877: when the list or the group assignment changes, a selection without matching materials is not kept.
+    if (files.length === 0) return;
+    const next = revalidatedHomeFilter({ classroom: selectedClassroom, track: selectedTrack }, (g) => hasGrade(g), trackAvailable,
+      !isAdmin && hasGrade(learnerGrade) ? learnerGrade : null);
+    if (next) { setSelectedTrack(next.track); setSelectedClassroom(next.classroom); }
+    // Re-checked only when the data changes, not on every pick (a pick is valid by construction).
+  }, [files, mineData, minePending]);
+  // Csak az évfolyam változására (és az első betöltésre) vált — a lista frissítése nem írja felül a tanuló „Mind” választását.
+  const appliedGrade = useRef<number | null | undefined | "admin">(undefined);
+  useEffect(() => {
+    if (isAdmin) {
+      // Egyszer vált „Mind”-re (az auth betöltése után is); a szülő kézi évfolyamválasztását utána nem írja felül.
+      if (appliedGrade.current !== "admin") {
+        appliedGrade.current = "admin";
+        setSelectedClassroom(null);
+        setSelectedTrack(null);
+      }
+      return;
+    }
+    if (appliedGrade.current === learnerGrade || files.length === 0) return;
+    const firstApply = appliedGrade.current === undefined;
+    appliedGrade.current = learnerGrade;
+    // First apply after (re)mount: the tab's own last filter wins over the learner-grade default.
+    const restored = firstApply && learnerGrade === gradeAtMount.current ? restoredFilter() : null;
+    if (restored) {
+      setSelectedTrack(restored.track);
+      setSelectedClassroom(restored.classroom);
+      return;
+    }
+    // Review #877: új évfolyam — az évfolyam- és a csoportszűrő kizárják egymást, a csoport nem marad aktív.
+    setSelectedTrack(null);
+    // Review #291: törölt évfolyamnál vagy anyag nélküli évfolyamnál „Mind” (nem ragad az előző szűrőn).
+    setSelectedClassroom(learnerGrade != null && files.some((f) => (f.classroom ?? 1) === learnerGrade) ? learnerGrade : null);
+  }, [learnerGrade, files, isAdmin]);
+  useEffect(() => {
+    // Only a settled list is remembered (an empty first render must not overwrite the saved filter); admin never saves (Review
+    // #877: the admin's "Mind" must not overwrite the learner's choice in the same tab).
+    if (files.length === 0 || isAdmin) return;
+    writeHomeFilter({ classroom: selectedTrack ? null : selectedClassroom, track: selectedTrack });
+  }, [files.length, isAdmin, selectedClassroom, selectedTrack]);
+  const pickClassroom = (classroom: number | null) => { setSelectedTrack(null); setSelectedClassroom(classroom); };
   const [fingerprint, setFingerprint] = useState<string | null>(null);
   // Spec 2026-11-03-fooldal-nezetek: „Legfrissebb” és „Tantárgyanként” — külön (VAGY) és együtt (ÉS); eszközönként megmarad.
   const [view, setView] = useState<HomeView>(() => {
@@ -490,7 +531,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               {label}
             </Button>
           ))}
-          <span className="w-full text-center text-[11px] text-white/70 sm:w-auto lg:sr-only">Egyszerre mindkettő is bekapcsolható.</span>
+          <span className="w-full text-center text-xs text-white/70 sm:w-auto lg:sr-only">Egyszerre mindkettő is bekapcsolható.</span>
         </div>
         </div>
         {searchAllClassrooms && (
