@@ -38,6 +38,8 @@ import { getMaterialPreviewUrl, getBaseUrl } from "./utils/config";
 import { triggerEventBackup } from "./autoBackup";
 import { getHtmlFilesCache } from "./cache/HtmlFilesCache";
 import { MATERIAL_ID_PATTERN, MaterialClassroomError, setMaterialClassroom, setMaterialClassroomTx } from "./material-classroom";
+import { setMaterialSubjectOverride } from "./material-subject";
+import { registerMaterialSubjectRoutes } from "./material-subject-routes";
 import { enforceOriginAllowlist } from "./lib/origin-guard";
 import { logger } from "./lib/logger";
 import rateLimit from "express-rate-limit";
@@ -107,6 +109,7 @@ import { vapidSubject } from "./lib/vapid-subject";
 import { normalizeFingerprint, normalizeMaterialIdBatch } from "./lib/public-input";
 import { hasHtmlLessonData } from "../shared/lesson-html-data";
 import { extractClassroomFromTitle } from "@shared/classrooms";
+import { allowViewportZoom } from "./material-viewport";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -177,7 +180,8 @@ const bulkMoveSchema = z.object({
 // IMPORTANT: Detects full HTML documents and only injects helper scripts without wrapper duplication
 function wrapHtmlWithResponsiveContainer(storedHtml: string): string {
   // Régi anyagok eredménye (docs/specs/2026-10-17-regi-anyag-eredmeny.md): a location-értékadás az elfogón át megy
-  const userHtml = rewriteLocationAssignments(storedHtml).html;
+  // MOBIL-KOZMETIKAI-KOR (C3b): an uploaded page's own viewport meta must not forbid pinch-zoom on a phone.
+  const userHtml = allowViewportZoom(rewriteLocationAssignments(storedHtml).html);
   // Check if user HTML is already a complete HTML document
   // More robust detection: DOCTYPE OR (<html> AND <body> tags both present)
   const hasDoctype = /<!DOCTYPE\s+html/i.test(userHtml);
@@ -1731,7 +1735,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).json({ message: "File not found" });
       }
-      res.json(file);
+      // ADMIN-TARGY-FELULIRAS: who set the subject override is admin audit data, not public.
+      const { subjectOverrideBy: _overrideBy, ...publicFile } = file;
+      res.json(publicFile);
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
       res.status(500).json({ message: err.message });
@@ -1910,6 +1916,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ADMIN-ONLY route - Update material
   // #1986: külön tananyagcsoportok (6-osztályos gimnáziumi felvételi) — saját csoportok és admin-tagság.
   registerTrackRoutes(app, { pool: dbPool, invalidateFiles: invalidateHtmlFilesCache });
+  // ADMIN-TARGY-FELULIRAS (docs/specs/2026-12-07-admin-targy-feluliras.md): stored card-subject override (admin, audit, cache emptied).
+  registerMaterialSubjectRoutes(app, { guard: isAuthenticatedAdmin, save: setMaterialSubjectOverride, invalidateFiles: invalidateHtmlFilesCache });
 
   app.patch("/api/html-files/:id", isAuthenticatedAdmin, async (req: Request, res) => {
     try {

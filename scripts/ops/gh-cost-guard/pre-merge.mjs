@@ -45,13 +45,25 @@ const GIT_ID = { GIT_AUTHOR_NAME: 'gh-cost-guard', GIT_AUTHOR_EMAIL: 'gh-cost-gu
   // fixed dates → the merge-result sha is deterministic for the same head + base (the G4 evidence cache key)
   GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z' };
 
+/** G43-ERINTETT-E2E (review #871): with GH_COST_GUARD_G43_E2E=teljes an affected-scope G4 cache entry must not pass the
+ * full-suite request — the gate reruns with the full suite. Missing scope = full (old runs). */
+export function g43CacheUsable(ev, env = process.env) {
+  if (env.GH_COST_GUARD_G43_E2E !== 'teljes') return true;
+  const e2e = (ev?.checks || []).find((c) => c?.name === 'e2e');
+  return !e2e || (e2e.e2eScope || 'teljes') === 'teljes';
+}
+
 /**
  * Default G4.3 runner: full local gate + E1 writer in the merge-result worktree (HEAD = merge result, clean tree — gate:full
  * requires both). `--no-fix`: the eslint autofix must not touch the simulation; `--no-status`: the merge result is not pushed.
+ * `--e2e-erintett` (G43-ERINTETT-E2E, docs/specs/2026-12-10-g43-erintett-e2e.md): only the affected E2E specs + smoke.
  */
 export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   const env = { ...process.env, GH_COST_GUARD_GATE: 'G4', GH_COST_GUARD_MERGE_RESULT_SHA: mergeResultSha, GH_COST_GUARD_PR_HEAD_SHA: headSha };
-  for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status']], ['gate:evidence', []]]) {
+  // G43-ERINTETT-E2E (owner 2026-12-10): only the affected E2E specs on the merge result; the full suite runs nightly on main.
+  // GH_COST_GUARD_G43_E2E=teljes restores the full suite.
+  const scope = process.env.GH_COST_GUARD_G43_E2E === 'teljes' ? [] : ['--e2e-erintett'];
+  for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status', ...scope]], ['gate:evidence', []]]) {
     const r = exec('npm', ['run', s, ...extra], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
     if (r.code !== 0) return { ok: false, note: `npm run ${s} kilépési kód ${r.code}` };
   }
@@ -108,7 +120,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       let cev = null;
       try { cev = JSON.parse(readFileSync(cached, 'utf8')); } catch { /* corrupt cache → rerun */ }
       const cc = checkEvidence(cev, { headSha, gate: 'G4', mergeResultSha: sha, now: clock() });
-      if (cc.ok) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
+      if (cc.ok && g43CacheUsable(cev)) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });

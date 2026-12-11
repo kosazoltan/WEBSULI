@@ -3,6 +3,7 @@ import nyelvi from "../data/nyelvi-tanmenet.json";
 import { buildIndex, matchMaterial, subjectOfMaterial, type CurriculumIndex, type CurriculumMatch, type TanmenetData } from "./match";
 import { hintsFromHtml, hintsFromLesson } from "./hints";
 import { getHtmlFilesCache } from "../cache/HtmlFilesCache";
+import { applySubjectOverride } from "./subject-override";
 
 /**
  * A NAT 2020 mintatanmenet-index (docs/specs/2026-10-17-tanmenet-rendezes.md): egyszer épül, a listához anyagonként pozíciót ad.
@@ -15,7 +16,8 @@ export const curriculumData = (): TanmenetData => ({ about: "NAT 2020 + iskolai 
 const getIndex = () => (index ??= buildIndex(curriculumData()));
 
 export type CurriculumHint = { pos: number; label: string };
-type Item = { id: string; title: string; classroom: number; contentType?: string | null };
+/** `subjectOverride`: the stored admin override (ADMIN-TARGY-FELULIRAS) — key, `egyeb`, or null/absent (automatic). */
+type Item = { id: string; title: string; classroom: number; contentType?: string | null; subjectOverride?: string | null };
 /** Tartalombetöltő: anyag-azonosító → nyers tartalom (HTML) vagy a publikált lecke JSON-ja. */
 export type ContentLoader = (items: readonly Item[]) => Promise<Map<string, { html?: string; lesson?: unknown }>>;
 
@@ -68,6 +70,8 @@ export async function withCurriculum<T extends Item>(
     }
     let subject: string | null = null;
     try { subject = subjectOfMaterial({ ...f, hints }, getIndex(), match); } catch { /* tantárgy nélkül is kiszolgálható („Egyéb”) */ }
+    // ADMIN-TARGY-FELULIRAS (docs/specs/2026-12-07-admin-targy-feluliras.md): the stored admin override decides last.
+    ({ subject, match } = applySubjectOverride(f.subjectOverride, subject, match));
     return { ...f, curriculum: match ? round(match) : null, subject };
   });
 }

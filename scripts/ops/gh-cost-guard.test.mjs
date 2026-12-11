@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, haltStep, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -122,7 +122,7 @@ test('G3.6: ≤ 2 open agent PRs (label or footer); legacy unmarked PRs do not c
   assert.equal(slotStep({ exec: fake([], 1), root: '.', branch: 'new' }).status, 'FAIL', 'gh error is fail-closed');
 });
 
-test('G3.5/G3.6 open: waits while full, then exit 75; when free: draft + label agent, then ready', () => {
+test('G3.5/G3.6 open: waits while full, then exit 75; when free: ready + label agent (PRE-PR-READY-SORREND)', () => {
   const d = tmp();
   execFileSync('git', ['init', '-q', d]);
   const f = join(d, 'b.md');
@@ -145,8 +145,8 @@ test('G3.5/G3.6 open: waits while full, then exit 75; when free: draft + label a
   calls.length = 0;
   assert.equal(openPr({ ...base, wait: true, waitMaxMin: 60, pollS: 300, sleep: () => { t += 300_000; }, now: () => t }), 0);
   const create = calls.find((c) => c.startsWith('pr create'));
-  assert.match(create, /--draft/); assert.match(create, /--label agent/);
-  assert.ok(calls.some((c) => c === 'pr ready 9'));
+  assert.doesNotMatch(create, /--draft/); assert.match(create, /--label agent/); // PRE-PR-READY-SORREND: opens ready
+  assert.ok(!calls.some((c) => c.startsWith('pr ready')));
   assert.match(readFileSync(f, 'utf8'), /## Helyi kapu eredmény/);
   t = 0; calls.length = 0;
   const always = (cmd, args) => (args[1] === 'list' ? { code: 0, stdout: JSON.stringify(full), stderr: '' } : { code: 0, stdout: '', stderr: '' });
@@ -340,4 +340,59 @@ test('G3.6 limit: the gate binding follows GH_COST_GUARD_MAX_OPEN_PRS in a fresh
     { env: { ...process.env, GH_COST_GUARD_MAX_OPEN_PRS: v }, encoding: 'utf8' }).trim();
   assert.equal(run('3'), '3');
   assert.equal(run('nope'), '6');
+});
+
+// G43-ERINTETT-E2E (docs/specs/2026-12-10-g43-erintett-e2e.md): the merge-result gate runs only the affected E2E specs by default.
+test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_GUARD_G43_E2E=teljes restores the full suite', () => {
+  const runWith = (val) => {
+    const calls = [];
+    const prev = process.env.GH_COST_GUARD_G43_E2E;
+    if (val === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = val;
+    try { runFullGate({ exec: (_c, args) => { calls.push(args); return { code: 0 }; }, wt: mkdtempSync(join(tmpdir(), 'g43-')), mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }); }
+    finally { if (prev === undefined) delete process.env.GH_COST_GUARD_G43_E2E; else process.env.GH_COST_GUARD_G43_E2E = prev; }
+    return calls.find((a) => a[1] === 'gate:full');
+  };
+  assert.ok(runWith(undefined).includes('--e2e-erintett'));
+  assert.ok(!runWith('teljes').includes('--e2e-erintett'));
+});
+
+test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
+  const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
+  assert.equal(g43CacheUsable(ev('erintett'), {}), true);
+  assert.equal(g43CacheUsable(ev('erintett'), { GH_COST_GUARD_G43_E2E: 'teljes' }), false);
+  assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+  assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+});
+
+// PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — draft open + `gh pr ready` seconds later
+// gave two CI runs in reverse order; the late draft run cancelled the real CI. The PR opens ready (one event); a stored
+// head / body mismatch puts it back to draft.
+test('PRE-PR-READY-SORREND: opens ready without a draft flip; a mismatch goes back to draft', () => {
+  const d = tmp();
+  execFileSync('git', ['init', '-q', d]);
+  const f = join(d, 'b.md');
+  writeFileSync(f, 'body\n');
+  const run = (headOid) => {
+    const calls = [];
+    const exec = (cmd, args) => {
+      calls.push(args.join(' '));
+      if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: '[]', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ number: 9, headRefOid: headOid, body: readFileSync(f, 'utf8'), isDraft: false }), stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const rc = openPr({ exec, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } });
+    return { rc, calls };
+  };
+  const ok = run(H);
+  assert.equal(ok.rc, 0);
+  assert.ok(ok.calls.some((c) => c.startsWith('pr create') && !c.includes('--draft')));
+  assert.ok(!ok.calls.some((c) => c.startsWith('pr ready')));
+  const bad = run('f'.repeat(40));
+  assert.equal(bad.rc, 1);
+  assert.ok(bad.calls.includes('pr ready 9 --undo'));
+  // review #874: an unreadable view still puts the PR back to draft (by branch name)
+  const calls = [];
+  const viewFails = (cmd, args) => { calls.push(args.join(' ')); if (args[1] === 'list') return { code: 0, stdout: '[]', stderr: '' }; if (args[1] === 'view') return { code: 1, stdout: '', stderr: 'HTTP 502' }; return { code: 0, stdout: '', stderr: '' }; };
+  assert.equal(openPr({ exec: viewFails, root: d, head: H, branch: 'new', title: 'T', bodyFile: f, log: () => {}, env: { GH_COST_GUARD_MODE: 'transition' } }), 1);
+  assert.ok(calls.includes('pr ready new --undo'));
 });
