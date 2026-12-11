@@ -41,7 +41,7 @@ test("formula + case suffix joins; a compound word keeps the hyphen", () => {
 });
 
 test("not formulas: Hungarian words, single letters, Roman numerals, acronyms of single-letter symbols", () => {
-  for (const s of ["Na, nézzük!", "Te is látod?", "Be kell látni.", "Ne félj!", "IV. Béla és VI. Károly", "USA", "NATO", "OK", "Nap", "a C pont", "Wegener", "Ti is jöttök?"]) assert.equal(spokenHu(s), s, s);
+  for (const s of ["Na, nézzük!", "Te is látod?", "Be kell látni.", "Ne félj!", "IV. Béla és VI. Károly", "USA", "NATO", "OK", "Nap", "a C pont", "Wegener", "Ti is jöttök?", "Fontos: Ne keverd össze a két szót!", "Kérdés: Te is kipróbálod?"]) assert.equal(spokenHu(s), s, s);
   // a capitalised symbol inside a sentence is the element
   assert.equal(spokenHu("Egy Na atom"), "Egy en-á atom");
 });

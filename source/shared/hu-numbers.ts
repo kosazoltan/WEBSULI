@@ -64,7 +64,7 @@ const joinSuffix = (word: string, suffix: string | undefined): string => {
   // Final a / e lengthens before a case ending (óra → órával).
   return word.replace(/a$/, "á").replace(/e$/, "é") + suffix;
 };
-const sentenceInitial = (before: string) => /(^|[.!?…„"'(«])\s*$/.test(before);
+const sentenceInitial = (before: string) => /(^|[.!?…:„"'(«])\s*$/.test(before);
 
 function chemistryHu(text: string): string {
   return text.replace(/(?<![\p{L}\p{N}_])((?:[A-Z][a-z]?[0-9₀-₉]*)+)([⁰¹²³⁴-⁹]*[⁺⁻]|[+\-−](?=$|[\s.,;:!?)]))?(?:-(\p{L}+))?(?![\p{L}\p{N}])/gu, (match, core: string, charge: string | undefined, suffix: string | undefined, offset: number) => {

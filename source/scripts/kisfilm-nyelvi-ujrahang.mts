@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const { sql } = await import("drizzle-orm");
   const { db } = await import("../server/db");
   const { dbClipStore, loadClipMedia } = await import("../server/lesson-clips-db");
-  const { eligibleSections } = await import("../server/lesson-clips");
+  const { eligibleSections, CLIP_SPEECH_ATTEMPTS } = await import("../server/lesson-clips");
   const { lessonSchema } = await import("../shared/lesson-schema");
   const { clipBandFor, clipVoiceForClassroom } = await import("../shared/clip-style");
   const { codeClipSchema } = await import("../shared/clip-scene");
@@ -79,7 +79,8 @@ async function main(): Promise<void> {
   for (const { clip: a, plan } of plans) {
     if (state.done.includes(plan.key)) continue;
     if (n >= opt.max) { state.stoppedBy = `--max ${opt.max}`; break; }
-    if (state.totalUsd + 2 * plan.estimateUsd > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
+    // worst case: every speech check retried CLIP_SPEECH_ATTEMPTS times, and a text fix falls back to a second full attempt
+    if (state.totalUsd + (plan.fixes ? 2 : 1) * CLIP_SPEECH_ATTEMPTS * plan.estimateUsd > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
     const lang = clipForeignLang(a.subject)!;
     const run = async (signal?: AbortSignal): Promise<{ problem?: string; usd: number; ms?: number; skipped?: string }> => {
       const lessonRow = await dbClipStore.lesson(a.lessonId);
