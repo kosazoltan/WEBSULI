@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  attachmentFilesForStudio, attachmentImageBlocks, searchMessageOf, webResearchAttachmentsSchema, SEARCH_MESSAGE_MAX, type WebResearchAttachments,
+} from "../shared/web-research-attachments";
+import { webResearchChatSchema } from "../server/studio/web-research-agent";
+import { generateWebStudioLesson, type StudioRunView, type WebStudioDeps } from "../server/studio/web-studio-handoff";
+import type { ResearchObserver } from "../server/studio/web-research-runner";
+import type { OneStepRequest } from "../server/studio/one-step";
+import type { WebResearchEvent } from "../server/studio/web-research-agent";
+import type { FetchedTeachingSource } from "../server/studio/web-teaching-review";
+
+/* WEB-GYARTAS-MELLEKLET (docs/specs/2026-12-11-web-gyartas-melleklet.md, tulajdonos #382): photo / document / link attachments
+   for the web-sourced manufacture — they steer the search and become primary sources of the lesson. */
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const PDF = "data:application/pdf;base64,JVBERi0xLjQ=";
+const att: WebResearchAttachments = {
+  links: ["https://pelda.hu/tortek-tankonyv"],
+  files: [
+    { name: "jegyzet.txt", kind: "text", content: "Törtek: számláló, nevező, egyszerűsítés, bővítés. A tört értéke nem változik." },
+    { name: "tankonyv-oldal.jpg", kind: "image", content: PNG },
+    { name: "feladatlap.pdf", kind: "pdf", content: PDF },
+  ],
+};
+
+test("A5: schema limits — 10 links, 6 files, http(s) only, unique names; the chat schema carries the attachments", () => {
+  assert.equal(webResearchAttachmentsSchema.safeParse(att).success, true);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ links: Array.from({ length: 11 }, (_, i) => `https://a.hu/${i}`) }).success, false);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ files: Array.from({ length: 7 }, (_, i) => ({ name: `f${i}.txt`, kind: "text", content: "x" })) }).success, false);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ links: ["ftp://a.hu/x"] }).success, false);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ links: ["javascript:alert(1)"] }).success, false);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ files: [{ name: "a.txt", kind: "text", content: "1" }, { name: "a.txt", kind: "text", content: "2" }] }).success, false);
+  const chat = webResearchChatSchema.safeParse({ message: "Törtek 5. osztály", classroom: 5, attachments: att });
+  assert.equal(chat.success, true);
+  assert.deepEqual(chat.success && chat.data.attachments?.links, att.links);
+});
+
+test("A1 + A3: the search message — unchanged without attachments; with them links, file names and a text excerpt, ≤ 8000", () => {
+  assert.equal(searchMessageOf("Törtek 5. osztály", undefined), "Törtek 5. osztály");
+  assert.equal(searchMessageOf("Törtek 5. osztály", { links: [], files: [] }), "Törtek 5. osztály");
+  const m = searchMessageOf("Törtek 5. osztály", att);
+  assert.ok(m.startsWith("Törtek 5. osztály"), "the request leads, never cut");
+  for (const part of ["https://pelda.hu/tortek-tankonyv", "jegyzet.txt", "tankonyv-oldal.jpg", "feladatlap.pdf", "számláló, nevező"]) assert.ok(m.includes(part), part);
+  const long = searchMessageOf("K".repeat(7900), { files: [{ name: "hosszu.txt", kind: "text", content: "szöveg ".repeat(2000) }] });
+  assert.ok(long.length <= SEARCH_MESSAGE_MAX, String(long.length));
+  assert.ok(long.startsWith("K".repeat(7900)), "the request is kept whole, the block shrinks");
+});
+
+test("Claude search: images and PDFs go as image / document blocks (≤ 4), text files do not", () => {
+  const blocks = attachmentImageBlocks(att);
+  assert.deepEqual(blocks.map((b) => b.type), ["image", "document"]);
+  assert.deepEqual(blocks[0], { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } });
+  const many = attachmentImageBlocks({ files: Array.from({ length: 6 }, (_, i) => ({ name: `k${i}.png`, kind: "image" as const, content: PNG })) });
+  assert.equal(many.length, 4);
+  assert.deepEqual(attachmentImageBlocks(undefined), []);
+});
+
+test("R4: attached files go first to the Studio with unique names", () => {
+  const files = attachmentFilesForStudio(att, new Set(["jegyzet.txt"]));
+  assert.deepEqual(files.map((f) => f.name), ["csatolt-jegyzet.txt", "tankonyv-oldal.jpg", "feladatlap.pdf"]);
+});
+
+const page = (url: string, text = "Törtek egyszerűsítése: a számlálót és a nevezőt ugyanazzal a számmal osztjuk. ".repeat(5)): FetchedTeachingSource => ({ url, title: url, text });
+function harness(over: Partial<WebStudioDeps> = {}) {
+  const manufactured: OneStepRequest[] = [];
+  const gathered: string[] = [];
+  const events: WebResearchEvent[] = [];
+  const done: StudioRunView = { phase: "done", detail: null, error: null, lessonId: "l1", htmlFileId: "h1" };
+  const deps: WebStudioDeps = {
+    gather: async (input) => { gathered.push(input.message); return { downloaded: [page("https://kereses.hu/1"), page("https://pelda.hu/tortek-tankonyv")] }; },
+    manufacture: async (_runId, data) => { manufactured.push(data); },
+    read: async () => done,
+    sleep: () => Promise.resolve(),
+    ...over,
+  };
+  const observer: ResearchObserver = { userId: "t", jobId: "job-1", onEvent: (e) => events.push(e), async onStudioRun() {} };
+  return { deps, observer, manufactured, gathered, events };
+}
+
+test("A1: without attachments the search and the Studio data are the old ones", async () => {
+  const h = harness();
+  await generateWebStudioLesson({ message: "Törtek 5. osztály", classroom: 5 }, h.observer, h.deps);
+  assert.deepEqual(h.gathered, ["Törtek 5. osztály"]);
+  assert.ok(h.manufactured[0].files.every((f) => f.kind === "text" && f.content.startsWith("Forrás: https://")));
+});
+
+test("A2 + A4: attached files first, then the downloaded link, then the search pages (the link once); a bad link is named", async () => {
+  const fetched: string[][] = [];
+  const h = harness({
+    fetchLinks: async (links) => { fetched.push(links); return { sources: [page("https://pelda.hu/tortek-tankonyv")], failed: ["https://rossz.hu/x"] }; },
+  });
+  await generateWebStudioLesson({ message: "Törtek 5. osztály", classroom: 5, attachments: { ...att, links: [...att.links!, "https://rossz.hu/x"] } }, h.observer, h.deps);
+  assert.deepEqual(fetched, [["https://pelda.hu/tortek-tankonyv", "https://rossz.hu/x"]]);
+  assert.ok(h.gathered[0].includes("CSATOLT ANYAGOK"), "the search got the attachment context");
+  const files = h.manufactured[0].files;
+  assert.deepEqual(files.slice(0, 3).map((f) => f.name), ["jegyzet.txt", "tankonyv-oldal.jpg", "feladatlap.pdf"]);
+  const webFiles = files.slice(3).map((f) => f.content.split("\n")[0]);
+  assert.deepEqual(webFiles, ["Forrás: https://pelda.hu/tortek-tankonyv", "Forrás: https://kereses.hu/1"], "link first, no duplicate");
+  assert.match(h.manufactured[0].instructions ?? "", /csatolt/i);
+  assert.ok(h.events.some((e) => e.type === "status" && /rossz\.hu/.test(e.message)), "the failed link is named");
+});
+
+test("R5: the panel sends attachments and keeps file contents out of browser storage", () => {
+  const src = readFileSync(new URL("../client/src/components/studio/WebResearchAgentPanel.tsx", import.meta.url), "utf8");
+  assert.match(src, /attachments/);
+  assert.match(src, /data-testid="web-research-attach-files"/);
+  assert.match(src, /data-testid="web-research-links"/);
+  assert.match(src, /rememberResearch\(\{[^}]*\}\)/s);
+  assert.doesNotMatch(src, /rememberResearch\([^)]*attachments/);
+});
