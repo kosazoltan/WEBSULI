@@ -38,6 +38,7 @@ const PINNED_ADMIN_ENDPOINTS = [
   "POST /api/html-files",
   "PATCH /api/html-files/:id",
   "PUT /api/html-files/:id/tracks", // #1986: anyag csoporttagsága (kézi admin-írás)
+  "PUT /api/html-files/:id/subject", // ADMIN-TARGY-FELULIRAS: kártya tantárgy-felülírása (kézi admin-írás)
   "POST /api/html-files/reorder",
   "DELETE /api/html-files/:id",
   "POST /api/html-files/:id/send-email",

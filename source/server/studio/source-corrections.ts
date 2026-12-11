@@ -107,12 +107,17 @@ export function explicitClassroomOf(instruction: string | undefined): number | u
   for (const m of text.matchAll(new RegExp(`(?:^|[^0-9])(1[0-2]|[1-9])(?:\\s*\\.\\s*(?:-?\\s*(?:os|es|as|s)\\s*)?|\\s*-\\s*(?:os|es|as|s)\\s+|\\s+(?=osztaly(?:os|nak|ban|ba|ra|nal)))${noun}(?![a-z]*\\s+gimn)`, "g"))) {
     found.push({ at: m.index ?? 0, grade: Number(m[1]) });
   }
+  // EGYFUTAS-EVFOLYAM-KERES-KAPU (measured owner phrasing „7.-eseknek”): a dotted ordinal + plural dative names the class without
+  // the noun. The bare „5-ösöknek” stays out (it may be a school mark).
+  for (const m of text.matchAll(/(?:^|[^0-9])(1[0-2]|[1-9])\s*\.\s*(?:-\s*)?(?:os|es|as|s)(?:ok|ek)(?:nak|nek)(?![a-z])/g)) {
+    found.push({ at: m.index ?? 0, grade: Number(m[1]) });
+  }
   ORDINALS.forEach((word, grade) => {
     if (!grade) return;
     for (const m of text.matchAll(new RegExp(`(?:^|[^a-z])${word}\\w*\\s+${noun}(?![a-z]*\\s+gimn)`, "g"))) found.push({ at: m.index ?? 0, grade });
   });
-  // Tagadás: „nem 5.”, „nem az 5.”, „nem a 7.” — a „hanem” nem tagadás (betű előzi meg).
-  const negated = (at: number) => /(^|[^a-z])nem(\s+az?)?\s*$/.test(text.slice(Math.max(0, at - 16), at + 1));
+  // Tagadás: „nem 5.”, „nem az 5.”, „nem a 7.”, „ne a 7.-eseknek” (PR #881 review) — a „hanem” nem tagadás (betű előzi meg).
+  const negated = (at: number) => /(^|[^a-z])nem?(\s+az?)?\s*$/.test(text.slice(Math.max(0, at - 16), at + 1));
   const valid = found.filter((f) => !negated(f.at)).sort((a, b) => a.at - b.at);
   return valid.at(-1)?.grade;
 }
