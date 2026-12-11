@@ -116,8 +116,8 @@ export function explicitClassroomOf(instruction: string | undefined): number | u
     if (!grade) return;
     for (const m of text.matchAll(new RegExp(`(?:^|[^a-z])${word}\\w*\\s+${noun}(?![a-z]*\\s+gimn)`, "g"))) found.push({ at: m.index ?? 0, grade });
   });
-  // Tagadás: „nem 5.”, „nem az 5.”, „nem a 7.” — a „hanem” nem tagadás (betű előzi meg).
-  const negated = (at: number) => /(^|[^a-z])nem(\s+az?)?\s*$/.test(text.slice(Math.max(0, at - 16), at + 1));
+  // Tagadás: „nem 5.”, „nem az 5.”, „nem a 7.”, „ne a 7.-eseknek” (PR #881 review) — a „hanem” nem tagadás (betű előzi meg).
+  const negated = (at: number) => /(^|[^a-z])nem?(\s+az?)?\s*$/.test(text.slice(Math.max(0, at - 16), at + 1));
   const valid = found.filter((f) => !negated(f.at)).sort((a, b) => a.at - b.at);
   return valid.at(-1)?.grade;
 }

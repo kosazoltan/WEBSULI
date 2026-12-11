@@ -1594,6 +1594,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   }
   const published = await store.publishLesson({
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
+    ...(askedClassroom !== undefined ? { explicitClassroom: true } : {}),
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
     coverage: withVisualCoverage(coverage.coverage, publishable, visuals),
     quizItems: exportQuizItemsForPublish(publishable, lessonId, conceptIdResolver(concepts)),
