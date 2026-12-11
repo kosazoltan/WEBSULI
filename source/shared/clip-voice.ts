@@ -31,8 +31,9 @@ export function clipVoiceLabel(provider: string | undefined, voice: string | und
 /** The stored text of a voice; null when there is no narrator label or the result would not fit the column. */
 export function formatClipVoice(voice: ClipVoice): string | null {
   const narrator = [...new Set(voice.narrator)].filter((l) => LABEL.test(l));
-  if (!narrator.length) return null;
   const native = Object.entries(voice.native ?? {}).filter(([lang, label]) => LANG.test(lang) && LABEL.test(label)).sort(([a], [b]) => a.localeCompare(b));
+  // A clip whose narration is entirely foreign has no narrator — the native marks alone are stored (`|<lang>=…`), so it stays recognizable.
+  if (!narrator.length && !native.length) return null;
   const text = [narrator.join("+"), ...native.map(([lang, label]) => `${lang}=${label}`)].join("|");
   return text.length <= CLIP_VOICE_MAX ? text : null;
 }
@@ -40,8 +41,9 @@ export function formatClipVoice(voice: ClipVoice): string | null {
 export function parseClipVoice(stored: string | null | undefined): ClipVoice | null {
   if (typeof stored !== "string" || !stored.trim()) return null;
   const [head, ...rest] = stored.trim().split("|");
-  const narrator = head.split("+");
+  const narrator = head ? head.split("+") : [];
   if (!narrator.every((l) => LABEL.test(l))) return null;
+  if (!narrator.length && !rest.length) return null;
   const native: Record<string, string> = {};
   for (const part of rest) {
     const [lang, label] = part.split("=");

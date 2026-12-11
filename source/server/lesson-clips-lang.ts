@@ -68,9 +68,12 @@ export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string
   deps = voices.deps;
   if (!deps.speech) return { problems: ["hang: nincs hangszolgáltató"], stats };
   if (texts.length !== clip.scenes.length) return { problems: ["a jelenetszám eltér"], stats };
-  const base = deps.speech;
-  const pinned: NonNullable<ClipDeps["speech"]> = (text, v, opts) => base(text, v, { ...opts, only: opts?.only ?? only });
-  const speech = nativeSegmentSpeech(pinned, deps, lang);
+  const base = deps.speech, foreign = deps.foreignSpeech;
+  // Every provider call that completed is paid, even when the scene fails later: meter at the leaf (Codex review #882).
+  const paid = { usd: 0 };
+  const meter = (bytes: Buffer & { usd?: number }) => { paid.usd += typeof bytes.usd === "number" ? bytes.usd : CLIP_UNIT_USD.speech; return bytes; };
+  const pinned: NonNullable<ClipDeps["speech"]> = async (text, v, opts) => meter(await base(text, v, { ...opts, only: opts?.only ?? only }));
+  const speech = nativeSegmentSpeech(pinned, foreign ? { ...deps, foreignSpeech: async (text, l) => meter(await foreign(text, l)) } : deps, lang);
   const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
   const scenes: Array<Clip2["scenes"][number] & { tts?: string; marked: string }> = [];
   try {
@@ -84,6 +87,8 @@ export async function revoiceVideoClipNative(clip: Clip2, texts: readonly string
     await unifyVoice(scenes, voice, { ...deps, speech }, put, stats, { text: (s) => (s as { say: string; marked?: string }).marked ?? s.say });
   } catch (error) {
     return { problems: [`hang: ${error instanceof Error ? error.message : String(error)}`], stats };
+  } finally {
+    stats.ttsUsd = Math.max(stats.ttsUsd, paid.usd);
   }
   const parsed = clip2Schema.safeParse({ ...clip, scenes: scenes.map(({ tts: _tts, marked: _marked, ...s }) => s) });
   if (!parsed.success) return { problems: parsed.error.issues.slice(0, 6).map((x) => `${x.path.join(".")}: ${x.message}`), stats };

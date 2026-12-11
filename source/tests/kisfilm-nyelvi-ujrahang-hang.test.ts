@@ -86,6 +86,38 @@ test("video native re-voice returns the stored voice label (narrator + native)",
   assert.equal((r as { voice?: string | null }).voice, NATIVE_EN);
 });
 
+test("video native re-voice: a clip with only native narration keeps a native-only label (|en=…) that the idempotence check recognizes", async () => {
+  const deps = {
+    speech: async () => Object.assign(mp3("HU"), { tts: "openrouter-elevenlabs", ttsVoice: "Csaba" }),
+    foreignSpeech: async (_t: string, lang: typeof EN) => Object.assign(mp3("EN"), { tts: "openrouter-elevenlabs-native", ttsVoice: lang.nativeVoice!.name }),
+    concat: async () => mp3("MX", 80),
+    audioMs: () => 4200,
+  } as unknown as ClipDeps;
+  const r = await revoiceVideoClipNative(videoClip, ["[en]I see her every single day.[/en]", "[en]I see him every single day.[/en]", "[en]We see it every single day.[/en]"], CLIP_VOICE_CSABA, EN, deps, async () => ID(6), "openrouter-elevenlabs");
+  assert.ok("clip" in r, JSON.stringify(r));
+  const voice = (r as { voice: string | null }).voice;
+  assert.equal(voice, "|en=openrouter-elevenlabs-native/Jessica");
+  assert.deepEqual(parseClipVoice(voice), { narrator: [], native: { en: "openrouter-elevenlabs-native/Jessica" } });
+  assert.equal(lib.nativeRevoiceRow({ voice: null }, { clip: {}, model: "m", voice, only: "openrouter-elevenlabs", narrator: "Csaba" }).voice, voice);
+  assert.equal(revoiceTodo([{ lessonId: "l", sectionIndex: 0, voice }], ["gemini/Aoede"]).todo.length, 0);
+  assert.equal(formatClipVoice({ narrator: [] }), null);
+  assert.equal(parseClipVoice("|"), null);
+});
+
+test("video native re-voice: the paid calls of a scene that fails later are still booked", async () => {
+  let native = 0;
+  const deps = {
+    speech: async () => Object.assign(mp3("HU"), { tts: "openrouter-elevenlabs", ttsVoice: "Csaba", usd: 0.02 }),
+    foreignSpeech: async () => { native++; throw new Error("native provider down"); },
+    concat: async () => mp3("MX", 80),
+    audioMs: () => 4200,
+  } as unknown as ClipDeps;
+  const r = await revoiceVideoClipNative(videoClip, ["Miért mondod, hogy [en]I see her[/en], és nem másképp?", SAY, SAY], CLIP_VOICE_CSABA, EN, deps, async () => ID(6), "openrouter-elevenlabs");
+  assert.ok("problems" in r);
+  assert.ok(native >= 1);
+  assert.ok(r.stats.ttsUsd >= 0.02 - 1e-9, `ttsUsd=${r.stats.ttsUsd}`);
+});
+
 test("language re-voice upsert row: producer 'revoice' and a non-null voice (recorded label, else the pinned narrator)", () => {
   const nativeRevoiceRow = (lib as Record<string, unknown>).nativeRevoiceRow as (row: Record<string, unknown>, o: { clip: unknown; model: string; voice: string | null; only: string; narrator: string }) => Record<string, unknown>;
   assert.equal(typeof nativeRevoiceRow, "function");
