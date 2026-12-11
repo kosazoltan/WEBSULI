@@ -1603,6 +1603,7 @@ export default function SpaceAsteroidQuiz() {
     q.reset(seed, adaptiveRef.current.band);
     beginWaveSpawning();
     publishHud(true);
+    phaseRef.current = "play"; // review #834: synchronous, so a pending warm-up draw sees the run as started before the sync effect
     setPhase("play");
   }, [grade, levels.level, clearPendingTimeouts, releaseControls, seedBase, q, beginWaveSpawning]);
 
@@ -2065,8 +2066,8 @@ export default function SpaceAsteroidQuiz() {
       const cleanup = () => {
         if (sceneDisposed) return;
         warmTimer = window.setTimeout(() => {
-          const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-          if (idle) idle(warmDraw, { timeout: 1000 });
+          // Review #834: call it on `window` (an extracted native method throws "Illegal invocation").
+          if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warmDraw, { timeout: 1000 });
           else warmDraw();
         }, WARM_DRAW_DELAY_MS);
       };
@@ -2091,7 +2092,7 @@ export default function SpaceAsteroidQuiz() {
         try {
           renderer.compile(scene, camera);
         } finally {
-          window.setTimeout(cleanup, 1500);
+          cleanup(); // review #834: `cleanup` already waits WARM_DRAW_DELAY_MS — no second 1.5 s stacked on top
         }
       }
     }

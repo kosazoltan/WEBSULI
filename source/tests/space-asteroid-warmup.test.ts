@@ -32,3 +32,10 @@ test("warm-up draws once through the post-processing chain, delayed after compil
   assert.match(warmBlock, /window\.setTimeout\([\s\S]*WARM_DRAW_DELAY_MS\)/);
   assert.match(code, /const WARM_DRAW_DELAY_MS = \d+;/);
 });
+
+test("warm-up (#834 review): idle callback invoked on window, run start flips the phase ref synchronously, no stacked delay", () => {
+  assert.match(warmBlock, /window\.requestIdleCallback\(warmDraw/);
+  assert.doesNotMatch(warmBlock, /const idle = /);
+  assert.doesNotMatch(warmBlock, /window\.setTimeout\(cleanup, 1500\)/);
+  assert.match(code, /phaseRef\.current = "play";[^\n]*\n\s*setPhase\("play"\);/);
+});
