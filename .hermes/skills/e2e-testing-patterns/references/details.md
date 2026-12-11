@@ -368,13 +368,16 @@ test("button in all states", async ({ page }) => {
 
 ```typescript
 // playwright.config.ts
-// `shard` is not a project option; pick the shard per CI job with --shard.
+// `shard` is not a project option; pick the shard with --shard.
+// WEBSULI: E2E runs ONLY locally via the repo harness (AGENTS.md GH-COST-GUARD R2),
+// never as GitHub Actions/CI jobs. Locally at most one E2E run per repo at a time,
+// so shard sequentially or skip sharding.
 export default defineConfig({
   fullyParallel: true, // balance shards per test instead of per file
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });
 
-// Run in CI, one command per job
+// Generic pattern (NOT for WEBSULI CI): one command per shard
 // npx playwright test --shard=1/4
 // npx playwright test --shard=2/4
 ```
