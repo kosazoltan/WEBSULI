@@ -285,6 +285,20 @@ function eachTest(report, fn) {
 /** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
 /** E2E-ZAR-STALE-HIBA (measured 12-04, #849): the --extra hard limit starts when the repo lock is held — the lock wait
  * (another chain's full E2E, up to hours) must not eat the 30 min budget of the run itself. */
+/**
+ * GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): the `--extra` plan. A docs-only head (the main E2E
+ * wrote `scope=nincs` for THIS head) skips the supplement; a missing invert list is built by the listing instead of handing a
+ * non-existent file to the harness (ENOENT -> FAIL on revteljes / secaudit, 12-11).
+ */
+export function extraPlan({ gate: dir, head }) {
+  const summary = join(dir, 'e2e-summary.txt');
+  const text = existsSync(summary) ? readFileSync(summary, 'utf8') : '';
+  if (head && text.includes(`head=${head} `) && /\bscope=nincs\b/.test(text)) return { skip: true, needList: false, invert: null };
+  const qInv = join(dir, 'e2e-quarantine-invert.txt');
+  const pInv = join(dir, 'e2e-local-invert.txt');
+  const invert = existsSync(qInv) ? qInv : existsSync(pInv) ? pInv : null;
+  return { skip: false, needList: !invert, invert };
+}
 export function extraDeadline(lockedAt, limit = HARD_LIMIT_MS) {
   return lockedAt + limit;
 }
@@ -375,6 +389,19 @@ async function main(argv) {
     const pInv = join(gate, 'e2e-local-invert.txt');
     const harness = ['--import', 'tsx', 'scripts/run-e2e-tests.ts'];
     if (argv.includes('--extra')) {
+      const plan = extraPlan({ gate, head });
+      if (plan.skip) { console.log('gate:e2e --extra: skipped — the main E2E found a documentation-only change for this head (scope nincs)'); return 0; }
+      if (plan.needList) {
+        try {
+          writeFileSync(list, node(['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'], { env }));
+          node(['../scripts/qa/e2e-shards.mjs', 'quarantine-list', '--list', list, '--quarantine', 'tests/e2e-karanten.json', '--out', qList, '--invert-out', qInv], { env });
+          writeFileSync(pInv, readFileSync(qInv, 'utf8') + knownLines.map((l) => `${l}\n`).join(''));
+          console.log('gate:e2e --extra: invert list was missing — built by the listing');
+        } catch (e) {
+          console.log(`gate:e2e ENV: --extra test listing failed: ${String(e.message).slice(0, 300)}`);
+          return 2;
+        }
+      }
       // Own list (the CI no longer runs E2E, so ci.yml is not a source for it — audit 2026-12-02).
       const configs = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
       let fail = 0;
