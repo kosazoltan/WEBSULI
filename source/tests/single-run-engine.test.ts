@@ -450,6 +450,22 @@ test("J5: szókeret-túllépésnél egy rövidítő forduló; az érvényes, rö
   assert.ok(!out.lesson.sections[0].blocks.some((b) => b.kind === "explain" && (b.text ?? "").includes("lefedett rész nagysága. A terület")), "a rövidített változat ment tovább");
 });
 
+// P-028 S3b-2 review (#815): the author's own source-bound table (placed per the new author rule) survives the label cleanup even
+// when its caption / cells do not name the tagged concept — like the animator's source-bound figures.
+test("S3b-2 (review #815): a szerző forráshoz kötött táblája a címke-tisztítás után is megmarad", async () => {
+  const { experience: _bank, ...teaching } = structuredClone(fixture);
+  const table = { kind: "animate", animKind: "table", caption: "Jelek és egységek", coversConceptIds: ["area"], sourceVisualId: "v1",
+    params: { headers: ["jel", "egység"], rows: [["T", "cm²"]] } };
+  const blocks = teaching.sections.at(-1)!.blocks as unknown[];
+  blocks.splice(blocks.length - 1, 0, table);
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(teaching) : null));
+  const mem = memoryStore();
+  mem.saveVisuals([{ ...VISUAL_TABLE, sourceFile: "forras.txt", conceptIds: ["area"], verified: "text" } as SourceVisual]);
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  const lesson = (mem.steps.at(-1)!.output as { lesson: { sections: Array<{ blocks: Array<{ sourceVisualId?: string }> }> } }).lesson;
+  assert.ok(lesson.sections.some((s) => s.blocks.some((b) => b.sourceVisualId === "v1")), "a v1 forrástábla a kész leckében");
+});
+
 // P-028 S3b-1 (docs/specs/2026-12-02-p028-s3b1-szokeret-forrasabra.md, E5): a leltárhoz kötött forrástábla nem számít a szókeretbe.
 test("S3b-1 (E5): a kereten belüli lecke + 300 szavas forrástábla — nincs rövidítő forduló, nincs length_over_budget", async () => {
   const { experience: _bank, ...teaching } = structuredClone(fixture);
