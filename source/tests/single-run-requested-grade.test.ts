@@ -59,7 +59,7 @@ function harness(client: ModelClient, existingClassroom?: number) {
     async createJob() { jobs++; return "job1"; },
     async saveStep() {},
     async upsertLesson(_lessonId: string | null, _mapId: string, json: unknown) { lesson = json as { classroom?: number }; return "lesson1"; },
-    async publishLesson(request: { classroom?: number }) { published = request; return { htmlFileId: "html1", exportedQuizItems: 3 }; },
+    async publishLesson(request: { classroom?: number; explicitClassroom?: boolean }) { published = request; return { htmlFileId: "html1", exportedQuizItems: 3 }; },
     async loadJob() { return null; }, async loadBlockerNotes() { return []; }, async saveNotes() {},
   } as unknown as PipelineStore;
   const deps: SingleRunDeps = {
@@ -73,6 +73,23 @@ function harness(client: ModelClient, existingClassroom?: number) {
 }
 
 const FILES = [{ name: "forras.txt", kind: "text" as const, content: TRANSCRIPT }];
+
+// PR #881 review (sourcery, 12-11): a grade governed by „ne” is rejected like one governed by „nem”.
+test("request recognition: a grade rejected with „ne” is not selected", () => {
+  assert.equal(explicitClassroomOf("A 3.-osoknak, ne a 7.-eseknek"), 3);
+  assert.equal(explicitClassroomOf("ne a 7. osztálynak, hanem az 5. osztálynak"), 5);
+  assert.equal(explicitClassroomOf("hanem a 7.-eseknek"), 7, "„hanem” is not a negation");
+});
+
+// PR #881 review (sourcery, 12-11): converting a legacy grade-0 material with an explicit grade puts the grade on the card.
+test("explicit grade request → publishLesson is told the grade is explicit; no grade → not explicit", async () => {
+  const run = harness(scriptedClient(3));
+  await runSingleLesson({ files: FILES, ownerId: "u1", instruction: "2. osztályos gyerekeknek készíts gyakorló leckét a 10-es átlépésről." }, run.deps);
+  assert.equal((run.published() as { explicitClassroom?: boolean } | undefined)?.explicitClassroom, true);
+  const plain = harness(scriptedClient(3));
+  await runSingleLesson({ files: FILES, ownerId: "u1", instruction: "Rövid, áttekinthető tananyag legyen." }, plain.deps);
+  assert.notEqual((plain.published() as { explicitClassroom?: boolean } | undefined)?.explicitClassroom, true);
+});
 
 test("request recognition: the measured owner phrasings give the grade, a school mark does not", () => {
   assert.equal(explicitClassroomOf("2. osztályos gyerekeknek készíts gyakorló leckét a 10-es átlépésről"), 2);
