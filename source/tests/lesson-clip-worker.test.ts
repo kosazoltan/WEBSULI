@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource, type Clip2 } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
   CLIP_CATCHUP_DAYS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
   CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
@@ -225,6 +225,20 @@ test("a kiszolgálás csak a kész, v2, a fejezet mostani címéhez és szöveg�
   assert.deepEqual(servableClips(lesson, [row({ sectionIndex: 9 })]), []);
   // Egy tárolt, de már érvénytelen (v1) kész sor újragyártandó.
   assert.deepEqual(clipTodo(lesson, [row({ clip: { v: 1 } })]).map((t) => t.sectionIndex), [0, 1]);
+});
+
+test("a végső próba foglalása (claimed) alatt a végpont továbbra is pending: a kliens nem hagyja abba a lekérdezést", async () => {
+  const { store, rows } = memoryStore([makeLesson("pub")]);
+  const lesson = twoChapterLesson();
+  const claim = (i: number, over: Record<string, unknown>) => { const e = eligibleSections(lesson)[i]; rows.push({ lessonId: "pub", sectionIndex: i, heading: e.heading, sourceHash: e.hash, status: "failed", attempts: 2, clip: { promptVersion: CLIP_PROMPT_VERSION, ...over }, model: "m", producer: "server" } as never); };
+  claim(0, { claimed: true });
+  claim(1, {});
+  const res = await lessonClipsResponse(store, "pub", "auto", NOW);
+  assert.equal(res!.pending, true, "a foglalt végső próba még készül");
+  rows.length = 0;
+  claim(0, {});
+  claim(1, {});
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, false, "foglalás nélkül a kimerített fejezet nem várakozik");
 });
 
 test("háttérkör: a friss lecke minden fejezete kisfilmet kap; a végpont kiadja; a következő kör nem gyárt újra", async () => {

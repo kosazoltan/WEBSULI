@@ -13,7 +13,7 @@
  * Napló: <out>/<lecke>.json (fejezetenként állapot, költség, változat, hossz, hibák), <out>/osszesito.json (halmozott költség —
  * újraindításkor innen folytat, a plafon a teljes futásra érvényes).
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { lessonSchema } from "../shared/lesson-schema";
@@ -66,12 +66,26 @@ async function main(): Promise<void> {
   if (!opt.dry) {
     const lockFile = path.join(opt.out, ".potlas.lock");
     const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
-    if (existsSync(lockFile)) {
-      const pid = Number(readFileSync(lockFile, "utf8").trim());
-      if (Number.isInteger(pid) && pid > 0 && alive(pid)) { console.error(`[potlas] másik pótló fut ebben a mappában (pid ${pid}); egyszerre egy futás lehet.`); process.exit(2); }
-      rmSync(lockFile, { force: true });
+    const readPid = () => { try { return Number(readFileSync(lockFile, "utf8").trim()); } catch { return NaN; } };
+    const busy = (pid: number) => { console.error(`[potlas] másik pótló fut ebben a mappában (pid ${pid}); egyszerre egy futás lehet.`); process.exit(2); };
+    const create = () => { try { writeFileSync(lockFile, String(process.pid), { flag: "wx" }); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; } };
+    let held = create();
+    if (!held) {
+      const pid = readPid();
+      if (Number.isInteger(pid) && pid > 0 && alive(pid)) busy(pid);
+      // Reclaiming a stale lock is itself mutually exclusive (exclusive takeover guard): two runners that both saw the same dead pid
+      // cannot delete each other's NEW lock — the loser re-reads the lock under the guard and finds the winner alive.
+      const guard = `${lockFile}.takeover`;
+      try { if (Date.now() - statSync(guard).mtimeMs > 60_000) rmSync(guard, { force: true }); } catch { /* no guard */ }
+      try { writeFileSync(guard, String(process.pid), { flag: "wx" }); } catch { console.error("[potlas] másik pótló éppen átveszi az elavult zárat; próbáld újra."); process.exit(2); }
+      try {
+        const again = readPid();
+        if (Number.isInteger(again) && again > 0 && alive(again)) busy(again);
+        rmSync(lockFile, { force: true });
+        held = create();
+      } finally { rmSync(guard, { force: true }); }
     }
-    try { writeFileSync(lockFile, String(process.pid), { flag: "wx" }); } catch { console.error("[potlas] a futászár foglalt."); process.exit(2); }
+    if (!held) { console.error("[potlas] a futászár foglalt."); process.exit(2); }
     process.on("exit", () => { try { rmSync(lockFile, { force: true }); } catch { /* best effort */ } });
   }
   const sumFile = path.join(opt.out, "osszesito.json");

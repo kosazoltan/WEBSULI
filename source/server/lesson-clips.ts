@@ -176,7 +176,10 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   const parsed = mode === "off" ? null : parseLesson(lesson.json);
   if (!parsed) return { clips: [], pending: false };
   const rows = await store.rows(lessonId);
-  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0 };
+  // A claimed attempt (durable claim row, `claimed: true`) is a chapter still being generated even if it consumed the last attempt
+  // (clipTodo no longer lists it) — the client must keep polling until the final row replaces the claim.
+  const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true));
+  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0) };
 }
 
 /** A külső szolgáltatók. A `speech` és a `video` hiányozhat (nincs kulcs): a kisfilm akkor is elkészül (tartalék hang, állókép). */
