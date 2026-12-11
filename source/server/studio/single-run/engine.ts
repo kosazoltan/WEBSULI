@@ -27,7 +27,7 @@ import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPr
 import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
-import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
+import { dropUndrawableSourceVisuals, SOURCE_VISUAL_SCHEMA_KINDS, sourceVisualProblems, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
 import type { SourceCoverageResult } from "../gates/source-coverage-gate";
 import { ensureSectionVisuals } from "../section-visuals";
 import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, sourceImageBlocks, sourceImagesEnabled } from "../source-image-crops";
@@ -41,7 +41,7 @@ import { answerKeyNotes } from "../../../shared/answer-key-tests";
 import { quizBlindProblems } from "../quiz-blind-check";
 import { lessonLengthBudget } from "../../../shared/lesson-length";
 import { lessonBudgetText, lessonVisibleText, words } from "../lesson-metrics";
-import { applySourceCorrections, arithmeticSourceCorrections, correctionAuditText, correctionReasonCode, type SourceCorrection } from "../source-corrections";
+import { applySourceCorrections, arithmeticSourceCorrections, correctionAuditText, correctionReasonCode, explicitClassroomOf, type SourceCorrection } from "../source-corrections";
 import { classifyNotes } from "../lektor";
 import { splitLimitBlockers } from "../limit-policy";
 import { openBankFindingFlags, removeLektorBlockers, resolveChoiceGate } from "../choice-gate";
@@ -62,7 +62,7 @@ import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
-import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
@@ -117,6 +117,14 @@ function withKnowledgeDeadline<T>(work: Promise<T>, label: string): Promise<T> {
 export type SingleRunPhase = "extract" | "pedagogue" | "author" | "animator" | "lektor" | "gate" | "done";
 export class SingleRunError extends Error {
   constructor(readonly station: string, readonly problems: string[]) { super(`${station}: ${problems.slice(0, 8).join(" | ").slice(0, 1200)}`); this.name = "SingleRunError"; }
+}
+
+/**
+ * EGYFUTAS-EVFOLYAM-KERES-KAPU: the Studio-facing reason when an existing (curated) map's grade differs from the grade the owner
+ * wrote. The map is not rewritten silently (that would falsify the source list) — the run stops before any model call.
+ */
+export function requestedClassroomMismatch(asked: number, mapClassroom: number): string {
+  return `A kérés ${asked}. osztályt kér, de a kiválasztott tudástár (forrásjegyzék) ${mapClassroom}. osztályos — a gyártás modellhívás előtt megállt. Indíts új gyártást a forrásfájlokkal a kért évfolyamra, vagy a kérésből hagyd ki az évfolyamot.`;
 }
 
 export type SourceConcept = { id: string; term: string; definition: string; quote: string; type: string; examWeight: "core" | "supporting" | "extra"; relatedIds: string[]; verbatimOk: boolean; sourceFile: string;
@@ -189,6 +197,16 @@ export function withoutUndrawableVisuals(lesson: Lesson, log?: (line: string) =>
 }
 
 export { undrawableDropNotes };
+
+/**
+ * P-028 S3b-2 (review #815): the inventory ids the author already placed as drawable source-bound animate blocks (source kind, valid
+ * params via `sourceVisualProblems`, id present in the run inventory). Invented ids and undrawable blocks are not protected.
+ */
+export function authorSourceBoundIds(lesson: Lesson, visuals: ReadonlyArray<SourceVisual>): string[] {
+  const ids = new Set(visuals.map((v) => v.id));
+  return lesson.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === "animate" && b.sourceVisualId && ids.has(b.sourceVisualId)
+    && (SOURCE_VISUAL_SCHEMA_KINDS as readonly string[]).includes(b.animKind) && sourceVisualProblems(b) === null ? [b.sourceVisualId] : []));
+}
 
 /**
  * A forráspótló forduló foltja a leckébe illesztve (SK1, `enforce`): ábrafolt → címke-tisztítás (ugyanaz, mint a 4. állomás után —
@@ -462,6 +480,7 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     ].filter(Boolean).join("\n")),
   ];
   const names = files.map((f) => f.name);
+  const asked = explicitClassroomOf(instruction);
   const real = new Map(files.flatMap((f) => { const t = realSourceText(f); return t ? [[f.name, t] as const] : []; }));
   return runStation(deps, "forrás és tudásbank", withRoleRunbook(request, "extract"), (json) => {
     const raw = json as Partial<Omit<SingleRunMap, "fileTranscripts" | "visuals">> & { concepts?: Array<Partial<SourceConcept>>; fileTranscripts?: unknown; visuals?: unknown };
@@ -469,7 +488,9 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     if (!raw || typeof raw !== "object") return { ok: false, problems: ["A válasz nem objektum."] };
     if (real.size < names.length && (typeof raw.transcript !== "string" || raw.transcript.trim().length < 20)) problems.push("Hiányzik a forrás átirata (transcript).");
     if (typeof raw.subject !== "string" || !raw.subject.trim()) problems.push("Hiányzik a tantárgy (subject).");
-    if (!Number.isInteger(raw.classroom) || (raw.classroom as number) < 0 || (raw.classroom as number) > 12) problems.push("A classroom 0 és 12 közötti egész legyen.");
+    // EGYFUTAS-EVFOLYAM-KERES-KAPU: an explicit grade in the owner request is authoritative (same rule as the repair path,
+    // `structured-improvement.ts`) — the model's classroom is then neither required nor kept.
+    if (asked === undefined && (!Number.isInteger(raw.classroom) || (raw.classroom as number) < 0 || (raw.classroom as number) > 12)) problems.push("A classroom 0 és 12 közötti egész legyen.");
     // Fájlonkénti átirat: egy fájlnál maga az átirat; több fájlnál a modell fájlonkénti átirata (minden fájlhoz pontosan egy).
     // Review #261: ahol a valódi szöveg elérhető, az a mérce és a mentett átirat — a modell átirata csak képnél / szkennelt PDF-nél számít.
     const perFile: Record<string, string> = {};
@@ -524,7 +545,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       return fix ? { ...c, ...(fix.term !== undefined ? { term: fix.term } : {}), ...(fix.definition !== undefined ? { definition: fix.definition } : {}), correction: correctionReasonCode(fix) } : c;
     });
     for (const fix of corrections) deps.log?.(`[EGYFUTÁS] Forrás-helyesbítés ${fix.localId}: ${correctionAuditText(fix)}`);
-    const accepted = { title: (raw.title ?? "").trim() || "Névtelen tananyag", subject: raw.subject!.trim(), classroom: raw.classroom as number, transcript: names.length === 1 ? perFile[names[0]] : names.map((n) => perFile[n]).join("\n\n"), fileTranscripts: perFile, concepts: corrected, corrections };
+    if (asked !== undefined && raw.classroom !== asked) deps.log?.(`[EGYFUTÁS] Évfolyam: a kérés ${asked}. osztályt kér, a forrás-állomás ${String(raw.classroom ?? "—")} évfolyamot adott — a térkép a kért ${asked}. évfolyamot kapja.`);
+    const accepted = { title: (raw.title ?? "").trim() || "Névtelen tananyag", subject: raw.subject!.trim(), classroom: asked ?? raw.classroom as number, transcript: names.length === 1 ? perFile[names[0]] : names.map((n) => perFile[n]).join("\n\n"), fileTranscripts: perFile, concepts: corrected, corrections };
     if (!visualsOn) return { ok: true, value: { ...accepted, visuals: [] } };
     // Spec 2026-11-18-tananyag-gyartas-minoseg (S1a): a vizuális leltár megítélése az ELFOGADOTT fogalmak után. A hibás tétel kimarad
     // és megszámolódik — a `problems` listába nem kerül, ezért javító fordulót nem indít (az a teljes JSON-t az átirattal kérné újra).
@@ -769,6 +791,10 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const loadedMap = await store.loadMap(mapId);
   const map = loadedMap ? dropAdminConcepts(loadedMap, deps.log) : loadedMap;
   if (!map || !map.concepts.length) throw new SingleRunError("tudásbank", ["A tudásbankban nincs tanítható fogalom."]);
+  // EGYFUTAS-EVFOLYAM-KERES-KAPU: the map (source list, catalog match, series) must carry the grade the owner wrote. A fresh map
+  // already does (source station); an existing map of another grade stops the run here — before any job or model call.
+  const askedClassroom = explicitClassroomOf(instruction);
+  if (askedClassroom !== undefined && map.meta.classroom !== askedClassroom) throw new SingleRunError("évfolyam", [requestedClassroomMismatch(askedClassroom, map.meta.classroom)]);
   const sourceText = map.meta.sourceText?.trim() ?? "";
   // S1a: a leltár a térképről jön (új forrásnál a most mentett, térképről indításnál a korábban mentett) — S1b: a tervező, a szerző,
   // az ábrakészítő és a lektor promptja is megkapja (`promptMap.visuals` → `sourceVisualsBlock`).
@@ -1115,7 +1141,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const visualsReport = visualsOn && visuals.length > 0;
   const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
   // Review #688: a címke-tisztító csak az illesztő által forráshoz kötöttként elfogadott ábrák címkéit hagyja.
-  const sourceBoundIds = new Set<string>();
+  // P-028 S3b-2 (review #815): the author's own drawable source-bound blocks (an inventory id, a source kind, valid params) are
+  // protected too — the author rule now places source tables / boxes / cards / trees, not only the animator's patch.
+  const sourceBoundIds = new Set<string>(visualsReport ? authorSourceBoundIds(lesson, visuals) : []);
   const fitVisualPatch = (base: Lesson, json: unknown) => {
     const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
     const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
@@ -1428,6 +1456,11 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // S2a (review B1): utolsó védvonal — kirajzolhatatlan forrás-ábra blokk nem megy közzétételre (a végkapuk a megmaradt leckét mérik).
   const drawable = withoutUndrawableVisuals(lesson, deps.log, telemetry);
   if (drawable !== lesson) { lesson = drawable; warnings.push("A végkapu kivett hibás paraméterű (kirajzolhatatlan) ábrablokkot."); }
+  // EGYFUTAS-EVFOLYAM-KERES-KAPU: the published lesson (and its card) carries the requested grade, whatever the author model wrote.
+  if (askedClassroom !== undefined && lesson.classroom !== askedClassroom) {
+    log(`[EGYFUTÁS] Évfolyam: a szerző ${lesson.classroom}. évfolyamot írt, a kérés ${askedClassroom}. osztályt kér — a lecke a kért évfolyammal megy ki.`);
+    lesson = { ...lesson, classroom: askedClassroom };
+  }
   const final = lessonSchema.safeParse(lesson);
   if (!final.success) throw new SingleRunError("végellenőrzés", final.error.issues.slice(0, 20).map((i) => `${i.path.join(".")}: ${i.message}`));
   /** A végkapu determinisztikus leletei egy (sémán már átment) leckére — a forráspótlás foltja után is ugyanez a mérce. */
@@ -1512,6 +1545,15 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // szöveg + gondozott korpusz) mérve, sosem a feltöltött forráshoz. `report`: jelzés (qualityNotes, warnings, telemetria), közzétesz.
   // `enforce`: PONTOSAN EGY célzott javító forduló; ha utána is bukik (vagy nincs hiteles szöveg), a lecke piszkozat marad (lent).
   const quoteStop = await runQuoteGate();
+  // KIADAS-FORRASUTALAS (docs/specs/2026-12-10-kiadas-forrasutalas.md): a „a forrás szerint” / „a feltöltött anyag” fordulat és a nyers
+  // URL a kiadási kapu ELŐTT kitisztul (mért 12-04, 12-10: egy fordulat miatt állt le a teljes gyártás); a „PDF” marad kapu-hiba.
+  const scrubbed = scrubSourceReferences(publishable);
+  if (scrubbed.count) {
+    publishable = scrubbed.lesson;
+    output = { ...output, lesson: publishable };
+    log(`[EGYFUTÁS] Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező`);
+    warnings.push(`Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező.`);
+  }
   // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
   const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
   if (quoteStop) {
@@ -1552,6 +1594,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   }
   const published = await store.publishLesson({
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
+    ...(askedClassroom !== undefined ? { explicitClassroom: true } : {}),
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
     coverage: withVisualCoverage(coverage.coverage, publishable, visuals),
     quizItems: exportQuizItemsForPublish(publishable, lessonId, conceptIdResolver(concepts)),

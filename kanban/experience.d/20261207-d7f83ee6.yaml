@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-d7f83ee6"
+    status: rule
+    date: "2026-12-07"
+    observed: "ADMIN-TARGY-FELULIRAS: a nehez.sh-s E2E előtérben 600 s után a terminál időtúllépése megölte a hívót, a várakozó nehez.sh árván maradt"
+    fix: "kézi kill, újraindítás háttérben notify-jal"
+    rule: "nehez.sh alatti E2E-t mindig háttérben indíts (a slot-várakozás percekig tart), előtérben soha"
