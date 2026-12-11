@@ -14,8 +14,18 @@ export const sourceIsErrorPage = (source: FetchedTeachingSource) => /^(the url .
 // Mért (élő DB, 12-10): a „legalább 3 forrás” feltételt a kerettanterv-linklista és a tankönyvkatalógus is teljesítette, és a
 // gyártás a tantervről / katalógusról írt volna leckét a téma helyett.
 const CATALOG_MARKS = [/kiadói kód/i, /tankönyvjegyzék/i, /\bISBN\b/, /kosárba/i, /műfaj\s*:?\s*tankönyv/i, /tananyagfejlesztők/i, /letölthető word-dokumentumként/i, /iskolatípus/i];
-const CURRICULUM_TERMS = /tanulási eredmény|fejlesztési (?:cél|feladat)|javasolt óraszám|\ba tanulók?\b/gi;
+// Review #876: a JS `\b` az ékezetes betűt nem tekinti szókarakternek („a tanuló,” végén nincs szóhatár) — betű-alapú határ kell.
+const CURRICULUM_TERMS = /tanulási eredmény|fejlesztési (?:cél|feladat)|javasolt óraszám|(?<!\p{L})a tanulók?(?!\p{L})/giu;
 const PROSE_MIN = 600;
+/** A forrás-checkpointok kulcsába kerül: a szűrő változásakor a régi (szűretlen) mentett forrás nem jön vissza (review #876). */
+export const TEACHING_SOURCE_FILTER = "teaching-source-1";
+const VISUAL_DOCUMENT_FORMATS = new Set(["image", "pdf", "docx", "pptx", "odp", "odt", "ppt"]);
+/**
+ * W1b: valódi képi forrás = kép-fájl, szkennelt / szövegréteg nélküli rész, képes dokumentum (diasor, PDF), vagy szöveg nélküli
+ * oldal képpel. Egy menüs HTML-oldal díszítő képe NEM az (review #876).
+ */
+const visualSource = (source: FetchedTeachingSource) => Boolean(source.scan || source.needsOcr
+  || (source.images?.length && (VISUAL_DOCUMENT_FORMATS.has(source.format ?? "") || (source.text ?? "").trim().length < 80)));
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
 /** Folyó szöveg: üres sorral határolt bekezdés, ≥ 8 szó, mondatjellel, és nem menüsor-hosszú sorokból (PDF-tördelés megengedett). */
 function proseChars(text: string): number {
@@ -36,7 +46,7 @@ export function classifyTeachingSource(source: FetchedTeachingSource): TeachingS
     return { kind: "meta", reason: "tanterv: azt írja le, mit kell tanítani — nem tanítja" };
   }
   // W1b: a csak képből / szkennelt PDF-ből álló forrást a látó út olvassa — a rövid szöveg nem kizáró ok.
-  if (prose < PROSE_MIN && !(source.images?.length || source.scan)) return { kind: "meta", reason: "kevés folyó szöveg (navigáció, linklista, menü)" };
+  if (prose < PROSE_MIN && !visualSource(source)) return { kind: "meta", reason: "kevés folyó szöveg (navigáció, linklista, menü)" };
   return { kind: "content", reason: "tanítható szöveg" };
 }
 export const isTeachingContent = (source: FetchedTeachingSource) => classifyTeachingSource(source).kind === "content";

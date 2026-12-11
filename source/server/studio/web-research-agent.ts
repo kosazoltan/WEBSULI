@@ -130,8 +130,9 @@ export function decideWebResearchGatherResult(
     // ha már lefutott vagy a javítási keret elfogyott, a meglévővel kész (nem bukik).
     if (result.fewSourcesRetried || repairAttempts >= MAX_ARTIFACT_REPAIRS) return { type: "ready" };
     const missing = MIN_FETCHED_SOURCES - fetchedCount;
-    const reason = `Csak ${fetchedCount} oldal teljes szövege töltődött le; legalább ${MIN_FETCHED_SOURCES} kell.`;
-    return { type: "retry", reason, instruction: `${reason} A web_fetch eszközzel tölts le még legalább ${missing} különböző, a témához tartozó oldalt a találatok közül (tantervi, tankönyvi, NAT-hoz illő). HTML tananyagot, pontozó JavaScriptet ne írj; rövid magyar státusz megengedett.` };
+    // Review #876: a kiszűrt meta oldalakat is megnevezi, és a téma tananyagát kéri (nem tantervi oldalt — azt a szűrő eldobná).
+    const reason = `Csak ${fetchedCount} tanítható oldal teljes szövege töltődött le${metaCount ? ` (${metaCount} további oldal tanterv, katalógus vagy linklista volt, kihagyva)` : ""}; legalább ${MIN_FETCHED_SOURCES} kell.`;
+    return { type: "retry", reason, instruction: `${reason} A web_fetch eszközzel tölts le még legalább ${missing} különböző oldalt, amely a témakört TANÍTJA: magyarázat, definíció, kidolgozott példa, feladat (pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia). Tanterv, katalógus, linklista nem forrás. HTML tananyagot, pontozó JavaScriptet ne írj; a keresésről ne írj beszámolót.` };
   }
   // WEB-TANANYAG-VALODI (R2): csak tanterv / katalógus / linklista jött le — ebből nem lehet a témát tanítani.
   if (metaCount > 0) {

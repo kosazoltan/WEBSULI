@@ -224,7 +224,9 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
     stopIdle();
     const downloaded = [...fetched.values()];
     if (!downloaded.length) throw new WebResearchFailure("Nincs letöltött forrásszöveg. A web_fetch eszközzel olvasd el a forrásokat, majd készíts teljes tananyagot.");
-    return { downloaded, topicSeed, searched: sources.map(s => s.url) };
+    // Review #876: a Claude web_fetch csak szöveget ad — a kevés szövegű (pl. szkennelt) PDF/kép a meta-listára kerül; a saját
+    // dokumentum-letöltő (enrichWithVisuals) a képével / szkennelt rétegével újra megnézi, és ha valódi képi forrás, felveszi.
+    return { downloaded, topicSeed, searched: [...sources.map(s => s.url), ...metaPages] };
   } catch (error) {
     if (error instanceof WebResearchFailure || error instanceof WorkflowConflict) throw error;
     logger.error("[WEB-RESEARCH] gather failure", { name: error instanceof Error ? error.name : "unknown", message: error instanceof Error ? error.message.slice(0, 400) : String(error), timedOut });

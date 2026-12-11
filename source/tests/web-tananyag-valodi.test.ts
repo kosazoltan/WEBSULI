@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { classifyTeachingSource, fetchedTeachingSources } from "../server/studio/web-teaching-review";
+import { classifyTeachingSource, fetchedTeachingSources, TEACHING_SOURCE_FILTER } from "../server/studio/web-teaching-review";
 import { decideWebResearchGatherResult, webResearchGatherParts } from "../server/studio/web-research-agent";
 import { webStudioInstructions } from "../server/studio/web-studio-handoff";
-import { usableSource } from "../server/studio/web-gather-gpt";
+import { enrichWithVisuals, gatherWebSourcesGpt, gptGatherCheckpointInput, usableSource } from "../server/studio/web-gather-gpt";
+import { SUPPORT_SKILLS } from "../server/studio/support-skills";
 
 /* docs/specs/2026-12-10-web-tananyag-valodi.md (WEB-TANANYAG-VALODI): a webes gyártás a témát tanítja, nem a tantervet, a
  * katalógust vagy a keresést. A mért két „forrás” (élő DB, 12-10) szövegét rövidítve, de szerkezetében hűen használjuk. */
@@ -98,4 +99,81 @@ test("R4: a gyártási utasítás a témát tanítja, nem a keresést, a tanterv
 test("R5: a gyűjtő modell szövege nem folyik a felhasználó tartalom-mezőjébe", () => {
   const runner = readFileSync(new URL("../server/studio/web-research-runner.ts", import.meta.url), "utf8");
   assert.doesNotMatch(runner, /type: "content_delta", content: text/);
+});
+
+/* Review-kör #876 (Codex, Vercel, Sourcery): a szálak mért esetei. */
+
+test("#876/Codex+Vercel: az egyes számú „a tanuló” is tantervi jel (az ékezetes ó utáni szóhatár)", () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `${i + 1}. A tanuló felismeri a ${i + 1}. témakör alapfogalmait, és a tanuló egyszerű példákon alkalmazza őket a mindennapi helyzetekben.`);
+  const text = ["Kerettanterv — kémia 9. évfolyam", "", ...lines.flatMap((l) => [l, ""])].join("\n");
+  assert.ok(text.length > 3000);
+  assert.equal(classifyTeachingSource(src("https://example.hu/kt9.pdf", "Kerettanterv", text)).kind, "meta");
+});
+
+test("#876/Sourcery: díszítő kép nem teszi forrássá a rövid, nem tanító HTML-oldalt; a valódi képi / szkennelt forrás marad", () => {
+  const image = { mime: "image/png", dataUrl: "data:image/png;base64,AAAA", bytes: 3, sourceUrl: "https://example.hu/logo.png" };
+  const menu = "Főoldal | Rólunk | Kapcsolat | Hírek | Galéria | Bejelentkezés | Kosár | Keresés a webhelyen | Adatvédelmi tájékoztató | Impresszum";
+  assert.equal(classifyTeachingSource({ ...src("https://example.hu/", "Kezdőlap", menu), format: "html", images: [image] } as never).kind, "meta");
+  assert.equal(classifyTeachingSource({ ...src("https://example.hu/abra.jpg", "Ábra", ""), format: "image", images: [image] } as never).kind, "content");
+  assert.equal(classifyTeachingSource({ ...src("https://example.hu/dia.pptx", "Diák", "Ionos kötés\nKovalens kötés"), format: "pptx", images: [image] } as never).kind, "content");
+  assert.equal(classifyTeachingSource({ ...src("https://example.hu/szken.pdf", "Szkennelt", ""), format: "pdf", needsOcr: true } as never).kind, "content");
+});
+
+test("#876/Sourcery: a felhasználó kérése nem csonkul a gyártási megjegyzés miatt", () => {
+  for (const len of [3500, 3990, 4000]) {
+    const msg = ("Kémia 9. évfolyam, ionos kötés, kidolgozott példákkal. ".repeat(80)).slice(0, len - 3) + "VÉG";
+    const text = webStudioInstructions(msg);
+    assert.ok(text.includes(msg), `a ${len} karakteres kérés teljes marad`);
+    assert.ok(text.length <= 4000);
+  }
+});
+
+test("#876/Sourcery: a forrás-checkpointok kulcsa a tanítható-szűrő verziójához kötött (régi meta-forrás nem jön vissza)", () => {
+  assert.equal(gptGatherCheckpointInput({ message: "ionos kötés", classroom: 9 } as never, "gpt-6.1-sol").sourceFilter, TEACHING_SOURCE_FILTER);
+  const handoff = readFileSync(new URL("../server/studio/web-studio-handoff.ts", import.meta.url), "utf8");
+  assert.match(handoff, /workflowCheckpoint\("web-sources", \{ input, method: LESSON_METHOD_VERSION, sourceFilter: TEACHING_SOURCE_FILTER \}/);
+});
+
+test("#876/Sourcery: a GPT-tartalék csak-meta találatnál célzottan újrakeres, utána érthető hibával áll meg", async () => {
+  const users: string[] = [];
+  const pages: Record<string, string> = { "https://kat.hu/": CATALOG, "https://kt.hu/": LINK_LIST, "https://nkp.hu/ion": CHAPTER };
+  let round = 0;
+  const search = async (req: { user: string }) => {
+    users.push(req.user); round += 1;
+    const urls = round === 1 ? ["https://kat.hu/", "https://kt.hu/"] : ["https://nkp.hu/ion"];
+    return { output: [{ action: { sources: urls.map((url) => ({ url })) } }] };
+  };
+  const got = await gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.1-sol", search, download: async (url) => ({ url, title: url, text: pages[url] }) });
+  assert.deepEqual(got.map((s) => s.url), ["https://nkp.hu/ion"]);
+  assert.equal(users.length, 2);
+  assert.match(users[1], /tanterv|katalógus|linklista/);
+  const metaOnly = async () => ({ output: [{ action: { sources: [{ url: "https://kat.hu/" }] } }] });
+  await assert.rejects(gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.1-sol", search: metaOnly, download: async (url) => ({ url, title: url, text: pages[url] }) }), /tanítható szöveg/);
+});
+
+test("#876/Sourcery: a kevés-forrás újrakérés is a téma tananyagát kéri, nem tantervi oldalt", () => {
+  const r = decideWebResearchGatherResult({ stopReason: "end_turn", fullContent: "", repairAttempts: 0, fetchedCount: 1, metaCount: 2 });
+  assert.equal(r.type, "retry");
+  if (r.type === "retry") {
+    assert.doesNotMatch(r.instruction, /tantervi, tankönyvi, NAT/);
+    assert.match(r.instruction, /magyarázat/);
+    assert.match(r.instruction, /2 [^.]*(tanterv|katalógus|linklista)/);
+  }
+});
+
+test("#876/Sourcery: a közös web-research skill nem ír ellentmondó (tantervi / narráló) utasítást", () => {
+  const skill = SUPPORT_SKILLS["web-research"];
+  assert.doesNotMatch(skill, /Magyar tantervi, tankönyvi forrást/);
+  assert.doesNotMatch(skill, /sikertelen oldalt megnevezed/);
+  assert.match(skill, /TANÍTJ/);
+  assert.match(skill, /tanterv[^.]*(csak|nem forrás)/i);
+});
+
+test("#876/Sourcery: a Claude-úton kiszűrt (kevés szövegű) oldal a képi dúsításhoz jelölt marad — a szkennelt PDF nem vész el", async () => {
+  const runner = readFileSync(new URL("../server/studio/web-research-runner.ts", import.meta.url), "utf8");
+  assert.match(runner, /searched: \[\.\.\.sources\.map\(s => s\.url\), \.\.\.metaPages\]/);
+  const scan = { mime: "application/pdf" as const, dataUrl: "data:application/pdf;base64,AAAA" };
+  const got = await enrichWithVisuals([src("https://nkp.hu/ion", "Az ionos kötés", CHAPTER)], ["https://example.hu/szkennelt.pdf"],
+    { download: async (url) => ({ url, title: "Szkennelt", text: "", format: "pdf", needsOcr: true, scan }) });
+  assert.deepEqual(got.map((s) => s.url), ["https://nkp.hu/ion", "https://example.hu/szkennelt.pdf"]);
 });
