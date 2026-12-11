@@ -53,6 +53,8 @@ export type PublishInput = {
   classroom: number;
   coverage: Coverage;
   quizItems: InsertGameQuizItem[];
+  /** EGYFUTAS-EVFOLYAM-KERES-KAPU (PR #881 review): the request named the grade — the legacy grade-0 category does not keep 0. */
+  explicitClassroom?: boolean;
   /**
    * Review #155: a tanári kérés forrásból igazolt kiegészítő fogalmai tartósan a térképre kerülnek (`extra` súllyal — más
    * jobok fedettségét nem terhelik), hogy a lecke `instr-*` címkéit a későbbi javítás is ismerje.
@@ -74,7 +76,9 @@ export const LEGACY_BACKUP_NOTE = "legacy-studio-migration";
  * Spec 2026-10-21-regi-anyag-ciklusos-felulvizsgalat: a 0-s kategória („Programozási alapismeretek”) a helyben cserénél megmarad — a
  * Stúdió a tartalomból 9–12. évfolyamot adna, és az anyag kikerülne a kategóriájából. Egyébként a forrásból felismert évfolyam.
  */
-export const legacyClassroom = (targetClassroom: number | null | undefined, detected: number) => (targetClassroom === 0 ? 0 : detected);
+export const legacyClassroom = (targetClassroom: number | null | undefined, detected: number, explicit = false) =>
+  (targetClassroom === 0 && !explicit ? 0 : detected);
+// PR #881 review: a tanár kifejezetten kért évfolyama (EGYFUTAS-EVFOLYAM-KERES-KAPU) a 0-s kategóriát is felülírja.
 
 /** A régi sor mentésre kerülő mezői (tiszta — tesztelhető). Review #349: az `id` a meglévő visszaállító út szerződése. */
 export function legacyBackupData(row: { id: string; title: string; content: string; description: string | null; classroom: number; contentType: string }) {
@@ -266,7 +270,7 @@ export async function createDrizzlePipelineStore(): Promise<PipelineStore> {
           await tx.insert(materialImprovementBackups).values({ originalFileId: target.id, backupData: legacyBackupData(target), createdBy: target.userId, notes: LEGACY_BACKUP_NOTE });
           await tx.update(htmlFiles).set({ content: LESSON_PLACEHOLDER_HTML }).where(eq(htmlFiles.id, target.id));
           fileId = target.id;
-          classroom = legacyClassroom(target.classroom, input.classroom);
+          classroom = legacyClassroom(target.classroom, input.classroom, input.explicitClassroom === true);
         }
         if (fileId) {
           await tx

@@ -116,6 +116,8 @@ test("ciklus-kapu (2026-10-21): a korlátig indul új anyag; a 0-s kategória me
   assert.equal(legacyClassroom(0, 12), 0, "Programozási alapismeretek marad");
   assert.equal(legacyClassroom(4, 4), 4);
   assert.equal(legacyClassroom(5, 6), 6, "egyébként a forrásból felismert évfolyam");
+  // PR #881 review: a tanár kifejezetten kért évfolyama a 0-s kategóriát is felülírja (a kártya a kért évfolyamot mutatja).
+  assert.equal(legacyClassroom(0, 5, true), 5, "kért évfolyam: a 0-s kategória sem marad");
 });
 
 test("2. ciklus: a hibás job + nem élő bérlet = leállt futás (nincs 45 perces várakozás); a lektor a ragos alakra requiredPhrases-t ír elő", async () => {
