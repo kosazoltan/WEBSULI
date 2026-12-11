@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261205-b8c643a8"
+    status: rule
+    date: "2026-12-05"
+    observed: "A BANK_HIBA leckék hibás tételei mértékegység-ragozásból / másoló kérdésből eredtek; a csak-bank kör (≈4–6 USD/lecke) 3 leckére túllépte volna a 10 USD-s plafont"
+    fix: "determinisztikus tételcsere apply-text-fix-szel 0 USD-vel (2 lecke v2 élőben); a 3. leckénél a fedettségi kapu megállt (BLOKKOLT)"
+    rule: "néhány hibás banktételnél előbb a pontozón mért, tételenkénti 0 USD-s csere; fizetős bankkör csak ha a hiba csomagszintű"

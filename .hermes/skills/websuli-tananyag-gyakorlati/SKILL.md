@@ -59,3 +59,23 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
 - Háttérben futó `npx tsx` gyártás leállítása Windows-on: a bash kilövése NEM állítja le a node-ot (tovább költ) — PowerShell
   `Get-CimInstance Win32_Process` parancssor-szűrés + `Stop-Process`, utána a `studio_jobs` sor `error` + `finished_at`,
   különben az active-runs-guard aktív futást lát.
+- Kézzel írt `requiredPhrases` (pl. párosítás „felcserélt ne kapjon 1-et”): a kifejezés szavai EGYMÁS UTÁN, PONTOSAN illeszkednek
+  (ékezet nélkül; a `:` és `-` műveleti token marad) — a szabad magyar szórendű helyes válasz így 0,5-öt kap. Élesítés ELŐTT a valódi
+  `evaluateOpenAnswer`-rel mérj ≥4 helyes (más szórend/ragozás, ≥ minWords szó) + ≥2 felcserélt + 1 hiányos válaszon; párosításnál
+  „ok + 0–3 kötőszó + következmény” generált alternatívák, fordított szórend csak egyértelmű (okozza / pedig) formában.
+  Minta: `D:/tmp/p7c-buszok4/{gen.py,probe.mts,answers.json}`; élesítés `apply-text-fix.mts` (feltételes, mentéssel).
+- Néhány hibás banktétel (pl. „a saját mintaválasz nem kap teljes pontot”) NEM fizetős bankkör: előbb a valódi pontozón
+  (`evaluateOpenAnswer`) mérd az okot, és determinisztikus tételcserével javíts (`apply-text-fix.mts` a `feat/p7c-szovegcsere`
+  ágról → `applyStructuredImprovement`, 0 USD; `--dry` csak-olvasó DB-vel előbb). Mért ok (GROUNDING-RETRO-AUDIT 12-05): a
+  típusos részeredmény mértékegységét a pontozó csak puszta alakban fogadja („360 nap” jó; „360 napot”, „365 napos”, „150 ezer
+  évvel” fél/0 pont) — a minta ezt írja; a másoló feladat mintája = a kérdés → 0 pont (kérdéssé írd át). A fedettségi kapu
+  (`assertRepairTeaching`) a tételcserét és a csak-bank kört is megállítja, ha a lecke a térkép szűk része — ott DÖNTÉS-KELL.
+- Leckecím-cserét is ugyanez az eszköz visz (`path: "title"`, egész érték `from`/`to`; élő írás `withlivedb.sh env -u PGOPTIONS`,
+  a próba `--dry` a read-only PGOPTIONS-szal): az `applyStructuredImprovement` a fájlkártya címét (`html_files.title`) is a lecke
+  címére írja (az évfolyamát nem). A tananyagtérkép (`knowledge_maps.title`) címére NINCS író kódút (sem API, sem admin UI) —
+  kézi SQL helyett tulajdonosi útmutató / DÖNTÉS-KELL. Publikus visszaolvasás: `/api/lessons/by-file/<id>` + `X-Websuli-Scoring` fejléc.
+- Régi (legacy) HTML anyag szövegére (`html_files.content`, nincs `lessons` sor) az `apply-text-fix.mts` NEM ír (csak `lessons.json`),
+  a HTML-apply út (`applyImprovedFileToOriginal`) pedig `verifyLessonMethodHtml`-lel kapuz, amin a régi anyag szerkezetileg bukik
+  (mért 12-07, baf280be: ≥ 8 hiba) — ékezet-/szövegjavítás ott BLOKKOLT + DÖNTÉS-KELL (új legacy-HTML eszköz PR-ral), kézi SQL soha.
+  Kiegészítő (`fillBlank`) javításnál a teljes `spec`-et cseréld (`from`/`to`: text + answers együtt), és mérd a
+  `shared/fill-blank-math.ts` `fillBlankSpecProblems`-ével (0 hiba); a mentés mellékhatása az `art.mascot` újraszámolása.

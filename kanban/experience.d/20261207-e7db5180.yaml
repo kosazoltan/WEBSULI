@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-e7db5180"
+    status: rule
+    date: "2026-12-07"
+    observed: "12-07 tartalomfix: 2 élő lecke-hiba (c6e58c75) 0 USD-ért javítva apply-text-fix.mts-sel, a baf280be legacy HTML ékezet-javítása nem írható (nincs lessons sor, HTML-apply kapu bukik)"
+    fix: "c6e58c75 v1->v2 élőben visszaolvasva; baf280be BLOKKOLT, 31 szöveg javaslattal a jelentésben"
+    rule: "legacy HTML szövegjavításhoz nincs rendszer-út: BLOKKOLT + DÖNTÉS-KELL, sosem kézi SQL; fillBlank-javítást fill-blank-math-tel mérj"
