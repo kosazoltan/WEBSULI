@@ -8,9 +8,10 @@ A „Tananyag draftok” kártya (Admin → **Tananyagok → Fájlok**, a fájll
 https://websuli-api-eu.onrender.com/admin?tab=files) csak azt a megállt jobot mutatja, amelyiknek **van mentett leckéje**
 (`output.lesson`), nem publikált, nem `ok`, és **a te fiókodé vagy gazdátlan** (`lesson-pipeline-routes.ts` `ownerDrafts`).
 Élőben mérve a lista tartalma fiókonként:
-- `48891601` fiók: **1 tétel** — „Mesék és mondák” (Magyar irodalom · 5., job 8b20e337)
-- `48893785` fiók: **1 tétel** — „Mesék, mondák, mítoszok” (Magyar irodalom · 5., job 92988dd6)
-- `2d71c046…` fiók: 1 tétel — „Strukturált lecke készítése és futtatása a Websuli rendszerben” (Informatika 9., job 0fb4afeb)
+- „A” admin-fiók (a tulajdonosé): **1 tétel** — Magyar irodalom · 5. (job 8b20e337)
+- „B” admin-fiók: **1 tétel** — Magyar irodalom · 5. (job 92988dd6)
+- „C” fiók: 1 tétel — Informatika 9. (job 0fb4afeb)
+(A fiókok azonosítóit szándékosan nem tároljuk a repóban; a megfeleltetés a tulajdonosnál van.)
 - A kötegelt gomb („Kész tananyaggal rendelkező piszkozatok törlése (N)”) **jelenleg nem jelenik meg**: N = 0 minden fióknál.
 
 **A1, A2 és B NINCS a listában** (mentett lecke nélkül álltak meg) → nincs rájuk gomb a draft-listában. Két út van:
@@ -18,8 +19,8 @@ https://websuli-api-eu.onrender.com/admin?tab=files) csak azt a megállt jobot m
 konzoljában az admin oldalon (ugyanaz a végpont, amit a gomb hívna; a te bejelentkezéseddel, CSRF-tokennel, naplózva).
 
 ### Konzol-parancs (egyszer kell bemásolni)
-1. Nyisd meg: https://websuli-api-eu.onrender.com/admin?tab=files (bejelentkezve, a **48891601** fiókkal — A1/A2/B/b5aa3e21 csak
-   ennek a fióknak a nevén kezelhető; más fióknál 409 „másik készítőhöz tartozik”).
+1. Nyisd meg: https://websuli-api-eu.onrender.com/admin?tab=files (bejelentkezve, az „A” admin-fiókkal — A1, A2 és b5aa3e21 csak
+   ennek a fióknak a nevén kezelhető, más fióknál 409 „másik készítőhöz tartozik”; a gazdátlan B jobok bármely admin fiókkal elvethetők).
 2. F12 → **Console** fül → másold be és Enter:
 ```js
 window.ws = async (path) => { const t = (await (await fetch('/api/csrf-token', {credentials:'include'})).json()).csrfToken;
@@ -76,10 +77,10 @@ mentett leckés, error-állapotú, a *saját térképén* publikált párral ren
 | 4a65f689 | A Nagy-Britannia és az Egyesült Királyság földrajza (4.) | **nincs** — már `remanufactured` |
 | 193cea1f | Fogalomjegyzék a feltöltött forrásokból (4.) | **nincs** — már `remanufactured` |
 | cda4b74c-73e9-4356-a679-fa670b30e64e | Fehérlófia és Tündérszép Ilona és Árgyélus – népmeseszakasz (5.) | `ok/gate` állapotú → a discard végpont **nem** engedi (409), a listában sem látszik; csak az új kötegelt funkcióval |
-| 8b20e337-0e9b-472b-a66c-de98462096b4 | Mesék és mondák (5.) | **gomb**: 48891601 fiókkal Fájlok → Tananyag draftok → a tételnél „**Törlés**” → „**Igen, törlés**” |
-| 92988dd6-2bbc-4fde-8ff3-2dbd2b77a5f5 | Mesék, mondák, mítoszok (5.) | **gomb**: a **48893785** fiókkal ugyanígy („Törlés” → „Igen, törlés”) |
-| b5aa3e21-bf5f-410f-9ab9-77f275bfdd7b | Szöveges feladatok – kilencedik osztályos tananyag (9.) | konzol (48891601): `ws('/api/studio/drafts/b5aa3e21-bf5f-410f-9ab9-77f275bfdd7b/discard')` |
-| 0fb4afeb-21af-4bef-99fe-c4da83fb5060 (D) | Strukturált lecke készítése és futtatása a Websuli rendszerben (Inf. 9.) | csak a `2d71c046…` fiók listájában „Törlés”; más fióknál 409 → új funkció |
+| 8b20e337 | Mesék és mondák (5.) | **gomb**: „A” fiókkal Fájlok → Tananyag draftok → a tételnél „**Törlés**” → „**Igen, törlés**” |
+| 92988dd6 | Mesék, mondák, mítoszok (5.) | **gomb**: a „B” fiókkal ugyanígy („Törlés” → „Igen, törlés”) |
+| b5aa3e21-bf5f-410f-9ab9-77f275bfdd7b | Szöveges feladatok – kilencedik osztályos tananyag (9.) | konzol („A” fiók): `ws('/api/studio/drafts/<b5aa3e21 teljes job-azonosítója>/discard')` |
+| 0fb4afeb (D) | Informatika 9. belső teszt-lecke | csak a „C” fiók listájában „Törlés”; más fióknál 409 → új funkció |
 
 ### C — 11 publikálatlan lecke-piszkozat: **nincs rájuk admin felület**
 f8ef62a3, 3f3c2337, 34f42964 (Félévi nyelvtan, gyakorlás és próbafelmérő – Angol 4.), 016cba27, 868bd45f, f7c9ab95 (Mesék,
@@ -102,9 +103,14 @@ leckéé** (fájlonként 2 lecke, 1 publikált) — a fájl törlése (`DELETE /
 - Szerver: `GET /api/admin/cleanup/candidates` — egy listában a (1) nem-`done` jobok mentett lecke nélkül is, bármely tulajdonossal,
   `ok/gate`-tel együtt; (2) publikálatlan leckék, a publikált párral (azonos térkép VAGY azonos cím+évf.+tárgy) és a megosztott
   HTML-fájl jelzésével; (3) 0 leckés `approved` térképek. Minden sor mellett az ok („kész pár: …”, „teszt-forrás”).
-- `POST /api/admin/cleanup/apply` `{ jobs:[], lessons:[], maps:[], expected:N }`: egy tranzakció, a mai „expected” mintájára
-  (ha a halmaz közben változott → 409). Jobnál `recoveryState: discarded` (visszaállítható); leckénél és térképnél **soft-delete**
-  (`archivedAt`, `archivedBy`) — publikált leckét és publikált leckét is hordozó HTML-fájlt soha nem érint; térképet csak 0 lecke mellett.
+- `POST /api/admin/cleanup/apply` `{ jobs:[], lessons:[], maps:[], setToken }`: a kérés a pontos azonosítókhoz kötött; a `setToken` a
+  `candidates` válaszban kiadott, a jelölthalmaz azonosítóiból képzett szerver-oldali hash/verzió (nem csak darabszám: azonos
+  számosságú, de kicserélődött halmazt is elutasít → 409). Egy tranzakció, amelyben minden tétel jogosultsága ÚJRA ellenőrzött.
+  Jobnál `recoveryState: discarded` (visszaállítható) — csak LEÁLLT jobra: aktív lízinggel futó (`notBeingDriven` hamis) jobot
+  kihagy / 409-cel elutasít, a tranzakción belül újraellenőrizve, hogy nem fut. Leckénél és térképnél **soft-delete**
+  (`archivedAt`, `archivedBy`); a publikálatlan lecke csak a HTML-fájljával együtt archiválandó/elrejtendő, ha a fájlt NEM osztja
+  publikált lecke (a `/api/html-files` különben tovább listázza a piszkozatot a diákoknak) — publikált leckét és publikált leckét is
+  hordozó HTML-fájlt soha nem érint; térképet csak 0 lecke mellett.
 - Napló: minden tétel `admin_audit` sor (ki, mikor, mit, előző állapot); „Visszaállítás” gomb 30 napig.
 - Felület: jelölőnégyzetes lista + „Kijelöltek archiválása (N)” → megerősítő doboz a darabszámmal, mint a mai kötegelt gombnál.
 

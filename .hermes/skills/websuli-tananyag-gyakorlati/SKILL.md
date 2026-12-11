@@ -65,8 +65,9 @@ feladatlapról (pontozás, pontszám, feladattípus, a lap felépítése, a ját
   „ok + 0–3 kötőszó + következmény” generált alternatívák, fordított szórend csak egyértelmű (okozza / pedig) formában.
   Minta: `D:/tmp/p7c-buszok4/{gen.py,probe.mts,answers.json}`; élesítés `apply-text-fix.mts` (feltételes, mentéssel).
 - Néhány hibás banktétel (pl. „a saját mintaválasz nem kap teljes pontot”) NEM fizetős bankkör: előbb a valódi pontozón
-  (`evaluateOpenAnswer`) mérd az okot, és determinisztikus tételcserével javíts (`apply-text-fix.mts` a `feat/p7c-szovegcsere`
-  ágról → `applyStructuredImprovement`, 0 USD; `--dry` csak-olvasó DB-vel előbb). Mért ok (GROUNDING-RETRO-AUDIT 12-05): a
+  (`evaluateOpenAnswer`) mérd az okot, és determinisztikus tételcserével javíts (`apply-text-fix.mts` → `applyStructuredImprovement`, 0 USD; `--dry` csak-olvasó DB-vel előbb).
+  FIGYELEM: a szkript jelenleg a `feat/p7c-szovegcsere` ágon van (a mainen nincs); az ág szervere/sémája elmaradhat a mainétől →
+  élő írás ELŐTT rebase/merge a jelenlegi mainre (vagy a szkript beolvadása után onnan futtasd), különben elavult kapukkal ír. Mért ok (GROUNDING-RETRO-AUDIT 12-05): a
   típusos részeredmény mértékegységét a pontozó csak puszta alakban fogadja („360 nap” jó; „360 napot”, „365 napos”, „150 ezer
   évvel” fél/0 pont) — a minta ezt írja; a másoló feladat mintája = a kérdés → 0 pont (kérdéssé írd át). A fedettségi kapu
   (`assertRepairTeaching`) a tételcserét és a csak-bank kört is megállítja, ha a lecke a térkép szűk része — ott DÖNTÉS-KELL.

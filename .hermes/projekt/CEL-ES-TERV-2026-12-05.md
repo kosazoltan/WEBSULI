@@ -6,7 +6,7 @@ feladat-DB (`feladat.py`, 12-05 08:06), élő oldal (websuli.vip / websuli-api-e
 
 ## 1. Cél és ok
 
-- **Kinek:** a tulajdonos (Kósa Zoltán, szülő/admin) saját gyerekeinek — Kristóf, Marcell
+- **Kinek:** a tulajdonos (szülő/admin) saját gyerekeinek
   (`docs/specs/2026-10-18-tanuloi-profil.md:8`; „Én szülő vagyok”: `docs/specs/2026-11-03-udvozlo-jatekkartyak-szulo.md:3-4`);
   a „Mai felfedezés” hatóköre „csak a saját gyerekek” (`docs/specs/2026-10-19-mai-felfedezes-hirlevel.md:1,5`).
   Évfolyam-cél: 3–12. („a teljes általános és középiskola le legyen fedve”: `docs/specs/2026-09-29-jatekok-3-12-evfolyam.md:4-5`).
@@ -105,8 +105,9 @@ Termék: 1 `kisfilm-defr` → 2 `kisfilm-potlas-maradek` → 3 `kisfilm-napi-ker
 Utána: P009-S3, P021-G15B, P015-J5B4, P-013/014, FOTERV-D5, SEC-04b-3c, FELADAT#265.
 
 ### (d) „Kész” (elfogadási feltételek a célhoz)
-- **K1 tartalom:** 3–9. évfolyamon évfolyamonként ≥ 20 publikált lecke, legalább matek + magyar + angol + 1 természettudomány
-  (ma a 7. évf. bukik); havonta ≥ 1 új lecke az aktuális iskolai témához gyerekenként.
+- **K1 tartalom:** a célzott 3–12. évfolyamon évfolyamonként ≥ 20 publikált lecke, legalább matek + magyar + angol + 1 természettudomány
+  (ma a 7. évf. bukik, a 10–12. évf. 0 lecke — a „kész” állapothoz ezek is kellenek; a J1 döntés dönthet a hatókör szűkítéséről, de azt itt
+  rögzíteni kell); havonta ≥ 1 új lecke az aktuális iskolai témához gyerekenként.
 - **K2 minőség:** minden publikált lecke átmegy a kiadási kapukon (P-033 baseline 0 hiba), gyakorlati arány ≥ 60%
   (utasítás #5), 0 nyitott lektor-tényhiba.
 - **K3 kisfilm:** a publikált leckék fejezeteinek ≥ 95%-ához van kisfilm; nyelvi leckén 0 idegen szöveg magyar hanggal.

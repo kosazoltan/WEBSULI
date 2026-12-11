@@ -1,7 +1,7 @@
 -- FELKESZ-ANYAGOK-BEFEJEZES 2026-12-05 — csak-olvasó felmérő lekérdezések (BEGIN READ ONLY … ROLLBACK).
 -- Futtatás: bash D:/tmp/withlivedb.sh bash -c 'psql "$DATABASE_URL" -X -q -f <ez a fájl>'  (PGOPTIONS default_transaction_read_only=on)
 -- ===== q2
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 \echo == non-done jobs (not discarded)
@@ -23,7 +23,7 @@ SELECT left(w.id,8) id, left(coalesce(w.resource_id,'-'),8) res, w.state, w.snap
 FROM lesson_workflow_runs w WHERE w.state <> 'done' ORDER BY w.created_at;
 ROLLBACK;
 -- ===== q3
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 \echo == specific jobs
@@ -36,7 +36,7 @@ SELECT left(l.id,8), m.classroom, m.subject, left(coalesce(l.json->>'title',m.ti
 WHERE l.published_at IS NOT NULL AND (coalesce(l.json->>'title',m.title) ~* '(félévi|mesék|monda|műveleti sorrend|fehérló|családi kör|strukturált lecke|szöveges feladat|növények országa|verselemzés|modern magyar líra|ady|nagy-britannia|fogalomjegyzék)') ORDER BY 2,4;
 ROLLBACK;
 -- ===== q7
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 \echo == published lessons w/o experience
@@ -55,7 +55,7 @@ SELECT count(*) FROM lessons l WHERE l.published_at IS NOT NULL AND NOT EXISTS (
 SELECT to_char(m.created_at,'YYYY-MM') mo, count(*), sum((EXISTS (SELECT 1 FROM studio_jobs j WHERE j.map_id=m.id))::int) with_job FROM knowledge_maps m WHERE NOT EXISTS (SELECT 1 FROM lessons l WHERE l.map_id=m.id) GROUP BY 1 ORDER BY 1;
 ROLLBACK;
 -- ===== q8
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 \echo == failed clips by subject (published)
@@ -73,7 +73,7 @@ SELECT left(m.id,8), m.classroom, m.subject, left(m.title,60), jsonb_array_lengt
 FROM knowledge_maps m WHERE NOT EXISTS (SELECT 1 FROM lessons l WHERE l.map_id=m.id) AND m.created_at > now()-interval '40 days' ORDER BY m.created_at;
 ROLLBACK;
 -- ===== q10
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 \echo == orphan maps: counterpart by same classroom+subject published lesson created within 3 days after
@@ -89,7 +89,7 @@ SELECT status, count(*) FROM lesson_clips WHERE lesson_id LIKE 'e0eec2c2%' GROUP
 SELECT jsonb_array_length(json->'sections') FROM lessons WHERE id LIKE 'e0eec2c2%';
 ROLLBACK;
 -- ===== q13
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 WITH s AS (SELECT j.id, j.created_at, (j.output->'lesson'->'sections') secs, st.value v FROM studio_jobs j, jsonb_each(coalesce(j.output->'telemetry'->'stations','{}')) st WHERE j.step='done' AND j.status='ok' AND j.created_at > '2026-11-27')
@@ -97,7 +97,7 @@ SELECT count(DISTINCT id) runs, round(avg(usd)::numeric,2) mean, round(percentil
  SELECT id, sum(((coalesce((v->>'input')::numeric,0)-least(coalesce((v->>'cached')::numeric,0),coalesce((v->>'input')::numeric,0)) - coalesce((v->>'cacheWrite')::numeric,0))*4 + least(coalesce((v->>'cached')::numeric,0),coalesce((v->>'input')::numeric,0))*0.4 + coalesce((v->>'cacheWrite')::numeric,0)*8 + coalesce((v->>'output')::numeric,0)*20)/1e6) usd FROM s GROUP BY id) x WHERE usd>0;
 ROLLBACK;
 -- ===== q14
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 \pset format unaligned
 \pset fieldsep ' | '
 SELECT sum(greatest(nsec-n,0)) missing_sections, sum(nsec) total_sections, sum(n) ready FROM (SELECT jsonb_array_length(l.json->'sections') nsec, (SELECT count(*) FROM lesson_clips c WHERE c.lesson_id=l.id AND c.status='ready') n FROM lessons l WHERE l.published_at IS NOT NULL) x;

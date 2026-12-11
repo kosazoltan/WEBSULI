@@ -54,7 +54,7 @@ Kész pár: c898b203 és 00c430fe (publikált, IRODALOM-JAV kézi javítással).
 - Árva teszttérképek: 14eb23be, e5487fba, 9212548d (víz körforgása próbák), abc0bb31 (TESZT), 3d10f0b8, ce6fb679, fbeff4d8,
   26f803bb, fe0460f4 (09-07 `.md` források). A többi 76 árva térképnek kész párja van (pl. virágos növények → b422f96c).
 
-**E — kész lecke gyakorlóbank nélkül (1)**: 2dc12886 „Kristóf Matek – Összefoglaló” (4. o., 09-06, `experience` hiányzik,
+**E — kész lecke gyakorlóbank nélkül (1)**: 2dc12886 „Matek – Összefoglaló” (4. o., 09-06, `experience` hiányzik,
 5 ellenőrző blokk, 0 próbálkozás, 0 megtekintés).
   **12-05 frissítés (tulajdonosi döntés: újragyártás ~12 USD):** a lecke NEM rossz térképre címkézett — a c53973f8 a saját, helyesen
   kivonatolt térképe; a forrás (30 Viber-kép, `source_text` 9314 kar.) 7–8. o. geometria, a 09-06-i régi motor scope-modellje 4-et
@@ -83,11 +83,11 @@ Költségalap: élő telemetria, 2026-11-27 óta 18 sikeres futás: átlag 12,26
 | B a3f26576, 1ef863ff | Javaslat: **elvetés** (a régi leckék kézzel javítva); alternatíva újragyártás kisebb (≤8 fejezet) tervvel | 0 (vagy 2×12–25) | **DÖNTÉS-KELL** |
 | C 7 job + 11 lecke | „Kész párral rendelkező piszkozatok törlése” köteg + egyedi elvetés (visszaállítható `recoveryState`) | 0 | igen (admin gomb), nem sürgős |
 | D teszt | elvetés / hagyás | 0 | nem kötelező |
-| E 2dc12886 | **döntve 12-05: újragyártás** — új feltöltés a forrással, 7. o. kéréssel (remake/from-map NEM), utána a régi fájl törlése | ~12 (7–25) | **IGEN** (tulajdonos indítja, 48891601) |
+| E 2dc12886 | **döntve 12-05: újragyártás** — új feltöltés a forrással, 7. o. kéréssel (remake/from-map NEM), utána a régi fájl törlése | ~12 (7–25) | **IGEN** (tulajdonos indítja, az „A” admin-fiókkal) |
 | F 2 futás | nincs mit folytatni; csak ha a tulajdonos újra beadja | 0 | — |
 | G ANGOL-4 | lecke + 11 kisfilm visszaolvasása, feladat-DB → kész | 0 | nem |
 
-**Összesen:** alap (A1+A2+E) ≈ **27 USD** (sáv 18–54); B újragyártással +24–50 → legfeljebb ≈ **104 USD**.
+**Összesen:** alap (A1+A2+E) = 12 + 11 + 12 + 2×0,4 kisfilm ≈ **35,8 USD** (sáv 3×7 … 3×25 + 0,8 = 21,8–75,8); B újragyártással +24–50 → legfeljebb ≈ **125,8 USD**.
 
 ## 5. Javasolt végrehajtási szeletek
 1. **ANGOL-4 lezárás (0 USD):** e0eec2c2 + 11 kisfilm csak-olvasó ellenőrzése, feladat-DB állapot javítása (blokkolt → kész).
