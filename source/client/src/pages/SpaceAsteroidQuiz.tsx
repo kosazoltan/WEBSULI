@@ -40,6 +40,7 @@ import {
 } from "@/game-engine/mobile";
 import { useVocabQuizSource, vocabLevelForGrade } from "@/game-engine/vocab";
 import { aimAssistVx, shotCenterVx } from "@/lib/spaceAsteroid/aimAssist";
+import { warmDrawAllowed } from "@/lib/spaceAsteroid/warmup";
 import { queryClient } from "@/lib/queryClient";
 import GamePedagogyPanel from "@/components/GamePedagogyPanel";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
@@ -2034,6 +2035,7 @@ export default function SpaceAsteroidQuiz() {
     // hosszú feladatok voltak. Aszinkron fordítás (`compileAsync`): az előmelegítő elemeket a fordítás VÉGÉN töröljük (a
     // fordítás közbeni törlés `GL_INVALID_VALUE` figyelmeztetést ad). A csoport a kamera mögött áll, a rajzban nem látszik.
     let sceneDisposed = false;
+    let warmTimer: number | undefined;
     {
       const warm = new THREE.Group();
       warm.position.set(0, 0, -400);
@@ -2062,14 +2064,15 @@ export default function SpaceAsteroidQuiz() {
       // lassításon ~1 s-mal késleltette az indítógomb megjelenését.
       const cleanup = () => {
         if (sceneDisposed) return;
-        window.setTimeout(() => {
+        warmTimer = window.setTimeout(() => {
           const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
           if (idle) idle(warmDraw, { timeout: 1000 });
           else warmDraw();
         }, WARM_DRAW_DELAY_MS);
       };
       const warmDraw = () => {
-        if (sceneDisposed) return;
+        // Review #834: a run started during the delay → no draw / clear on the live game canvas; the group just stays hidden.
+        if (!warmDrawAllowed(phaseRef.current, sceneDisposed)) { warm.visible = false; return; }
         try {
           warm.position.set(0, 0, 0);
           warm.scale.setScalar(0.001);
@@ -2164,6 +2167,7 @@ export default function SpaceAsteroidQuiz() {
 
     return () => {
       sceneDisposed = true;
+      window.clearTimeout(warmTimer);
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       window.removeEventListener("resize", onResize);
