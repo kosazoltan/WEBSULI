@@ -34,11 +34,11 @@ Once `npx` is present, proceed with the wrapper script. A global install of `pla
 ## Skill path (set once)
 
 ```bash
-export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-export PWCLI="$CODEX_HOME/skills/playwright/scripts/playwright_cli.sh"
+# WEBSULI: the wrapper ships with this repo — run from the repo root (no separate user-scoped install needed)
+export PWCLI="$(git rev-parse --show-toplevel)/.hermes/skills/playwright/scripts/playwright_cli.sh"
 ```
 
-User-scoped skills install under `$CODEX_HOME/skills` (default: `~/.codex/skills`).
+The wrapper is committed executable (mode 100755); on a checkout that lost the bit, call it as `bash "$PWCLI" ...`.
 
 ## Quick start
 
@@ -143,5 +143,5 @@ Open only what you need:
 - Prefer explicit commands over `eval` and `run-code` unless needed.
 - When you do not have a fresh snapshot, use placeholder refs like `eX` and say why; do not bypass refs with `run-code`.
 - Use `--headed` when a visual check will help.
-- When capturing artifacts in this repo, use `output/playwright/` and avoid introducing new top-level artifact folders.
+- Capture artifacts OUTSIDE the repo (e.g. `D:/tmp/playwright/` or `$TMPDIR/playwright/`) — never under the work tree, so a broad `git add` cannot commit screenshots or traces.
 - Default to CLI commands and workflows, not Playwright test specs.

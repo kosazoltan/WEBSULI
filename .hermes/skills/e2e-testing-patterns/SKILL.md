@@ -98,6 +98,10 @@ cy.get('[data-testid="email-input"]').type("user@example.com");
 
 ## Debugging Failing Tests
 
+> **WEBSULI:** run Playwright only through the repo harness, from `source/`: `npm run test:e2e -- <spec> [--headed|--debug]`
+> (`scripts/run-e2e-tests.ts` owns the config, the test DB and the E2E lock). A bare `npx playwright test` from the repo root
+> finds no config and bypasses the lock — never run it next to a running `gate:e2e`. The generic commands below are reference only.
+
 ```typescript
 // Playwright debugging
 // 1. Run in headed mode

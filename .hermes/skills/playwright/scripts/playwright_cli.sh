@@ -16,7 +16,9 @@ for arg in "$@"; do
   esac
 done
 
-cmd=(npx --yes --package @playwright/cli playwright-cli)
+# Pinned (supply chain): never run a floating registry release. Bump deliberately after review: PLAYWRIGHT_CLI_VERSION overrides.
+PLAYWRIGHT_CLI_VERSION="${PLAYWRIGHT_CLI_VERSION:-0.1.26}"
+cmd=(npx --yes --package "@playwright/cli@${PLAYWRIGHT_CLI_VERSION}" playwright-cli)
 if [[ "${has_session_flag}" != "true" && -n "${PLAYWRIGHT_CLI_SESSION:-}" ]]; then
   cmd+=(--session "${PLAYWRIGHT_CLI_SESSION}")
 fi

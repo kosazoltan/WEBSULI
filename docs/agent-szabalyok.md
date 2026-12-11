@@ -118,8 +118,11 @@ Részletek: `docs/specs/2026-11-29-elo-proba.md`.
 
 E2E-teszt írásakor, flaky-teszt diagnózisakor és helyi `gate:e2e`-hiba kivizsgálásakor töltsd be a repóba másolt
 skilleket: `.hermes/skills/e2e-testing-patterns/SKILL.md` (+ `references/details.md`) és `.hermes/skills/playwright/SKILL.md`.
-Stabil helyi futtatás: a hivatalos `mcr.microsoft.com/playwright:v1.57.0-noble` Docker-kép (a repó Playwright-verziójával
-egyező) — elkülönített Linux-böngésző, nincs GPU-verseny a helyi modellel. A tesztgyengítés tilalma (E2E-spec S7.3) változatlan.
+A repó E2E-futtatása mindig a harnessen át megy (`cd source && npm run test:e2e -- <spec>`; zár, teszt-DB, konfig). A
+hivatalos `mcr.microsoft.com/playwright:v1.57.0-noble` Docker-kép CSAK önálló böngészős diagnózisra való (playwright-cli,
+egyedi spec a képen belül) — a harness a teszt-DB-hez Docker-démont kér, ezért a képen belül nem fut. A playwright skill
+„CLI, nem tesztspec” alapelve az ad-hoc böngészőzésre vonatkozik: helyi `gate:e2e`-hiba diagnózisánál a meglévő spec
+futtatása (harnessen át) megengedett és elvárt. A tesztgyengítés tilalma (E2E-spec S7.3) változatlan.
 
 ### E2E-karantén (tulajdonosi döntés 2026-12-01)
 

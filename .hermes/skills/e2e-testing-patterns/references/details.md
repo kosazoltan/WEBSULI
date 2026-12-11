@@ -16,7 +16,7 @@ export default defineConfig({
   },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  retries: process.env.CI ? 1 : 0, // WEBSULI rule: at most one retry; a flaky pass is not a pass
   workers: process.env.CI ? 1 : undefined,
   reporter: [["html"], ["junit", { outputFile: "results.xml" }]],
   use: {
@@ -65,8 +65,9 @@ export class LoginPage {
     await this.loginButton.click();
   }
 
-  async getErrorMessage(): Promise<string> {
-    return (await this.errorMessage.textContent()) ?? "";
+  // Return the locator, not a one-time textContent() snapshot: the web-first assertion in the test retries until the alert is filled.
+  errorAlert() {
+    return this.errorMessage;
   }
 }
 
@@ -88,8 +89,7 @@ test("failed login shows error", async ({ page }) => {
   await loginPage.goto();
   await loginPage.login("invalid@example.com", "wrong");
 
-  const error = await loginPage.getErrorMessage();
-  expect(error).toContain("Invalid credentials");
+  await expect(loginPage.errorAlert()).toContainText("Invalid credentials");
 });
 ```
 
@@ -111,10 +111,12 @@ type TestData = {
   };
 };
 
+import { randomUUID } from "node:crypto";
+
 export const test = base.extend<TestData>({
   testUser: async ({}, use) => {
     const user = {
-      email: `test-${Date.now()}@example.com`,
+      email: `test-${randomUUID()}@example.com`, // unique across parallel workers (Date.now() can collide)
       password: "Test123!@#",
       name: "Test User",
     };
@@ -134,6 +136,7 @@ export const test = base.extend<TestData>({
 });
 
 // Usage in tests
+import { expect } from "@playwright/test";
 import { test } from "./fixtures/test-data";
 
 test("user can update profile", async ({ page, testUser }) => {
