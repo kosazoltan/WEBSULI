@@ -155,10 +155,54 @@ export function useCouponExpired(): boolean {
   return useSyncExternalStore(subscribe, isCouponExpired, () => false);
 }
 
-/* A lejárt kupon alatt a játékok képkocka-hurka is áll (#58): `requestGameFrame` a `requestAnimationFrame` helyett. */
+/*
+ * A lejárt kupon alatt (#58) és a nyitott szünet menü alatt (G-7, #74, D-10 (a)) a játékok képkocka-hurka is áll:
+ * `requestGameFrame` a `requestAnimationFrame` helyett. Szünetben az utolsó képkocka álló (CSS-sel elmosott) kép marad.
+ */
+const framesHeld = () => couponExpired || pauseOpenCount > 0;
 
 const parkedFrames = new Map<number, FrameRequestCallback>();
 let nextParkedId = -1;
+
+/*
+ * Review G-7: the game loops compute their frame step from the frame timestamp, so a held stretch (pause / expired
+ * coupon) would count as play time on the first resumed frame (measured: Brain Rot clock 16 → 266 ms after a 5 s pause).
+ * The timestamps handed to the games therefore exclude every held stretch: game time is continuous across a pause.
+ */
+let heldSinceMs: number | null = null;
+let heldTotalMs = 0;
+const frameClockNow = () => (typeof performance === "undefined" ? 0 : performance.now());
+let lastGameTimeMs = -Infinity;
+/**
+ * The game-facing timestamp of a frame. Review G-7 (2): a frame queued before the pause may still fire while held (e.g. a
+ * background tab returning) — game time is frozen at the hold start then, so the next resumed frame never steps backwards.
+ * Monotonic across all game loops.
+ */
+function gameTime(t: number): number {
+  const g = (heldSinceMs !== null ? Math.min(t, heldSinceMs) : t) - heldTotalMs;
+  lastGameTimeMs = Math.max(lastGameTimeMs, g);
+  return lastGameTimeMs;
+}
+
+/** Work (e.g. a canvas resize, which clears the frozen frame) postponed until the frames flow again. */
+const deferredUntilFlow = new Set<() => void>();
+
+/**
+ * Runs `fn` now, or — while the game frames are held — once, right before the frames flow again (deduplicated per
+ * function). Review G-7: `renderer.setSize` during the pause cleared the blurred still frame until "Folytatás".
+ */
+export function runWhenFramesFlow(fn: () => void): void {
+  if (!framesHeld()) {
+    fn();
+    return;
+  }
+  deferredUntilFlow.add(fn);
+}
+
+/** Drops a postponed `runWhenFramesFlow` call (unmount: the renderer it would resize is already disposed). */
+export function cancelWhenFramesFlow(fn: () => void): void {
+  deferredUntilFlow.delete(fn);
+}
 
 /**
  * Mint a `requestAnimationFrame`, de a lejárt kupon alatt a kérést félreteszi (nincs képkocka, nincs GPU-munka); ha a
@@ -166,7 +210,7 @@ let nextParkedId = -1;
  * `cancelGameFrame`-mel törli (a félretett kérésé negatív).
  */
 export function requestGameFrame(cb: FrameRequestCallback): number {
-  if (!couponExpired) return requestAnimationFrame(cb);
+  if (!framesHeld()) return requestAnimationFrame((t) => cb(gameTime(t)));
   const id = nextParkedId--;
   parkedFrames.set(id, cb);
   return id;
@@ -178,12 +222,28 @@ export function cancelGameFrame(id: number): void {
 }
 
 subscribe(() => {
-  if (couponExpired || parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
+  if (framesHeld()) {
+    if (heldSinceMs === null) heldSinceMs = frameClockNow();
+    return;
+  }
+  if (heldSinceMs !== null) {
+    heldTotalMs += Math.max(0, frameClockNow() - heldSinceMs);
+    heldSinceMs = null;
+  }
+  if (deferredUntilFlow.size > 0) {
+    const pending = Array.from(deferredUntilFlow);
+    deferredUntilFlow.clear();
+    for (const fn of pending) fn();
+  }
+  if (parkedFrames.size === 0 || typeof requestAnimationFrame === "undefined") return;
   for (const [id, cb] of Array.from(parkedFrames)) {
     requestAnimationFrame((t) => {
       // A közben lecsatolt hívó (`cancelGameFrame`) kérése nem fut le.
-      if (!parkedFrames.delete(id)) return;
-      cb(t);
+      if (!parkedFrames.has(id)) return;
+      // Ha közben újra szünet / lejárt kupon lett, a kérés félretéve marad.
+      if (framesHeld()) return;
+      parkedFrames.delete(id);
+      cb(gameTime(t));
     });
   }
 });
