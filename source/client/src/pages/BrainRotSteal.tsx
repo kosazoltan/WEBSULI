@@ -21,6 +21,7 @@ import { isTodaysGameAvailable, markDailyCompleted } from "@/lib/dailyChallenge"
 import AchievementToast from "@/components/AchievementToast";
 import { useCouponSession } from "@/game-engine/useCouponSession";
 import { maybeClaimCouponBonus } from "@/game-engine/claimCouponBonus";
+import { duelClaimsCoupon, duelQuizMode, maxMultiplierAfter } from "@/lib/brainRot/duelUi";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import QuizFeedbackCard from "@/game-engine/QuizFeedbackCard";
 import { buildFeedback, type FeedbackCard } from "@/game-engine/feedback";
@@ -526,6 +527,8 @@ export default function BrainRotSteal() {
 
   /** J5b-2: a steal-back duel question is open (the question bar switches to buttons) and the duels won this run. */
   const [duelOpen, setDuelOpen] = useState(false);
+  // Review #806: the duel question's presentation id — its reveal keeps the buttons mode (correct target stays visible).
+  const duelPresIdRef = useRef<number | null>(null);
   const stealBacksRef = useRef(0);
   // Válaszidő (terv 2026-11-17-brainrot-valaszido, D1–D2): a saját director presentation-jét a Brain Rot olvasásalapú
   // ablaka burkolja (az óra az előjelzés után indul) — a sim ugyanezt a burkolót használja.
@@ -541,6 +544,7 @@ export default function BrainRotSteal() {
       // J5b-2: the steal-back duel is a buttons question — no cages.
       if (core.state().duel) {
         core.openDuel(p.id);
+        duelPresIdRef.current = p.id;
         setDuelOpen(true);
         return;
       }
@@ -564,6 +568,8 @@ export default function BrainRotSteal() {
         setDuelOpen(false);
         if (o.result === "aborted") return;
         if (o.result === "correct") stealBacksRef.current += 1;
+        // Review #806: a duel answer claims the coupon bonus like a cage answer.
+        if (duelClaimsCoupon(o.result, o.pickedOriginalIndex)) maybeClaimCouponBonus(couponRef.current, p.question.quiz.id, o.pickedOriginalIndex!);
         recordDifficultyAnswer(o.result === "correct");
         haptics(o.result === "correct" ? "success" : "error");
         return;
@@ -691,7 +697,7 @@ export default function BrainRotSteal() {
         pushArenaBurst(x, y, "catch");
         addFloat(x, y - 24, `+${e.n} XP`, "#fbbf24", "gain");
         const m = driverRef.current?.core.state().combo.multiplier ?? 1;
-        if (m > maxMultiplierRef.current) maxMultiplierRef.current = m;
+        maxMultiplierRef.current = maxMultiplierAfter(e.type, m, maxMultiplierRef.current);
         if (e.type === "direct") haptics("success");
         if (e.type === "kept" && m >= 2) {
           sfxLevelUp();
@@ -716,6 +722,8 @@ export default function BrainRotSteal() {
         addFloat(x, y - 60, "Visszalopás!", "#fde047", "info");
       } else if (e.type === "stealBack") {
         addFloat(x, y - 34, "Visszaloptad!", "#86efac", "info");
+        // Review #806: the steal-back raises the combo — book the run's maximum here too (combo_4x badge).
+        maxMultiplierRef.current = maxMultiplierAfter(e.type, driverRef.current?.core.state().combo.multiplier ?? 1, maxMultiplierRef.current);
       } else if (e.type === "dazed") {
         addFloat(x, y - 34, "Elfáradt!", "#67e8f9", "info");
       }
@@ -1565,7 +1573,7 @@ export default function BrainRotSteal() {
           // D6 (review L2): az előjelzés alatt a hátralévő idő legfeljebb az ablak (a számláló ne mutasson egy mp-cel többet).
           remainingMs={q.bind.presentation ? Math.min(q.bind.remainingMs, q.bind.presentation.windowMs) : q.bind.remainingMs}
           onPick={onAnswer}
-          mode={duelOpen ? "buttons" : "bar"}
+          mode={duelQuizMode(duelOpen, q.bind.reveal ? q.bind.presentation?.id ?? null : null, duelPresIdRef.current)}
           skin="arena"
           disabled={paused}
           onWhy={openWhy}
