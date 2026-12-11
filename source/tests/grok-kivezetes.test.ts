@@ -52,6 +52,21 @@ test("Grok LEGACY_MODEL_* env-felülírás nem kerül a választóba (a kódbeli
 
 test("egyetlen kódbeli nyelvimodell-alapérték és tartaléklánc sem Grok", async () => {
   const { isBlockedLanguageModel } = await import("../server/ai/model-guard");
+  // Review #845: every model role of the spec's 4th acceptance point, not only the model tables.
+  const roles = {
+    NEWSLETTER_MODEL: (await import("../server/newsletter")).NEWSLETTER_MODEL,
+    BLIND_SOLVER_MODEL: (await import("../server/studio/blind-solver")).BLIND_SOLVER_MODEL,
+    ARBITER_MODEL: (await import("../server/arbiter/arbiter")).ARBITER_MODEL,
+    ARBITER_FALLBACK_MODEL: (await import("../server/arbiter/arbiter")).ARBITER_FALLBACK_MODEL,
+    SINGLE_RUN_PRIMARY_MODEL: (await import("../server/studio/single-run/conversation")).SINGLE_RUN_PRIMARY_MODEL,
+    SINGLE_RUN_FALLBACK_MODEL: (await import("../server/studio/single-run/conversation")).SINGLE_RUN_FALLBACK_MODEL,
+    CLIP_TEXT_MODEL: (await import("../server/lesson-clips-providers")).CLIP_TEXT_MODEL,
+    COVER_TEXT_MODEL: (await import("../server/lesson-covers")).COVER_TEXT_MODEL,
+  };
+  for (const [name, id] of Object.entries(roles)) {
+    assert.equal(typeof id, "string", name);
+    assert.equal(isBlockedLanguageModel(id), false, `${name}=${id}`);
+  }
   const ids = [
     ...Object.values(LESSON_MODELS), ...Object.values(CROSS_FAMILY_FALLBACK), ...CLASSIFIER_MODELS,
     ...Object.values(LEGACY_MODELS).flatMap(v => (Array.isArray(v) ? v : [v])),
@@ -71,10 +86,20 @@ test("a szerver/shared forrásban nincs Grok-modellazonosító sztringliterál (
       const rel = relative(root, path).replace(/\\/g, "/");
       if (rel === "server/ai/model-guard.ts") continue;
       readFileSync(path, "utf8").split(/\r?\n/).forEach((line, i) => {
-        if (/["'`](x-ai\/|grok-)[a-z0-9]/i.test(line)) hits.push(`${rel}:${i + 1}`);
+        // Review #845: a router-qualified id ("openrouter/grok-4.7", "…/x-ai/…") is caught too, not only a bare prefix.
+        if (/["'`](?:[\w.-]+\/)*(x-ai\/|grok-)[a-z0-9]/i.test(line)) hits.push(`${rel}:${i + 1}`);
       });
     }
   };
   for (const dir of ["server", "shared"]) walk(join(root, dir));
   assert.deepEqual(hits, []);
+});
+
+test("review #845: the literal guard pattern catches router-qualified Grok ids", () => {
+  const src = readFileSync(fileURLToPath(import.meta.url), "utf8");
+  const m = /if \((\/.+\/i)\.test\(line\)\) hits\.push/.exec(src);
+  assert.ok(m, "the guard pattern is found in this file");
+  const re = new Function(`return ${m[1]};`)() as RegExp;
+  for (const hit of [`"x-ai/grok-4"`, `'grok-4.6'`, `"openrouter/grok-4.7"`, "`openrouter/x-ai/grok-5`"]) assert.ok(re.test(hit), hit);
+  for (const miss of [`"anthropic/claude-haiku-5.5"`, `"gpt-6.1-sol"`, `"groke"`]) assert.equal(re.test(miss), false, miss);
 });
