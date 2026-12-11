@@ -340,35 +340,48 @@ export function sanitizeSourceVisuals(raw: unknown, ctx: SourceVisualContext): S
     // mindegyik rész külön megy át a tételszabályokon.
     const ownLinks = cleanedEntry.kind === "decisionTree" && isRecord(cleanedEntry.data)
       ? (({ continues: _c, continuedIn: _ci, ...rest }) => ({ ...cleanedEntry, data: rest }))(cleanedEntry.data) : cleanedEntry;
-    for (const cleaned of splitSourceDecisionTree(ownLinks, reservedIds)) {
-    if (typeof cleaned.id === "string") id = cleanModelText(cleaned.id).slice(0, 40);
-    const clippedTexts = clipTableTexts(cleaned);
-    const clipped = clippedTexts.clipped;
-    // S3a-2a (tt J5 b / d): a táblázat-adat ugyanazzal a normalizálással megy a sémára, mint a blokk (szám → szöveg, rövid sor kitöltve).
-    const tableFix = clippedTexts.fields.kind === "table" ? normalizeTableData(clippedTexts.fields.data) : { params: clippedTexts.fields.data, fixes: [] };
-    const fields = tableFix.fixes.length ? { ...clippedTexts.fields, data: tableFix.params } : clippedTexts.fields;
-    const noFile = fields.sourceFile === undefined || fields.sourceFile === null || (typeof fields.sourceFile === "string" && !fields.sourceFile.trim());
-    const candidate = ctx.fileNames.length === 1 && noFile ? { ...fields, sourceFile: ctx.fileNames[0] } : fields;
-    const parsed = sourceVisualSchema.safeParse(candidate);
-    if (!parsed.success) { drop(`hibás alak: ${parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ").slice(0, 200)}`); continue; }
-    const v = parsed.data;
-    if (!ctx.fileNames.includes(v.sourceFile)) { drop(`nem létező forrásfájl: ${v.sourceFile.slice(0, 80)}`); continue; }
-    if (seen.has(v.id)) { drop("ismétlődő azonosító"); continue; }
-    const lastPage = ctx.pageCounts?.[v.sourceFile] ?? 0;
-    if (lastPage > 0 && v.page > lastPage) { drop(`nem létező oldal: ${v.page} (a fájl ${lastPage} oldalas)`); continue; }
-    if (visuals.length >= SOURCE_VISUAL_LIMITS.maxItems) { drop(`a leltár legfeljebb ${SOURCE_VISUAL_LIMITS.maxItems} tétel`); continue; }
-    const size = JSON.stringify(v).length;
-    if (chars + size > SOURCE_VISUAL_LIMITS.maxChars) { drop(`a leltár legfeljebb ${SOURCE_VISUAL_LIMITS.maxChars} karakter`); continue; }
-    const pageText = ctx.pageTexts?.[v.sourceFile]?.[v.page];
-    const words = sourceVisualTexts(v).flatMap(wordsOf);
-    const onPage = pageText ? new Set(wordsOf(pageText)) : null;
-    const share = onPage && words.length ? words.filter((w) => onPage.has(w)).length / words.length : 0;
-    seen.add(v.id); chars += size;
-    const unknownRefs = v.conceptIds.filter((c) => !ctx.conceptIds.has(c));
-    if (unknownRefs.length) removedConceptRefs.push({ id: v.id, conceptIds: unknownRefs.map((c) => c.slice(0, 40)) });
-    if (clipped) truncatedCells.push({ id: v.id, cells: clipped });
-    if (tableFix.fixes.length) normalized++;
-    visuals.push({ ...v, conceptIds: v.conceptIds.filter((c) => ctx.conceptIds.has(c)), verified: share >= SOURCE_VISUAL_TEXT_SHARE ? "text" : "visual-only" });
+    // Review #820: the parts of one split tree are judged first and accepted or rejected TOGETHER (item / character budget, schema,
+    // file, page, duplicate id) — otherwise a kept parent could lose its cut branches or point at a continuation that was dropped.
+    const parts = splitSourceDecisionTree(ownLinks, reservedIds);
+    const groupId = id;
+    const judged: Array<{ v: SourceVisual; size: number; clipped: typeof truncatedCells[number]["cells"] | undefined; fixed: boolean }> = [];
+    let refusal: string | undefined;
+    const groupIds = new Set<string>();
+    let groupChars = 0;
+    for (const cleaned of parts) {
+      if (typeof cleaned.id === "string") id = cleanModelText(cleaned.id).slice(0, 40);
+      const clippedTexts = clipTableTexts(cleaned);
+      // S3a-2a (tt J5 b / d): a táblázat-adat ugyanazzal a normalizálással megy a sémára, mint a blokk (szám → szöveg, rövid sor kitöltve).
+      const tableFix = clippedTexts.fields.kind === "table" ? normalizeTableData(clippedTexts.fields.data) : { params: clippedTexts.fields.data, fixes: [] };
+      const fields = tableFix.fixes.length ? { ...clippedTexts.fields, data: tableFix.params } : clippedTexts.fields;
+      const noFile = fields.sourceFile === undefined || fields.sourceFile === null || (typeof fields.sourceFile === "string" && !fields.sourceFile.trim());
+      const candidate = ctx.fileNames.length === 1 && noFile ? { ...fields, sourceFile: ctx.fileNames[0] } : fields;
+      const parsed = sourceVisualSchema.safeParse(candidate);
+      if (!parsed.success) { refusal = `hibás alak: ${parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ").slice(0, 200)}`; break; }
+      const v = parsed.data;
+      if (!ctx.fileNames.includes(v.sourceFile)) { refusal = `nem létező forrásfájl: ${v.sourceFile.slice(0, 80)}`; break; }
+      if (seen.has(v.id) || groupIds.has(v.id)) { refusal = "ismétlődő azonosító"; break; }
+      const lastPage = ctx.pageCounts?.[v.sourceFile] ?? 0;
+      if (lastPage > 0 && v.page > lastPage) { refusal = `nem létező oldal: ${v.page} (a fájl ${lastPage} oldalas)`; break; }
+      const size = JSON.stringify(v).length;
+      groupIds.add(v.id); groupChars += size;
+      judged.push({ v, size, clipped: clippedTexts.clipped, fixed: tableFix.fixes.length > 0 });
+    }
+    const whole = parts.length > 1 ? ` (a ${parts.length} részre bontott fa egészében)` : "";
+    if (refusal) { id = parts.length > 1 ? groupId : id; drop(`${refusal}${whole}`); continue; }
+    if (visuals.length + judged.length > SOURCE_VISUAL_LIMITS.maxItems) { id = groupId; drop(`a leltár legfeljebb ${SOURCE_VISUAL_LIMITS.maxItems} tétel${whole}`); continue; }
+    if (chars + groupChars > SOURCE_VISUAL_LIMITS.maxChars) { id = groupId; drop(`a leltár legfeljebb ${SOURCE_VISUAL_LIMITS.maxChars} karakter${whole}`); continue; }
+    for (const { v, size, clipped, fixed } of judged) {
+      const pageText = ctx.pageTexts?.[v.sourceFile]?.[v.page];
+      const words = sourceVisualTexts(v).flatMap(wordsOf);
+      const onPage = pageText ? new Set(wordsOf(pageText)) : null;
+      const share = onPage && words.length ? words.filter((w) => onPage.has(w)).length / words.length : 0;
+      seen.add(v.id); chars += size;
+      const unknownRefs = v.conceptIds.filter((c) => !ctx.conceptIds.has(c));
+      if (unknownRefs.length) removedConceptRefs.push({ id: v.id, conceptIds: unknownRefs.map((c) => c.slice(0, 40)) });
+      if (clipped) truncatedCells.push({ id: v.id, cells: clipped });
+      if (fixed) normalized++;
+      visuals.push({ ...v, conceptIds: v.conceptIds.filter((c) => ctx.conceptIds.has(c)), verified: share >= SOURCE_VISUAL_TEXT_SHARE ? "text" : "visual-only" });
     }
     } catch (error) { drop(`váratlan hiba: ${errorText(error)}`); }
   }
@@ -384,7 +397,15 @@ export function visualsOfSourceFiles(sourceFiles: unknown): SourceVisual[] {
   return files.flatMap((file) => {
     const list = listOf(file);
     // FOTERV-D3: a régi, 3 szintnél mélyebb tárolt fa is bontva töltődik be (nem vész el).
-    const parts = (v: unknown) => (isRecord(v) && !nestingExceeds(v, SOURCE_VISUAL_MAX_NESTING) ? splitSourceDecisionTree(v, reserved) : [v]);
-    return Array.isArray(list) ? list.flatMap(parts).flatMap((v) => { const p = sourceVisualSchema.safeParse(v); return p.success ? [p.data] : []; }) : [];
+    // Review #820: a split tree's parts are kept together or not at all, and their stored `verified` (measured on the whole tree)
+    // is cleared — the next sanitize pass measures each part again.
+    const group = (v: unknown): SourceVisual[] => {
+      const parts = isRecord(v) && !nestingExceeds(v, SOURCE_VISUAL_MAX_NESTING) ? splitSourceDecisionTree(v, reserved) : [v];
+      const split = parts.length > 1;
+      const parsed = parts.map((part) => sourceVisualSchema.safeParse(split && isRecord(part) ? (({ verified: _v, ...rest }) => rest)(part) : part));
+      if (split && parsed.some((r) => !r.success)) return [];
+      return parsed.flatMap((r) => (r.success ? [r.data] : []));
+    };
+    return Array.isArray(list) ? list.flatMap(group) : [];
   });
 }
