@@ -236,6 +236,31 @@ test.describe("kampóval mért szabályok", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe().simTime!), { timeout: 5_000 }).toBeGreaterThan(0);
   });
 
+  test("J5b-1: a rivális látható és a tanító szakasz után mozog; a rossz ketrecből szökött lény a riválisé (HUD-probe)", async ({ page }) => {
+    await startWithQuestion(page);
+    await expect(page.getByTestId("br-rival")).toBeVisible();
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    const p0 = await probe();
+    expect(p0.rivalCaught, "a lap rivális mellett fut").not.toBeNull();
+    const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    const bb = (await bad.boundingBox())!;
+    await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForFunction(
+      (n) => Number((window as unknown as GameWindow).__websuliGame!.probe().rivalCaught ?? -1) > n,
+      Number(p0.rivalCaught),
+      { timeout: 10_000 },
+    );
+    // A rivális a tanító szakasz (5 s világidő) után elindul a legközelebbi szabad lény felé.
+    await page.waitForFunction(
+      (xy) => {
+        const pr = (window as unknown as GameWindow).__websuliGame!.probe();
+        return Number(pr.simTime) > 6000 && String(pr.rivalXY) !== xy;
+      },
+      String(p0.rivalXY),
+      { timeout: 30_000 },
+    );
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();

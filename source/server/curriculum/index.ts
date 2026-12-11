@@ -4,6 +4,7 @@ import { buildIndex, matchMaterial, subjectOfMaterial, type CurriculumIndex, typ
 import { hintsFromHtml, hintsFromLesson } from "./hints";
 import { getHtmlFilesCache } from "../cache/HtmlFilesCache";
 import { storedSubjectKey } from "./stored-subject";
+import { applySubjectOverride } from "./subject-override";
 
 /**
  * A NAT 2020 mintatanmenet-index (docs/specs/2026-10-17-tanmenet-rendezes.md): egyszer épül, a listához anyagonként pozíciót ad.
@@ -16,7 +17,8 @@ export const curriculumData = (): TanmenetData => ({ about: "NAT 2020 + iskolai 
 const getIndex = () => (index ??= buildIndex(curriculumData()));
 
 export type CurriculumHint = { pos: number; label: string };
-type Item = { id: string; title: string; classroom: number; contentType?: string | null };
+/** `subjectOverride`: the stored admin override (ADMIN-TARGY-FELULIRAS) — key, `egyeb`, or null/absent (automatic). */
+type Item = { id: string; title: string; classroom: number; contentType?: string | null; subjectOverride?: string | null };
 /** Tartalombetöltő: anyag-azonosító → nyers tartalom (HTML) vagy a publikált lecke JSON-ja. */
 export type ContentLoader = (items: readonly Item[]) => Promise<Map<string, { html?: string; lesson?: unknown }>>;
 /** Stored subject loader (KARTYA-TARGY-FORRAS): material id → the latest published lesson's stored subject text (or null). */
@@ -86,6 +88,8 @@ export async function withCurriculum<T extends Item>(
       subject = known;
       try { match = matchOf({ ...f, hints: hintMemo.get(memoKey(f)), subject: known }); } catch { match = null; }
     }
+    // ADMIN-TARGY-FELULIRAS (docs/specs/2026-12-07-admin-targy-feluliras.md): the stored admin override decides last.
+    ({ subject, match } = applySubjectOverride(f.subjectOverride, subject, match));
     return { ...f, curriculum: match ? round(match) : null, subject };
   });
 }
