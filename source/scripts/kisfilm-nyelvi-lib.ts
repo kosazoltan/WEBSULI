@@ -39,10 +39,13 @@ export function clipUnits(clip: Record<string, unknown>): { kind: "code" | "vide
 
 /** The model answer checked: a "marked" that is not the original text with tags is rejected (never a guessed text change). */
 export function checkAudit(answer: unknown, units: ReadonlyArray<{ say: string }>, code: string): { marked: Array<string | null>; issues: AuditIssue[]; problems: string[] } {
+  // an empty / truncated / malformed answer is a failed (retryable) audit, never a clean one: the caller stores it as an error
+  const a = answer as { units?: Array<{ i?: unknown; marked?: unknown }>; issues?: Array<Record<string, unknown>> } | null;
+  if (!a || typeof a !== "object" || Array.isArray(a) || !Array.isArray(a.units) || (a.issues !== undefined && !Array.isArray(a.issues))) throw new Error("érvénytelen auditválasz (hiányzó vagy hibás JSON-szerkezet)");
   const marked: Array<string | null> = units.map(() => null);
   const problems: string[] = [];
-  const a = answer as { units?: Array<{ i?: unknown; marked?: unknown }>; issues?: Array<Record<string, unknown>> } | null;
-  for (const u of a?.units ?? []) {
+  for (const u of a.units) {
+    if (!u || typeof u !== "object") { problems.push("hibás egység: nem objektum"); continue; }
     const i = Number(u.i);
     if (!Number.isInteger(i) || i < 0 || i >= units.length || typeof u.marked !== "string") { problems.push(`hibás egység: ${JSON.stringify(u).slice(0, 80)}`); continue; }
     const parsed = parseLangMarks(u.marked, code);

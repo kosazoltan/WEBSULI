@@ -20,6 +20,11 @@ test("audit answer: a marked text must be the original text with tags only — a
   assert.equal(r.issues[0].fix, "Mondd: [en]I am happy![/en]");
 });
 
+test("audit answer: a null / non-object / units-less answer throws (stored as a retryable error, not a clean audit)", () => {
+  for (const bad of [null, undefined, "x", [], {}, { units: "a" }, { units: [], issues: {} }]) assert.throws(() => checkAudit(bad, units, "en"), /érvénytelen auditválasz/);
+  assert.doesNotThrow(() => checkAudit({ units: [] }, units, "en"));
+});
+
 test("clip units: code steps with visual texts, video scenes with overlay texts", () => {
   const code = clipUnits({ kind: "code", steps: [{ say: "A", visual: { kind: "compare", left: "I play", right: "she plays" } }] });
   assert.deepEqual(code, { kind: "code", units: [{ say: "A", screen: ["I play", "she plays"] }] });
