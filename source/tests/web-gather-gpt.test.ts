@@ -80,7 +80,8 @@ test("candidateUrls: előbb a hivatkozások, utána a források; https, egyedi, 
 });
 
 test("gatherWebSourcesGpt: a keresés URL-jeiből a Claude-úttal azonos szabályú források (rövid és hibaoldal kiesik), legfeljebb 8", async () => {
-  const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(3);
+  // WEB-TANANYAG-VALODI: a forrás tanítható folyó szöveg (≥ 600 karakter) — a rövid töredék nem forrás.
+  const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(8);
   const searches: Array<{ model: string }> = [];
   const sources = await gatherWebSourcesGpt({ message: "törtek összeadása", classroom: 5 } as never, {
     model: "gpt-6.1-sol",
@@ -160,7 +161,8 @@ test("review #222: folytatáskor a mentett GPT-forrás nyer (nincs új hálózat
   t.mock.method(globalThis, "fetch", async () => { fetches++; return new Response("{}", { status: 500 }); });
   const { store } = memoryWorkflows();
   const input = { message: "törtek összeadása", classroom: 5 } as never;
-  const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(3);
+  // WEB-TANANYAG-VALODI: a forrás tanítható folyó szöveg (≥ 600 karakter) — a rövid töredék nem forrás.
+  const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(8);
   let result: { downloaded: Array<{ url: string }> } | undefined;
   await executeWorkflow(store, { id: "web-resume", owner: "a", mode: "web" }, async () => {
     await workflowPhase("generate");

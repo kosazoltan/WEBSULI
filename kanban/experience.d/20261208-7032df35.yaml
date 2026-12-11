@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261208-7032df35"
+    status: fixed
+    date: "2026-12-08"
+    observed: "Bank-javítólista: a modell egy feladat mode mezőjét kihagyta, a patch-séma kétszer bukott, a futás 9 kész csomag után meghalt (045bb22c)"
+    fix: "fillRepairItemsFromOriginal + describeRepairPatchError + mentő kivétel az utolsó kísérlet patch-hibájánál (fix/studio-gyartas-megall)"
+    rule: "Ha a szolgáltató nem kényszeríti a sémát, a részleges (ID-alapú) javítás a séma előtt az eredetiből egészüljön ki, és a sémahiba ne kerülje meg a mentő szelepeket"

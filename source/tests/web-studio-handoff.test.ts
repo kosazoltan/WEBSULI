@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateWebStudioLesson, MAX_SOURCE_CHARS, MAX_TOTAL_CHARS, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, webSourcesToOneStepFiles, type StudioRunView, type WebStudioDeps } from "../server/studio/web-studio-handoff";
+import { generateWebStudioLesson, webStudioInstructions, MAX_SOURCE_CHARS, MAX_TOTAL_CHARS, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, webSourcesToOneStepFiles, type StudioRunView, type WebStudioDeps } from "../server/studio/web-studio-handoff";
 import { WebResearchFailure, type ResearchObserver } from "../server/studio/web-research-runner";
 import type { OneStepRequest } from "../server/studio/one-step";
 import type { WebResearchEvent } from "../server/studio/web-research-agent";
@@ -68,7 +68,8 @@ test("új futás: a tanár kérése és a források a hívó futásában futó S
   assert.equal(h.manufactured.length, 1);
   assert.equal(h.manufactured[0].runId, "job-1", "a haladásjelző a webes job azonosítója");
   assert.equal(h.manufactured[0].userId, "teacher");
-  assert.equal(h.manufactured[0].data.instructions, input.message);
+  // WEB-TANANYAG-VALODI (R4): a kérés változatlanul megy, a „ne a keresésről / tantervről” előtaggal.
+  assert.equal(h.manufactured[0].data.instructions, webStudioInstructions(input.message));
   assert.equal(h.manufactured[0].data.title, "Eger ostroma");
   assert.equal(h.manufactured[0].data.files.length, 2);
   assert.deepEqual(h.saved, ["job-1"]);

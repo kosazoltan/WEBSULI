@@ -1,0 +1,11 @@
+{
+  "decision": "Owner decisions: C-list form 2026-12-07 19:00 (D:/tmp/tantargy-adat/c-lista/eredmeny.md) and A-list proposals (D:/tmp/tantargy-adat/lista.md, D:/tmp/kartyatargy/diff.md)",
+  "items": [
+    { "htmlFileId": "c6b4656c-c292-45ea-8471-39273802188b", "title": "8. osztály - Bolyai Természettudományi Felkészítő", "subjectOverride": "termeszetismeret", "classroom": 8, "reason": "C-list #1: owner decision termeszetismeret / 8" },
+    { "htmlFileId": "2b4e9607-a548-4612-8c71-329ae09367cd", "title": "5. osztályos kompetenciamérés felkészítő", "subjectOverride": "egyeb", "classroom": 5, "reason": "C-list #2: owner decision Egyéb (multi-subject competence test prep)" },
+    { "htmlFileId": "430a770a-26dc-48f2-9b81-a68bed6656da", "title": "5. Osztályos Komplex Kompetenciamérés Felkészítő", "subjectOverride": "egyeb", "classroom": 5, "reason": "C-list #3: owner decision Egyéb (multi-subject competence test prep)" },
+    { "htmlFileId": "a417e7b0-1b73-46f3-b4b5-dea724881ad4", "title": "Dominik útja a pilótafülkéig: hogyan lesz valakiből repülőmérnök és pilóta", "subjectOverride": "egyeb", "classroom": 4, "reason": "C-list #5: owner decision Egyéb / 4 (career guidance)" },
+    { "htmlFileId": "2ae90d2b-ab77-401b-bd9e-65e2ed94b8a9", "title": "🎵 Suno AI - Zenekészítés mesterséges intelligenciával", "subjectOverride": "informatika", "classroom": 0, "reason": "A-list #1: grade-0 (programming) folder, AI tool use; catalog agreed informatika" },
+    { "htmlFileId": "d2020bcc-35ea-427a-97b5-4f4234619330", "title": "A Nagy-Britannia és az Egyesült Királyság földrajza", "subjectOverride": "angol", "classroom": 4, "reason": "A-list #18: content is grade-4 English vocabulary (island, country, county, the UK)" }
+  ]
+}
