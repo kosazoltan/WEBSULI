@@ -10,6 +10,47 @@ export class TeachingReviewFailure extends Error {}
 export const sourceIsErrorPage = (source: FetchedTeachingSource) => /^(the url .* blocked|access denied|access restricted|restricted|korlátozva|korlátozott hozzáférés|hozzáférés megtagadva|just a moment\.*|web page blocked!?|403 forbidden|404 not found)$/i.test(source.title.trim())
   || /^\s*(block\s+)?Web Page Blocked!/i.test(source.text)
   || /^\s*(ez az oldal |a tartalom )?(korlátozva érhető el|csak regisztrált|hozzáférés megtagadva|access (is )?restricted)/i.test(source.text);
+// WEB-TANANYAG-VALODI (docs/specs/2026-12-10-web-tananyag-valodi.md, R1): a letöltött oldal tanítható szöveg, vagy nem az.
+// Mért (élő DB, 12-10): a „legalább 3 forrás” feltételt a kerettanterv-linklista és a tankönyvkatalógus is teljesítette, és a
+// gyártás a tantervről / katalógusról írt volna leckét a téma helyett.
+const CATALOG_MARKS = [/kiadói kód/i, /tankönyvjegyzék/i, /\bISBN\b/, /kosárba/i, /műfaj\s*:?\s*tankönyv/i, /tananyagfejlesztők/i, /letölthető word-dokumentumként/i, /iskolatípus/i];
+// Review #876: a JS `\b` az ékezetes betűt nem tekinti szókarakternek („a tanuló,” végén nincs szóhatár) — betű-alapú határ kell.
+const CURRICULUM_TERMS = /tanulási eredmény|fejlesztési (?:cél|feladat)|javasolt óraszám|(?<!\p{L})a tanulók?(?!\p{L})/giu;
+const PROSE_MIN = 600;
+/** A forrás-checkpointok kulcsába kerül: a szűrő változásakor a régi (szűretlen) mentett forrás nem jön vissza (review #876). */
+export const TEACHING_SOURCE_FILTER = "teaching-source-1";
+const VISUAL_DOCUMENT_FORMATS = new Set(["image", "pdf", "docx", "pptx", "odp", "odt", "ppt"]);
+/**
+ * W1b: valódi képi forrás = kép-fájl, szkennelt / szövegréteg nélküli rész, képes dokumentum (diasor, PDF), vagy szöveg nélküli
+ * oldal képpel. Egy menüs HTML-oldal díszítő képe NEM az (review #876).
+ */
+const visualSource = (source: FetchedTeachingSource) => Boolean(source.scan || source.needsOcr
+  || (source.images?.length && (VISUAL_DOCUMENT_FORMATS.has(source.format ?? "") || (source.text ?? "").trim().length < 80)));
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+/** Folyó szöveg: üres sorral határolt bekezdés, ≥ 8 szó, mondatjellel, és nem menüsor-hosszú sorokból (PDF-tördelés megengedett). */
+function proseChars(text: string): number {
+  return text.split(/\r?\n\s*\r?\n/).reduce((sum, block) => {
+    const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const para = lines.join(" ");
+    const ok = para.split(/\s+/).length >= 8 && /[.!?:;]/.test(para) && (lines.length === 1 ? para.length >= 60 : median(lines.map((l) => l.length)) >= 40);
+    return ok ? sum + para.length : sum;
+  }, 0);
+}
+export type TeachingSourceKind = { kind: "content" | "meta"; reason: string };
+export function classifyTeachingSource(source: FetchedTeachingSource): TeachingSourceKind {
+  const text = source.text ?? "";
+  const words = Math.max(1, text.split(/\s+/).filter(Boolean).length);
+  const prose = proseChars(text);
+  if (CATALOG_MARKS.filter((r) => r.test(text)).length >= 2 && prose < 3000) return { kind: "meta", reason: "tankönyv- / áruház-katalógus lap, nem a tananyag szövege" };
+  if (/kerettanterv|óraszám/i.test(text) && ((text.match(CURRICULUM_TERMS) ?? []).length * 1000) / words >= 8) {
+    return { kind: "meta", reason: "tanterv: azt írja le, mit kell tanítani — nem tanítja" };
+  }
+  // W1b: a csak képből / szkennelt PDF-ből álló forrást a látó út olvassa — a rövid szöveg nem kizáró ok.
+  if (prose < PROSE_MIN && !visualSource(source)) return { kind: "meta", reason: "kevés folyó szöveg (navigáció, linklista, menü)" };
+  return { kind: "content", reason: "tanítható szöveg" };
+}
+export const isTeachingContent = (source: FetchedTeachingSource) => classifyTeachingSource(source).kind === "content";
+
 const fetchResult = z.object({ type: z.literal("web_fetch_tool_result"), content: z.object({
   type: z.literal("web_fetch_result"), url: z.string().url(), content: z.object({
     title: z.string().nullish(), source: z.object({ type: z.literal("text"), data: z.string().min(80) }),
@@ -17,13 +58,21 @@ const fetchResult = z.object({ type: z.literal("web_fetch_tool_result"), content
 }) });
 /** Only provider tool results count as retrieval, never author-written claims about sources. */
 export function fetchedTeachingSources(blocks: unknown[]): FetchedTeachingSource[] {
-  return blocks.flatMap(block => {
+  return fetchedSourcesSplit(blocks).content;
+}
+/** R2: a tanítható oldalak és a nem tananyag (tanterv / katalógus / linklista) oldalak külön — a gyűjtési döntés mindkettőt látja. */
+export function fetchedSourcesSplit(blocks: unknown[]): { content: FetchedTeachingSource[]; meta: FetchedTeachingSource[] } {
+  const content: FetchedTeachingSource[] = [];
+  const meta: FetchedTeachingSource[] = [];
+  for (const block of blocks) {
     const parsed = fetchResult.safeParse(block);
-    if (!parsed.success) return [];
+    if (!parsed.success) continue;
     const result = parsed.data.content;
     const source = { url: result.url, title: result.content.title ?? result.url, text: result.content.source.data };
-    return sourceIsErrorPage(source) ? [] : [source];
-  });
+    if (sourceIsErrorPage(source)) continue;
+    (isTeachingContent(source) ? content : meta).push(source);
+  }
+  return { content, meta };
 }
 export const TEACHING_REVIEW_CHECKS = ["source_coverage", "factual_accuracy", "explanation_depth", "question_grounding", "age_and_added_value"] as const;
 const issueSchema = z.object({
