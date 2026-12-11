@@ -40,6 +40,7 @@ import {
 } from "@/game-engine/mobile";
 import { useVocabQuizSource, vocabLevelForGrade } from "@/game-engine/vocab";
 import { aimAssistVx, shotCenterVx } from "@/lib/spaceAsteroid/aimAssist";
+import { warmDrawAllowed } from "@/lib/spaceAsteroid/warmup";
 import { queryClient } from "@/lib/queryClient";
 import GamePedagogyPanel from "@/components/GamePedagogyPanel";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
@@ -517,6 +518,9 @@ function buildPlayerShip(): THREE.Group {
 
   return group;
 }
+
+/** G-15a CPU: az előmelegítő rajzolás késleltetése a fordítás után (a menü és az indítógomb előbb megjelenik). */
+const WARM_DRAW_DELAY_MS = 1500;
 
 /**
  * Kőszikla aszteroida — sűrűbb icosahedron, többoktávos deformáció és
@@ -2031,6 +2035,7 @@ export default function SpaceAsteroidQuiz() {
     // hosszú feladatok voltak. Aszinkron fordítás (`compileAsync`): az előmelegítő elemeket a fordítás VÉGÉN töröljük (a
     // fordítás közbeni törlés `GL_INVALID_VALUE` figyelmeztetést ad). A csoport a kamera mögött áll, a rajzban nem látszik.
     let sceneDisposed = false;
+    let warmTimer: number | undefined;
     {
       const warm = new THREE.Group();
       warm.position.set(0, 0, -400);
@@ -2038,18 +2043,45 @@ export default function SpaceAsteroidQuiz() {
       for (const m of [
         buildRockMesh(3), buildRockMesh(2), buildRockMesh(1), buildCrystalMesh(), buildAlienMesh(), buildFighterMesh(), buildBossMesh(),
         buildLifePickupMesh(), buildShieldPickupMesh(), buildBombPickupMesh(), buildPowerPickupMesh(),
+        // G-15a CPU (mérve: az első kristály-kérdésnél ~90 ms szinkron fordítás): a válasz-kristályok meshei rejtve épülnek,
+        // a `compile` csak a látható elemeket fordítja — egy látható példány ide kerül. A lövedék és a lökéshullám-sprite is.
+        buildAnswerCrystalMesh(),
+        new THREE.Mesh(bulletGlow.body, bulletGlow.bodyPlayer),
+        new THREE.Sprite(bulletGlow.player),
+        new THREE.Sprite(new THREE.SpriteMaterial({ map: shockwaveTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })),
       ]) warm.add(m);
+      // G-15a CPU (K.4/8, mérve): az előmelegítő anyagokat NEM szabadítjuk fel. A three.js a programot az utolsó őt használó
+      // anyag `dispose()`-ánál törli (`releaseProgram`, usedTimes 0) — a régi takarítás így az előmelegítést visszacsinálta,
+      // és a fajta első megjelenése játék közben újra szinkron fordított (4× lassításon ~200 ms-os hosszú feladat).
+      // A csoport a fordítás után rejtett marad: nem rajzolódik, de az anyagai élnek, így a programok a gyorsítótárban
+      // maradnak. A jelenet bontásakor a közös `scene.traverse` takarítás szabadítja fel.
+      //
+      // Fordítás után EGY valódi rajzolás is kell (mérve: a fordított program első rajzolása még ~100–200 ms 4× lassításon — a
+      // WebGL-meghajtó (ANGLE / D3D11) a végleges shader-változatot az első rajzhíváskor készíti). Az előmelegítő csoport a
+      // kamera célpontjában, elhanyagolható méretben kerül a képbe (a frustum-vágás nem dobja el), egy képkocka a teljes
+      // utófeldolgozással rajzolódik, majd a vásznat azonnal töröljük — a menü alatt semmi nem látszik belőle. A rajzolás a
+      // menü olvasási idejében fut (WARM_DRAW_DELAY_MS után, tétlen időben): mérve a fordítás utáni azonnali rajzolás 4×
+      // lassításon ~1 s-mal késleltette az indítógomb megjelenését.
       const cleanup = () => {
         if (sceneDisposed) return;
-        warm.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.geometry.dispose();
-            for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.dispose();
-          } else if (o instanceof THREE.Sprite) {
-            o.material.dispose(); // a közös izzás-textúra marad (a `glowTexture()` gyorsítótárból él)
-          }
-        });
-        scene.remove(warm);
+        warmTimer = window.setTimeout(() => {
+          const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+          if (idle) idle(warmDraw, { timeout: 1000 });
+          else warmDraw();
+        }, WARM_DRAW_DELAY_MS);
+      };
+      const warmDraw = () => {
+        // Review #834: a run started during the delay → no draw / clear on the live game canvas; the group just stays hidden.
+        if (!warmDrawAllowed(phaseRef.current, sceneDisposed)) { warm.visible = false; return; }
+        try {
+          warm.position.set(0, 0, 0);
+          warm.scale.setScalar(0.001);
+          postFx.render();
+          renderer.setRenderTarget(null);
+          renderer.clear();
+        } finally {
+          warm.visible = false;
+        }
       };
       // CI-javítás (review #486): a `compileAsync` a `KHR_parallel_shader_compile` kiterjesztés nélküli (szoftveres) WebGL-en
       // konzol-figyelmeztetést ír (M11) — ilyenkor szinkron `compile`, a törlés mindkét ágon a végén, késleltetve (GL-hiba nélkül).
@@ -2135,6 +2167,7 @@ export default function SpaceAsteroidQuiz() {
 
     return () => {
       sceneDisposed = true;
+      window.clearTimeout(warmTimer);
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       window.removeEventListener("resize", onResize);
