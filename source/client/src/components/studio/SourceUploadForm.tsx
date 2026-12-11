@@ -360,6 +360,9 @@ export function SourceUploadForm({
         toast(started.resumed
           ? { title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább; a kész részeket nem gyártja újra." }
           : { title: "Újragyártás elindult", description: "A mentett forrásból új gyártás indult." });
+        // Review #832: a resumed split part gets a NEW run id on the server — the split list must follow it, else completion flips back to the failed run.
+        const oldRunId = runId;
+        if (oldRunId) setSplitRuns((runs) => runs.map((x) => (x.runId === oldRunId ? { ...x, runId: started.runId as string, done: false } : x)));
         prevFinished.current = false; setRunId(started.runId); return;
       }
       toast({ title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább." });

@@ -481,6 +481,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       ].join("\n") : "",
       // D1H-2 (review #596): a photo + crop szerződés csak a képkapcsolóval; KI állapotban a korábbi kérés változatlan.
       visualsOn ? sourceVisualsContract(sourceImagesEnabled()) : "",
+      // Review #832: the visual inventory is scoped too — only items of this part's topic (checked below by their concept links).
+      visualsOn && scope ? "HATÓKÖR a vizuális leltárra is: CSAK a tudásbankba felvett fogalmakhoz tartozó tételt adj (conceptIds kötelezően kitöltve); a forrás többi témájának táblázatai, szabálydobozai, ábrái ebben a leckében nem szerepelnek." : "",
     ].filter(Boolean).join("\n")),
   ];
   const names = files.map((f) => f.name);
@@ -567,7 +569,11 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     for (const r of removedConceptRefs) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${r.id} — törölt, nem létező fogalom-hivatkozás: ${r.conceptIds.join(", ")}`);
     if (visualsMissing) deps.log?.("[EGYFUTÁS] Vizuális leltár: a válaszban nincs `visuals` tömb — a futás üres leltárral megy tovább.");
     for (const d of dropped) deps.log?.(`[EGYFUTÁS] Vizuális leltár: kihagyott tétel${d.id ? ` (${d.id})` : ""} — ${d.reason}`);
-    return { ok: true, value: { ...accepted, visuals } };
+    // Review #832: in a scoped part an item with no link to an accepted concept belongs to another part's topic — dropped here, so the
+    // inventory contract and the source coverage gate measure this part's topic only.
+    const scoped = scope ? visuals.filter((v) => v.conceptIds.length > 0) : visuals;
+    if (scoped.length < visuals.length) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${visuals.length - scoped.length} tétel a részlecke fogalmaihoz nem kötődik — más téma, kihagyva.`);
+    return { ok: true, value: { ...accepted, visuals: scoped } };
   });
 }
 

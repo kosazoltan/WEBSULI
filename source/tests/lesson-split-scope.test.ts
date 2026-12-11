@@ -88,3 +88,13 @@ test("review #832: the first finished lesson does not detach the form while the 
   assert.match(form, /remakeRequestOf\(/);
   assert.match(form, /splitRunsFromStorage\(/);
 });
+
+test("review #832: a resumed split part replaces its run id in the list; the visual inventory is scoped to the part's topic", () => {
+  const form = readFileSync(new URL("../client/src/components/studio/SourceUploadForm.tsx", import.meta.url), "utf8");
+  const resume = form.slice(form.indexOf("const resume = useMutation"), form.indexOf("const remakeLock"));
+  assert.match(resume, /setSplitRuns\(\(runs\) => runs\.map\(\(x\) => \(x\.runId === oldRunId/);
+  const engine = readFileSync(new URL("../server/studio/single-run/engine.ts", import.meta.url), "utf8");
+  const station = engine.slice(engine.indexOf("export async function readSourceStation("), engine.indexOf("export type SingleRunInput"));
+  assert.match(station, /visualsOn && scope \?/);
+  assert.match(station, /scope \? visuals\.filter\(\(v\) => v\.conceptIds\.length > 0\)/);
+});
