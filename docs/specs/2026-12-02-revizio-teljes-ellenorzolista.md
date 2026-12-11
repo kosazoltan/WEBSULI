@@ -16,7 +16,7 @@ Minden sor: **elvárt** → **mérő parancs** (csak olvasó, fizetős hívás n
 | R2 | Elvárt ↔ valós | az automatikus összevetés leletei kezelve | `revizio.py ellenoriz`, `revizio.py lelet-lista` | `felulirt_de_nem_atvezetve` = 0; `magas` súlyú `elfelejtett` mind feladat-DB-tétel |
 | R3 | Utasítás-inbox | minden tulajdonosi utasítás triázsolva, feladathoz kötve | `python D:/repo/Hermes-agent/scripts/folytonossag/inbox.py lista --uj`, `inbox.py orszem` | triázsolatlan 0; feladat nélküli 0 |
 | R4 | Feladat-DB integritás | nincs bizonyíték nélküli `kesz`; álló tétel indokolt | `inbox.py orszem` (álló >3 nap), `feladat.py attekintes` | bizonyíték nélküli kész 0; >3 napos álló tétel mind eseménnyel |
-| R5 | Nyitott PR-ok | minden nyitott PR-nak van feladat-DB-tétele és lánc-állapota | `gh pr list --state open`, `feladat.py kereses PR-<n>` | gazdátlan PR 0 |
+| R5 | Nyitott PR-ok | minden nyitott PR-nak van feladat-DB-tétele és lánc-állapota | `gh pr list --state open --limit 500` (az alapértelmezett 30-as korlát részlistát adna); gazda: `task_links` (`kind='pr'`, `ref`=szám / URL) VAGY a feladat ága = a PR feje, és csak ezek hiányában `feladat.py kereses PR-<n>` (szöveges keresés — önmagában hamis „gazdátlant” adhat) | gazdátlan PR 0 |
 | R6 | Lánc-sor | a leadott láncok lefutottak | `D:/tmp/lanc-sor.sum` (`rc=` megoszlás), `D:/tmp/kozponti-merge.sum` | rc≠0 mind feladat-DB-eseménnyel |
 | R7 | Sor-démonok verziója | az élő D:/tmp-démon = a verziókezelt tükör | `bash D:/repo/Hermes-agent/scripts/websuli-lanc/sor/tukor-elteres.sh` | rc=0 (minden AZONOS) |
 | R8 | Cronok élnek | memória-index, deploy-ütemező, életjel futnak | `memoria-index-cron.log` utolsó sora < 3 óra; deploy-ütemező utolsó jelentés; `websuli-eletjel.py` kimenete | mind friss, `vezerlo-regiszter` lépés a naplóban |
@@ -42,9 +42,9 @@ Lezárás: a jelentés összesítője (PASS / ELTÉR darabszám) a feladat-DB `R
 | R3 | triázsolatlan 0; 1 utasítás feladat nélkül | ELTÉR (1) |
 | R4 | 17 feladat >3 napja nem mozdult (folyamatban/review) | ELTÉR (17) — a fejlesztői tételek ebben a körben mérve, lásd 3. |
 | R5 | 49 nyitott PR | mérendő a végén (gazdátlanság) |
-| R6 | lanc-sor.sum: 29 rc=0, 1 rc=1; kozponti-merge: zöld-merge sorok MERGED | PASS (1 rc=1 a saját tételénél kezelendő) |
+| R6 | lanc-sor.sum: 29 rc=0, 1 rc=1; kozponti-merge: zöld-merge sorok MERGED | ELTÉR (1) — az rc=1-hez még nincs feladat-DB esemény; a küszöb (minden rc≠0 eseménnyel) csak a hivatkozás után teljesül (review #825) |
 | R7 | `tukor-elteres.sh` → 10/10 AZONOS (Hermes-agent de30f046a) | PASS |
-| R8 | memória-index cron kézi futás rc=0, `vezerlo-regiszter … 175 változatlan` sor a naplóban | PASS |
+| R8 | memória-index cron kézi futás rc=0, `vezerlo-regiszter … 175 változatlan` sor a naplóban | mérendő — a kézi futás nem igazolja az ütemezett működést; mindhárom folyamat (memória-index, deploy-ütemező, életjel) automatikus futásának időbélyege + eredménye kell (review #825) |
 | R9 | HEAD = origin/main = b3ae28dd, ág main | PASS |
 | R10 | mainen: kapu-hook 6/8 DENY (#158 szöveg `tool_input`, #160 tömb `command` ENGED) → javítás PR-ban (FELADAT#31 Q-2); javítás után 8/8, ≤ 318 ms | ELTÉR → PR |
 | R11 | gates 206/206, hooks 68/68 (a javító ágakon) | PASS |
