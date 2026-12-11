@@ -107,5 +107,5 @@ test('nemlineáris történet: az előtag nem nyúlik át olyan commiton, amelyn
   const anc = { s1: [], d1: ['s1'], x1: ['s1'] };
   const isAncestor = (a, b) => anc[b].includes(a);
   assert.deepEqual([...upstreamPrefix(commits, blobAt)], ['s1', 'd1', 'x1'], 'leszármazás-ellenőrzés nélkül a hiba reprodukálva');
-  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)], ['s1'], 'csak a lineáris, base-azonos előtag marad ki');
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)], ['s1', 'x1'], 'a saját végrehajtási commit (d1) vizsgált marad; csak a base-azonos ős-lánc marad ki');
 });
