@@ -20,7 +20,7 @@ export function stemOf(file) {
   return b;
 }
 
-const SRC_EXT = 'tsx|ts|mts|cts|jsx|js|mjs|cjs';
+export const SRC_EXT = 'tsx|ts|mts|cts|jsx|js|mjs|cjs';
 
 /**
  * (d) Path-segment reference of a changed source file in a test's text (measured K20 miss, 12-06 pgtakaritas: e2e-mode.test.ts
@@ -63,9 +63,11 @@ export function mapTests({ changed, testFiles, readTest, games = {}, sharedGameP
     for (const t of testFiles) {
       const name = basename(t).replace(/\.test\.ts$/, '').toLowerCase();
       if ((k.length >= 4 && name.includes(k)) || (low.length >= 4 && name.replace(/-/g, '').includes(low.replace(/-/g, '')))) hits.add(t);
-      else if (stem.length >= 3) {
+      else {
+        // Review #878: the quoted path reference (d) names the file with its extension, so it is checked for any stem length;
+        // the length guard only protects the import-name pattern (b) from short-stem false hits.
         const text = readTest(t);
-        if (importRe.test(text) || refRe.test(text)) hits.add(t);
+        if ((stem.length >= 3 && importRe.test(text)) || refRe.test(text)) hits.add(t);
       }
     }
     const sharedGame = sharedGamePatterns.some((p) => file.startsWith(p));

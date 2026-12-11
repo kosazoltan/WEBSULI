@@ -87,3 +87,9 @@ test('runStageSteps: bukó egységteszt → FAIL', async () => {
   assert.equal(statusOf(gate, 'egységtesztek'), STATUS.FAIL);
   assert.equal(gate.finish(), 1);
 });
+
+test('Review #878: a 3 karakternél rövidebb törzsű forrást útvonallal olvasó teszt is célzott', () => {
+  const r = mapTests({ changed: ['source/server/db.ts'], testFiles: ['tests/adatbazis-olvaso.test.ts'],
+    readTest: () => 'const src = readFileSync(join(root, "server", "db.ts"), "utf8");' });
+  assert.deepEqual(r.tests, ['tests/adatbazis-olvaso.test.ts']);
+});
