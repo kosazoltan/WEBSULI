@@ -55,6 +55,14 @@ export const htmlFiles = pgTable("html_files", {
   contentType: varchar("content_type").notNull().default('html'),
   displayOrder: integer("display_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  /**
+   * ADMIN-TARGY-FELULIRAS (migrations/0054, docs/specs/2026-12-07-admin-targy-feluliras.md): stored admin override of the card
+   * subject — a key of `shared/subject-override.ts`, `egyeb` (the „Egyéb” group) or NULL (automatic, computed). `_by` / `_at`:
+   * who set it and when (audit).
+   */
+  subjectOverride: varchar("subject_override", { length: 32 }),
+  subjectOverrideBy: varchar("subject_override_by").references(() => users.id, { onDelete: "set null" }),
+  subjectOverrideAt: timestamp("subject_override_at", { withTimezone: true }),
 }, (table) => ({
   classroomIdx: index("html_files_classroom_idx").on(table.classroom),
   createdAtIdx: index("html_files_created_at_idx").on(table.createdAt),
@@ -66,6 +74,10 @@ export const insertHtmlFileSchema = createInsertSchema(htmlFiles).omit({
   id: true,
   userId: true,
   createdAt: true,
+  // ADMIN-TARGY-FELULIRAS: only the admin subject route writes the override.
+  subjectOverride: true,
+  subjectOverrideBy: true,
+  subjectOverrideAt: true,
 }).extend({
   title: z.string().min(1, "A cím nem lehet üres"),
   content: z.string().min(1, "A tartalom nem lehet üres"),
