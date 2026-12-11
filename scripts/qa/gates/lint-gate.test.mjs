@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS } from './lib.mjs';
-import { applyRepoRules, classifyHookOutput, runLintSteps, scanAddedLines } from './lint-gate.mjs';
+import { applyRepoRules, classifyHookOutput, runLintSteps, scanAddedLines, SOURCE_TS } from './lint-gate.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeCtx, statusOf } from './_fake.mjs';
@@ -122,4 +122,9 @@ test('L15: a diff-szkennelés a hook-folyamatnak átadja a WEBSULI_DIFF_SCAN=1 j
   await runLintSteps({ gate, ctx, mode: 'fast' });
   assert.equal(hookCalls.length, 1, 'a diff-szkennelés a hookot a változott fájlra meghívja');
   assert.equal(hookCalls[0].env?.WEBSULI_DIFF_SCAN, '1');
+});
+
+test('Review #878: a változott .mts / .cts is típusellenőrzést indít a gyors kapuban', () => {
+  for (const f of ['source/server/a.ts', 'source/client/src/B.tsx', 'source/server/c.mts', 'source/server/d.cts']) assert.ok(SOURCE_TS.test(f), f);
+  assert.ok(!SOURCE_TS.test('source/server/e.mjs'));
 });
