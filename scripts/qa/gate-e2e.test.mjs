@@ -412,3 +412,21 @@ test('#858: gate:e2e clears its log only after both locks are held (a waiting ru
   assert.ok(trunc > 0, 'the log is still cleared per run');
   assert.ok(trunc > main.indexOf('locks = await acquireE2eLocks()'), 'cleared before the locks are held');
 });
+
+// GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): revteljes / secaudit — a docs-only PR (scope nincs)
+// left no invert list, and `--extra` handed the missing file to the harness -> ENOENT -> e2e-kiegeszito FAIL.
+test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing list, keeps an existing one', async () => {
+  const { extraPlan } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'extra-plan-'));
+  try {
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — csak dokumentum\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, true, 'R1 same head, scope nincs -> skip');
+    const other = extraPlan({ gate: dir, head: 'def456' });
+    assert.equal(other.skip, false, 'R1 a stale summary of another head is no skip');
+    assert.equal(other.needList, true, 'R2 no invert list -> build it');
+    writeFileSync(join(dir, 'e2e-local-invert.txt'), 'x › y\n');
+    assert.deepEqual(extraPlan({ gate: dir, head: 'def456' }), { skip: false, needList: false, invert: join(dir, 'e2e-local-invert.txt') }, 'R3');
+    writeFileSync(join(dir, 'e2e-quarantine-invert.txt'), '');
+    assert.equal(extraPlan({ gate: dir, head: 'def456' }).invert, join(dir, 'e2e-quarantine-invert.txt'), 'R3 quarantine list first (as before)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
