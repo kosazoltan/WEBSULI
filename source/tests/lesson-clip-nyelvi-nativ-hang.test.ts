@@ -143,6 +143,15 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   assert.ok(r.clip.steps.every((s) => !/\[\/?en\]/.test(s.say)));
 });
 
+test("language lesson cost (PR #882): the fee of the Hungarian AND the native calls is in ttsUsd, each call once", async () => {
+  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
+  const r = await makeChapterCodeClip(input("Angol nyelv"), clipBandFor(6), langDeps(log), async (_k, _m, b) => createHash("md5").update(b).digest("hex"));
+  assert.ok("clip" in r);
+  const expected = [...log.hu, ...log.foreign.map((f) => f.text)].reduce((n, t) => n + t.length * 40 / 1e6, 0);
+  assert.ok(log.foreign.length > 0 && log.hu.length > 0);
+  assert.ok(Math.abs((r.stats.ttsUsd ?? 0) - expected) < 1e-9, `${r.stats.ttsUsd} vs ${expected}`);
+});
+
 test("non-language lesson: no change — the plain base prompt, one Hungarian request per step, no native voice", async () => {
   const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
   const plain = { ...EN_DRAFT, steps: EN_DRAFT.steps.map((s) => ({ ...s, say: stripLangMarks(s.say) })) };

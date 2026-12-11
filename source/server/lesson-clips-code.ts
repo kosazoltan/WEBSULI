@@ -327,13 +327,14 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
   const chat = { chat: (s: string, u: string) => { stats.chats++; return deps.chat(s, u); } };
   // KISFILM-ELEVENLABS-KOLTSEG: every voice call (gate retries and the unifyVoice re-record included) adds its metered fee.
-  const rawSpeech = deps.speech;
-  if (rawSpeech) deps = { ...deps, speech: async (text, voice, o) => {
-    const bytes = await rawSpeech(text, voice, o);
+  // Both chains are metered at the call (the Hungarian `speech` and the native `foreignSpeech`): each provider call is added once here.
+  const meter = (bytes: { usd?: number; credits?: number }) => {
     if (typeof bytes.usd === "number" && bytes.usd > 0) stats.ttsUsd = (stats.ttsUsd ?? 0) + bytes.usd;
     if (typeof bytes.credits === "number" && bytes.credits > 0) stats.ttsCredits = (stats.ttsCredits ?? 0) + bytes.credits;
-    return bytes;
-  } };
+  };
+  const rawSpeech = deps.speech, rawForeign = deps.foreignSpeech;
+  if (rawSpeech) deps = { ...deps, speech: async (text, voice, o) => { const bytes = await rawSpeech(text, voice, o); meter(bytes); return bytes; } };
+  if (rawForeign) deps = { ...deps, foreignSpeech: async (text, l) => { const bytes = await rawForeign(text, l); meter(bytes); return bytes; } };
   // KISFILM-KLIP-HANG-TAROLAS: provider → voice name of this chapter; the finished (unified) steps give the stored voice label.
   const voices = recordChapterVoice(deps);
   deps = voices.deps;
@@ -391,7 +392,10 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
       });
       // Egy kisfilm = egy hang (KISFILM-HANG-EGYSEG): vegyes szolgáltatónál minden lépés a tartalékhangon készül újra.
       const before = steps.map((s) => s.audio);
-      await unifyVoice(steps, voice, { ...deps, speech: speechDeps, hear }, put, stats, { tempo: false, text: narration });
+      // The provider calls are already metered above: `unifyVoice` gets a scratch ledger for the fee (no double count).
+      const unifyStats = { speeches: 0, audioRetries: 0, ttsUsd: 0 };
+      try { await unifyVoice(steps, voice, { ...deps, speech: speechDeps, hear }, put, unifyStats, { tempo: false, text: narration }); }
+      finally { stats.speeches += unifyStats.speeches; stats.audioRetries += unifyStats.audioRetries; }
       // Az újra felvett lépés szóidői a régi hangé voltak: elvetjük (a lejátszó a szópozícióból becsül).
       steps.forEach((s, i) => { if (s.audio !== before[i]) s.words = undefined; });
       // Mesélő-tempó (tulajdonosi döntés: Aoede ×1,05), és ha a hang így is 73 s fölött van, tovább gyorsul (atempo ≤ 1,18 — a v3 demó

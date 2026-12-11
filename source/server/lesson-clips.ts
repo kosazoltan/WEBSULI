@@ -576,17 +576,20 @@ export async function unifyVoice(
   scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder" | "tempo">,
   put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries" | "ttsUsd">, opts: { tempo?: boolean; text?: (scene: { say: string }) => string } = {},
 ): Promise<string | null> {
-  const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
+  const order = deps.ttsOrder ?? [];
+  // KISFILM-NYELVI-NATIV-HANG: a step spoken only by the native chain carries a native provider tag (not in the narrator chain): it is
+  // no narrator — neither a unification target nor re-spoken (its native audio stays).
+  const narrator = (tag: string | undefined): tag is string => !!tag && (!order.length || order.includes(tag));
+  const used = scenes.flatMap((s) => (narrator(s.tts) ? [s.tts] : []));
   const kinds = [...new Set(used)];
   if (kinds.length < 2 || !deps.speech) return null;
-  const order = deps.ttsOrder ?? [];
   const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : -1);
   // Ismert sorrendnél a leghátsó (a tartalék); ismeretlennél a legkevesebb jelenetben használt (a tartalék tipikusan kisebbség).
   const target = order.length ? [...kinds].sort((a, b) => rank(b) - rank(a))[0] : [...kinds].sort((a, b) => used.filter((u) => u === a).length - used.filter((u) => u === b).length)[0];
   logger.warn(`[lesson-clips] vegyes hang a fejezetben (${kinds.join(", ")}) — az egész kisfilm ${target} hangon készül`);
   const speech = deps.speech;
   for (const scene of scenes) {
-    if (!scene.tts || scene.tts === target) continue;
+    if (!narrator(scene.tts) || scene.tts === target) continue;
     try {
       // KISFILM-NYELVI-NATIV-HANG: `text` gives the marked narration (the foreign segments stay with the native voice).
       const spoken = await speakChecked(opts.text ? opts.text(scene) : scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });

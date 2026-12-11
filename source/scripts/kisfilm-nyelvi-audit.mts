@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
-import { auditLangGate, auditReport, backupAudit, checkAudit, clipUnits, runCapped, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
+import { acquireLock, auditLangGate, auditReport, backupAudit, checkAudit, clipUnits, repairHint, repairIndex, runCapped, sameNarration, type AuditFile, type AuditIssue } from "./kisfilm-nyelvi-lib";
 
 const SYSTEM = `You audit short narrated lesson clips for Hungarian school children learning a foreign language. The narration is
 Hungarian and was read ENTIRELY by a Hungarian text-to-speech voice. Answer with ONE JSON object only, no prose:
@@ -69,50 +69,58 @@ async function chat(model: string, key: string, user: string, system = SYSTEM): 
  * gets ONE focused marking call naming the problems; accepted only if it is the original text plus tags AND passes the gate. What
  * still fails stays in `markProblems` — the re-voice skips such a clip (never a voice on the wrong language).
  */
-async function repairMarks(checked: { marked: Array<string | null>; problems: string[] }, units: ReadonlyArray<{ say: string }>, code: string, key: string, model: string): Promise<{ problems: string[]; usd: number }> {
-  let usd = 0;
+async function repairMarks(checked: { marked: Array<string | null>; problems: string[] }, units: ReadonlyArray<{ say: string }>, code: string, key: string, model: string, meter: Meter): Promise<{ problems: string[] }> {
   const problems: string[] = [];
   const tried = new Set<number>();
   for (const problem of checked.problems) {
-    const i = Number(new RegExp(`^(\\d+): (?:a jelölt szöveg eltér|${LANG_GATE}:)`).exec(problem)?.[1] ?? NaN);
-    if (!Number.isInteger(i)) { problems.push(problem); continue; }
+    // every indexed parse / marking / gate problem of a unit gets the focused retry (not only changed text and gate errors)
+    const i = repairIndex(problem);
+    if (i === null || i >= units.length) { problems.push(problem); continue; }
     if (tried.has(i)) continue;
     tried.add(i);
     const own = checked.problems.filter((p) => p.startsWith(`${i}: `));
-    const hint = own.filter((p) => p.startsWith(`${i}: ${LANG_GATE}:`)).map((p) => p.slice(`${i}: ${LANG_GATE}: `.length)).join("; ");
+    const hint = repairHint(own);
     const system = hint ? `${REPAIR_SYSTEM}\nThe previous marking of this text was rejected (problems, in Hungarian): ${hint}` : REPAIR_SYSTEM;
-    const answer = await chat(model, key, `Language code: ${code}\n\n${units[i].say}`, system);
-    usd += answer.usd;
+    const answer = await ask(meter, model, key, `Language code: ${code}\n\n${units[i].say}`, system);
     const again = checkAudit({ units: [{ i, marked: answer.text.trim() }] }, units, code);
     if (again.problems.some((p) => p.startsWith(`${i}: `))) { problems.push(...own); continue; }
     checked.marked[i] = again.marked[i];
   }
-  return { problems, usd };
+  return { problems };
 }
 
 /**
  * A text fix is re-marked by the same focused call (the audit answer may leave a foreign word of the fix unmarked); a fix that cannot
  * be marked without changing it is dropped (the clip keeps its original text, marked).
  */
-async function markFixes(issues: AuditIssue[], code: string, key: string, model: string): Promise<number> {
-  let usd = 0;
+async function markFixes(issues: AuditIssue[], code: string, key: string, model: string, meter: Meter): Promise<void> {
   for (const issue of issues) {
     if (!issue.fix || issue.fixMarked) continue;
     const plain = stripLangMarks(issue.fix).trim();
-    const answer = await chat(model, key, `Language code: ${code}\n\n${plain}`, REPAIR_SYSTEM);
-    usd += answer.usd;
+    const answer = await ask(meter, model, key, `Language code: ${code}\n\n${plain}`, REPAIR_SYSTEM);
     const parsed = parseLangMarks(answer.text.trim(), code);
     if ("error" in parsed || parsed.say !== plain) { delete issue.fix; continue; }
     issue.fix = answer.text.trim();
     issue.fixMarked = true;
   }
-  return usd;
 }
+
+/** The cost of one item, accumulated at every paid call (also when a later call fails); `check` runs before each call (the cap). */
+type Meter = { usd: number; check?: () => void };
+async function ask(meter: Meter, model: string, key: string, user: string, system = SYSTEM): Promise<{ text: string; usd: number }> {
+  meter.check?.();
+  const answer = await chat(model, key, user, system);
+  meter.usd += answer.usd;
+  return answer;
+}
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 async function main(): Promise<void> {
   const opt = args();
   mkdirSync(opt.out, { recursive: true });
   const file = path.join(opt.out, "audit.json");
+  // one process per audit file: each saves its own full snapshot, a second writer would discard the first one's clips and costs
+  try { acquireLock(file); } catch (error) { console.error(`[audit] ${error instanceof Error ? error.message : String(error)}`); process.exit(3); }
   const audit: AuditFile = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { updatedAt: "", totalUsd: 0, clips: {} };
   // KISFILM-NYELVI-UJRAHANG: the audit file is the re-voice input — a copy is kept before the first overwrite of a run.
   let backedUp = false;
@@ -132,21 +140,31 @@ async function main(): Promise<void> {
       const lang = clipForeignLang(c.subject);
       if (!lang || (opt.only && !c.key.startsWith(opt.only))) return [];
       // nyelvkapu on the stored marking too (an older audit has no such problems recorded): violating units join the re-marking.
+      // (not written into the audit here: an item the cap does not let start leaves the audit untouched)
       const gate = c.error ? [] : checkAudit({ units: c.texts.map((say, i) => ({ i, marked: c.marked[i] ?? say })) }, c.texts.map((say) => ({ say })), lang.code).problems.filter((p) => p.includes(`: ${LANG_GATE}: `));
-      c.markProblems = [...new Set([...c.markProblems, ...gate])];
-      return c.markProblems.length || c.issues.some((x) => x.fix && !x.fixMarked) ? [{ c, lang }] : [];
+      const problems = [...new Set([...c.markProblems, ...gate])];
+      return problems.length || c.issues.some((x) => x.fix && !x.fixMarked) ? [{ c, lang, problems }] : [];
     });
     console.log(`[audit] jelölés-javítás: ${todo.length} kisfilm, plafon ${opt.cap} USD (e futásra)`);
     // KISFILM-NYELVI-UJRAHANG: a cost cap on this run; the state is saved after every clip (an interrupted run keeps its work).
-    const run = await runCapped(todo, opt.cap, async ({ c, lang }) => {
-      const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, model);
-      const fixUsd = await markFixes(c.issues, lang.code, key, model);
-      c.markProblems = repaired.problems; c.foreignUnits = c.marked.filter(Boolean).length; c.usd += repaired.usd + fixUsd;
-      audit.totalUsd = Math.round((audit.totalUsd + repaired.usd + fixUsd) * 10000) / 10000;
+    let spent = 0;
+    const run = await runCapped(todo, opt.cap, async ({ c, lang, problems }) => {
+      const meter: Meter = { usd: 0, check: () => { if (spent + meter.usd >= opt.cap) throw new Error(`költségplafon (${opt.cap} USD)`); } };
+      c.markProblems = problems;
+      try {
+        const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, model, meter);
+        await markFixes(c.issues, lang.code, key, model, meter);
+        c.markProblems = repaired.problems; c.foreignUnits = c.marked.filter(Boolean).length;
+      } catch (error) {
+        console.log(`[audit] ${c.key}: javítás megszakadt (${error instanceof Error ? error.message : String(error)}); a már kifizetett hívások költsége rögzítve`);
+      }
+      // the cost of every call is kept, also of a failed item (a resume must not forget it)
+      c.usd = round4(c.usd + meter.usd); audit.totalUsd = round4(audit.totalUsd + meter.usd); spent += meter.usd;
       save();
-      return repaired.usd + fixUsd;
+      return meter.usd;
     });
-    save();
+    // nothing processed (e.g. `--cap 0`): the audit file is not rewritten
+    if (run.done) save();
     console.log(`[audit] jelölés-javítás kész: ${run.done}/${todo.length} kisfilm, e futás ${run.usd.toFixed(3)} USD${run.stoppedBy ? `, megállt: ${run.stoppedBy}` : ""}; még hibás ${Object.values(audit.clips).filter((c) => c.markProblems.length).length} kisfilm, összesen ${audit.totalUsd.toFixed(3)} USD`);
     process.exit(0);
   }
@@ -167,12 +185,15 @@ async function main(): Promise<void> {
     const { rows } = await db.execute(sql`SELECT section_index, clip FROM lesson_clips WHERE lesson_id = ${l.id} AND status = 'ready' ORDER BY section_index`);
     for (const r of rows as Array<{ section_index: unknown; clip: unknown }>) {
       const k = `${l.id}:${Number(r.section_index)}`;
-      if (audit.clips[k] && !audit.clips[k].error) continue;
-      todo.push({ l, idx: Number(r.section_index), clip: r.clip as Record<string, unknown> });
+      const clip = r.clip as Record<string, unknown>;
+      // an entry is kept only while the clip's narration is the audited one (a regenerated / changed clip is audited again)
+      if (audit.clips[k] && !audit.clips[k].error && sameNarration(audit.clips[k].texts, clipUnits(clip).units.map((u) => u.say))) continue;
+      todo.push({ l, idx: Number(r.section_index), clip });
     }
   }
   console.log(`[audit] ${langLessons.length} nyelvi lecke, ${todo.length} vizsgálandó kisfilm (eddig ${Object.keys(audit.clips).length}, ${audit.totalUsd.toFixed(3)} USD)`);
   let n = 0, stopped = "";
+  const inflight = new Set<Meter>();
   const work = async (item: (typeof todo)[number]) => {
     const { l, idx, clip } = item;
     const { kind, units } = clipUnits(clip);
@@ -187,26 +208,33 @@ Clip units (i: narration | screen texts):
 ${units.map((u, i) => `${i}: ${u.say} | ${u.screen.join(" · ") || "-"}`).join("\n")}`;
     const k = `${l.id}:${idx}`;
     const base = { key: k, lessonId: l.id, sectionIndex: idx, lessonTitle: l.lesson.title, subject: l.lesson.subject, classroom: l.lesson.classroom, heading, kind, texts: units.map((u) => u.say), model: CLIP_TEXT_MODEL };
+    // the cost is accumulated at every paid call: a later failing call of the clip keeps the earlier calls' cost (also on the error record)
+    const meter: Meter = { usd: 0, check: () => { if (audit.totalUsd + [...inflight].reduce((s, m) => s + m.usd, 0) >= opt.cap) throw new Error(`költségplafon (${opt.cap} USD)`); } };
+    inflight.add(meter);
     try {
-      const { text, usd } = await chat(CLIP_TEXT_MODEL, key, user);
-      const checked = checkAudit(parseJsonObject(text), units, l.lang.code);
-      const repaired = await repairMarks(checked, units, l.lang.code, key, CLIP_TEXT_MODEL);
-      const total = usd + repaired.usd + await markFixes(checked.issues, l.lang.code, key, CLIP_TEXT_MODEL);
-      audit.clips[k] = { ...base, marked: checked.marked, foreignUnits: checked.marked.filter(Boolean).length, issues: checked.issues, markProblems: repaired.problems, usd: total };
-      audit.totalUsd = Math.round((audit.totalUsd + total) * 10000) / 10000;
-    } catch (error) {
-      audit.clips[k] = { ...base, marked: [], foreignUnits: 0, issues: [], markProblems: [], usd: 0, error: error instanceof Error ? error.message : String(error) };
-    }
+      try {
+        const { text } = await ask(meter, CLIP_TEXT_MODEL, key, user);
+        const checked = checkAudit(parseJsonObject(text), units, l.lang.code);
+        const repaired = await repairMarks(checked, units, l.lang.code, key, CLIP_TEXT_MODEL, meter);
+        await markFixes(checked.issues, l.lang.code, key, CLIP_TEXT_MODEL, meter);
+        audit.clips[k] = { ...base, marked: checked.marked, foreignUnits: checked.marked.filter(Boolean).length, issues: checked.issues, markProblems: repaired.problems, usd: round4(meter.usd) };
+      } catch (error) {
+        audit.clips[k] = { ...base, marked: [], foreignUnits: 0, issues: [], markProblems: [], usd: round4(meter.usd), error: error instanceof Error ? error.message : String(error) };
+      }
+      audit.totalUsd = round4(audit.totalUsd + meter.usd);
+    } finally { inflight.delete(meter); }
     n++;
     if (n % 10 === 0) { save(); console.log(`[audit] ${n}/${todo.length} — ${audit.totalUsd.toFixed(3)} USD`); }
   };
   const queue = [...todo];
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (queue.length) {
-      if (n >= opt.max) { stopped = `--max ${opt.max}`; return; }
-      // reserve the worst seen clip cost (min 0.02 USD) before the next call
+      // the slot is reserved synchronously (before the first await): `--max` and the cap count the clips already running
+      if (n + inflight.size >= opt.max) { stopped = `--max ${opt.max}`; return; }
+      // reserve the worst seen clip cost (min 0.02 USD) for this clip and every clip already running
       const worst = Math.max(0.02, ...Object.values(audit.clips).map((c) => c.usd));
-      if (audit.totalUsd + worst > opt.cap) { stopped = `költségplafon (${opt.cap} USD)`; return; }
+      const running = [...inflight].reduce((s, m) => s + m.usd, 0);
+      if (audit.totalUsd + running + worst * (inflight.size + 1) > opt.cap) { stopped = `költségplafon (${opt.cap} USD)`; return; }
       await work(queue.shift()!);
     }
   }));

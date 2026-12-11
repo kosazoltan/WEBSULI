@@ -2,7 +2,7 @@
  * KISFILM-NYELVI-NATIV-HANG: pure helpers of the language-clip audit (`kisfilm-nyelvi-audit.mts`) and re-voice
  * (`kisfilm-nyelvi-ujrahang.mts`) — tested without DB / network (tests/kisfilm-nyelvi-lib.test.ts).
  */
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
 import { clipVoiceLabel, formatClipVoice, parseClipVoice } from "../shared/clip-voice";
@@ -170,6 +170,36 @@ export async function runCapped<T>(items: readonly T[], cap: number, work: (item
     done++;
   }
   return { usd, done };
+}
+
+/** The audited narration is still the clip's current narration (unit count and text): an old audit never voices a changed clip. */
+export function sameNarration(audited: readonly string[], current: readonly string[]): boolean {
+  return audited.length === current.length && audited.every((t, i) => t.trim() === current[i].trim());
+}
+
+/** Index of an audit problem a focused re-marking can repair (`<i>: …` parse / marking / gate errors); null for the rest. */
+export function repairIndex(problem: string): number | null {
+  const m = /^(\d+): /.exec(problem);
+  return m && !/^\d+: a javítás jelölése hibás/.test(problem) ? Number(m[1]) : null;
+}
+
+/** The hint of the focused re-marking: the unit's own problems (the changed-text note aside), without the index / gate prefix. */
+export function repairHint(own: readonly string[]): string {
+  return own.filter((p) => !/^\d+: a jelölt szöveg eltér/.test(p)).map((p) => p.replace(new RegExp(`^\\d+: (?:${LANG_GATE}: )?`), "")).join("; ");
+}
+
+/**
+ * A lock file next to a state file (`wx`: exclusive create): two processes on the same state would each save their own snapshot and
+ * lose the other's results / costs. Returns the release function; throws when the lock is held (the message names the file).
+ */
+export function acquireLock(file: string): () => void {
+  const lock = `${file}.lock`;
+  try { writeFileSync(lock, String(process.pid), { flag: "wx" }); }
+  catch { throw new Error(`másik futás használja ezt az állapotot (${lock}) — ha nincs ilyen futás, töröld a zárfájlt`); }
+  let released = false;
+  const release = () => { if (!released) { released = true; try { unlinkSync(lock); } catch { /* already gone */ } } };
+  process.once("exit", release);
+  return release;
 }
 
 /** A copy of the audit file before it is overwritten: `<file>.bak-<UTC yyyymmddThhmmssZ>`; null when there is no file yet. */

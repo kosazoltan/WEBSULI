@@ -634,7 +634,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   // narrator (Csaba / Vera / Aoede / the Hungarian-instructed nova): with no native voice the step fails.
   const nativeId = (lang: ClipForeignLang) => keys.nativeVoices?.[lang.code] ?? lang.nativeVoice?.id;
   const nativeChain: Array<{ name: string; label: (lang: ClipForeignLang) => string; ok: (lang: ClipForeignLang) => boolean; speak: (text: string, lang: ClipForeignLang) => Promise<Buffer & { usd?: number }> }> = [
-    { name: "openrouter-elevenlabs-native", label: (lang) => `${keys.nativeVoices?.[lang.code] ? "env" : lang.nativeVoice?.name}`, ok: (lang) => !!nativeId(lang), speak: async (text, lang) => {
+    { name: "openrouter-elevenlabs-native", label: (lang) => `${keys.nativeVoices?.[lang.code] ?? lang.nativeVoice?.name}`, ok: (lang) => !!nativeId(lang), speak: async (text, lang) => {
       const budget = signal(TTS_BUDGET_MS);
       const res = await openRouterTtsQueue(() => fetchPatiently(() => fetch(OPENROUTER_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: orHeaders, body: openRouterTtsBody(text, nativeId(lang)!) }), retryWaitMs, RETRY_TRANSIENT));
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("natív-hang", res.status); }

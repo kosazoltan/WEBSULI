@@ -17,9 +17,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
-import { nativeRevoiceRow, planRevoice, revoiceLangGate, type AuditClip } from "./kisfilm-nyelvi-lib";
+import { clipVoiceHasNative } from "../shared/clip-voice";
+import { acquireLock, nativeRevoiceRow, planRevoice, revoiceLangGate, sameNarration, type AuditClip } from "./kisfilm-nyelvi-lib";
 
-type State = { totalUsd: number; done: string[]; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
+/** `pending`: the paid spend of the clip being written (saved BEFORE the DB write; an interrupted run adds it on resume). */
+type State = { pending?: { key: string; usd: number }; totalUsd: number; done: string[]; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
 
 function args() {
   const a = process.argv.slice(2);
@@ -49,6 +51,10 @@ async function main(): Promise<void> {
   const stateFile = path.join(outDir, "ujrahang.json");
   const state: State = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : { totalUsd: 0, done: [], failed: [], log: [], updatedAt: "" };
   delete state.stoppedBy;
+  // one run per state file (two runs would voice the same clips twice and overwrite each other's cost log)
+  try { acquireLock(stateFile); } catch (error) { console.error(`[nyelvi-ujrahang] ${error instanceof Error ? error.message : String(error)}`); process.exit(3); }
+  // an interrupted run died between the paid synthesis and its final state save: that spend counts (the clip itself is skipped below)
+  if (state.pending) { state.totalUsd = Math.round((state.totalUsd + state.pending.usd) * 10000) / 10000; console.log(`[nyelvi-ujrahang] félbeszakadt futás költsége pótolva: ${state.pending.key} ${state.pending.usd} USD`); delete state.pending; }
   const save = () => { state.updatedAt = new Date().toISOString(); writeFileSync(stateFile, JSON.stringify(state, null, 2)); };
   if (opt.write) process.env.CLIP_DB_READ_WRITE = "1";
   const { sql } = await import("drizzle-orm");
@@ -90,6 +96,8 @@ async function main(): Promise<void> {
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
         if (code.data.steps.some((s) => s.langSpans?.length)) return { skipped: "már natív szegmenses", usd: 0 };
+        // the audit's texts must be the clip's current narration (never old narration next to new visuals): a changed clip needs a new audit
+        if (!sameNarration(a.texts, code.data.steps.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const section = eligibleSections(lesson).find((s) => s.sectionIndex === a.sectionIndex);
         if (!section) return { problem: "a fejezet már nem jogosult", usd: 0 };
         const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
@@ -116,6 +124,9 @@ async function main(): Promise<void> {
       } else {
         const video = clip2Schema.safeParse(row.clip);
         if (!video.success) return { problem: "a kisfilm nem olvasható", usd: 0 };
+        // idempotency marker of a video clip: the stored voice label has a native part once the re-voice was written
+        if (clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
+        if (!sameNarration(a.texts, video.data.scenes.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const result = await revoiceVideoClipNative(video.data, plan.texts, clipVoiceForClassroom(lesson.classroom), lang, deps, putMedia, only);
         usd += codeClipCostUsd({ chats: 0, speeches: result.stats.speeches, hears: result.stats.speeches, timings: 0, ttsUsd: result.stats.ttsUsd });
         if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
@@ -124,6 +135,8 @@ async function main(): Promise<void> {
       }
       if (opt.write) {
         if (signal?.aborted) return { problem: "a kisfilm-zár elveszett (nincs írás)", usd };
+        // write-ahead: the paid spend is on disk before the DB write (a stop right after it must not lose it from the cap accounting)
+        state.pending = { key: plan.key, usd }; save();
         // #866: the row stores its voice (narrator + native) and producer — a NULL voice would make the narrator re-voicer redo it.
         await dbClipStore.upsert(nativeRevoiceRow(row, { clip: newClip, model, voice, only, narrator: clipVoiceForClassroom(lesson.classroom).name }));
       } else {
@@ -140,6 +153,7 @@ async function main(): Promise<void> {
     const outcome = opt.write ? await dbClipStore.exclusive((signal) => run(signal)) : await run();
     if (!outcome) { state.stoppedBy = "a kisfilm-zár foglalt"; break; }
     n++;
+    delete state.pending; // the spend is booked just below, in the same save
     state.totalUsd = Math.round((state.totalUsd + outcome.usd) * 10000) / 10000;
     if (outcome.skipped) { state.done.push(plan.key); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: kihagyva (${outcome.skipped})`); continue; }
     if (outcome.problem) { state.failed.push({ key: plan.key, problem: outcome.problem }); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: HIBA ${outcome.problem}`); continue; }
