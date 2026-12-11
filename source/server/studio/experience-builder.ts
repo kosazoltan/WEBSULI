@@ -56,7 +56,20 @@ export const CALIBRATION_VERSION = "exact-forms-1";
 
 export type ExperienceCheckpoint = { hash: string; parts: Record<string, unknown>; reviewedHashes?: Record<string, string>;
   /** Review #357: a lektor által valaha kifogásolt feladat-azonosítók — a gépi szigorítás tiltása a későbbi körökben is megmarad. */
-  lektorReviewedIds?: string[] };
+  lektorReviewedIds?: string[];
+  /** STUDIO-RESUME-BANK-UJRA: csomag-hash → fejezet + az illékony mezők nélküli (szigorú) tanítási azonosság. */
+  units?: Record<string, { section: number; strict: string }> };
+
+/**
+ * STUDIO-RESUME-BANK-UJRA (docs/specs/2026-12-11-studio-resume-bank-ujra.md; mérve: job 98044a11, a 0–5. fejezet mentett csomagja
+ * újragyártva): a futás és a folytatás között ezek a csomag-azonosság mezők változhatnak a tanítás változása nélkül — a folytatás új
+ * workflow-pillanatképet kap, egy deploy a szerepkör-skill szövegét, más gyártás a tantárgyi memóriát módosíthatja.
+ */
+export const VOLATILE_PACKET_IDENTITY = ["skillVersion", "roleSkill", "memory"] as const;
+export function strictPacketIdentity(teaching: Record<string, unknown>): string {
+  const strict = Object.fromEntries(Object.entries(teaching).filter(([k]) => !(VOLATILE_PACKET_IDENTITY as readonly string[]).includes(k)));
+  return createHash("sha256").update(canonicalJson(strict)).digest("hex");
+}
 
 /** Review #357: a kalibráció beállítása egy feladatra (a lektor által kifogásolt feladatra nincs gépi szigorítás). */
 export const calibrationOptionsFor = (taskId: string, lektorReviewed: ReadonlySet<string>, language: boolean) =>
@@ -70,7 +83,8 @@ export const calibrationOptionsFor = (taskId: string, lektorReviewed: ReadonlySe
 export function hydrateCheckpoint(prev?: ExperienceCheckpoint): ExperienceCheckpoint {
   const same = prev?.hash === LESSON_METHOD_VERSION;
   return { hash: LESSON_METHOD_VERSION, parts: same ? { ...prev!.parts } : {}, reviewedHashes: same ? { ...prev!.reviewedHashes } : {},
-    ...(same && prev!.lektorReviewedIds?.length ? { lektorReviewedIds: [...prev!.lektorReviewedIds] } : {}) };
+    ...(same && prev!.lektorReviewedIds?.length ? { lektorReviewedIds: [...prev!.lektorReviewedIds] } : {}),
+    ...(same && prev!.units ? { units: { ...prev!.units } } : {}) };
 }
 
 /** Review #357: a kifogásolt azonosítók körökön átívelő uniója (a checkpointban tárolva). */
@@ -801,7 +815,29 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       if (!saved) return { packet: saved, fixes: [] };
       try { return (deps.autofix ?? autofixBankPacket)(saved, autofixContext); } catch { return { packet: saved, fixes: [] }; }
     };
-    for (const [source, { packet: saved, fixes: savedFixes }] of [["checkpoint", fixSaved(checkpoint.parts[hash])], ["previous", fixSaved(fromPrevious)]] as const) {
+    // STUDIO-RESUME-BANK-UJRA (R1, R3): a pontos találat híján — folytatásban, visszajelzés és ütközés-javítás nélkül — a fejezet mentett
+    // csomagja is jelölt, ha csak az illékony azonosság-mezők tértek el (régi, azonosság nélküli ellenőrzőpontnál a tételek fejezete
+    // szerint, a lektorált változat elöl). Ugyanazon a mostani ellenőrzésen megy át, mint a pontos találat (R2).
+    const resumeCandidates: Array<{ part: unknown; note: string; hash: string }> = [];
+    if (checkpoint.parts[hash] === undefined && !reviewFeedback.length && !seed) {
+      const strict = strictPacketIdentity(teaching);
+      const units = checkpoint.units ?? {};
+      if (Object.keys(units).length) {
+        for (const [h, u] of Object.entries(units)) if (u.section === unit.sectionIndex && u.strict === strict && checkpoint.parts[h] !== undefined)
+          resumeCandidates.push({ part: checkpoint.parts[h], hash: h, note: `${unit.sectionIndex + 1}. fejezet: mentett csomag átvéve (eltérő illékony azonosság: ${VOLATILE_PACKET_IDENTITY.join(" / ")})` });
+      } else {
+        const reviewed = new Set(Object.values(checkpoint.reviewedHashes ?? {}));
+        const ofSection = Object.entries(checkpoint.parts).filter(([, part]) => {
+          const items = (["methods", "tasks", "quiz"] as const).flatMap((b) => (part as Record<string, Array<{ sectionIndex?: unknown }>> | null)?.[b] ?? []);
+          return items.length > 0 && items.every((i) => i?.sectionIndex === unit.sectionIndex);
+        }).sort(([a], [b]) => Number(reviewed.has(b)) - Number(reviewed.has(a)));
+        for (const [h, part] of ofSection) resumeCandidates.push({ part, hash: h, note: `${unit.sectionIndex + 1}. fejezet: régi ellenőrzőpont mentett csomagja átvéve (fejezet szerint; illékony azonosság: memory / skill)` });
+      }
+    }
+    const savedSources = checkpoint.parts[hash] !== undefined || !resumeCandidates.length
+      ? [["checkpoint", fixSaved(checkpoint.parts[hash]), "", ""] as const]
+      : resumeCandidates.map((c) => ["checkpoint", fixSaved(c.part), c.note, c.hash] as const);
+    for (const [source, { packet: saved, fixes: savedFixes }, resumeNote, resumeHash] of [...savedSources, ["previous", fixSaved(fromPrevious), "", ""] as const]) {
       // Review #245 (P2): a mentett csomag a tartalék terhére szűkülhetett (előszűrő, T2-kivétel, salvage) — az elfogadási minimummal olvassuk
       // vissza, különben folytatáskor fizetős teljes újragyártás jönne az ellenőrzött tételek helyett.
       const parsed = salvageSchema.safeParse(saved);
@@ -834,6 +870,8 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
         if (savedFixes.length) deps.onToolFix?.("bank-packet-autofix", savedFixes);
         // Az átvett korábbi csomag a saját hash-ével bélyegződik: a tételazonosítók és a tanulói előzmények változatlanok maradnak.
         if (source === "previous" && keptUnit?.sourceHash) { hash = keptUnit.sourceHash; unit.sourceHash = hash; previousTaken = true; }
+        // The reused packet keeps its own hash (item ids stay identical; the next resume finds it again through `units`).
+        if (resumeNote) { hash = resumeHash; unit.sourceHash = hash; deps.onToolFix?.("bank-resume-reuse", [resumeNote]); }
         break;
       }
     }
@@ -1156,6 +1194,7 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       }
     }
     checkpoint.parts[hash] = packet;
+    (checkpoint.units ??= {})[hash] = { section: unit.sectionIndex, strict: strictPacketIdentity(teaching) };
     if (reviewFeedback.length) checkpoint.reviewedHashes![baseHash] = hash;
     await deps.save?.(checkpoint);
     return { packet, hash, raw };
