@@ -6,7 +6,7 @@
 .cc-fallback ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .5em; text-align: center; }
 .cc-fallback li { background: var(--cc-panel); border: 2px solid var(--cc-accent); border-radius: 12px; padding: .3em .8em; }
 .cc-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--cc-display); color: var(--cc-ink); }
-.cc-role { position: absolute; top: 4%; left: 3.5%; font-size: clamp(11px, 1.6vw, 18px); letter-spacing: .14em; text-transform: uppercase; color: var(--cc-accent); font-weight: 700; animation: cc-in .5s ease-out both; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
+.cc-role { position: absolute; top: 4%; left: 3.5%; font-size: clamp(12px, 1.6vw, 18px); letter-spacing: .14em; text-transform: uppercase; color: var(--cc-accent); font-weight: 700; animation: cc-in .5s ease-out both; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
 .cc-dots { position: absolute; top: 5%; right: 3.5%; display: flex; gap: 6px; }
 .cc-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.28); }
 .cc-dots i[data-state="done"] { background: var(--cc-accent2); }

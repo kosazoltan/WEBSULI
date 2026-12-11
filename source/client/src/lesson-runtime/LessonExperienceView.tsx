@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { BookOpen, Brain, PencilLine, Trophy, Download, RotateCcw, Mic, Leaf, Palette, Layers, Volume2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { experienceRoundSizes, type LessonExperience } from "@shared/lesson-experience";
-import { evaluateOpenAnswer, scoreSummary, sampleTaskIds } from "@shared/lesson-experience-score";
+import { evaluateOpenAnswer, isBlankAnswer, scoreSummary, sampleTaskIds, verdictHeadline } from "@shared/lesson-experience-score";
 import { CognitiveMethods } from "./CognitiveMethods";
 import { DictationButton, PronounceButton, SpeakButton, prepareLessonSpeech, releaseLessonSpeech, stopSpeech } from "./ExperienceSpeech";
 import { ClipPlayAllButton } from "./clips/ClipContext";
@@ -154,11 +154,13 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
       <div className="fusion-task-list">{tasks.map((t, index) => {
         const graded = !!taskState.round.finishedAt;
         const verdict = finalVerdict(t.id);
+        const answer = taskState.round.answers[t.id] ?? "";
+        const blank = verdict.state === "fail" && isBlankAnswer(answer);
         return <section className="lesson-block fusion-task" key={t.id} data-task-id={t.id} tabIndex={-1} ref={element => { if (element) taskElements.current.set(t.id, element); else taskElements.current.delete(t.id); }}>
           <span className="fusion-eyebrow">{index + 1}. feladat {t.mode === "oral" && <><Mic size={14} /> Szóbeli gyakorlás</>}</span><h3>{t.q}</h3>
           <label className="fusion-label">A válaszod<textarea maxLength={4000} value={taskState.round.answers[t.id] ?? ""} disabled={graded} onChange={ev => taskState.setRound(old => ({ ...old, answers: { ...old.answers, [t.id]: ev.target.value } }))} /></label>
           {!graded && <DictationButton active={tab === "tasks" && !resetTarget} language={dictationLanguage} onText={text => taskState.setRound(old => ({ ...old, answers: { ...old.answers, [t.id]: `${old.answers[t.id] ?? ""} ${text}`.trim().slice(0, 4000) } }))} />}
-          {graded && <div className="fusion-verdict" data-state={verdict.state}><strong>{verdict.state === "ok" ? "Elfogadva" : verdict.state === "partial" ? "Részben jó" : "Hiányos"} · {verdict.score} pont</strong><p>{verdict.reason}</p>
+          {graded && <div className="fusion-verdict" data-state={verdict.state}><strong>{verdictHeadline(verdict, answer)} · {verdict.score} pont</strong>{!blank && <p>{verdict.reason}</p>}
             {verdict.arbiter && <p className="fusion-arbiter" data-testid="arbiter-note">A döntőbíró {verdict.state === "ok" ? "elfogadta" : "részben elfogadta"} a saját megfogalmazásodat.</p>}
             {arbiter.pending.has(t.id) && <p className="fusion-arbiter" role="status">A válaszodat egy tanári segéd is átnézi…</p>}</div>}
           {(graded || t.mode === "oral") && <button className="lesson-outline-btn" onClick={() => { setSamples(old => old.includes(t.id) ? old.filter(id => id !== t.id) : [...old, t.id]); taskState.setRound(old => ({ ...old, sampleViewed: [...new Set([...old.sampleViewed, t.id])] })); }}>Mintaválasz {samples.includes(t.id) ? "elrejtése" : "megnézése"}</button>}

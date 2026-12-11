@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261208-3e41a154"
+    status: rule
+    date: "2026-12-08"
+    observed: "nehez.sh előtérben, foglalt helyeknél: eszköz-időkorlát után árva várakozó RED-mérés a javított fán"
+    fix: "RED-mérés pillanatkép-munkafán (RED-commit) háttérben; árva hívás leállítva"
+    rule: "nehéz RED-mérés mindig a RED-commit pillanatképén, háttérben; az előtérbeli megszakadt nehez.sh-t le kell állítani"
