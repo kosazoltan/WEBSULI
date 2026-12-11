@@ -5,6 +5,7 @@ import { webResearchChatSchema, type WebResearchEvent } from "./web-research-age
 import { gatherWebSources, WebResearchFailure, type ResearchObserver } from "./web-research-runner";
 import type { WebResearchChatRequest } from "./web-research-agent";
 import { generateWebStudioLesson } from "./web-studio-handoff";
+import { fetchAttachmentLinks } from "./web-attachment-links";
 import { oneStepRunView, runOneStepInWorkflow } from "./lesson-pipeline-routes";
 import { createResearchJobs, publicResearchJob, ResearchJobConflict } from "./web-research-jobs";
 import { researchJobStore } from "./web-research-job-store";
@@ -18,7 +19,7 @@ webResearchRouter.use(isAuthenticatedAdmin);
 // docs/specs/2026-10-16-egy-futas.md (S4b): the standalone multi-model HTML path (WEB_RESEARCH_PIPELINE=html) is removed — the
 // manufacture is the single-run engine (Opus 5.5, fallback GPT-6.1 Sol).
 const generate = (input: WebResearchChatRequest, observer: ResearchObserver) =>
-  generateWebStudioLesson(input, observer, { gather: gatherWebSources, manufacture: runOneStepInWorkflow, read: oneStepRunView });
+  generateWebStudioLesson(input, observer, { gather: gatherWebSources, manufacture: runOneStepInWorkflow, read: oneStepRunView, fetchLinks: fetchAttachmentLinks });
 const jobs = createResearchJobs(researchJobStore, generate, workflowStore, { mode: "webStudio" });
 const startSchema = webResearchChatSchema.extend({ id: z.string().uuid() });
 const idSchema = z.string().uuid();

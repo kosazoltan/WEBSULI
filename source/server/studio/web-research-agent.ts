@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { WebSource } from "../../shared/web-research-stream";
+import { webResearchAttachmentsSchema } from "../../shared/web-research-attachments";
 
 /**
  * Internetes tananyag-ügynök — tiszta séma, prompt és HTML-kivonat (nincs SDK-hívás).
@@ -19,6 +20,8 @@ export const webResearchChatSchema = z.object({
     .max(50)
     .optional(),
   title: z.string().trim().max(255).optional(),
+  // WEB-GYARTAS-MELLEKLET (docs/specs/2026-12-11-web-gyartas-melleklet.md): photo / document / link attachments.
+  attachments: webResearchAttachmentsSchema.optional(),
 });
 
 export type WebResearchChatRequest = z.infer<typeof webResearchChatSchema>;

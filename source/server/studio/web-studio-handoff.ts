@@ -5,6 +5,7 @@ import { fetchedSourcesToExtractorFiles } from "./web-knowledge";
 import { WebResearchFailure, type ResearchObserver } from "./web-research-runner";
 import { workflowCheckpoint } from "../workflows/engine";
 import { LESSON_METHOD_VERSION } from "../../shared/lesson-experience";
+import { attachmentFilesForStudio, searchMessageOf } from "../../shared/web-research-attachments";
 
 /**
  * Spec 2026-09-25 (docs/specs/2026-09-25-webes-studio-atadas.md, tulajdonosi döntés): the internet path
@@ -33,6 +34,8 @@ export type WebStudioDeps = {
   read(runId: string): Promise<StudioRunView | null>;
   sleep?(ms: number): Promise<void>;
   pollMs?: number;
+  /** WEB-GYARTAS-MELLEKLET (R3): downloads the teacher's links (safe-fetch); `failed` = links that gave no usable page. */
+  fetchLinks?(links: string[], signal?: AbortSignal): Promise<{ sources: FetchedTeachingSource[]; failed: string[] }>;
 };
 
 export function isStudioArtifact(value: unknown): value is StudioResearchArtifact {
@@ -95,10 +98,12 @@ export function webSourcesToOneStepFiles(downloaded: FetchedTeachingSource[]): {
  */
 export const WEB_STUDIO_NOTE = "Ez a lecke internetes forrásokból készül. A keresést és a kérés keresési utasításait (tanterv, NAT, tanrend) a program már elvégezte: a csatolt források a témakör tananyagát tartalmazzák. A lecke a TÉMÁT tanítsa (magyarázat, példa, feladat); ne szóljon a keresésről, a tantervről, a forrásokról vagy a linkekről — a forrásjegyzék a program dolga.";
 export const WEB_STUDIO_NOTE_SHORT = "Internetes forrásokból: a TÉMÁT tanítsd, ne a keresésről, a tantervről vagy a forrásokról szólj.";
-export function webStudioInstructions(message: string): string {
+/** WEB-GYARTAS-MELLEKLET (R4): the teacher's attached files / links are the primary sources of the lesson. */
+export const WEB_STUDIO_ATTACHED_NOTE = "A tanár csatolt anyagai (az első forrásfájlok és a megadott linkek oldalai) a tananyag elsődleges forrásai.";
+export function webStudioInstructions(message: string, attached = false): string {
   const request = message.slice(0, 4000);
   for (const note of [WEB_STUDIO_NOTE, WEB_STUDIO_NOTE_SHORT]) {
-    const text = `${note}\n\nA felhasználó kérése:\n${request}`;
+    const text = `${note}${attached ? ` ${WEB_STUDIO_ATTACHED_NOTE}` : ""}\n\nA felhasználó kérése:\n${request}`;
     if (text.length <= 4000) return text;
   }
   return request;
@@ -120,14 +125,27 @@ export async function generateWebStudioLesson(input: WebResearchChatRequest, obs
   if (!userId) throw new WebResearchFailure("A Studio-gyártáshoz hitelesített készítő szükséges.");
   const runId = observer.jobId;
   if (!runId) throw new WebResearchFailure("A Studio-gyártáshoz a webes futás azonosítója szükséges.");
-  const { downloaded } = await workflowCheckpoint("web-sources", { input, method: LESSON_METHOD_VERSION, sourceFilter: TEACHING_SOURCE_FILTER }, () => deps.gather(input, observer));
+  // WEB-GYARTAS-MELLEKLET (R2): the search starts from the request AND the attachments (links, file names, text excerpt); the
+  // primary (Claude) search also sees the images / PDFs (`input.attachments`). Without attachments the message is unchanged.
+  const searchInput = input.attachments ? { ...input, message: searchMessageOf(input.message, input.attachments) } : input;
+  const { downloaded: searched } = await workflowCheckpoint("web-sources", { input, method: LESSON_METHOD_VERSION, sourceFilter: TEACHING_SOURCE_FILTER }, () => deps.gather(searchInput, observer));
+  // R3: the teacher's links are downloaded and go BEFORE the search results (one copy per URL); a bad link is named, not fatal.
+  const links = input.attachments?.links ?? [];
+  const linked = links.length && deps.fetchLinks
+    ? await workflowCheckpoint("web-attachment-links", { links }, () => deps.fetchLinks!(links, observer.signal))
+    : { sources: [], failed: [] };
+  if (linked.failed.length) observer.onEvent({ type: "status", message: `Nem olvasható csatolt link (kimarad): ${linked.failed.join(", ").slice(0, 300)}` });
+  const linkedUrls = new Set(linked.sources.map((s) => s.url));
+  const downloaded = [...linked.sources, ...searched.filter((s) => !linkedUrls.has(s.url))];
   const handed = webSourcesToOneStepFiles(downloaded);
-  const files = handed.files;
+  // R4: the attached photos / documents go FIRST to the Studio run (the run reads them like an uploaded source).
+  const attached = attachmentFilesForStudio(input.attachments, new Set(handed.files.map((f) => f.name)));
+  const files = [...attached, ...handed.files];
   const sources: WebSource[] = handed.sources;
   observer.onEvent({ type: "sources", sources });
   if (!files.length) throw new WebResearchFailure("A letöltött oldalakból nem maradt feldolgozható szöveg. Új keresés szükséges.");
   const title = input.title?.trim();
-  const data: OneStepRequest = { ...(title ? { title: title.slice(0, 255) } : {}), instructions: webStudioInstructions(input.message), files };
+  const data: OneStepRequest = { ...(title ? { title: title.slice(0, 255) } : {}), instructions: webStudioInstructions(input.message, attached.length > 0 || linked.sources.length > 0), files };
   await observer.onStudioRun?.(runId);
   observer.onEvent({ type: "status", message: "A letöltött források átadva a Studio-gyártásnak…" });
 

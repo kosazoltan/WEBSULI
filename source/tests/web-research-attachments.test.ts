@@ -107,6 +107,23 @@ test("R5: the panel sends attachments and keeps file contents out of browser sto
   assert.match(src, /attachments/);
   assert.match(src, /data-testid="web-research-attach-files"/);
   assert.match(src, /data-testid="web-research-links"/);
-  assert.match(src, /rememberResearch\(\{[^}]*\}\)/s);
-  assert.doesNotMatch(src, /rememberResearch\([^)]*attachments/);
+  const pendingType = /type PendingResearch = \{[^}]*\}/.exec(src)?.[0] ?? "";
+  assert.ok(pendingType && !pendingType.includes("attachments"), "the stored pending run never carries file contents");
+  assert.match(src, /attachmentsRef\.current/);
+});
+
+test("R3: link download — error page / too short / thrown link is failed, a visual page stays, duplicates once", async () => {
+  const { fetchAttachmentLinks } = await import("../server/studio/web-attachment-links");
+  const long = "A törtek egyszerűsítésekor a számlálót és a nevezőt ugyanazzal a számmal osztjuk. ".repeat(4);
+  const pages: Record<string, unknown> = {
+    "https://jo.hu/a": { url: "https://jo.hu/a", title: "Törtek", text: long },
+    "https://jo.hu/a#x": { url: "https://jo.hu/a", title: "Törtek", text: long },
+    "https://rovid.hu": { url: "https://rovid.hu", title: "r", text: "rövid" },
+    "https://kep.hu": { url: "https://kep.hu", title: "kép", text: "", images: [{ url: "https://kep.hu/1.png", alt: "tört" }] },
+    "https://404.hu": { url: "https://404.hu", title: "404 Not Found", text: "404 Not Found — the page you requested could not be found. ".repeat(5) },
+  };
+  const download = async (url: string) => { if (url === "https://dob.hu") throw new Error("ECONNREFUSED"); return pages[url] as never; };
+  const out = await fetchAttachmentLinks(["https://jo.hu/a", "https://jo.hu/a#x", "https://rovid.hu", "https://kep.hu", "https://404.hu", "https://dob.hu"], undefined, download);
+  assert.deepEqual(out.sources.map((s) => s.url), ["https://jo.hu/a", "https://kep.hu"]);
+  assert.deepEqual(out.failed, ["https://rovid.hu", "https://404.hu", "https://dob.hu"]);
 });

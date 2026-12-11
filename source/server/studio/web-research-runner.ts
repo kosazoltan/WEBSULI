@@ -11,6 +11,7 @@ import { type ExperienceCheckpoint } from "./experience-builder";
 import { enrichWithVisuals, gatherWebSourcesGpt, gptGatherCheckpointInput, gptGatherRequest } from "./web-gather-gpt";
 import { withSupportSkill } from "./support-skills";
 import { cachedSystem } from "../ai/prompt-cache";
+import { attachmentImageBlocks } from "../../shared/web-research-attachments";
 
 export class WebResearchFailure extends Error {}
 export type ResearchArtifact = { html: string; sources: WebSource[]; reviewEvidence?: TeachingReviewEvidence };
@@ -110,7 +111,9 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
       role: m.role,
       content: m.content,
     }));
-    messages.push({ role: "user", content: input.message });
+    // WEB-GYARTAS-MELLEKLET (R2): the attached photos / PDFs go to the search model as image / document blocks (≤ 4).
+    const blocks = attachmentImageBlocks(input.attachments);
+    messages.push({ role: "user", content: blocks.length ? [...blocks, { type: "text", text: input.message }] : input.message });
     const firstUser = messages.find((m) => m.role === "user" && typeof m.content === "string");
     const topicSeed = typeof firstUser?.content === "string" ? firstUser.content.slice(0, 200) : input.message.slice(0, 200);
 
