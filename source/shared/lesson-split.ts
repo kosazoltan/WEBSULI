@@ -47,6 +47,24 @@ function topicsOf(sentence: string): string[] {
   return [];
 }
 const isCountSentence = (s: string) => COUNT_RE.test(s) || BREAK_RE.test(s) || ONLY_ONE_RE.test(s) || SEPARATE_ONE_RE.test(s);
+const COUNT_PHRASE_RE = new RegExp(`(^|[^${L}0-9])(?:két|kettő|három|négy|öt|hat|[2-6])\\s+(?:(?:külön|különálló|önálló|különböző)\\s+)?${LESSON_NOUN}`, "gi");
+const SEPARATE_PHRASE_RE = new RegExp(`(?:egy\\s+)?külön\\s+${LESSON_NOUN}(?:\\s+[^,.;!?]+?(?=\\s+és\\s+|[,.;!?]|$))?`, "gi");
+const BREAK_PHRASE_RE = new RegExp(`(?:bont|oszd|oszt)[${L}]*\\s+(?:fel\\s+)?(?:\\S+\\s+)?(?:leckékre|tananyagokra)|(?:leckékre|tananyagokra)\\s+(?:bont|oszt)[${L}]*`, "gi");
+/**
+ * Review #832: of a count sentence only the split itself goes (the count + lesson noun, the topic list, the break verb) — the shared
+ * requirements in the same sentence (grade, length, style) stay in every part. A remainder of at most one word (the bare verb) is dropped.
+ */
+function commonPartOf(sentence: string): string {
+  let s = sentence.replace(/\(([^()]+)\)/g, (m, inner: string) => (listOf(inner).length >= 2 ? " " : m));
+  const colon = s.lastIndexOf(":");
+  if (colon >= 0 && listOf(s.slice(colon + 1)).length >= 2) s = s.slice(0, colon);
+  s = s.replace(COUNT_PHRASE_RE, "$1 ").replace(SEPARATE_PHRASE_RE, " ").replace(BREAK_PHRASE_RE, " ");
+  s = s.replace(/\s+és\s*(?=[,.;!?]|$)/gi, " ").replace(/\s+/g, " ").replace(/\s+([,.;!?:])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1")
+    .replace(/^[\s,;:]+/, "").replace(/[\s,;:]+([.!?]?)$/, "$1").trim();
+  const words = s.replace(/[.,;:!?]/g, " ").split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return "";
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+}
 
 /** The split proposal of an owner request, or null when it asks for one lesson. */
 export function lessonSplitOf(text: string | undefined): LessonSplitProposal | null {
@@ -76,7 +94,9 @@ export function lessonSplitOf(text: string | undefined): LessonSplitProposal | n
   const n = Math.min(count, MAX_SPLIT_LESSONS);
   const generic = topics.length < 2;
   const chosen = generic ? [] : topics.slice(0, n);
-  const base = sentences.filter(s => !isCountSentence(s)).join(" ");
+  // A conditional ("Amennyiben két fő téma van…") or "csak egy lecke" sentence is the split decision itself — it goes whole; a plain
+  // count sentence keeps its shared requirements (review #832).
+  const base = sentences.map(s => (!isCountSentence(s) ? s : CONDITIONAL_RE.test(s) || ONLY_ONE_RE.test(s) ? "" : commonPartOf(s))).filter(Boolean).join(" ");
   const items: LessonSplitItem[] = Array.from({ length: n }, (_, i) => {
     const suffix = generic
       ? `EZ A LECKE (${i + 1}/${n}): a forrás ${n} fő témája közül a ${i + 1}. témát dolgozd fel (a forrás sorrendjében); a többi téma külön leckében készül — azt itt ne tanítsd.`
@@ -102,4 +122,62 @@ export function planProductionStart(instructions: string | undefined, start: { s
 export function splitCostEstimate(n: number): { meanUsd: number; p95Usd: number } {
   const round2 = (x: number) => Math.round(x * 100) / 100;
   return { meanUsd: round2(n * RUN_COST_BASELINE.meanUsd), p95Usd: round2(n * RUN_COST_BASELINE.p95Usd) };
+}
+
+/* ------------------------------------------------------------------------------------------------------------------------------
+ * Review #832 (P1): the approved per-lesson scope as STRUCTURED data. The split writes one machine-readable "EZ A LECKE (i/n)" line
+ * into each sub-request (above); `lessonScopeOf` reads it back, so the scope travels with the request through resume / remake (the
+ * run output keeps `ownerInstruction`). The source station builds the knowledge map of this topic only — the plan and the coverage
+ * gate are measured on that map, so a part is never failed for, or "repaired" towards, another part's topic.
+ * ---------------------------------------------------------------------------------------------------------------------------- */
+export type LessonScope = { index: number; total: number; topic: string | undefined; others: string[] };
+const SCOPE_TOPIC_RE = /EZ A LECKE \((\d+)\/(\d+)\): kizárólag ezt a témát dolgozd fel: (.+?)\. A forrás többi témája \((.+?)\) külön leckében készül/;
+const SCOPE_GENERIC_RE = /EZ A LECKE \((\d+)\/(\d+)\): a forrás \d+ fő témája közül a \d+\. témát dolgozd fel/;
+export function lessonScopeOf(instruction: string | undefined): LessonScope | undefined {
+  if (!instruction) return undefined;
+  const t = SCOPE_TOPIC_RE.exec(instruction);
+  if (t) return { index: Number(t[1]), total: Number(t[2]), topic: t[3].trim(), others: t[4].split(/;\s*/).map((x) => x.trim()).filter(Boolean) };
+  const g = SCOPE_GENERIC_RE.exec(instruction);
+  return g ? { index: Number(g[1]), total: Number(g[2]), topic: undefined, others: [] } : undefined;
+}
+/** Station 1 lines of a scoped part — replaces "every teachable concept of the source". */
+export function lessonScopeSourceLines(scope: LessonScope): string[] {
+  return scope.topic
+    ? [`HATÓKÖR (jóváhagyott bontás, ${scope.index}/${scope.total}. lecke): a tudásbankba CSAK a(z) „${scope.topic}” téma tanítandó fogalmai kerüljenek (az átirat a teljes forrás marad).`,
+       `A forrás többi témájának (${scope.others.map((o) => `„${o}”`).join(", ")}) fogalmai NEM kerülhetnek ebbe a tudásbankba — azok külön leckében készülnek.`]
+    : [`HATÓKÖR (jóváhagyott bontás, ${scope.index}/${scope.total}. lecke): a tudásbankba CSAK a forrás ${scope.index}. fő témájának (a forrás sorrendjében) tanítandó fogalmai kerüljenek; a többi fő téma külön leckében készül.`];
+}
+const norm = (x: string) => x.toLocaleLowerCase("hu-HU").replace(/[^a-záéíóöőúüű0-9]+/g, " ").trim();
+/** Deterministic guard of station 1: a concept named exactly like another part's topic belongs to that part. */
+export function lessonScopeConceptProblem(concept: { id: string; term: string }, scope: LessonScope | undefined): string | undefined {
+  if (!scope?.topic) return undefined;
+  const other = scope.others.find((o) => norm(o) === norm(concept.term));
+  return other ? `${concept.id}: a(z) „${other}” téma külön leckében készül — ennek a leckének a tudásbankjában (${scope.topic}) nem szerepelhet.` : undefined;
+}
+
+/* Review #832 (P2): the started split runs on the form — each keeps its own full sub-request (≤ 4000 chars, the form field is ≤ 2000),
+   the list survives a reload, and the form stays attached until every part is done. */
+export type SplitRun = { runId: string; title: string; instructions: string; done: boolean };
+export function splitRunsToStorage(runs: SplitRun[]): string { return JSON.stringify(runs); }
+export function splitRunsFromStorage(raw: string | null | undefined): SplitRun[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!Array.isArray(v)) return [];
+    const ok = v.every((r) => r && typeof r === "object" && typeof r.runId === "string" && typeof r.title === "string" && typeof r.instructions === "string" && typeof r.done === "boolean");
+    return ok ? (v as SplitRun[]) : [];
+  } catch { return []; }
+}
+/** The request a remake of `runId` sends: the split part's own sub-request, else the form's request. */
+export function remakeRequestOf(runs: SplitRun[], runId: string | null, formRequest: string): string | undefined {
+  const own = runs.find((r) => r.runId === runId)?.instructions;
+  if (own) return own;
+  return formRequest.trim() || undefined;
+}
+/** A split part finished: mark it, follow the next unfinished part; `allDone` = the form may reset / hand over (onCreated). */
+export function splitRunAfterDone(runs: SplitRun[], runId: string): { runs: SplitRun[]; next: string | undefined; allDone: boolean } {
+  if (runs.length < 2) return { runs, next: undefined, allDone: true };
+  const marked = runs.map((r) => (r.runId === runId ? { ...r, done: true } : r));
+  const next = marked.find((r) => !r.done)?.runId;
+  return { runs: marked, next, allDone: next === undefined };
 }
