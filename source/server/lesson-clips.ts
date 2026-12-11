@@ -678,6 +678,8 @@ export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: numbe
 export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string; producer: ClipProducer }): Promise<CodeClipOutcome> {
   const { lesson, section } = job;
   const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}`, producer: job.producer };
+  // Durable attempt claim BEFORE the paid calls: a crash after the provider bill cannot re-bill the same numbered attempt on restart.
+  await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: 0, claimed: true } });
   let result: Awaited<ReturnType<typeof makeChapterCodeClip>>;
   try {
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
@@ -687,6 +689,8 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
       // K5d review T2: carry partial cost (TTS calls already made) so the spend log is accurate
       const partialUsd = error.partialStats ? codeClipCostUsd({ ...{ chats: 0, speeches: 0, hears: 0, timings: 0, audioRetries: 0, audioImperfect: 0, ms: 0, bytes: 0 }, ...error.partialStats }) : 0;
       logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos, ≈${partialUsd} USD részköltség)`);
+      // The abort burns no attempt: give the claimed one back.
+      await store.upsert({ ...base, attempts: Math.max(0, job.attempts - 1), status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: partialUsd } });
       return { status: "abort", usd: partialUsd, ...(error.partialStats?.ttsCredits ? { credits: error.partialStats.ttsCredits } : {}), problems: [error.message] };
     }
     throw error;

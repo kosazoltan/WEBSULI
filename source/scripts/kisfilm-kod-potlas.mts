@@ -13,7 +13,7 @@
  * Napló: <out>/<lecke>.json (fejezetenként állapot, költség, változat, hossz, hibák), <out>/osszesito.json (halmozott költség —
  * újraindításkor innen folytat, a plafon a teljes futásra érvényes).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { lessonSchema } from "../shared/lesson-schema";
@@ -62,6 +62,18 @@ async function main(): Promise<void> {
   const budget = clipMediaBudgetBytes();
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
+  // One backfill per output directory: the shared summary (spend total) must not be read / overwritten by two runs at once.
+  if (!opt.dry) {
+    const lockFile = path.join(opt.out, ".potlas.lock");
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+    if (existsSync(lockFile)) {
+      const pid = Number(readFileSync(lockFile, "utf8").trim());
+      if (Number.isInteger(pid) && pid > 0 && alive(pid)) { console.error(`[potlas] másik pótló fut ebben a mappában (pid ${pid}); egyszerre egy futás lehet.`); process.exit(2); }
+      rmSync(lockFile, { force: true });
+    }
+    try { writeFileSync(lockFile, String(process.pid), { flag: "wx" }); } catch { console.error("[potlas] a futászár foglalt."); process.exit(2); }
+    process.on("exit", () => { try { rmSync(lockFile, { force: true }); } catch { /* best effort */ } });
+  }
   const sumFile = path.join(opt.out, "osszesito.json");
   const summary: Summary = existsSync(sumFile) ? JSON.parse(readFileSync(sumFile, "utf8")) : { totalUsd: 0, ready: 0, failed: 0, lessonsDone: [], updatedAt: "" };
   delete summary.stoppedBy;

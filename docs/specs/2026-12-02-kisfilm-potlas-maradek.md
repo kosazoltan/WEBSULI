@@ -26,10 +26,19 @@ Feladat-DB: `KISFILM-POTLAS-MARADEK` (szülő `KISFILM-KODBOL-POTLAS`, prio 1).
 A próbaszám-korlát (2) a szerver gyártására méretezett (fizetős hívások korlátja a háttérkörben); a kézi, költségplafonos
 pótlásnak nincs módja egy célzott további körre — a verzióemelésen kívül.
 
+## Nem-cél
+- Nem változik a szerver háttérkörének `CLIP_MAX_ATTEMPTS = 2` korlátja és a napi keret; nincs új szolgáltató, hangsorrend vagy
+  költségmodell; a kész kisfilmet a pótló továbbra sem írja felül; nincs automatikus indítás (a 3. kört a fő session indítja);
+  nem lesz elosztott (több gépes) költségkeret — egy kimeneti mappára egy futás (futászár).
+
 ## Javítás (egy PR)
 1. `clipTodo(lesson, rows, code, maxAttempts = CLIP_MAX_ATTEMPTS)` — a szerver változatlanul 2-vel hívja.
 2. `clipBackfillMaxAttempts(raw)`: a pótló `--max-attempts <n>` kapcsolója (alap `CLIP_MAX_ATTEMPTS`; 1–4 egész, különben hiba).
 3. `scripts/kisfilm-kod-potlas.mts`: `--max-attempts` a lista-összeállításra és a zár alatti újraolvasásra is.
+
+4. Review-javítás: a pótló futászárat vesz a kimeneti mappára (`.potlas.lock`, pid; élő pid esetén kilép) — így az összesítő és a
+   plafon nem versenyez; a `makeAndStoreCodeClip` a fizetős hívás ELŐTT tartósan lefoglalja a próbát (`claimed` sor), megszakításnál
+   (abort) visszaadja — újraindítás nem számlázhatja újra ugyanazt a sorszámú próbát.
 
 ## 3. kör (futtató: `D:/tmp/kisfilm-kodbol-potlas/futtat4.sh`, NEM indul magától)
 - A fő session indítja, ha a `futtat3.sh` végzett. Előfeltétel-őr: nem fut másik pótló; a fő checkout a mainen, tiszta; ha a kód a
