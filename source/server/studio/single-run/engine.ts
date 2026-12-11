@@ -28,7 +28,7 @@ import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPr
 import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
 import { stripUngroundedAnimateLabels } from "../grounding";
-import { dropUndrawableSourceVisuals, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
+import { dropUndrawableSourceVisuals, SOURCE_VISUAL_SCHEMA_KINDS, sourceVisualProblems, type DroppedSourceVisual } from "../../../shared/lesson-visual-params";
 import type { SourceCoverageResult } from "../gates/source-coverage-gate";
 import { ensureSectionVisuals } from "../section-visuals";
 import { dropUnknownSourceImages, placeSourceImages, restoreSourceImages, sourceImageBlocks, sourceImagesEnabled } from "../source-image-crops";
@@ -63,7 +63,7 @@ import { gateMode, type GateMode, type GateName } from "../gates/config";
 import { sourceCoverageGate } from "../gates/source-coverage-gate";
 import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
-import { releaseGate, releaseTtsCheck, rulesFingerprint } from "../gates/release-gate";
+import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
@@ -190,6 +190,16 @@ export function withoutUndrawableVisuals(lesson: Lesson, log?: (line: string) =>
 }
 
 export { undrawableDropNotes };
+
+/**
+ * P-028 S3b-2 (review #815): the inventory ids the author already placed as drawable source-bound animate blocks (source kind, valid
+ * params via `sourceVisualProblems`, id present in the run inventory). Invented ids and undrawable blocks are not protected.
+ */
+export function authorSourceBoundIds(lesson: Lesson, visuals: ReadonlyArray<SourceVisual>): string[] {
+  const ids = new Set(visuals.map((v) => v.id));
+  return lesson.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === "animate" && b.sourceVisualId && ids.has(b.sourceVisualId)
+    && (SOURCE_VISUAL_SCHEMA_KINDS as readonly string[]).includes(b.animKind) && sourceVisualProblems(b) === null ? [b.sourceVisualId] : []));
+}
 
 /**
  * A forráspótló forduló foltja a leckébe illesztve (SK1, `enforce`): ábrafolt → címke-tisztítás (ugyanaz, mint a 4. állomás után —
@@ -1121,7 +1131,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const visualsReport = visualsOn && visuals.length > 0;
   const runVisuals: RunVisuals = { proposed: 0, kept: 0, dropped: [], fixRound: false };
   // Review #688: a címke-tisztító csak az illesztő által forráshoz kötöttként elfogadott ábrák címkéit hagyja.
-  const sourceBoundIds = new Set<string>();
+  // P-028 S3b-2 (review #815): the author's own drawable source-bound blocks (an inventory id, a source kind, valid params) are
+  // protected too — the author rule now places source tables / boxes / cards / trees, not only the animator's patch.
+  const sourceBoundIds = new Set<string>(visualsReport ? authorSourceBoundIds(lesson, visuals) : []);
   const fitVisualPatch = (base: Lesson, json: unknown) => {
     const patched = applyVisualPatch(base, json, concepts, { sourceVisualKinds: visualsOn, ...(visualsReport ? { sourceVisuals: visuals } : {}) });
     const checked = patched ? lessonSchema.safeParse(patched.lesson) : null;
@@ -1518,6 +1530,15 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // szöveg + gondozott korpusz) mérve, sosem a feltöltött forráshoz. `report`: jelzés (qualityNotes, warnings, telemetria), közzétesz.
   // `enforce`: PONTOSAN EGY célzott javító forduló; ha utána is bukik (vagy nincs hiteles szöveg), a lecke piszkozat marad (lent).
   const quoteStop = await runQuoteGate();
+  // KIADAS-FORRASUTALAS (docs/specs/2026-12-10-kiadas-forrasutalas.md): a „a forrás szerint” / „a feltöltött anyag” fordulat és a nyers
+  // URL a kiadási kapu ELŐTT kitisztul (mért 12-04, 12-10: egy fordulat miatt állt le a teljes gyártás); a „PDF” marad kapu-hiba.
+  const scrubbed = scrubSourceReferences(publishable);
+  if (scrubbed.count) {
+    publishable = scrubbed.lesson;
+    output = { ...output, lesson: publishable };
+    log(`[EGYFUTÁS] Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező`);
+    warnings.push(`Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező.`);
+  }
   // S5a vak kör 1 (L1): a jelölőt a futás rögzített állapota adja — a modell (forrásvizuál BE mellett átengedett) jelölője eldobva.
   const lessonId = await store.upsertLesson(null, mapId, withVarietyMarker(publishable, varietyOn, assignedForm));
   if (quoteStop) {

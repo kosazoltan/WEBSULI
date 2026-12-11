@@ -1,5 +1,5 @@
 import type { OneStepRequest } from "./one-step";
-import type { FetchedTeachingSource } from "./web-teaching-review";
+import { TEACHING_SOURCE_FILTER, type FetchedTeachingSource } from "./web-teaching-review";
 import type { WebResearchChatRequest, WebSource } from "./web-research-agent";
 import { fetchedSourcesToExtractorFiles } from "./web-knowledge";
 import { WebResearchFailure, type ResearchObserver } from "./web-research-runner";
@@ -87,6 +87,23 @@ export function webSourcesToOneStepFiles(downloaded: FetchedTeachingSource[]): {
   return { files, sources };
 }
 
+/**
+ * WEB-TANANYAG-VALODI (R4): a felhasználó kérésének keresési utasításait (keresd meg, NAT, tanrend, alaposan keress) a program
+ * már elvégezte — a gyártás a TÉMÁT tanítja, nem a keresésről, a tantervről vagy a forrásokról szól. A kérés szövege változatlanul
+ * követi (a téma, az évfolyam és a cél ebből jön); összesen legfeljebb 4000 karakter. Review #876: a kérés SOSEM csonkul a
+ * megjegyzés miatt — ha nem fér el a teljes megjegyzéssel, a rövid változat, ha az sem, csak a kérés megy (mint a PR előtt).
+ */
+export const WEB_STUDIO_NOTE = "Ez a lecke internetes forrásokból készül. A keresést és a kérés keresési utasításait (tanterv, NAT, tanrend) a program már elvégezte: a csatolt források a témakör tananyagát tartalmazzák. A lecke a TÉMÁT tanítsa (magyarázat, példa, feladat); ne szóljon a keresésről, a tantervről, a forrásokról vagy a linkekről — a forrásjegyzék a program dolga.";
+export const WEB_STUDIO_NOTE_SHORT = "Internetes forrásokból: a TÉMÁT tanítsd, ne a keresésről, a tantervről vagy a forrásokról szólj.";
+export function webStudioInstructions(message: string): string {
+  const request = message.slice(0, 4000);
+  for (const note of [WEB_STUDIO_NOTE, WEB_STUDIO_NOTE_SHORT]) {
+    const text = `${note}\n\nA felhasználó kérése:\n${request}`;
+    if (text.length <= 4000) return text;
+  }
+  return request;
+}
+
 const PHASE_LABELS: Record<string, string> = {
   indul: "indul", ocr: "tantárgy és évfolyam felismerése", extract: "tudástár a letöltött forrásokból",
   pedagogue: "tanulási terv", author: "tananyag írása", animator: "ábrák és gyakorlóbank",
@@ -103,14 +120,14 @@ export async function generateWebStudioLesson(input: WebResearchChatRequest, obs
   if (!userId) throw new WebResearchFailure("A Studio-gyártáshoz hitelesített készítő szükséges.");
   const runId = observer.jobId;
   if (!runId) throw new WebResearchFailure("A Studio-gyártáshoz a webes futás azonosítója szükséges.");
-  const { downloaded } = await workflowCheckpoint("web-sources", { input, method: LESSON_METHOD_VERSION }, () => deps.gather(input, observer));
+  const { downloaded } = await workflowCheckpoint("web-sources", { input, method: LESSON_METHOD_VERSION, sourceFilter: TEACHING_SOURCE_FILTER }, () => deps.gather(input, observer));
   const handed = webSourcesToOneStepFiles(downloaded);
   const files = handed.files;
   const sources: WebSource[] = handed.sources;
   observer.onEvent({ type: "sources", sources });
   if (!files.length) throw new WebResearchFailure("A letöltött oldalakból nem maradt feldolgozható szöveg. Új keresés szükséges.");
   const title = input.title?.trim();
-  const data: OneStepRequest = { ...(title ? { title: title.slice(0, 255) } : {}), instructions: input.message.slice(0, 4000), files };
+  const data: OneStepRequest = { ...(title ? { title: title.slice(0, 255) } : {}), instructions: webStudioInstructions(input.message), files };
   await observer.onStudioRun?.(runId);
   observer.onEvent({ type: "status", message: "A letöltött források átadva a Studio-gyártásnak…" });
 

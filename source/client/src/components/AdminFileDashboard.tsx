@@ -40,6 +40,9 @@ export interface HtmlFileApi {
   contentType?: string;
   createdAt: string;
   displayOrder?: number;
+  /** ADMIN-TARGY-FELULIRAS: the card subject from /api/html-files (null = „Egyéb”) and the stored admin override. */
+  subject?: string | null;
+  subjectOverride?: string | null;
 }
 
 interface AdminFileDashboardProps {

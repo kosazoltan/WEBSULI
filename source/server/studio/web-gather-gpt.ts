@@ -2,13 +2,15 @@ import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
 import { workflowCheckpoint, workflowUsage } from "../workflows/engine";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
-import { sourceIsErrorPage, type FetchedTeachingSource } from "./web-teaching-review";
+import { isTeachingContent, sourceIsErrorPage, TEACHING_SOURCE_FILTER, type FetchedTeachingSource } from "./web-teaching-review";
 import { webResearchGatherParts, type WebResearchChatRequest, type WebResearchEvent } from "./web-research-agent";
 
 /**
  * Spec 2026-10-15-tartalek-b4-webgyujtes (C2, tulajdonosi döntés): a webes forrásgyűjtés ellentétes családú tartaléka. A GPT-6.1
  * Sol a Responses API `web_search` eszközével keres (az OpenAI keresője NEM ad oldalszöveget), a WEBSULI szerver a talált oldalakat
- * védetten tölti le (`safe-fetch`), és ugyanazt a minimumot követeli, mint a Claude-út (min. 80 karakter, hibaoldal kiszűrve).
+ * védetten tölti le (`safe-fetch`), és ugyanazt a szűrőt alkalmazza, mint a Claude-út: hibaoldal kiszűrve, és csak tanítható szöveg
+ * (`classifyTeachingSource`: ≥ 600 karakter folyó szöveg, nem tanterv / katalógus / linklista) — kivétel a valódi képi / szkennelt
+ * forrás (kép, képes dokumentum, szövegréteg nélküli PDF), amelyet a látó út olvas. Csak-meta találatnál egy célzott újrakeresés.
  */
 export const GPT_GATHER_MAX_CANDIDATES = 12;
 export const GPT_GATHER_MAX_SOURCES = 8;
@@ -64,12 +66,22 @@ export function fitVisualBudget(source: FetchedTeachingSource, used: number): Fe
   return textOnly;
 }
 
+/** Review #876: letöltött, nem hibaoldal, de nem tananyag (tanterv / katalógus / linklista) — a célzott újrakeresés jele. */
+export function isMetaPage(page: PublicPage): boolean {
+  const source = { url: page.url, title: page.title || page.url, text: page.text ?? "", ...(page.format ? { format: page.format } : {}),
+    ...(page.images?.length ? { images: page.images } : {}), ...(page.needsOcr ? { needsOcr: true } : {}), ...(page.scan ? { scan: page.scan } : {}) };
+  return !sourceIsErrorPage(source) && !isTeachingContent(source);
+}
+export const GPT_META_RETRY = "Az előző keresés találatai tantervek, tankönyvkatalógusok vagy linklisták voltak — ezek nem források. Most olyan oldalakat keress, amelyek a témakört TANÍTJÁK: magyarázat, definíció, kidolgozott példa, feladat (pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia).";
+
 export function usableSource(page: PublicPage): FetchedTeachingSource | undefined {
   const images = (page.images ?? []).filter(i => i.bytes <= SOURCE_IMAGE_LIMITS.maxBytes).slice(0, SOURCE_IMAGE_LIMITS.perSource);
   const source: FetchedTeachingSource = { url: page.url, title: page.title || page.url, text: page.text,
     // Review #592: a dokumentum-mód metaadatai (formátum, képek, szkennelt rész) a W1b-nek megmaradnak.
     ...(page.format ? { format: page.format } : {}), ...(images.length ? { images } : {}), ...(page.needsOcr ? { needsOcr: true } : {}), ...(page.scan ? { scan: page.scan } : {}) };
   if (sourceIsErrorPage(source)) return undefined;
+  // WEB-TANANYAG-VALODI (R2): tanterv, katalógus, linklista nem forrás (a csak-kép / szkennelt forrás az osztályozón is átmegy).
+  if (!isTeachingContent(source)) return undefined;
   if (source.text.trim().length >= MIN_SOURCE_CHARS) return source;
   // W1b: szöveg nélkül is forrás a kép (JPG/PNG…), a szkennelt PDF és a csak képet tartalmazó dokumentum (DOCX/PPTX…) — a
   // gyártás látó útja írja át. Review #593: a döntés a méretszűrés után megmaradt képek jelenlétén múlik, nem a formátumon.
@@ -144,7 +156,7 @@ export function gptGatherRequest(input: WebResearchChatRequest): { topicSeed: st
 }
 export function gptGatherCheckpointInput(input: WebResearchChatRequest, model: string) {
   const { request } = gptGatherRequest(input);
-  return { model, request, contract: "web-gather-gpt-2" };
+  return { model, request, contract: "web-gather-gpt-3", sourceFilter: TEACHING_SOURCE_FILTER };
 }
 
 export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
@@ -156,28 +168,44 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
 }): Promise<FetchedTeachingSource[]> {
   const gather = gptGatherRequest(input);
   const system = [
-    "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS: magyar tantervi, tankönyvi vagy NAT/OFI-hoz illő oldalakat keresel a kért témához.",
+    "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS: magyar nyelvű oldalakat keresel, amelyek a kért témakört TANÍTJÁK (magyarázat, definíció, kidolgozott példa, feladat — pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia).",
+    "A tanterv / NAT / tanrend csak a témakör azonosítására szolgál — tanterv, tankönyvkatalógus, webáruház, linklista nem forrás.",
     `Keress legalább ${GPT_GATHER_MAX_SOURCES} különböző, a témához tartozó, nyilvánosan olvasható oldalt, és a válaszban sorold fel a legjobbakat (cím + URL).`,
     "Tananyagot, HTML-t, összefoglalót NE írj — az oldalak szövegét a program tölti le.",
   ].join("\n");
   return workflowCheckpoint("web-gather-gpt", gptGatherCheckpointInput(input, opts.model), async () => {
     opts.onEvent?.({ type: "status", message: "Tartalék forrásgyűjtés (GPT-6.1 Sol): keresés az interneten…" });
-    const response = await (opts.search ?? openAiWebSearch)({ model: opts.model, system, user: gather.request, signal: opts.signal });
-    await workflowUsage({ input_tokens: response.usage?.input_tokens, output_tokens: response.usage?.output_tokens });
-    const candidates = candidateUrls(response.output);
-    opts.onEvent?.({ type: "status", message: `Tartalék forrásgyűjtés: ${candidates.length} találat letöltése…` });
+    const search = async (user: string) => {
+      const response = await (opts.search ?? openAiWebSearch)({ model: opts.model, system, user, signal: opts.signal });
+      await workflowUsage({ input_tokens: response.usage?.input_tokens, output_tokens: response.usage?.output_tokens });
+      return candidateUrls(response.output);
+    };
     // W1a: dokumentum-mód — a talált PDF / irodai dokumentum / prezentáció / MHT / kép is letöltve (docs/specs/2026-11-25-w1-forrasformatumok.md).
     const download = opts.download ?? ((url: string, signal?: AbortSignal) => fetchPublicPage(url, { signal, documents: true }));
     const sources: FetchedTeachingSource[] = [];
-    for (let i = 0; i < candidates.length && sources.length < GPT_GATHER_MAX_SOURCES; i += GPT_GATHER_CONCURRENCY) {
-      opts.signal?.throwIfAborted();
-      const batch = await Promise.allSettled(candidates.slice(i, i + GPT_GATHER_CONCURRENCY).map((url) => download(url, opts.signal)));
-      for (const result of batch) {
-        if (result.status !== "fulfilled") continue;
-        const usable = usableSource(result.value);
-        const source = usable && fitVisualBudget(usable, sources.reduce((n, s) => n + visualBytes(s), 0));
-        if (source && !sources.some((s) => s.url === source.url) && sources.length < GPT_GATHER_MAX_SOURCES) sources.push(source);
+    let metaCount = 0;
+    const collect = async (urls: string[]) => {
+      opts.onEvent?.({ type: "status", message: `Tartalék forrásgyűjtés: ${urls.length} találat letöltése…` });
+      for (let i = 0; i < urls.length && sources.length < GPT_GATHER_MAX_SOURCES; i += GPT_GATHER_CONCURRENCY) {
+        opts.signal?.throwIfAborted();
+        const batch = await Promise.allSettled(urls.slice(i, i + GPT_GATHER_CONCURRENCY).map((url) => download(url, opts.signal)));
+        for (const result of batch) {
+          if (result.status !== "fulfilled") continue;
+          const usable = usableSource(result.value);
+          if (!usable && isMetaPage(result.value)) metaCount += 1;
+          const source = usable && fitVisualBudget(usable, sources.reduce((n, s) => n + visualBytes(s), 0));
+          if (source && !sources.some((s) => s.url === source.url) && sources.length < GPT_GATHER_MAX_SOURCES) sources.push(source);
+        }
       }
+    };
+    const candidates = await search(gather.request);
+    await collect(candidates);
+    // Review #876: csak tanterv / katalógus / linklista jött le → EGY célzott újrakeresés a téma tananyagáért, utána érthető hiba.
+    if (!sources.length && metaCount > 0) {
+      const more = (await search(`${gather.request}\n${GPT_META_RETRY}`)).filter((url) => !candidates.includes(url));
+      candidates.push(...more);
+      await collect(more);
+      if (!sources.length) throw new Error(`Nem találtam tanítható szöveget a témához: a ${metaCount} letöltött oldal tanterv, katalógus vagy linklista. Pontosítsd a témát (pl. a témakör nevével).`);
     }
     if (!sources.length) throw new Error(`A tartalék forrásgyűjtés ${candidates.length} találatából egy oldal sem volt letölthető forrás.`);
     opts.onEvent?.({ type: "sources", sources: sources.map(({ url, title }) => ({ url, title })) });

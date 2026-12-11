@@ -418,7 +418,9 @@ export class DatabaseStorage implements IStorage {
         tracks: htmlFiles.tracks, // #1986: csoporttagság a főoldali „Gimi felv.” szűrőhöz
         contentType: htmlFiles.contentType,
         displayOrder: htmlFiles.displayOrder,
-        createdAt: htmlFiles.createdAt
+        createdAt: htmlFiles.createdAt,
+        // ADMIN-TARGY-FELULIRAS: the stored subject override (withCurriculum applies it); who set it stays server-side.
+        subjectOverride: htmlFiles.subjectOverride,
       })
       .from(htmlFiles)
       .orderBy(
