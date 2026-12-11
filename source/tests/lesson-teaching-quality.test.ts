@@ -23,7 +23,8 @@ test("teaching gate rejects empty, hidden, disconnected and unexplained teaching
   // An inactive tab is allowed; the teaching within it must not be collapsed.
   assert.deepEqual(verifyHtmlTeaching(html.replace('data-lesson-panel="teaching"', 'data-lesson-panel="teaching" hidden'), experience), []);
 });
-const source = { url: "https://example.org/lesson", title: "Forrás", text: "Forrásból származó magyarázat. ".repeat(8) };
+// WEB-TANANYAG-VALODI: a letöltött forrás tanítható folyó szöveg (≥ 600 karakter), különben nem forrás.
+const source = { url: "https://example.org/lesson", title: "Forrás", text: "Forrásból származó magyarázat. ".repeat(24) };
 test("one visual cannot stand in for a missing visual in another teaching chapter", () => {
   const expanded = structuredClone(experience);
   expanded.bankPlan!.units.push({ ...expanded.bankPlan!.units[0], sectionIndex: 1 });

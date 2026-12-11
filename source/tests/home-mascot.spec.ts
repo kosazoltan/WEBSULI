@@ -152,7 +152,7 @@ for (const viewport of VIEWPORTS) {
       expect(await page.locator('[data-testid^="home-mascot-pick-"]').evaluateAll((els) => els.map((el) => getComputedStyle(el, "::before").borderLeftColor))).toEqual(
         ALL_PICKS.map((_, k) => (k === i ? "rgb(253, 230, 138)" : "rgba(0, 0, 0, 0)")),
       );
-      expect(await bubbleText(page)).toContain(titles[i]);
+      await expect(page.getByTestId("home-mascot-bubble")).toContainText(titles[i], { useInnerText: true });
       await page.waitForTimeout(1100);
       tops.push((await page.getByTestId("home-mascot-maki").boundingBox())!.y);
       await shot(page, `${viewport.width}-2-mutat-${i + 1}`);
@@ -181,7 +181,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByTestId("home-mascot-live")).toHaveText("Ajánlat: Nyolcadikos újdonság");
     await page.getByTestId("home-mascot-maki").click();
     await expect(body(page)).toHaveAttribute("data-index", "1");
-    expect(await bubbleText(page)).toContain("Törtek összeadása gyakorló");
+    await expect(page.getByTestId("home-mascot-bubble")).toContainText("Törtek összeadása gyakorló", { useInnerText: true });
     await page.clock.fastForward(5000);
     await expect(body(page)).toHaveAttribute("data-step", "rest");
 
@@ -302,7 +302,7 @@ test("K5: Csendesítés és Bezárás — megmarad újratöltés után; bezárva
   await expect(page.getByTestId("home-mascot-quiet")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("home-mascot-poster")).toBeVisible();
   expect(await figureAnimations(page)).toBe(0);
-  expect(await bubbleText(page)).toContain("Nyolcadikos újdonság");
+  await expect(page.getByTestId("home-mascot-bubble")).toContainText("Nyolcadikos újdonság", { useInnerText: true });
   await expect(page.locator('[data-testid^="home-mascot-pick-"]')).toHaveCount(3);
   await shot(page, "390-5-csendesitve");
   await page.reload();
@@ -353,7 +353,7 @@ for (const mode of ["csökkentett mozgás", "adatkímélő mód"] as const) {
     expect(await figureAnimations(page), "nincs futó animáció").toBe(0);
     expect(sheetRequests, "a képkocka-lap nem töltődik le").toEqual([]);
     await expect(page.getByTestId("home-mascot-sheet")).toHaveCount(0);
-    expect(await bubbleText(page)).toContain("Nyolcadikos újdonság");
+    await expect(page.getByTestId("home-mascot-bubble")).toContainText("Nyolcadikos újdonság", { useInnerText: true });
     await expect(page.locator('[data-testid^="home-mascot-pick-"]')).toHaveCount(3);
     // a koppintás mozgás nélkül vált
     // a figura helye a sávhoz képest (a koppintás görgethet a lapon, ezért nem a képernyőhöz mérjük)
@@ -361,7 +361,7 @@ for (const mode of ["csökkentett mozgás", "adatkímélő mód"] as const) {
     const y0 = await offset();
     await page.getByTestId("home-mascot-maki").click();
     await expect(body(page)).toHaveAttribute("data-index", "1");
-    expect(await bubbleText(page)).toContain("Törtek összeadása gyakorló");
+    await expect(page.getByTestId("home-mascot-bubble")).toContainText("Törtek összeadása gyakorló", { useInnerText: true });
     // a figura egy képkockán belül a helyén van (a lap közös szabálya csökkentett mozgásnál minden átmenetet 0,01 ms-ra vesz),
     // és nincs animáció
     await expect.poll(offset, { timeout: 1000 }).toBeGreaterThan(y0 + 20);
@@ -486,7 +486,7 @@ test("K3, K14: évfolyam, admin, 2 / 1 / 0 tananyag", async ({ browser }) => {
       const text = el.querySelector(".hm-bubble-text")!.getBoundingClientRect();
       return text.top >= box.top && text.bottom <= box.bottom && text.left >= box.left && text.right <= box.right;
     }), "a hosszú címes mondat a buborékon belül marad").toBe(true);
-    expect(await bubbleText(page)).toContain("…");
+    await expect(page.getByTestId("home-mascot-bubble")).toContainText("…", { useInnerText: true });
     await page.waitForTimeout(900);
     await shot(page, "390-9-hosszu-cim");
     await expectNothingCovered(page);
@@ -525,7 +525,7 @@ test("K3, K14: évfolyam, admin, 2 / 1 / 0 tananyag", async ({ browser }) => {
     await expect(body(page)).toHaveAttribute("data-step", "rest");
     await page.getByTestId("home-mascot-maki").click();
     await expect(body(page)).toHaveAttribute("data-step", "cheer");
-    expect(await bubbleText(page)).toContain("Törtek összeadása gyakorló");
+    await expect(page.getByTestId("home-mascot-bubble")).toContainText("Törtek összeadása gyakorló", { useInnerText: true });
     await page.waitForTimeout(600);
     await shot(page, "390-10-egy-tananyag");
     await expectNothingCovered(page);
