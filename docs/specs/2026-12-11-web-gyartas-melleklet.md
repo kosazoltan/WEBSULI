@@ -20,7 +20,7 @@ most csatolhat:
 ## Szabályok
 
 - R1 Séma: `attachments?: { links?: string[] ≤ 10 (http/https, ≤ 2000 kar.), files?: { name, kind, content }[] ≤ 6 }`; azonos
-  fájlnév tilos. Csatolmány nélkül a viselkedés VÁLTOZATLAN (a meglévő tesztek ezt védik).
+  fájlnév tilos, a fájlok tartalma együtt ≤ 25 millió karakter (a futás bemenete tartósan tárolódik). Csatolmány nélkül a viselkedés VÁLTOZATLAN (a meglévő tesztek ezt védik).
 - R2 Keresési kérés: `searchMessageOf(message, attachments)` — a kérés + „CSATOLT ANYAGOK" blokk (linkek, fájlnevek, szöveges
   részlet ≤ 1500 kar./fájl), összesen ≤ 8000 karakter; a kérés maga SOSEM csonkul (a blokk rövidül).
 - R3 Linkek: letöltés a keresés UTÁN, a keresés forrásai ELÉ (azonos URL egyszer); a hibás / üres link kimarad, és a futás

@@ -32,6 +32,7 @@ test("A5: schema limits — 10 links, 6 files, http(s) only, unique names; the c
   assert.equal(webResearchAttachmentsSchema.safeParse({ links: ["ftp://a.hu/x"] }).success, false);
   assert.equal(webResearchAttachmentsSchema.safeParse({ links: ["javascript:alert(1)"] }).success, false);
   assert.equal(webResearchAttachmentsSchema.safeParse({ files: [{ name: "a.txt", kind: "text", content: "1" }, { name: "a.txt", kind: "text", content: "2" }] }).success, false);
+  assert.equal(webResearchAttachmentsSchema.safeParse({ files: [{ name: "a.pdf", kind: "pdf", content: "x".repeat(13_000_000) }, { name: "b.pdf", kind: "pdf", content: "x".repeat(13_000_000) }] }).success, false, "total payload bound");
   const chat = webResearchChatSchema.safeParse({ message: "Törtek 5. osztály", classroom: 5, attachments: att });
   assert.equal(chat.success, true);
   assert.deepEqual(chat.success && chat.data.attachments?.links, att.links);

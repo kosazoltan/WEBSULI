@@ -6,7 +6,7 @@ import { SOURCE_KINDS } from "./knowledge-map-schema";
  * the web-sourced manufacture. They steer the search (search message, Claude image / document blocks) and become primary sources
  * of the Studio run (files first, link pages before the search results). Pure — no I/O here.
  */
-export const ATTACHMENT_LIMITS = { links: 10, files: 6, linkChars: 2000, excerptChars: 1500, claudeBlocks: 4 } as const;
+export const ATTACHMENT_LIMITS = { links: 10, files: 6, linkChars: 2000, excerptChars: 1500, claudeBlocks: 4, totalChars: 25_000_000 } as const;
 export const SEARCH_MESSAGE_MAX = 8000;
 
 const httpUrl = z.string().trim().max(ATTACHMENT_LIMITS.linkChars).refine((value) => {
@@ -18,6 +18,8 @@ export const webResearchAttachmentsSchema = z.object({
   files: z.array(z.object({ name: z.string().trim().min(1).max(255), kind: z.enum(SOURCE_KINDS), content: z.string().min(1) }))
     .max(ATTACHMENT_LIMITS.files)
     .refine((files) => new Set(files.map((f) => f.name)).size === files.length, { message: "Azonos nevű csatolmányok nem tölthetők fel együtt." })
+    // The job input is stored durably (web-research job row) — the whole attachment payload stays bounded.
+    .refine((files) => files.reduce((n, f) => n + f.content.length, 0) <= ATTACHMENT_LIMITS.totalChars, { message: "A csatolt fájlok együtt legfeljebb kb. 18 MB-osak lehetnek." })
     .optional(),
 });
 export type WebResearchAttachments = z.infer<typeof webResearchAttachmentsSchema>;
