@@ -523,3 +523,11 @@ test('FELADAT#273: with the committed config the merge gate neither runs nor sho
   });
   assert.equal(res.some((r) => /Gemini|második vélemény/.test(r.name)), false, JSON.stringify(res.map((r) => r.name)));
 });
+
+// MERGE-SKIPPED-CHECK (docs/specs/2026-12-10-merge-skipped-check.md): measured #872 — the CI (docs) workflow's skipped job with the
+// same name got the higher check-run id and hid the successful CI job.
+test('requiredChecks: MERGE-SKIPPED-CHECK — a skipped same-name run does not hide a successful one; all-skipped still fails', () => {
+  assert.deepEqual(requiredChecks(['A'], [run('A', 'success', 'completed', 1), run('A', 'skipped', 'completed', 2)]), []);
+  assert.deepEqual(requiredChecks(['A'], [run('A', 'skipped', 'completed', 2)]), ['A: skipped']);
+  assert.deepEqual(requiredChecks(['A'], [run('A', 'success', 'completed', 1), run('A', 'failure', 'completed', 2), run('A', 'skipped', 'completed', 3)]), ['A: failure']);
+});
