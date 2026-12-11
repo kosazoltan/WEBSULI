@@ -651,7 +651,10 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     { name: "elevenlabs-native", label: (lang) => `${nativeId(lang)}`, ok: (lang) => !!keys.elevenLabs && !!nativeId(lang), speak: async (text, lang) => {
       const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${nativeId(lang)}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": keys.elevenLabs!, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: "eleven_multilingual_v2", language_code: lang.code }) }), retryWaitMs, RETRY_TRANSIENT));
       if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("elevenlabs-natív-hang", res.status); }
-      return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      // Same metering as the Hungarian ElevenLabs branch: credits (header or per-character) × configured unit price.
+      const credits = elevenLabsCredits(text, "eleven_multilingual_v2", res.headers.get("character-cost"));
+      const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      return Object.assign(bytes, { credits, usd: credits * (tts.elevenLabsUsdPerCredit ?? ELEVENLABS_DEFAULT_USD_PER_CREDIT) });
     } },
   ];
   deps.foreignSpeech = async (text, lang) => {

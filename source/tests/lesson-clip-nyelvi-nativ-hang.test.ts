@@ -225,6 +225,17 @@ test("providers: the foreign chain is native-only — OpenRouter native voice �
   });
 });
 
+test("providers: the direct ElevenLabs native fallback returns its credits and USD fee (character-cost header × unit price)", async () => {
+  const keys: ClipKeys = { openRouter: "or-key", elevenLabs: "ek", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova", elevenLabsUsdPerCredit: 0.0003 } };
+  await withFetch((c) => (c.url.includes("elevenlabs.io") ? new Response(new Uint8Array(mp3("E")), { headers: { "character-cost": "100" } }) : new Response("x", { status: 500 })), async () => {
+    const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
+    const bytes = await deps.foreignSpeech!("Good morning.", EN) as Buffer & { credits?: number; usd?: number; tts?: string };
+    assert.equal(bytes.tts, "elevenlabs-native");
+    assert.equal(bytes.credits, 100);
+    assert.ok(Math.abs((bytes.usd ?? 0) - 0.03) < 1e-12);
+  });
+});
+
 test("native voice override from env, per language", () => {
   const k = clipKeys({ OPENROUTER_API_KEY: "x", LESSON_CLIP_NATIVE_VOICE_EN: "customUsVoice123", LESSON_CLIP_NATIVE_VOICE_DE: "germanVoice456" });
   assert.equal(k?.nativeVoices?.en, "customUsVoice123");
