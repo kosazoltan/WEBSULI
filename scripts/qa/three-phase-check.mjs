@@ -62,15 +62,19 @@ export function decideThreePhase({ files: allFiles, commits: allCommits, readFil
  * `sha = 'BASE'` → base; hiányzó fájl → null). Az ilyen előtag (pl. egy squash-beolvadt korábbi szelet összes commitja) nem része a
  * vizsgálatnak; ami utána jön, igen.
  */
-export function upstreamPrefix(commits, blobAt) {
-  const touched = new Set();
+export function upstreamPrefix(commits, blobAt, isAncestor = () => true) {
   let best = -1;
+  // 12-11 (#806): több main-beolvasztás után a `log --reverse` sorrend nem leszármazási lánc — egy korábbi commit nem feltétlenül
+  // őse a későbbinek, és annak fáján a korábbi commit fájlja hiányzik (null === base null). Ezért a k-adik commit fáján CSAK a
+  // saját ősei (és saját maga) által érintett fájlok számítanak, és a kimaradó halmaz a legjobb k ős-lánca — egy nem-ős saját
+  // commit (pl. a végrehajtási utasítás egy párhuzamos vonalon) vizsgált marad.
+  const chainOf = (k) => commits.slice(0, k + 1).filter((c, j) => j === k || isAncestor(c.sha, commits[k].sha));
   for (let k = 0; k < commits.length; k++) {
-    for (const f of commits[k].files) touched.add(f);
     const sha = commits[k].sha;
+    const touched = new Set(chainOf(k).flatMap((c) => c.files));
     if ([...touched].every((f) => blobAt(f, sha) === blobAt(f, 'BASE'))) best = k;
   }
-  return new Set(commits.slice(0, best + 1).map((c) => c.sha));
+  return new Set(best < 0 ? [] : chainOf(best).map((c) => c.sha));
 }
 
 function git(argv) {
@@ -94,7 +98,17 @@ function main() {
   // Q-3 + review #662: a base-en tartalmilag (bájtra) már meglévő commit-előtag kiszűrése.
   const blobAt = (p, sha) => { try { return git(['rev-parse', `${sha === 'BASE' ? base : sha}:${p}`]); } catch { return null; } };
   let upstream = new Set();
-  try { upstream = upstreamPrefix(commits, blobAt); } catch { /* régi viselkedés */ }
+  // 12-11 (#806): ős-reláció a tartomány szülőlistájából, memóriában (egy git-hívás, nem commit-páronként).
+  const parents = new Map(git(['rev-list', '--parents', `${mergeBase}..HEAD`]).split('\n').filter(Boolean).map((l) => { const [c, ...p] = l.split(' '); return [c, p]; }));
+  const ancestors = new Map();
+  const ancOf = (sha) => {
+    if (ancestors.has(sha)) return ancestors.get(sha);
+    const seen = new Set(); const stack = [...(parents.get(sha) ?? [])];
+    while (stack.length) { const c = stack.pop(); if (seen.has(c) || !parents.has(c)) continue; seen.add(c); stack.push(...parents.get(c)); }
+    ancestors.set(sha, seen); return seen;
+  };
+  const isAncestor = (a, b) => ancOf(b).has(a);
+  try { upstream = upstreamPrefix(commits, blobAt, isAncestor); } catch { /* régi viselkedés */ }
   const readFileAt = (p, sha) => { try { return execFileSync('git', ['show', `${sha ?? 'HEAD'}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
   const existsAt = (p, sha) => readFileAt(p, sha) !== null;
   const result = decideThreePhase({ files, commits, readFileAt, existsAt, upstream });
