@@ -5,6 +5,7 @@
 import { copyFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
+import { ELEVENLABS_CREDITS_PER_CHAR, ELEVENLABS_DEFAULT_USD_PER_CREDIT } from "../server/lesson-clips-tts";
 import { clipVoiceLabel, formatClipVoice, parseClipVoice } from "../shared/clip-voice";
 
 export type AuditIssue = { i: number; type: "nyelvhelyesseg" | "tartalom" | "kepernyo-elteres" | "egyeb"; detail: string; fix?: string;
@@ -109,7 +110,9 @@ export function auditReport(file: AuditFile): string {
 }
 
 /** ElevenLabs via OpenRouter: 40 USD / 1M characters; per unit one recognition (hear) and, for code clips, one word-timing call. */
-const USD_PER_CHAR = 40 / 1_000_000;
+const OPENROUTER_USD_PER_CHAR = 40 / 1_000_000;
+/** The direct ElevenLabs native fallback (eleven_multilingual_v2: credits per char x default USD per credit) is far dearer: the estimate is the upper bound of both. */
+const USD_PER_CHAR = Math.max(OPENROUTER_USD_PER_CHAR, (ELEVENLABS_CREDITS_PER_CHAR.eleven_multilingual_v2 ?? 1) * ELEVENLABS_DEFAULT_USD_PER_CREDIT);
 const USD_PER_UNIT_CHECKS = 0.001;
 
 export type RevoicePlan = { key: string; texts: string[]; foreignUnits: number; fixes: number; estimateUsd: number };

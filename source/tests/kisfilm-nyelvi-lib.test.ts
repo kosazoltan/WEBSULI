@@ -46,7 +46,8 @@ test("re-voice plan: marked texts, a valid fix applied (or not with --no-fixes),
   assert.equal(p!.fixes, 1);
   assert.equal(p!.foreignUnits, 2);
   const chars = "Az alma angolul apple.".length + "Ez csak magyar mondat.".length + "Mondd: I am happy!".length;
-  assert.ok(Math.abs(p!.estimateUsd - (chars * 40e-6 + 3 * 0.001)) < 1e-4);
+  // the direct ElevenLabs fallback (0.0003 USD per char) is the upper bound the cost cap must cover
+  assert.ok(Math.abs(p!.estimateUsd - (chars * 0.0003 + 3 * 0.001)) < 1e-4);
   const noFix = planRevoice(clip({ issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]" }] }), { fixes: false });
   assert.equal(noFix, null, "nyelvkapu: without the fix the unit keeps an unmarked \"I am happy\" → not re-voiced");
   const noFixMarked = planRevoice(clip({ marked: ["Az alma angolul [en]apple[/en].", null, "Mondd: [en]I am happy[/en]."], issues: [{ i: 2, type: "nyelvhelyesseg", detail: "x", fix: "Mondd: [en]I am happy![/en]" }] }), { fixes: false });
