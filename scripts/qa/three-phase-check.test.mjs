@@ -119,3 +119,13 @@ test('párhuzamos base-azonos láncok: mindkét lánc kimarad (nem csak az utols
   const isAncestor = () => false; // párhuzamos vonalak: s nem őse x-nek
   assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)].sort(), ['s', 'x']);
 });
+
+// Review #889 (Sourcery): az ős a leszármazott UTÁN áll a log-sorrendben (dátum-eltérés) — az ős-lánc így is a kimaradók közé kerül.
+test('az ős a leszármazott után áll a sorrendben: a teljes tartományból épül a lánc', () => {
+  const base = { 'a.ts': 'v1', 'b.ts': 'v1' };
+  const blobs = { child: { 'a.ts': 'v1', 'b.ts': 'v1' } };
+  const blobAt = (f, sha) => (sha === 'BASE' ? base[f] : blobs[sha]?.[f]) ?? null;
+  const commits = [{ sha: 'child', files: ['a.ts'] }, { sha: 'parent', files: ['b.ts'] }];
+  const isAncestor = (a, b) => b === 'child' && a === 'parent';
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)].sort(), ['child', 'parent']);
+});
