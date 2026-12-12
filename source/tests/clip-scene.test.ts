@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codeClipDraftSchema, codeClipProblems, codeClipSchema, revealSchedule, visualItems, type CodeClipDraft } from "../shared/clip-scene";
+import { codeClipDraftSchema, codeClipMaxMs, codeClipProblems, codeClipSchema, revealSchedule, visualItems, type CodeClipDraft } from "../shared/clip-scene";
 import {
   FIXTURE_DRAFT_CINEMA, FIXTURE_DRAFT_PLAY, FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_CINEMA, FIXTURE_SOURCE_PLAY, FIXTURE_SOURCE_STUDIO, fixtureCodeClip,
 } from "../shared/fixtures/code-clip";
@@ -90,6 +90,18 @@ test("a kisfilm legfeljebb 75 mp", () => {
   const parsed = codeClipSchema.safeParse(long);
   assert.equal(parsed.success, false);
   assert.ok(!parsed.success && parsed.error.issues.some((i) => i.message.includes("75 mp")));
+});
+
+test("nyelvi kisfilm (natív szegmens) legfeljebb 90 mp — tulajdonosi döntés 2026-12-12", () => {
+  const clip = fixtureCodeClip(FIXTURE_DRAFT_STUDIO, { band: "studio", family: "studio", variant: "studio-millimeter" });
+  const n = clip.steps.length;
+  const word = clip.steps[0].say.split(" ")[0];
+  const lang = (ms: number) => ({ ...clip, steps: clip.steps.map((s, i) => ({ ...s, ms, ...(i === 0 ? { langSpans: [{ from: 0, to: word.length, lang: "en" }] } : {}) })) });
+  assert.equal(codeClipMaxMs(lang(1000)), 90_000);
+  assert.equal(codeClipMaxMs(clip), 75_000);
+  assert.equal(codeClipSchema.safeParse(lang(Math.floor(85_000 / n))).success, true, "85 s nyelvi kisfilm érvényes");
+  const over = codeClipSchema.safeParse(lang(Math.ceil(92_000 / n)));
+  assert.ok(!over.success && over.error.issues.some((i) => i.message.includes("90 mp")));
 });
 
 test("revealSchedule: az elem a kimondott szavához igazodik, nem csökken, a lépésen belül marad", () => {
