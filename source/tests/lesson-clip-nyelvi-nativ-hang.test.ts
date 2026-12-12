@@ -6,7 +6,7 @@ import { spokenHu } from "../shared/hu-numbers";
 import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipBandFor } from "../shared/clip-style";
 import type { CodeClipDraft } from "../shared/clip-scene";
 import { codeClipSystemPrompt, makeChapterCodeClip } from "../server/lesson-clips-code";
-import { speakChecked, unifyVoice, type ClipDeps } from "../server/lesson-clips";
+import { heardDistance, speakChecked, unifyVoice, type ClipDeps } from "../server/lesson-clips";
 import { clipKeys, clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
 import { GEMINI_TTS_URL, MP3_CONCAT_ARGS, OPENAI_TTS_URL, OPENROUTER_TTS_URL } from "../server/lesson-clips-tts";
 import { articulated } from "../server/lesson-clips-lang";
@@ -184,6 +184,9 @@ test("hearing gate: the English words in the Hungarian recognizer's transcript d
   // a real Hungarian error is still seen
   const bad = await speakChecked("Az alma angolul [en]apple[/en].", CLIP_VOICE_CSABA, { speech: async () => mp3("X"), hear: async () => "A palma angolul apple." });
   assert.ok((bad.distance ?? 0) > 0);
+  // an added Hungarian word outside the foreign slot is NOT absorbed (the meaning would flip)
+  assert.ok(heardDistance("Az alma angolul [en]apple[/en].", "Az alma nem angolul apple.") > 0);
+  assert.ok(heardDistance("Az alma angolul [en]apple[/en].", "Az alma angolul egyáltalán nem apple.") > 0);
 });
 
 test("unifyVoice re-records a language step with its marks (the foreign segment stays native)", async () => {

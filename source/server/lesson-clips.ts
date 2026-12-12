@@ -427,13 +427,36 @@ export function speechDistance(expected: string, heard: string): number {
 }
 
 /**
- * KISFILM-NYELVI-NATIV-HANG: with marked foreign segments the Hungarian recognizer hears the native words in its own way — only the
- * Hungarian part counts: the distance to the Hungarian segments minus the letters the transcript has beyond them (≥ 0).
+ * KISFILM-NYELVI-NATIV-HANG: with marked foreign segments the Hungarian recognizer hears the native words in its own way — the
+ * foreign segment is a wildcard slot AT ITS POSITION (it may absorb up to 2x its letters + 3 of the transcript for free); every
+ * other transcript letter, also an extra Hungarian word ("nem"), counts as an edit.
  */
 export function heardDistance(say: string, heard: string): number {
   if (!hasLangMarks(say)) return speechDistance(say, heard);
-  const hu = langSegments(say).filter((s) => !s.lang).map((s) => s.text).join(" ");
-  return Math.max(0, speechDistance(hu, heard) - Math.max(0, letters(heard).length - letters(hu).length));
+  const b = letters(heard);
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (const seg of langSegments(say)) {
+    const next: number[] = [];
+    if (seg.lang) {
+      const cap = letters(seg.text).length * 2 + 3;
+      for (let j = 0; j <= b.length; j++) {
+        let best = Infinity;
+        for (let m = 0; m <= j; m++) best = Math.min(best, row[j - m] + Math.max(0, m - cap));
+        next[j] = best;
+      }
+    } else {
+      const a = letters(seg.text);
+      let cur = row;
+      for (let i = 1; i <= a.length; i++) {
+        const n = [cur[0] + 1];
+        for (let j = 1; j <= b.length; j++) n[j] = Math.min(cur[j] + 1, n[j - 1] + 1, cur[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        cur = n;
+      }
+      for (let j = 0; j <= b.length; j++) next[j] = cur[j];
+    }
+    row = next;
+  }
+  return row[b.length];
 }
 
 /** Egy mondat hangja a hangkapuval: a betűre egyező változat, különben a próbálkozások közül a legpontosabb. */

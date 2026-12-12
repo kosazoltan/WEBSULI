@@ -97,7 +97,8 @@ async function main(): Promise<void> {
       let newClip: unknown, usd = 0, ms: number, oldAudio: string[], newAudio: string[], voice: string | null;
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
-        if (code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
+        // a pending text fix still needs the re-voice: the native mark proves only the voice language, not that the new fix is applied
+        if (!plan.fixes && code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
         // the audit's texts must be the clip's current narration (never old narration next to new visuals): a changed clip needs a new audit
         if (!sameNarration(a.texts, code.data.steps.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const section = eligibleSections(lesson).find((s) => s.sectionIndex === a.sectionIndex);
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
         const video = clip2Schema.safeParse(row.clip);
         if (!video.success) return { problem: "a kisfilm nem olvasható", usd: 0 };
         // idempotency marker of a video clip: the stored voice label has a native part once the re-voice was written
-        if (clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
+        if (!plan.fixes && clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
         if (!sameNarration(a.texts, video.data.scenes.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const result = await revoiceVideoClipNative(video.data, plan.texts, clipVoiceForClassroom(lesson.classroom), lang, deps, putMedia, only);
         usd += codeClipCostUsd({ chats: 0, speeches: result.stats.speeches, hears: result.stats.speeches, timings: 0, ttsUsd: result.stats.ttsUsd });
