@@ -36,6 +36,15 @@ test("R3+R4: az idézet (beágyazott / vegyes idézőjellel is) érintetlen, és
   assert.ok(!gateOk("Ez a forrás szerint igaz."), "idézeten kívül továbbra is hiba");
 });
 
+test("R4b (review #884): külön magyar és angol idézet közti szöveg nem idézet — a forrásutalás tisztul / kapu-hiba", () => {
+  const two = "Az első cím: „Alma”. A forrás szerint ez igaz. A második cím: “Körte”.";
+  assert.equal(one(two), "Az első cím: „Alma”. Ez igaz. A második cím: “Körte”.");
+  assert.ok(!gateOk(two), "idézeteken kívüli forrásutalás kapu-hiba");
+  const inner = "Írja: „Azt mondják, “a forrás szerint” fut.” Ez szép.";
+  assert.equal(one(inner), inner);
+  assert.ok(gateOk(inner));
+});
+
 test("R5: mondatkezdő fordulat után gondolatjel / kiemelés — a következő szó nagybetűs", () => {
   assert.equal(one("A forrás szerint — **fontos** a víz."), "**Fontos** a víz.");
   assert.equal(one("Igaz. A forrás szerint – a kacsa úszik."), "Igaz. A kacsa úszik.");

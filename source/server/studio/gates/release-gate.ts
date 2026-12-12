@@ -85,7 +85,9 @@ function scrubPlain(s: string): string {
 // Review #875: az idézőjelek („…”, "…") közötti szöveg érintetlen — az irodalmi idézet-kapu a hiteles szöveggel vetette össze.
 // KIADAS-FORRASUTALAS-2 (R4): a külső idézet a nyitó „ jeltől a következő „ előtti UTOLSÓ zárójelig tart (mohó), így a beágyazott /
 // vegyes idézőjel („… "…" …”, „… »…« …”) is az idézet része marad.
-const QUOTED = /(„[^„]*[”“]|“[^“„]*”|"[^"\n]*")/u;
+// Review #884: nem mohó — a külső „…” az ELSŐ záró ” -ig tart; közben csak KIEGYENSÚLYOZOTT beágyazott pár ("…", “…”, »…«) szerepelhet,
+// így két külön idézet közötti szöveg nem válik idézetté.
+const QUOTED = /(„(?:[^„”“"»]|"[^"\n]*"|“[^“”„]*”|»[^«]*«)*[”“]|“[^“„]*”|"[^"\n]*")/u;
 function scrubText(s: string): string {
   const out = s.split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
   // Review #875 + R6: ha a mezőből csak írásjel / szóköz maradna, az eredeti marad (a kiadási kapu jelzi, nem üres mező kerül ki).
