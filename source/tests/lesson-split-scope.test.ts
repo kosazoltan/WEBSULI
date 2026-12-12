@@ -6,6 +6,12 @@ import * as React from "react";
 
 import { lessonSplitOf, lessonScopeOf, lessonScopeSourceLines, lessonScopeConceptProblem } from "../shared/lesson-split";
 
+test("review #832: a concept containing another part's topic is out of scope", () => {
+  const scope = lessonScopeOf(lessonSplitOf("Két leckét kérek: törtek, tizedes törtek.")!.items[0].instructions)!;
+  assert.ok(lessonScopeConceptProblem({ id: "c9", term: "Tizedes törtek összeadása" }, scope));
+  assert.equal(lessonScopeConceptProblem({ id: "c8", term: "Törtek összeadása" }, scope), undefined);
+});
+
 /* PR #832 review (12-11): (1) the split keeps the shared requirements of the count sentence (grade, style); (2) every part carries a
    structured scope that the source station uses to build a map of ONLY that topic — the plan and the coverage gate are measured on it. */
 

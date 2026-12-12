@@ -29,7 +29,7 @@ const COUNT_RE = new RegExp(`(?:^|[^${L}0-9])(két|kettő|három|négy|öt|hat|[
 const SEPARATE_RE = new RegExp(`külön\\s+${LESSON_NOUN}`, "gi");
 const SEPARATE_ONE_RE = new RegExp(`külön\\s+${LESSON_NOUN}`, "i");
 const SEPARATE_TOPIC_RE = new RegExp(`külön\\s+${LESSON_NOUN}\\s+([^,.;!?]+?)(?:\\s+és\\s+|[,.;!?]|$)`, "gi");
-const BREAK_RE = new RegExp(`(?:bont|oszd|oszt)[${L}]*\\s+(?:fel\\s+)?(?:leckékre|tananyagokra)|(?:leckékre|tananyagokra)\\s+(?:bont|oszt)`, "i");
+const BREAK_RE = new RegExp(`(?:bont|oszd|oszt)[${L}]*\\s+(?:fel\\s+)?(?:\\S+\\s+)?(?:leckékre|tananyagokra)|(?:leckékre|tananyagokra)\\s+(?:bont|oszt)`, "i");
 const ONLY_ONE_RE = new RegExp(`csak\\s+egy\\s+${LESSON_NOUN}`, "i");
 const CONDITIONAL_RE = /^(?:amennyiben|ha)\s/i;
 
@@ -40,8 +40,11 @@ function listOf(text: string): string[] {
   return text.split(/\s*[,;]\s*|\s+és\s+|\s+valamint\s+/i).map(cleanTopic).filter(t => t.length > 0 && t.length <= 160);
 }
 /** Topics of the trigger sentence: a parenthesized list, else the list after its colon. */
+// Review #832: a parenthesized list of requirements ("rövid, érthető") is style, not a topic list.
+const STYLE_ITEM_RE = /^(?:(?:nagyon|elég|kicsit|legyen|legyenek)\s+)?(?:rövid|hosszú|hosszabb|rövidebb|érthető|egyszerű|játékos|vidám|szemléletes|részletes|tömör|színes|közérthető|gyerekbarát|kreatív|szórakoztató|világos|ábrás|képes|izgalmas|tárgyilagos|szakszerű)[a-záéíóöőúüű]*$/i;
+const isStyleList = (list: string[]) => list.some(t => STYLE_ITEM_RE.test(t));
 function topicsOf(sentence: string): string[] {
-  for (const m of sentence.matchAll(/\(([^()]+)\)/g)) { const list = listOf(m[1]); if (list.length >= 2) return list; }
+  for (const m of sentence.matchAll(/\(([^()]+)\)/g)) { const list = listOf(m[1]); if (list.length >= 2 && !isStyleList(list)) return list; }
   const colon = sentence.lastIndexOf(":");
   if (colon >= 0) { const list = listOf(sentence.slice(colon + 1)); if (list.length >= 2) return list; }
   return [];
@@ -55,7 +58,7 @@ const BREAK_PHRASE_RE = new RegExp(`(?:bont|oszd|oszt)[${L}]*\\s+(?:fel\\s+)?(?:
  * requirements in the same sentence (grade, length, style) stay in every part. A remainder of at most one word (the bare verb) is dropped.
  */
 function commonPartOf(sentence: string): string {
-  let s = sentence.replace(/\(([^()]+)\)/g, (m, inner: string) => (listOf(inner).length >= 2 ? " " : m));
+  let s = sentence.replace(/\(([^()]+)\)/g, (m, inner: string) => (listOf(inner).length >= 2 && !isStyleList(listOf(inner)) ? " " : m));
   const colon = s.lastIndexOf(":");
   if (colon >= 0 && listOf(s.slice(colon + 1)).length >= 2) s = s.slice(0, colon);
   s = s.replace(COUNT_PHRASE_RE, "$1 ").replace(SEPARATE_PHRASE_RE, " ").replace(BREAK_PHRASE_RE, " ");
@@ -87,7 +90,8 @@ export function lessonSplitOf(text: string | undefined): LessonSplitProposal | n
     reason = sentences.find(s => SEPARATE_ONE_RE.test(s)) ?? "";
   } else {
     const broken = sentences.find(s => BREAK_RE.test(s));
-    if (broken) { topics = topicsOf(broken); count = topics.length; reason = broken; }
+    // Review #832: a break request without topics or a count ("leckékre bontva") still goes to the owner's card — 2 generic parts.
+    if (broken) { topics = topicsOf(broken); count = topics.length >= 2 ? topics.length : 2; reason = broken; }
   }
   if (count < 2) return null;
   const capped = count > MAX_SPLIT_LESSONS;
@@ -151,7 +155,10 @@ const norm = (x: string) => x.toLocaleLowerCase("hu-HU").replace(/[^a-záéíó�
 /** Deterministic guard of station 1: a concept named exactly like another part's topic belongs to that part. */
 export function lessonScopeConceptProblem(concept: { id: string; term: string }, scope: LessonScope | undefined): string | undefined {
   if (!scope?.topic) return undefined;
-  const other = scope.others.find((o) => norm(o) === norm(concept.term));
+  // Review #832: beyond the exact label, a term that CONTAINS another part's topic (whole words) without naming its own topic belongs there.
+  const term = ` ${norm(concept.term)} `;
+  const own = ` ${norm(scope.topic)} `;
+  const other = scope.others.find((o) => norm(o) === norm(concept.term) || (norm(o).length >= 4 && term.includes(` ${norm(o)} `) && (!term.includes(own) || norm(o).includes(norm(scope.topic!)))));
   return other ? `${concept.id}: a(z) „${other}” téma külön leckében készül — ennek a leckének a tudásbankjában (${scope.topic}) nem szerepelhet.` : undefined;
 }
 

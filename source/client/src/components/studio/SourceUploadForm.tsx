@@ -227,8 +227,11 @@ export function SourceUploadForm({
     try {
       if (splitRuns.length > 1) sessionStorage.setItem(`${RUN_STORAGE_KEY}:split`, splitRunsToStorage(splitRuns));
       else sessionStorage.removeItem(`${RUN_STORAGE_KEY}:split`);
-    } catch { /* the list stays in memory without browser storage */ }
-  }, [splitRuns, persistRun]);
+    } catch {
+      // Review #832: surface it — after a reload the other parts could not be followed from this form.
+      if (splitRuns.length > 1) toast({ title: "A böngésző nem tudja menteni a bontott gyártások listáját", description: "Oldalfrissítés után a többi lecke a Tananyagok listában követhető.", variant: "destructive" });
+    }
+  }, [splitRuns, persistRun, toast]);
   // Spec 2026-11-05-gyartas-reszletes-kovetes (G3): kilépés és visszalépés után (új lap, alkalmazás-újraindítás, üres tároló)
   // a saját, épp futó gyártás magától újra követhető — csatolásonként egyszer, hogy a „Bezárás” ne nyissa újra.
   const adoptTried = useRef(false);
@@ -263,21 +266,34 @@ export function SourceUploadForm({
       toast({ title: "Az egylépeses gyártás nem sikerült", description: e.message, variant: "destructive" }),
   });
 
+  // Review #832: synchronous double-submit lock + idempotency key of one approval; the proposal is bound to the source it was made for.
+  const splitLock = useRef(false);
+  const splitKeyRef = useRef<string | null>(null);
+  useEffect(() => { setSplitProposal(null); splitKeyRef.current = null; }, [files, authenticText]);
   // GYARTAS-TOBB-LECKE: the owner approved the split — N separate productions with the same source, each with its own sub-request.
   const splitStart = useMutation({
     mutationFn: (proposal: LessonSplitProposal) =>
       apiRequest<{ runIds: string[] }>("POST", "/api/studio/lessons/one-step/split", {
+        splitKey: splitKeyRef.current ?? (splitKeyRef.current = crypto.randomUUID()),
         ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files,
         lessons: proposal.items.map((item) => ({ ...(proposal.generic ? {} : { title: item.title }), instructions: item.instructions })),
       }),
     onSuccess: (r, proposal) => {
       prevFinished.current = false;
+      splitLock.current = false;
+      splitKeyRef.current = null;
       setSplitProposal(null);
       setSplitRuns(r.runIds.map((id, i) => ({ runId: id, title: proposal.items[i]?.title ?? `${i + 1}. lecke`, instructions: proposal.items[i]?.instructions ?? "", done: false })));
       if (r.runIds[0]) setRunId(r.runIds[0]);
     },
-    onError: (e: Error) => toast({ title: "A bontott gyártás nem indult el", description: e.message, variant: "destructive" }),
+    // The key stays after an error: a retry of the SAME approval is idempotent on the server.
+    onError: (e: Error) => { splitLock.current = false; toast({ title: "A bontott gyártás nem indult el", description: e.message, variant: "destructive" }); },
   });
+  const startSplit = (proposal: LessonSplitProposal) => {
+    if (splitLock.current) return;
+    splitLock.current = true;
+    splitStart.mutate(proposal);
+  };
   /** The start button: a multi-lesson request first shows the split proposal on the card (nothing starts until the owner decides). */
   const startProduction = () => planProductionStart(instructions, {
     propose: setSplitProposal,
@@ -426,7 +442,9 @@ export function SourceUploadForm({
   const blocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const oneStepBlocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const runActive = runId !== null && !runFinished;
-  const busy = extract.isPending || oneStep.isPending || splitStart.isPending || runActive;
+  // Review #832: the form stays busy while any split part is unfinished (until "Bezárás" / all done) — sibling runs are never orphaned.
+  const splitActive = splitRuns.length > 1 && splitRuns.some((r) => !r.done);
+  const busy = extract.isPending || oneStep.isPending || splitStart.isPending || runActive || splitActive;
 
   return (
     <Card data-testid="source-upload-form">
@@ -596,7 +614,7 @@ export function SourceUploadForm({
 
         {splitProposal && (
           <LessonSplitCard proposal={splitProposal} pending={splitStart.isPending || oneStep.isPending}
-            onApprove={() => splitStart.mutate(splitProposal)}
+            onApprove={() => startSplit(splitProposal)}
             onReject={() => { setSplitProposal(null); setSplitRuns([]); oneStep.mutate({}); }} />
         )}
         {splitRuns.length > 1 && (

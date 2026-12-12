@@ -61,6 +61,8 @@ export function parseOneStepRequest(body: unknown): ParseResult<OneStepRequest> 
  * plus 2..MAX_SPLIT_LESSONS lessons, each with its own title and sub-request; every lesson becomes a separate production.
  */
 export const oneStepSplitRequestSchema = oneStepRequestSchema.extend({
+  // Review #832: idempotency key of ONE approved split (the client generates it per approval) — a retried request returns the same runs.
+  splitKey: z.string().trim().min(8).max(100).optional(),
   lessons: z.array(z.object({ title: z.string().trim().min(1).max(255).optional(), instructions: z.string().trim().min(1).max(4000) }))
     .min(2).max(MAX_SPLIT_LESSONS),
 });

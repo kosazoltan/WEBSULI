@@ -12,6 +12,18 @@ import { lessonSplitOf, MAX_SPLIT_LESSONS, planProductionStart, splitCostEstimat
 import { parseOneStepSplitRequest } from "../server/studio/one-step";
 import { LessonSplitCard } from "../client/src/components/studio/LessonSplitCard";
 
+test("review #832: bare break phrase asks approval; style parentheses are not topics; split schema takes an idempotency key", () => {
+  const bare = lessonSplitOf("Dolgozd fel a forrást leckékre bontva.");
+  assert.ok(bare && bare.generic && bare.items.length === 2);
+  assert.ok(lessonSplitOf("Dolgozd fel a forrást leckékre osztva."));
+  const style = lessonSplitOf("Készíts két leckét (rövid, érthető) a törtekről.");
+  assert.ok(style && style.generic, "style list is not a topic list");
+  const topics = lessonSplitOf("Készíts két leckét (törtek és tizedestörtek).");
+  assert.deepEqual(topics?.items.map((i) => i.title), ["Törtek", "Tizedestörtek"]);
+  const ok = parseOneStepSplitRequest({ splitKey: "abcdefgh-1", files: [{ name: "a.txt", kind: "text", content: "x" }], lessons: [{ instructions: "a" }, { instructions: "b" }] });
+  assert.ok(ok.ok || ok.issues.every((i) => i.path !== "splitKey"));
+});
+
 /**
  * GYARTAS-TOBB-LECKE (docs/specs/2026-12-02-gyartas-tobb-lecke.md; owner decision 2026-12-02): a request asking for several lessons is
  * detected deterministically, proposed as a split on the step card (title + own sub-request per lesson, cost N × one lesson), and
