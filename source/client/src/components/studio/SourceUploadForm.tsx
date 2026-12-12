@@ -478,7 +478,7 @@ export function SourceUploadForm({
           <Textarea
             placeholder={"Kérés az ügynöknek (nem kötelező) — pl.: 5. osztályos szinten, röviden. Kézzel írt jegyzet: az elírásokat (pl. bódex → kódex) javítsd."}
             value={instructions}
-            onChange={(e) => { setInstructions(e.target.value.slice(0, 2000)); setSplitProposal(null); }}
+            onChange={(e) => { setInstructions(e.target.value.slice(0, 2000)); setSplitProposal(null); splitKeyRef.current = null; }}
             rows={3}
             maxLength={2000}
             className="min-h-20 text-sm"
@@ -691,7 +691,7 @@ export function SourceUploadForm({
                 {(run.data.phase === "parked" || run.data.phase === "error") && run.data.mapId && onReview && <Button variant="outline" size="sm" data-testid="one-step-review-source" onClick={() => onReview(run.data!.mapId!)}>
                   Forrásellenőrzés megnyitása
                 </Button>}
-                <Button variant="ghost" size="sm" onClick={() => setRunId(null)}>
+                <Button variant="ghost" size="sm" onClick={() => { setRunId(null); if (run.data?.phase !== "done") setSplitRuns([]); }}>
                   Bezárás
                 </Button>
               </div>
