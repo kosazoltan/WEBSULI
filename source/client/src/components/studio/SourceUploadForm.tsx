@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { OwnerRequestView } from "@shared/owner-instruction";
 import { OwnerRequestCard } from "./OwnerRequestCard";
+import { LessonSplitCard } from "./LessonSplitCard";
+import { planProductionStart, remakeRequestOf, splitRunAfterDone, splitRunsFromStorage, splitRunsToStorage, type LessonSplitProposal, type SplitRun } from "@shared/lesson-split";
 import { apiRequest } from "@/lib/queryClient";
 import { LessonArtSummary } from "@/components/studio/LessonArtSummary";
 import { CameraCaptureDialog, type CameraPhoto } from "@/components/studio/CameraCaptureDialog";
@@ -114,6 +116,13 @@ export function SourceUploadForm({
   const [title, setTitle] = useState("");
   // Spec 2026-09-23: a pársoros kérés az ügynöknek (évfolyam, terjedelem, hangsúly, elírások).
   const [instructions, setInstructions] = useState("");
+  // GYARTAS-TOBB-LECKE: the split proposal of a multi-lesson request (shown before any production starts) and the started split runs.
+  const [splitProposal, setSplitProposal] = useState<LessonSplitProposal | null>(null);
+  // Review #832: every split run keeps its own full sub-request (remake / run switch use it) and the list survives a reload.
+  const [splitRuns, setSplitRuns] = useState<SplitRun[]>(() => {
+    if (!persistRun) return [];
+    try { return splitRunsFromStorage(sessionStorage.getItem(`${RUN_STORAGE_KEY}:split`)); } catch { return []; }
+  });
   // IRODALOM-IDEZET-KAPU: irodalmi leckénél a mű hiteles, teljes szövege (a szerver `AUTHENTIC_TEXT_MAX_CHARS` határa: 400 000 karakter).
   const [authenticText, setAuthenticText] = useState("");
   const [files, setFiles] = useState<SourceFile[]>([]);
@@ -213,6 +222,13 @@ export function SourceUploadForm({
       else sessionStorage.removeItem(RUN_STORAGE_KEY);
     } catch { /* The live status remains available without browser storage. */ }
   }, [runId, persistRun]);
+  useEffect(() => {
+    if (!persistRun) return;
+    try {
+      if (splitRuns.length > 1) sessionStorage.setItem(`${RUN_STORAGE_KEY}:split`, splitRunsToStorage(splitRuns));
+      else sessionStorage.removeItem(`${RUN_STORAGE_KEY}:split`);
+    } catch { /* the list stays in memory without browser storage */ }
+  }, [splitRuns, persistRun]);
   // Spec 2026-11-05-gyartas-reszletes-kovetes (G3): kilépés és visszalépés után (új lap, alkalmazás-újraindítás, üres tároló)
   // a saját, épp futó gyártás magától újra követhető — csatolásonként egyszer, hogy a „Bezárás” ne nyissa újra.
   const adoptTried = useRef(false);
@@ -229,20 +245,43 @@ export function SourceUploadForm({
   }, [persistRun, runId]);
   const oneStep = useMutation({
     // docs/specs/2026-10-15-hiba-gombok.md (E3): `forceNew` = kifejezett újragyártás ugyanabból a forrásból (a megszakadt piszkozat helyett).
-    mutationFn: (opts?: { forceNew?: boolean }) =>
+    // Review #832: a split part's remake sends ITS sub-request and title (`instructions` / `title`) and replaces its run in the list.
+    mutationFn: (opts?: { forceNew?: boolean; instructions?: string; title?: string; replaceRunId?: string }) =>
       apiRequest<{ runId: string }>(
         "POST",
         "/api/studio/lessons/one-step",
         // The source determines subject and grade; the author supplies files/title and an optional request
         // (spec 2026-09-23: an explicit grade in the request wins over the source estimate).
-        { ...(title.trim() !== "" ? { title: title.trim() } : {}), ...(instructions.trim() !== "" ? { instructions: instructions.trim() } : {}), ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files, ...(opts?.forceNew ? { forceNew: true } : {}) },
+        { ...((opts?.title ?? title).trim() !== "" ? { title: (opts?.title ?? title).trim() } : {}), ...((opts?.instructions ?? instructions).trim() !== "" ? { instructions: (opts?.instructions ?? instructions).trim() } : {}), ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files, ...(opts?.forceNew ? { forceNew: true } : {}) },
       ),
-    onSuccess: (r) => {
+    onSuccess: (r, opts) => {
       prevFinished.current = false;
+      if (opts?.replaceRunId) setSplitRuns((runs) => runs.map((x) => (x.runId === opts.replaceRunId ? { ...x, runId: r.runId, done: false } : x)));
       setRunId(r.runId);
     },
     onError: (e: Error) =>
       toast({ title: "Az egylépeses gyártás nem sikerült", description: e.message, variant: "destructive" }),
+  });
+
+  // GYARTAS-TOBB-LECKE: the owner approved the split — N separate productions with the same source, each with its own sub-request.
+  const splitStart = useMutation({
+    mutationFn: (proposal: LessonSplitProposal) =>
+      apiRequest<{ runIds: string[] }>("POST", "/api/studio/lessons/one-step/split", {
+        ...(authenticText.trim() !== "" ? { authenticText: authenticText.trim() } : {}), files,
+        lessons: proposal.items.map((item) => ({ ...(proposal.generic ? {} : { title: item.title }), instructions: item.instructions })),
+      }),
+    onSuccess: (r, proposal) => {
+      prevFinished.current = false;
+      setSplitProposal(null);
+      setSplitRuns(r.runIds.map((id, i) => ({ runId: id, title: proposal.items[i]?.title ?? `${i + 1}. lecke`, instructions: proposal.items[i]?.instructions ?? "", done: false })));
+      if (r.runIds[0]) setRunId(r.runIds[0]);
+    },
+    onError: (e: Error) => toast({ title: "A bontott gyártás nem indult el", description: e.message, variant: "destructive" }),
+  });
+  /** The start button: a multi-lesson request first shows the split proposal on the card (nothing starts until the owner decides). */
+  const startProduction = () => planProductionStart(instructions, {
+    propose: setSplitProposal,
+    single: () => { setSplitRuns([]); oneStep.mutate({}); },
   });
 
   const run = useQuery<{
@@ -286,6 +325,16 @@ export function SourceUploadForm({
       void queryClient.invalidateQueries({ queryKey: ["/api/studio/maps"] });
       if (run.data?.phase === "done" && run.data.htmlFileId) {
         void queryClient.invalidateQueries({ queryKey: ["/api/html-files"] });
+        // Review #832: a finished split part does not detach the form while the other parts still run — it follows the next one.
+        const after = runId ? splitRunAfterDone(splitRuns, runId) : { runs: splitRuns, next: undefined, allDone: true };
+        if (!after.allDone && after.next) {
+          setSplitRuns(after.runs);
+          toast({ title: "Egy bontott lecke elkészült", description: "Az űrlap a következő lecke gyártását követi." });
+          prevFinished.current = false;
+          setRunId(after.next);
+          return;
+        }
+        setSplitRuns([]);
         setFiles([]);
         setTitle("");
         setInstructions("");
@@ -297,7 +346,7 @@ export function SourceUploadForm({
       }
     }
     prevFinished.current = runFinished;
-  }, [runFinished, run.data, queryClient, onCreated, toast]);
+  }, [runFinished, run.data, queryClient, onCreated, toast, runId, splitRuns]);
 
   // Spec 2026-10-14-folytatas-mentett-reszekbol: a megállt gyártás a mentett részekből folytatódik (lecke, kész
   // bankcsomagok, modellhívás-napló) — a szerver dönti el, folytatható-e; elutasításkor az üzenetét mutatjuk.
@@ -311,6 +360,9 @@ export function SourceUploadForm({
         toast(started.resumed
           ? { title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább; a kész részeket nem gyártja újra." }
           : { title: "Újragyártás elindult", description: "A mentett forrásból új gyártás indult." });
+        // Review #832: a resumed split part gets a NEW run id on the server — the split list must follow it, else completion flips back to the failed run.
+        const oldRunId = runId;
+        if (oldRunId) setSplitRuns((runs) => runs.map((x) => (x.runId === oldRunId ? { ...x, runId: started.runId as string, done: false } : x)));
         prevFinished.current = false; setRunId(started.runId); return;
       }
       toast({ title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább." });
@@ -334,7 +386,9 @@ export function SourceUploadForm({
       return;
     }
     remakeLock.current = true;
-    oneStep.mutate({ forceNew: true }, { onSettled: () => { remakeLock.current = false; } });
+    const part = splitRuns.find((r) => r.runId === runId);
+    oneStep.mutate(part ? { forceNew: true, instructions: remakeRequestOf(splitRuns, runId, instructions), title: part.title, replaceRunId: part.runId } : { forceNew: true },
+      { onSettled: () => { remakeLock.current = false; } });
   };
   // Review #251 (P2): a futás bármilyen váltása (Bezárás, Új tananyag, új futás) törli a függő újragyártást — egy későbbi, más célú
   // fájlválasztás nem indíthat észrevétlenül forceNew gyártást.
@@ -352,9 +406,11 @@ export function SourceUploadForm({
   useEffect(() => {
     const owner = run.data?.ownerInstruction;
     if (!runId || !owner || restoredFor.current === runId || (run.data?.phase !== "error" && run.data?.phase !== "draft")) return;
+    // Review #832: a split part's request lives in the split list (full length) — the form keeps the original request.
+    if (splitRuns.some((r) => r.runId === runId)) return;
     restoredFor.current = runId;
     setInstructions((current) => (current.trim() === "" ? owner.slice(0, 2000) : current));
-  }, [runId, run.data?.ownerInstruction, run.data?.phase]);
+  }, [runId, run.data?.ownerInstruction, run.data?.phase, splitRuns]);
   useEffect(() => {
     if (!remakeAfterPick.current || files.length === 0) return;
     remakeAfterPick.current = false;
@@ -370,7 +426,7 @@ export function SourceUploadForm({
   const blocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const oneStepBlocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
   const runActive = runId !== null && !runFinished;
-  const busy = extract.isPending || oneStep.isPending || runActive;
+  const busy = extract.isPending || oneStep.isPending || splitStart.isPending || runActive;
 
   return (
     <Card data-testid="source-upload-form">
@@ -404,7 +460,7 @@ export function SourceUploadForm({
           <Textarea
             placeholder={"Kérés az ügynöknek (nem kötelező) — pl.: 5. osztályos szinten, röviden. Kézzel írt jegyzet: az elírásokat (pl. bódex → kódex) javítsd."}
             value={instructions}
-            onChange={(e) => setInstructions(e.target.value.slice(0, 2000))}
+            onChange={(e) => { setInstructions(e.target.value.slice(0, 2000)); setSplitProposal(null); }}
             rows={3}
             maxLength={2000}
             className="min-h-20 text-sm"
@@ -505,7 +561,7 @@ export function SourceUploadForm({
           <Button
             className="min-h-11 gap-1"
             disabled={oneStepBlocked !== null || busy}
-            onClick={() => oneStep.mutate({})}
+            onClick={startProduction}
             data-testid="one-step-submit"
           >
             {oneStep.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
@@ -538,6 +594,22 @@ export function SourceUploadForm({
           )}
         </div>
 
+        {splitProposal && (
+          <LessonSplitCard proposal={splitProposal} pending={splitStart.isPending || oneStep.isPending}
+            onApprove={() => splitStart.mutate(splitProposal)}
+            onReject={() => { setSplitProposal(null); setSplitRuns([]); oneStep.mutate({}); }} />
+        )}
+        {splitRuns.length > 1 && (
+          <div className="rounded-md border p-2 text-xs space-y-1" data-testid="one-step-split-runs">
+            <p className="font-medium">Bontott gyártások ({splitRuns.length}) — kattints a követéshez:</p>
+            <div className="flex flex-wrap gap-2">
+              {splitRuns.map((s, i) => (
+                <Button key={s.runId} size="sm" variant={s.runId === runId ? "default" : "outline"} onClick={() => setRunId(s.runId)}
+                  data-testid="one-step-split-run">{i + 1}. {s.title}</Button>
+              ))}
+            </div>
+          </div>
+        )}
         {runId !== null && run.isError && <div role="alert" className="rounded-md border border-red-300 p-3 text-sm space-y-2" data-testid="one-step-status-error">
           <p>Nem sikerült ellenőrizni a tananyagkészítés állapotát. {run.error.message}</p>
           <Button variant="outline" onClick={() => void run.refetch()}>Állapot újraellenőrzése</Button>
@@ -594,7 +666,7 @@ export function SourceUploadForm({
                 )}
                 {(run.data.phase === "error" || run.data.phase === "draft") && (
                   <Button size="sm" variant="outline" className="min-h-11" data-testid="one-step-new"
-                    onClick={() => { setRunId(null); setFiles([]); setTitle(""); setInstructions(""); }}>
+                    onClick={() => { setRunId(null); setFiles([]); setTitle(""); setInstructions(""); setSplitRuns([]); }}>
                     Új tananyag
                   </Button>
                 )}

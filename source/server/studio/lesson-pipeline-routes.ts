@@ -22,7 +22,7 @@ import { COUPON_GAME_IDS, conceptIdResolver, exportQuizItemsFromChecks } from ".
 import { canonicalLessonQuiz } from "./canonical-quiz-bank";
 import { fromMapBody } from "./from-map-body";
 import { outlineSchema } from "./step-io";
-import { decideOneStepAction, parseOneStepRequest, type OneStepRequest } from "./one-step";
+import { decideOneStepAction, parseOneStepRequest, parseOneStepSplitRequest, type OneStepRequest } from "./one-step";
 import {
   createRun as createRunBase,
   flushRun,
@@ -245,6 +245,20 @@ lessonPipelineRouter.post("/lessons/one-step", async (req: Request, res: Respons
 
   const userId = (req.user as { id?: string } | undefined)?.id;
   res.status(202).json({ runId: startOneStepRun(parsed.data, userId) });
+});
+
+/**
+ * POST /api/studio/lessons/one-step/split — GYARTAS-TOBB-LECKE: the owner approved the split on the card; N separate productions
+ * start with the same source, each with its own sub-request and title. Rejecting the split uses the single-lesson route above.
+ */
+lessonPipelineRouter.post("/lessons/one-step/split", async (req: Request, res: Response) => {
+  const parsed = parseOneStepSplitRequest(req.body);
+  if (!parsed.ok) return res.status(400).json({ message: "Hibás kérés.", issues: parsed.issues });
+  const userId = (req.user as { id?: string } | undefined)?.id;
+  const { lessons: parts, ...common } = parsed.data;
+  const runIds = parts.map((part) => startOneStepRun({ ...common, instructions: part.instructions, ...(part.title ? { title: part.title } : {}) }, userId));
+  logger.info(`[STUDIO] Jóváhagyott bontás: ${runIds.length} külön gyártás indult ugyanabból a forrásból.`);
+  res.status(202).json({ runIds });
 });
 
 /**

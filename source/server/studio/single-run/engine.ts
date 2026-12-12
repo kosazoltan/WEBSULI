@@ -23,6 +23,7 @@ import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared
 import { checkVerbatim, relocateQuote } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { ownerInstructionPromptBlock } from "../../../shared/owner-instruction";
+import { lessonScopeConceptProblem, lessonScopeOf, lessonScopeSourceLines } from "../../../shared/lesson-split";
 import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
@@ -457,6 +458,9 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
   // Funkciókapcsoló (alapból KI): KI állapotban a kérés a leltárt nem kéri, a válasz `visuals` mezője — ha a modell kéretlenül adná —
   // feldolgozatlan marad, a térképre üres leltár megy, és a leltár számlálói, naplósorai nem keletkeznek.
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
+  // Review #832: an approved split part builds the map of ITS topic only (structured scope of the sub-request) — the plan and the
+  // coverage gate measure on this map, so the part is neither failed for nor "repaired" towards another part's topic.
+  const scope = lessonScopeOf(instruction);
   const request: TurnBlock[] = [
     ...files.map((file): TurnBlock => ({ type: "source", file })),
     text([
@@ -467,7 +471,7 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       '{"title": string, "subject": string (magyar tantárgynév), "classroom": 0-12 egész, "transcript": string (a forrás teljes, betűhű átirata),',
       ' "concepts": [{"id": string (rövid, egyedi), "term": string, "definition": string (a forrás alapján), "quote": string (SZÓ SZERINT az átiratból),',
       '  "type": string, "examWeight": "core" | "supporting" | "extra", "relatedIds": string[]}]}',
-      "A forrás minden tanítandó fogalma szerepeljen; a quote betűre egyezzen az átirat egy részével.",
+      scope ? [...lessonScopeSourceLines(scope), "A quote betűre egyezzen az átirat egy részével."].join(" ") : "A forrás minden tanítandó fogalma szerepeljen; a quote betűre egyezzen az átirat egy részével.",
       // TG-P2a: a pontozási / adminisztratív szöveg nem fogalom (a validátor `adminConceptProblem`-mel méri).
       SOURCE_SCOPE_RULE,
       files.some((f) => realSourceText(f)) ? "A szöveges (vagy már kinyert szövegű) forrásfájlnál a program a VALÓDI szöveget használja mércének: az idézet abból legyen, betűre." : "",
@@ -477,6 +481,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       ].join("\n") : "",
       // D1H-2 (review #596): a photo + crop szerződés csak a képkapcsolóval; KI állapotban a korábbi kérés változatlan.
       visualsOn ? sourceVisualsContract(sourceImagesEnabled()) : "",
+      // Review #832: the visual inventory is scoped too — only items of this part's topic (checked below by their concept links).
+      visualsOn && scope ? "HATÓKÖR a vizuális leltárra is: CSAK a tudásbankba felvett fogalmakhoz tartozó tételt adj (conceptIds kötelezően kitöltve); a forrás többi témájának táblázatai, szabálydobozai, ábrái ebben a leckében nem szerepelnek." : "",
     ].filter(Boolean).join("\n")),
   ];
   const names = files.map((f) => f.name);
@@ -529,6 +535,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${quote.slice(0, 120)}”.`);
       const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote });
       if (admin) { problems.push(admin); continue; }
+      const outOfScope = lessonScopeConceptProblem({ id: c.id, term: c.term }, scope);
+      if (outOfScope) { problems.push(outOfScope); continue; }
       checked.push({ sourceFile, id: c.id, term: c.term, definition: c.definition, quote, type: typeof c.type === "string" ? c.type : "concept", examWeight: weight,
         relatedIds: Array.isArray(c.relatedIds) ? c.relatedIds.filter((r): r is string => typeof r === "string") : [], verbatimOk: verbatim.ok });
     }
@@ -561,7 +569,11 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     for (const r of removedConceptRefs) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${r.id} — törölt, nem létező fogalom-hivatkozás: ${r.conceptIds.join(", ")}`);
     if (visualsMissing) deps.log?.("[EGYFUTÁS] Vizuális leltár: a válaszban nincs `visuals` tömb — a futás üres leltárral megy tovább.");
     for (const d of dropped) deps.log?.(`[EGYFUTÁS] Vizuális leltár: kihagyott tétel${d.id ? ` (${d.id})` : ""} — ${d.reason}`);
-    return { ok: true, value: { ...accepted, visuals } };
+    // Review #832: in a scoped part an item with no link to an accepted concept belongs to another part's topic — dropped here, so the
+    // inventory contract and the source coverage gate measure this part's topic only.
+    const scoped = scope ? visuals.filter((v) => v.conceptIds.length > 0) : visuals;
+    if (scoped.length < visuals.length) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${visuals.length - scoped.length} tétel a részlecke fogalmaihoz nem kötődik — más téma, kihagyva.`);
+    return { ok: true, value: { ...accepted, visuals: scoped } };
   });
 }
 

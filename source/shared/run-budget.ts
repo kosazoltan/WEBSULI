@@ -41,6 +41,8 @@ export const RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAt
  * cheaper than missed ones. Overridable with `RUN_BUDGET_ALERT_USD` / `RUN_BUDGET_ALERT_DAY_USD`.
  */
 export const RUN_BUDGET_ALERT = { runUsd: 12.07, dayUsd: 177.04 } as const;
+/** GYARTAS-TOBB-LECKE: the same measured live baseline as a per-lesson cost estimate (mean / p95 USD per production run). */
+export const RUN_COST_BASELINE = { meanUsd: 6.58, p95Usd: RUN_BUDGET_ALERT.runUsd } as const;
 export type BudgetThresholds = { runUsd: number; dayUsd: number };
 
 const positive = (raw: string | undefined, fallback: number): number => {

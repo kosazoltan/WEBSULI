@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { SOURCE_KINDS } from "../../shared/knowledge-map-schema";
 import { AUTHENTIC_TEXT_MAX_CHARS } from "./gates/quote-gate";
+import { MAX_SPLIT_LESSONS } from "../../shared/lesson-split";
 
 /* ---------------------------- request schema ---------------------------- */
 
@@ -53,6 +54,20 @@ export function parseOneStepRequest(body: unknown): ParseResult<OneStepRequest> 
         ok: false,
         issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
       };
+}
+
+/**
+ * GYARTAS-TOBB-LECKE (docs/specs/2026-12-02-gyartas-tobb-lecke.md): the owner-approved split — the same one-step body (same source)
+ * plus 2..MAX_SPLIT_LESSONS lessons, each with its own title and sub-request; every lesson becomes a separate production.
+ */
+export const oneStepSplitRequestSchema = oneStepRequestSchema.extend({
+  lessons: z.array(z.object({ title: z.string().trim().min(1).max(255).optional(), instructions: z.string().trim().min(1).max(4000) }))
+    .min(2).max(MAX_SPLIT_LESSONS),
+});
+export type OneStepSplitRequest = z.infer<typeof oneStepSplitRequestSchema>;
+export function parseOneStepSplitRequest(body: unknown): ParseResult<OneStepSplitRequest> {
+  const parsed = oneStepSplitRequestSchema.safeParse(body);
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })) };
 }
 
 /* --------------------------- drive decisions ---------------------------- */
