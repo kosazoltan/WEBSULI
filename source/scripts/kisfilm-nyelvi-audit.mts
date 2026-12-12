@@ -132,8 +132,8 @@ async function main(): Promise<void> {
   if (opt.reportOnly) { save(); console.log(`[audit] AUDIT.md kész (${Object.keys(audit.clips).length} kisfilm; ${gateSummary()})`); return; }
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
+  if (!Number.isFinite(opt.cap) || opt.cap < 0) { console.error(`Érvénytelen --cap érték (véges, nemnegatív USD-szám kell, pl. 0.5): ${opt.cap}`); process.exit(2); }
   if (opt.repairMarks) {
-    if (!(opt.cap >= 0)) { console.error("Érvénytelen --cap."); process.exit(2); }
     // the stored audit's rejected marks get the focused marking call (no DB needed: the unit texts are in the audit)
     const { CLIP_TEXT_MODEL: model } = await import("../server/lesson-clips-providers");
     const todo = Object.values(audit.clips).flatMap((c) => {

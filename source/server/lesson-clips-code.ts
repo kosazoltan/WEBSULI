@@ -433,7 +433,11 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
   // Csak érvényes kisfilm hangja kerül a tárba (a bukott fejezet nem fogyaszt médiakeretet).
   const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
-  if (draftClip.success) for (const step of steps) if (step.audio) { const bytes = audioBytes.get(step.audio)!; stats.bytes += bytes.length; step.audio = await putMedia("audio", "audio/mpeg", bytes); }
+  // a failing media save returns the stats too: the synthesis is already paid and the caller must book it
+  if (draftClip.success) {
+    try { for (const step of steps) if (step.audio) { const bytes = audioBytes.get(step.audio)!; stats.bytes += bytes.length; step.audio = await putMedia("audio", "audio/mpeg", bytes); } }
+    catch (error) { return { problems: [`médiamentés: ${clipLogDetail(error)}`], stats }; }
+  }
   const clip = codeClipSchema.safeParse({
     v: 3, kind: "code", band, family, variant: variant.id, title: draft.title,
     steps: steps.map(({ tts: _tts, ...s }) => s),
