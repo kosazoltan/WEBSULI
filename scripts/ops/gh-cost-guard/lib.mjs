@@ -10,7 +10,14 @@ export const SECTION_TITLE = '## Helyi kapu eredmény';
 export const AGENT_MARKER = '<!-- gh-cost-guard:agent-pr -->';
 export const AGENT_LABEL = 'agent';
 export const APPROVAL_LABEL = 'tulajdonos-jovahagyta';
-export const MAX_OPEN_AGENT_PRS = 2;
+/** G3.6 limit. Owner 2026-12-06 (form, #343 follow-up): WEBSULI 2 → 6 open agent PRs (public repo → Actions minutes are free;
+ * merges stay strictly one at a time). Override: GH_COST_GUARD_MAX_OPEN_PRS (positive integer; anything else → default). */
+export const DEFAULT_MAX_OPEN_AGENT_PRS = 6;
+export function maxOpenAgentPrs(env = process.env) {
+  const n = Number(env.GH_COST_GUARD_MAX_OPEN_PRS);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_MAX_OPEN_AGENT_PRS;
+}
+export const MAX_OPEN_AGENT_PRS = maxOpenAgentPrs();
 export const MAX_PUSHES_PER_DAY = 10;
 export const MAX_DISPATCH_PER_DAY = 5;
 export const SAME_CI_FAILURE_LIMIT = 3;

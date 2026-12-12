@@ -18,7 +18,7 @@ export default function ClassroomBadge({ classroom, warnMissing = false, classNa
   const Icon = warn ? AlertTriangle : GraduationCap;
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] sm:text-xs font-semibold leading-tight ${
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold leading-tight ${
         warn
           ? "border-amber-500 bg-amber-100 text-amber-900 dark:border-amber-400 dark:bg-amber-900/40 dark:text-amber-100"
           : "border-border bg-secondary text-secondary-foreground"
