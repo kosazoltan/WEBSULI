@@ -89,7 +89,11 @@ export const clipSourceHash = (source: string): string => createHash("sha256").u
 
 export type ClipRow = { lessonId: string; sectionIndex: number; heading: string; sourceHash: string | null; status: "ready" | "failed"; clip: unknown; attempts: number;
   /** KISFILM-KLIP-HANG-TAROLAS: the narrating voice (`shared/clip-voice.ts` format); NULL / missing = unknown or no clip. */
-  voice?: string | null };
+  voice?: string | null;
+  /** Last write of the row (`updated_at`); an unfinished claim older than CLIP_CLAIM_TTL_MS is an orphan. Missing = unknown (treated as live). */
+  updatedAt?: Date | null };
+/** A durable claim row older than this is an orphan of a crashed run: it no longer keeps the endpoint `pending`. */
+export const CLIP_CLAIM_TTL_MS = 20 * 60_000;
 export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
 /** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
 export type ClipProducer = "server" | "backfill" | "revoice";
@@ -178,7 +182,7 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   const rows = await store.rows(lessonId);
   // A claimed attempt (durable claim row, `claimed: true`) is a chapter still being generated even if it consumed the last attempt
   // (clipTodo no longer lists it) — the client must keep polling until the final row replaces the claim.
-  const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true));
+  const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true && (!r.updatedAt || now.getTime() - r.updatedAt.getTime() < CLIP_CLAIM_TTL_MS)));
   return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0) };
 }
 

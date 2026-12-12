@@ -49,12 +49,13 @@ export const dbClipStore: ClipStore = {
     return (rows as Array<Record<string, unknown>>).map(toLesson);
   },
   async rows(lessonId) {
-    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts, voice
+    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts, voice, updated_at
       FROM lesson_clips WHERE lesson_id = ${lessonId} ORDER BY section_index`);
     return (rows as Array<Record<string, unknown>>).map((r): ClipRow => ({
       lessonId: String(r.lesson_id), sectionIndex: Number(r.section_index), heading: String(r.heading),
       sourceHash: typeof r.source_hash === "string" ? r.source_hash : null, status: r.status === "ready" ? "ready" : "failed",
       clip: r.clip ?? null, attempts: Number(r.attempts ?? 0), voice: typeof r.voice === "string" ? r.voice : null,
+      updatedAt: r.updated_at instanceof Date ? r.updated_at : null,
     }));
   },
   async upsert(row) {
