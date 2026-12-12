@@ -369,17 +369,17 @@ export function SourceUploadForm({
   // Szinkron zár: az `isPending` csak a következő renderben frissül — a gyors dupla kattintás két folytatást indítana (mért, e2e).
   const resumeLock = useRef(false);
   const resume = useMutation({
-    mutationFn: (jobId: string) => apiRequest<{ runId?: string; resumed?: boolean } | undefined>("POST", `/api/studio/jobs/${jobId}/resume`),
-    onSuccess: async (started) => {
+    mutationFn: ({ jobId }: { jobId: string; fromRunId: string | null }) => apiRequest<{ runId?: string; resumed?: boolean } | undefined>("POST", `/api/studio/jobs/${jobId}/resume`),
+    onSuccess: async (started, { fromRunId }) => {
       // Review #260 / J5: a folytatás (mentett részekből) és az újragyártás is saját futást indít (`runId`) — a haladásjelző ezt követi.
       if (started?.runId) {
         toast(started.resumed
           ? { title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább; a kész részeket nem gyártja újra." }
           : { title: "Újragyártás elindult", description: "A mentett forrásból új gyártás indult." });
         // Review #832: a resumed split part gets a NEW run id on the server — the split list must follow it, else completion flips back to the failed run.
-        const oldRunId = runId;
-        if (oldRunId) setSplitRuns((runs) => runs.map((x) => (x.runId === oldRunId ? { ...x, runId: started.runId as string, done: false } : x)));
-        prevFinished.current = false; setRunId(started.runId); return;
+        // The id comes from the mutation input (the part the resume was started for), not the part selected when the response arrives.
+        if (fromRunId) setSplitRuns((runs) => runs.map((x) => (x.runId === fromRunId ? { ...x, runId: started.runId as string, done: false } : x)));
+        prevFinished.current = false; setRunId((cur) => (fromRunId && cur !== fromRunId ? cur : started.runId as string)); return;
       }
       toast({ title: "Folytatás elindult", description: "A gyártás a mentett részekből halad tovább." });
       // E2: a piszkozat-választásból indított folytatás a piszkozat saját futását követi (ott frissül a haladásjelző).
@@ -436,7 +436,7 @@ export function SourceUploadForm({
   const startResume = (jobId: string) => {
     if (resumeLock.current) return;
     resumeLock.current = true;
-    resume.mutate(jobId);
+    resume.mutate({ jobId, fromRunId: runId });
   };
 
   const blocked = oneStepSubmitDisabledReason("", Number.NaN, files.length);
@@ -631,7 +631,7 @@ export function SourceUploadForm({
         {runId !== null && run.isError && <div role="alert" className="rounded-md border border-red-300 p-3 text-sm space-y-2" data-testid="one-step-status-error">
           <p>Nem sikerült ellenőrizni a tananyagkészítés állapotát. {run.error.message}</p>
           <Button variant="outline" onClick={() => void run.refetch()}>Állapot újraellenőrzése</Button>
-          <Button variant="ghost" onClick={() => setRunId(null)}>Bezárás</Button>
+          <Button variant="ghost" onClick={() => { setRunId(null); setSplitRuns([]); }}>Bezárás</Button>
         </div>}
         {runId !== null && run.data && !run.isError && (
           <div className="rounded-md border p-3 space-y-1.5" data-testid="one-step-progress">

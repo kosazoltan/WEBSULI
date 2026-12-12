@@ -98,7 +98,12 @@ test("review #832: the first finished lesson does not detach the form while the 
 test("review #832: a resumed split part replaces its run id in the list; the visual inventory is scoped to the part's topic", () => {
   const form = readFileSync(new URL("../client/src/components/studio/SourceUploadForm.tsx", import.meta.url), "utf8");
   const resume = form.slice(form.indexOf("const resume = useMutation"), form.indexOf("const remakeLock"));
-  assert.match(resume, /setSplitRuns\(\(runs\) => runs\.map\(\(x\) => \(x\.runId === oldRunId/);
+  // The replaced id is the one captured at mutate time (mutation input), not the part selected when the response arrives.
+  assert.match(resume, /onSuccess: async \(started, \{ fromRunId \}\)/);
+  assert.match(resume, /setSplitRuns\(\(runs\) => runs\.map\(\(x\) => \(x\.runId === fromRunId/);
+  assert.match(form, /resume\.mutate\(\{ jobId, fromRunId: runId \}\)/);
+  // A closed status-error screen releases the split lock.
+  assert.match(form, /onClick=\{\(\) => \{ setRunId\(null\); setSplitRuns\(\[\]\); \}\}>Bezárás/);
   const engine = readFileSync(new URL("../server/studio/single-run/engine.ts", import.meta.url), "utf8");
   const station = engine.slice(engine.indexOf("export async function readSourceStation("), engine.indexOf("export type SingleRunInput"));
   assert.match(station, /visualsOn && scope \?/);
