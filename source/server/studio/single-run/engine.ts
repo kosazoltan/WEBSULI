@@ -694,6 +694,18 @@ export function answerKeyArchiveEntry(t: { id: string; q: string; sample: string
  */
 type ArchiveTaskFields = { sample?: string; required?: string[][]; bonus?: string[][]; minWords?: number; needsSentence?: boolean;
   requiredPhrases?: string[][]; requiredOrder?: string[][]; requiredDistinct?: unknown[] };
+/**
+ * KIADAS-FORRASUTALAS-2 (R7): a kiadás előtti tisztítás a véglegesített archívum UTÁN fut — az archív bejegyzés kérdése és mintája
+ * a végleges (tisztított) feladatéhoz igazodik, azonosító szerint. Változatlan feladatnál a bejegyzés ugyanaz az objektum.
+ */
+export function syncAnswerKeyArchive<E extends { id?: unknown; q: string } & Record<string, unknown>>(entries: ReadonlyArray<E>, tasks: ReadonlyArray<{ id: string; q: string; sample?: string }>): E[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return entries.map((e) => {
+    const t = typeof e.id === "string" ? byId.get(e.id) : undefined;
+    if (!t || (t.q === e.q && (t.sample === undefined || t.sample === e.sample))) return e;
+    return { ...e, q: t.q, ...(t.sample !== undefined ? { sample: t.sample } : {}) };
+  });
+}
 export function finalizeAnswerKeyArchive(entries: ReadonlyArray<{ sectionIndex: number; q: string } & Record<string, unknown>>, tasks: ReadonlyArray<{ id: string; sectionIndex: number; q: string } & ArchiveTaskFields>) {
   const byKey = new Map(tasks.map((t) => [JSON.stringify([t.sectionIndex, t.q]), t]));
   return entries.flatMap((e) => {
@@ -1551,6 +1563,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   if (scrubbed.count) {
     publishable = scrubbed.lesson;
     output = { ...output, lesson: publishable };
+    if (Array.isArray(output.answerKeyArchive)) {
+      output = { ...output, answerKeyArchive: syncAnswerKeyArchive(output.answerKeyArchive as Array<{ id?: unknown; q: string } & Record<string, unknown>>, publishable.experience?.tasks ?? []) };
+    }
     log(`[EGYFUTÁS] Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező`);
     warnings.push(`Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező.`);
   }
