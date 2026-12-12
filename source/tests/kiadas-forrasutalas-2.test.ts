@@ -89,6 +89,15 @@ test("Review #884 (2. kör): link-cél zárójellel / címmel, kiemelés URL kö
   assert.ok(gateOk(multi));
 });
 
+test("Review #884 (3. kör): az idézeten belüli Markdown-link érintetlen — a kapu a benne lévő URL-t elutasítja", () => {
+  const q = "Az idézet: „Lásd a [térképet](https://example.org/map) itt.”";
+  assert.equal(one(q), q, "az idézet szövege nem változhat");
+  assert.ok(!gateOk(one(q)), "az idézeten belüli URL kapu-hiba marad (raw-url)");
+  // az idézeten KÍVÜLI link továbbra is csak a címkéjére tisztul, az idézet mellette érintetlen
+  assert.equal(one("Lásd [térkép](https://example.org/a) és „idézet [x](https://example.org/b)”."),
+    "Lásd térkép és „idézet [x](https://example.org/b)”.");
+});
+
 test("Review #884 (2. kör): az archívum kulcsa szekció + azonosító, a pontozási mezők és a törölt minta szinkronban", () => {
   const archive = [
     { id: "t1", sectionIndex: 0, q: "Régi A?", sample: "régi", required: [["a"]], bonus: [["b"]] },
