@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261205-5922de6f"
+    status: rule
+    date: "2026-12-05"
+    observed: "12-05 kisfilm-pótló: Gemini TTS 142 s/mondat, 30 s-os kliens-korlát → 97% nova; env-kapcsoló a Renderen hatástalan, ha az olvasó kód még PR-ban van"
+    fix: "késleltetés-mérés valódi mondattal a próba előtt; git grep <ENV> origin/main az élesítés előtt"
+    rule: "fizetős tömeges gyártás előtt hang-késleltetés + nova-arány; env-élesítés előtt a kód jelenléte a mainen"
