@@ -63,7 +63,7 @@ export function decideThreePhase({ files: allFiles, commits: allCommits, readFil
  * vizsgálatnak; ami utána jön, igen.
  */
 export function upstreamPrefix(commits, blobAt, isAncestor = () => true) {
-  let best = -1;
+  const kept = new Set();
   // 12-11 (#806): több main-beolvasztás után a `log --reverse` sorrend nem leszármazási lánc — egy korábbi commit nem feltétlenül
   // őse a későbbinek, és annak fáján a korábbi commit fájlja hiányzik (null === base null). Ezért a k-adik commit fáján CSAK a
   // saját ősei (és saját maga) által érintett fájlok számítanak, és a kimaradó halmaz a legjobb k ős-lánca — egy nem-ős saját
@@ -72,9 +72,10 @@ export function upstreamPrefix(commits, blobAt, isAncestor = () => true) {
   for (let k = 0; k < commits.length; k++) {
     const sha = commits[k].sha;
     const touched = new Set(chainOf(k).flatMap((c) => c.files));
-    if ([...touched].every((f) => blobAt(f, sha) === blobAt(f, 'BASE'))) best = k;
+    // Review #889: MINDEN base-azonosnak bizonyult ős-lánc megmarad (párhuzamos láncoknál nem csak az utolsó).
+    if ([...touched].every((f) => blobAt(f, sha) === blobAt(f, 'BASE'))) for (const c of chainOf(k)) kept.add(c.sha);
   }
-  return new Set(best < 0 ? [] : chainOf(best).map((c) => c.sha));
+  return kept;
 }
 
 function git(argv) {

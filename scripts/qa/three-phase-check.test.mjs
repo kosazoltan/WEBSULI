@@ -109,3 +109,13 @@ test('nemlineáris történet: az előtag nem nyúlik át olyan commiton, amelyn
   assert.deepEqual([...upstreamPrefix(commits, blobAt)], ['s1', 'd1', 'x1'], 'leszármazás-ellenőrzés nélkül a hiba reprodukálva');
   assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)], ['s1', 'x1'], 'a saját végrehajtási commit (d1) vizsgált marad; csak a base-azonos ős-lánc marad ki');
 });
+
+// Review #889 (Vercel, Codex): két párhuzamos, külön-külön base-azonos lánc — mindkettő kimarad, nem csak az utolsó.
+test('párhuzamos base-azonos láncok: mindkét lánc kimarad (nem csak az utolsó)', () => {
+  const base = { 'a.ts': 'v1', 'b.ts': 'v1' };
+  const blobs = { s: { 'a.ts': 'v1' }, x: { 'a.ts': 'v1', 'b.ts': 'v1' } };
+  const blobAt = (f, sha) => (sha === 'BASE' ? base[f] : blobs[sha][f]) ?? null;
+  const commits = [{ sha: 's', files: ['a.ts'] }, { sha: 'x', files: ['a.ts', 'b.ts'] }];
+  const isAncestor = () => false; // párhuzamos vonalak: s nem őse x-nek
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)].sort(), ['s', 'x']);
+});
