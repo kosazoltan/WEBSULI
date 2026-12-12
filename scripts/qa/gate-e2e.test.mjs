@@ -413,6 +413,14 @@ test('#858: gate:e2e clears its log only after both locks are held (a waiting ru
   assert.ok(trunc > main.indexOf('locks = await acquireE2eLocks()'), 'cleared before the locks are held');
 });
 
+test('GATE-E2E-EXTRA-DOCS: the docs-only skip runs before the locks; the fallback writes the platform-known list; blocking runs use pInv', () => {
+  const src = readFileSync(new URL('./gate-e2e.mjs', import.meta.url), 'utf8');
+  const skipAt = src.indexOf('const early = extraPlan');
+  assert.ok(skipAt > 0 && skipAt < src.indexOf('locks = await acquireE2eLocks()'), 'skip before the locks');
+  assert.ok(/--extra: invert list was missing/.test(src) && /writeFileSync\(pKnown[^\n]*\n\s*console\.log\('gate:e2e --extra: invert list was missing/.test(src), 'fallback writes pKnown');
+  assert.ok(src.includes("'--test-list-invert', existsSync(pInv) ? pInv : qInv"), 'blocking configs exclude quarantine + platform-known');
+});
+
 // GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): revteljes / secaudit — a docs-only PR (scope nincs)
 // left no invert list, and `--extra` handed the missing file to the harness -> ENOENT -> e2e-kiegeszito FAIL.
 test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing list, keeps an existing one', async () => {
@@ -421,6 +429,14 @@ test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing li
   try {
     writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — csak dokumentum\n');
     assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, true, 'R1 same head, scope nincs -> skip');
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=5 failed=0 flaky=0 skipped=0 duration_s=9 scope=erintett — kód\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, false, 'R1 same head, non-nincs scope -> no skip');
+    rmSync(join(dir, 'e2e-summary.txt'));
+    writeFileSync(join(dir, 'e2e-docs-only-head.txt'), 'abc123\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, true, 'R1 the per-head marker survives a replaced / missing summary');
+    assert.equal(extraPlan({ gate: dir, head: 'def456' }).skip, false, 'R1 the marker of another head is no skip');
+    rmSync(join(dir, 'e2e-docs-only-head.txt'));
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — csak dokumentum\n');
     const other = extraPlan({ gate: dir, head: 'def456' });
     assert.equal(other.skip, false, 'R1 a stale summary of another head is no skip');
     assert.equal(other.needList, true, 'R2 no invert list -> build it');
