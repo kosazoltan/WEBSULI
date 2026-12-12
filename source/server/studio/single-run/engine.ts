@@ -1494,6 +1494,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   const attribution = stripSourceAttributions(lesson);
   if (attribution.fixed.length) {
     lesson = attribution.lesson;
+    output = { ...output, lesson };
     log(`[EGYFUTÁS] Végellenőrzés: forrás-hivatkozó bevezető törölve (${attribution.fixed.length}): ${attribution.fixed.slice(0, 10).join(", ")}`);
     warnings.push(`A végkapu ${attribution.fixed.length} helyen törölte a forrásra hivatkozó bevezetőt („a forrás szerint”).`);
   }

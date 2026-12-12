@@ -15,20 +15,23 @@
  */
 import { evaluateOpenAnswer } from "../../shared/lesson-experience-score";
 import type { Lesson } from "../../shared/lesson-schema";
+import { hasPreparedAudio } from "../../shared/tts-audio-key";
 import { MACHINE_KEYS, QUOTED } from "./gates/release-gate";
 
 const SOURCE_NOUN = String.raw`(?:forrás|PDF|feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag))`;
 /** Inserted attribution: „X, a forrás szerint, Y” → „X, Y”; „X, a forrás szerint.” → „X.” */
 const INSERTED = new RegExp(String.raw`,\s*a ${SOURCE_NOUN} szerint(?=\s*[,.;:!?)])`, "giu");
-/** Leading attribution: „A forrás szerint X” / „– a forrás szerint X” / „a forrás szerint: X” → „X”. */
-const LEADING = new RegExp(String.raw`(?<!\p{L})a ${SOURCE_NOUN} szerint[,:]?\s+(\S)`, "giu");
+/** Comma-delimited parenthetical: „A monda, a forrás szerint, régi.” → „A monda régi.” (both commas go; a conjunction / relative word keeps the clause comma). */
+const PAIRED = new RegExp(String.raw`,\s*a ${SOURCE_NOUN} szerint,(?!\s*(?:de|hogy|mert|ezért|hanem|mivel|ha|pedig|viszont|ahol|amikor|amely\p{L}*|ami\p{L}*|aki\p{L}*)(?!\p{L}))\s*`, "giu");
+/** Leading attribution: „A forrás szerint X” / „– a forrás szerint X” / „a forrás szerint: X” → „X” (Markdown markers before X are kept). */
+const LEADING = new RegExp(String.raw`(?<!\p{L})a ${SOURCE_NOUN} szerint[,:]?\s+((?:\*\*|__|\*|_)*)(\S)`, "giu");
 
 /** Unquoted part only: `before` is the text preceding this part in the whole string (sentence-start detection). */
 function stripPlain(part: string, before: string): string {
-  return part.replace(INSERTED, "").replace(LEADING, (_match, next: string, offset: number) => {
+  return part.replace(PAIRED, " ").replace(INSERTED, "").replace(LEADING, (_match, marks: string, next: string, offset: number) => {
     const head = (before + part.slice(0, offset)).trimEnd();
     const sentenceStart = !head || /[.!?:]$/u.test(head) || head.endsWith("**");
-    return sentenceStart ? next.toLocaleUpperCase("hu") : next;
+    return marks + (sentenceStart ? next.toLocaleUpperCase("hu") : next);
   });
 }
 
@@ -41,16 +44,16 @@ export function stripAttributionText(text: string): string {
   return out;
 }
 
-function walk(value: unknown, path: string, fixed: string[]): unknown {
+function walk(value: unknown, path: string, fixed: string[], keepGlossary = false): unknown {
   if (typeof value === "string") {
     const out = stripAttributionText(value);
     if (out !== value) fixed.push(path);
     return out;
   }
-  if (Array.isArray(value)) return value.map((v, i) => walk(v, `${path}[${i}]`, fixed));
+  if (Array.isArray(value)) return value.map((v, i) => walk(v, `${path}[${i}]`, fixed, keepGlossary));
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = MACHINE_KEYS.has(k) ? v : walk(v, `${path}.${k}`, fixed);
+    for (const [k, v] of Object.entries(value)) out[k] = MACHINE_KEYS.has(k) || (keepGlossary && k === "glossary") ? v : walk(v, `${path}.${k}`, fixed, keepGlossary);
     return out;
   }
   return value;
@@ -62,7 +65,10 @@ function walk(value: unknown, path: string, fixed: string[]): unknown {
  */
 export function stripSourceAttributions<T extends Lesson>(lesson: T): { lesson: T; fixed: string[] } {
   const fixed: string[] = [];
-  const next = walk(lesson, "lesson", fixed) as T;
+  // Prepared-audio language: the glossary audio was made for the produced text — the glossary is not rewritten (as in scrubSourceReferences).
+  const language = lesson.experience?.language;
+  const keepGlossary = typeof language === "string" && hasPreparedAudio(language);
+  const next = walk(lesson, "lesson", fixed, keepGlossary) as T;
   const before = lesson.experience?.tasks;
   const after = next.experience?.tasks;
   if (!before || !after || !next.experience) return { lesson: next, fixed };

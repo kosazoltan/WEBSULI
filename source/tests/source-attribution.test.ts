@@ -42,7 +42,7 @@ test("E2: sentence-initial attribution is removed with capitalisation; an insert
   ]));
   assert.deepEqual(out.lesson.misconceptions.map((m) => m.text), [
     "A monda valós elemekhez kapcsolódik.",
-    "A monda, valós elemekhez kapcsolódik.",
+    "A monda valós elemekhez kapcsolódik.",
     "A monda valós elemekhez kapcsolódik.",
     "A mese kitalált történet. A monda nem.",
     "A monda valós elemekhez kapcsolódik.",
@@ -100,7 +100,7 @@ test("E6: quoted text keeps its attribution phrase; the unquoted part is still s
   const quoted = "Az idézet: „A forrás szerint a monda valós elemekhez kapcsolódik.”";
   const out = stripSourceAttributions(lessonWith([quoted, `${quoted} A monda, a forrás szerint, régi.`]));
   assert.equal(out.lesson.misconceptions[0].text, quoted);
-  assert.equal(out.lesson.misconceptions[1].text, `${quoted} A monda, régi.`);
+  assert.equal(out.lesson.misconceptions[1].text, `${quoted} A monda régi.`);
   assert.deepEqual(out.fixed, ["lesson.misconceptions[1].text"]);
 });
 
@@ -112,6 +112,15 @@ test("E7: a bank task whose question (not only the sample) carries the phrase st
   const out = stripSourceAttributions(input);
   assert.deepEqual(out.lesson.experience!.tasks[0], changed);
   assert.deepEqual(out.fixed, []);
+});
+
+test("E8: markdown markers after the attribution are kept, a conjunction keeps its comma, the prepared-audio glossary is untouched", () => {
+  const out = stripSourceAttributions(lessonWith(["A forrás szerint **a monda** régi.", "Esik, a forrás szerint, de nem sokáig."]));
+  assert.deepEqual(out.lesson.misconceptions.map((m) => m.text), ["**A monda** régi.", "Esik, de nem sokáig."]);
+  const base = fusionFixture();
+  const glossary = [{ word: "x", meaning: "a forrás szerint y", example: "z" }];
+  const en = { ...base, experience: { ...base.experience!, language: "en-GB", glossary } } as unknown as Lesson;
+  assert.deepEqual((stripSourceAttributions(en).lesson.experience as { glossary: unknown }).glossary, glossary);
 });
 
 test("E5: the planner forbids source references in misconceptions; the author contract describes the real behaviour", () => {
