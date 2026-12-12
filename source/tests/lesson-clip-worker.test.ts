@@ -124,7 +124,7 @@ test("egy fejezet kisfilmje: jelenetenként kezdőkép, a korosztály hangja, a 
   assert.deepEqual(clip.scenes.map((s) => s.shot), Array.from({ length: n }, (_, i) => i));
   assert.ok(clip.scenes.every((s) => s.audio && s.video && s.ms === 6400 && s.camera === "still"));
   assert.equal(clip.scenes[0].overlay?.kind, "title");
-  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, speeches: n, bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
+  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, speeches: n, ttsUsd: Array.from({ length: n }).reduce((sum: number) => sum + 0.002, 0), bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
   assert.deepEqual([...media.values()].map((m) => m.mime).sort(), [...Array(n).fill("audio/mpeg"), ...Array(n).fill("image/webp"), ...Array(n).fill("video/mp4")]);
   // A képbrief viszi a sáv stílusát és a tiltásokat; a hang a sáv hangja; a mozgókép 6,4 mp-es hanghoz 7 mp.
   assert.ok(deps.calls.image.every((p) => p.includes(STYLE.imageStyle) && /no text, letters, digits/i.test(p)));
@@ -759,7 +759,6 @@ test("naplóbiztos hibaleírás: URL-ből csak a host marad, hitelesítő címk�
 
 test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési cím nem kerül a hibába / naplóba (#529 vak kör 1 L1)", async () => {
   const realFetch = globalThis.fetch;
-  /* eslint-disable no-console -- a teszt a naplót fogja el és állítja vissza */
   const realWarn = console.warn;
   const warned: string[] = [];
   console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(" ")); };
@@ -799,7 +798,6 @@ test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési c�
     globalThis.fetch = realFetch;
     console.warn = realWarn;
   }
-  /* eslint-enable no-console */
 });
 
 test("mozgókép-modell és -felbontás: alapérték, érvényes felülírás, érvénytelen / üres érték → alapérték", () => {
