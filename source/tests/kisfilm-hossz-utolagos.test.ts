@@ -25,7 +25,7 @@ function input(): CodeClipInput {
   return { title: lesson.title, subject: lesson.subject, classroom: 6, heading: lesson.sections[0].heading, source: clipSource(lesson, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 };
 }
 
-const SUFFIX = " Így 3/4, 9/12 és 18/24 ugyanaz.";
+const SUFFIX = " Ez egy hosszabbító mondat.";
 function stored(): CodeClipDraft {
   const d = structuredClone(FIXTURE_DRAFT_STUDIO);
   for (const i of [0, 4, 5]) d.steps[i].say += SUFFIX;
@@ -43,7 +43,7 @@ function deps(alwaysLong = false): ClipDeps & { spoken: string[] } {
     check: async () => { throw new Error("no check"); },
     still: async () => { throw new Error("no still"); },
     speech: async (text) => { spoken.push(text); return Object.assign(Buffer.from(`hang:${text}`), { tts: "openai" }); },
-    audioMs: (b) => (alwaysLong || b.toString().includes("ugyanaz") ? 30_000 : 6_200),
+    audioMs: (b) => (alwaysLong || b.toString().includes("hosszabbító") ? 30_000 : 6_200),
   };
 }
 
@@ -60,7 +60,7 @@ test("a clip over 75 s after the voice is shortened and voiced ONCE more — the
   assert.equal(d.spoken.length, 2 * n, "two voice passes");
   assert.ok(r.stats.speeches >= 2 * n, `speeches=${r.stats.speeches}`);
   assert.ok(r.stats.ms <= 75_000, `ms=${r.stats.ms}`);
-  assert.ok(r.clip.steps.every((s) => !s.say.includes("ugyanaz")), "the clip carries the shortened script");
+  assert.ok(r.clip.steps.every((s) => !s.say.includes("hosszabbító")), "the clip carries the shortened script");
 });
 
 test("an unusable shortening keeps the 75 s failure (no second voice pass)", async () => {
