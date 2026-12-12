@@ -96,6 +96,24 @@ test("E4: a bank task keeps its original text when its own sample would lose the
   assert.deepEqual(out.fixed, ["lesson.experience.tasks[1].sample"]);
 });
 
+test("E6: quoted text keeps its attribution phrase; the unquoted part is still stripped", () => {
+  const quoted = "Az idézet: „A forrás szerint a monda valós elemekhez kapcsolódik.”";
+  const out = stripSourceAttributions(lessonWith([quoted, `${quoted} A monda, a forrás szerint, régi.`]));
+  assert.equal(out.lesson.misconceptions[0].text, quoted);
+  assert.equal(out.lesson.misconceptions[1].text, `${quoted} A monda, régi.`);
+  assert.deepEqual(out.fixed, ["lesson.misconceptions[1].text"]);
+});
+
+test("E7: a bank task whose question (not only the sample) carries the phrase stays unchanged", () => {
+  const lesson = fusionFixture();
+  const task = lesson.experience!.tasks[0];
+  const changed = { ...task, prompt: "Mi igaz? A forrás szerint a monda régi." } as typeof task;
+  const input: Lesson = { ...lesson, experience: { ...lesson.experience!, tasks: [changed, ...lesson.experience!.tasks.slice(1)] } };
+  const out = stripSourceAttributions(input);
+  assert.deepEqual(out.lesson.experience!.tasks[0], changed);
+  assert.deepEqual(out.fixed, []);
+});
+
 test("E5: the planner forbids source references in misconceptions; the author contract describes the real behaviour", () => {
   const prompt = buildPedagoguePrompt({ title: "T", subject: "magyar irodalom", classroom: 5, concepts: [] });
   assert.match(prompt, /misconceptions[^\n]*nem hivatkozik a forrásra/u);

@@ -114,7 +114,7 @@ function scrubPlain(s: string): string {
 // Review #884: nem mohó — a külső „…” az ELSŐ záró ” -ig tart; közben csak KIEGYENSÚLYOZOTT beágyazott pár ("…", “…”, »…«) szerepelhet,
 // így két külön idézet közötti szöveg nem válik idézetté.
 // Review #884 (2. kör): beágyazott „…”, »…« és több soros "…" is védett (egyenes idézőjel sortörésen át is).
-const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
+export const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
 function scrubText(s: string): string {
   // A link-cím ("…") idézőjel-szerű: a linkeket az idézet-szétvágás ELŐTT, egészben kell kezelni (az idézetben a nyers URL úgyis kapu-hiba).
   const out = stripMdLinks(s).split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");

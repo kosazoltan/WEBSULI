@@ -15,7 +15,7 @@
  */
 import { evaluateOpenAnswer } from "../../shared/lesson-experience-score";
 import type { Lesson } from "../../shared/lesson-schema";
-import { MACHINE_KEYS } from "./gates/release-gate";
+import { MACHINE_KEYS, QUOTED } from "./gates/release-gate";
 
 const SOURCE_NOUN = String.raw`(?:forrás|PDF|feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag))`;
 /** Inserted attribution: „X, a forrás szerint, Y” → „X, Y”; „X, a forrás szerint.” → „X.” */
@@ -23,13 +23,22 @@ const INSERTED = new RegExp(String.raw`,\s*a ${SOURCE_NOUN} szerint(?=\s*[,.;:!?
 /** Leading attribution: „A forrás szerint X” / „– a forrás szerint X” / „a forrás szerint: X” → „X”. */
 const LEADING = new RegExp(String.raw`(?<!\p{L})a ${SOURCE_NOUN} szerint[,:]?\s+(\S)`, "giu");
 
-/** The text without the safe source attribution (unchanged when there is none). */
-export function stripAttributionText(text: string): string {
-  return text.replace(INSERTED, "").replace(LEADING, (_match, next: string, offset: number, whole: string) => {
-    const before = whole.slice(0, offset).trimEnd();
-    const sentenceStart = !before || /[.!?:]$/u.test(before) || before.endsWith("**");
+/** Unquoted part only: `before` is the text preceding this part in the whole string (sentence-start detection). */
+function stripPlain(part: string, before: string): string {
+  return part.replace(INSERTED, "").replace(LEADING, (_match, next: string, offset: number) => {
+    const head = (before + part.slice(0, offset)).trimEnd();
+    const sentenceStart = !head || /[.!?:]$/u.test(head) || head.endsWith("**");
     return sentenceStart ? next.toLocaleUpperCase("hu") : next;
   });
+}
+
+/** The text without the safe source attribution (unchanged when there is none). Quoted text (the release gate's QUOTED) is kept whole. */
+export function stripAttributionText(text: string): string {
+  let out = "";
+  text.split(QUOTED).forEach((part, i) => {
+    out += i % 2 === 1 ? part : stripPlain(part, out);
+  });
+  return out;
 }
 
 function walk(value: unknown, path: string, fixed: string[]): unknown {
@@ -60,7 +69,9 @@ export function stripSourceAttributions<T extends Lesson>(lesson: T): { lesson: 
   const kept = after.map((task, i) => {
     const prefix = `lesson.experience.tasks[${i}]`;
     if (!fixed.some((p) => p === prefix || p.startsWith(`${prefix}.`) || p.startsWith(`${prefix}[`))) return task;
-    if (evaluateOpenAnswer(task.sample, task).state === "ok") return task;
+    // Only the sample may change: a rewritten question / option would leave the answer key (required, wrong answers) unchanged.
+    const sampleOnly = fixed.every((p) => (!p.startsWith(`${prefix}.`) && !p.startsWith(`${prefix}[`)) || p === `${prefix}.sample`);
+    if (sampleOnly && evaluateOpenAnswer(task.sample, task).state === "ok") return task;
     for (let j = fixed.length - 1; j >= 0; j--) if (fixed[j].startsWith(`${prefix}.`) || fixed[j].startsWith(`${prefix}[`)) fixed.splice(j, 1);
     return before[i];
   });
