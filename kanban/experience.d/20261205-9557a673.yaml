@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261205-9557a673"
+    status: rule
+    date: "2026-12-05"
+    observed: "Leckecim-csere apply-text-fix-szel a fajlkartya cimet is atirja; terkepcimre nincs kodut"
+    fix: "d9fd19c4 lecke v1->v2 cim 2. osztaly, kartya cim kovette; terkepcim tulajdonosi utmutatoba DONTES-KELL-lel"
+    rule: "Cimcserenel elore mondd meg a kartyacim-mellekhatast; kod nelkuli DB-mezot (knowledge_maps.title) ne irj kezzel, kerj dontest"

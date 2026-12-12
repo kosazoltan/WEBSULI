@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { withSessionLock } from "./db-advisory-lock";
-import type { ClipLesson, ClipRow, ClipStore } from "./lesson-clips";
+import { clipDbDate, type ClipLesson, type ClipRow, type ClipStore } from "./lesson-clips";
 import { mediaId, type ClipMedia } from "./lesson-clip-media";
 
 /** A kisfilmek éles adatrétege (docs/specs/2026-11-10-fejezet-kisfilmek-v2.md, 6.). A `lessons` táblát csak olvassa. */
@@ -49,12 +49,13 @@ export const dbClipStore: ClipStore = {
     return (rows as Array<Record<string, unknown>>).map(toLesson);
   },
   async rows(lessonId) {
-    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts, voice
+    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts, voice, updated_at
       FROM lesson_clips WHERE lesson_id = ${lessonId} ORDER BY section_index`);
     return (rows as Array<Record<string, unknown>>).map((r): ClipRow => ({
       lessonId: String(r.lesson_id), sectionIndex: Number(r.section_index), heading: String(r.heading),
       sourceHash: typeof r.source_hash === "string" ? r.source_hash : null, status: r.status === "ready" ? "ready" : "failed",
       clip: r.clip ?? null, attempts: Number(r.attempts ?? 0), voice: typeof r.voice === "string" ? r.voice : null,
+      updatedAt: clipDbDate(r.updated_at),
     }));
   },
   async upsert(row) {
