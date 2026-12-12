@@ -5,7 +5,7 @@
 // a temporary detached worktree (`git merge --no-commit --no-ff`) → G4.3 strict: `gate:full` + `gate:evidence` on the merge result
 // (GH_COST_GUARD_GATE=G4, GH_COST_GUARD_MERGE_RESULT_SHA) and the E1 check; transition: WARN. The branch never moves.
 // --dry-run: the simulation runs (cheap), the G4.3 heavy run is reported, not executed.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
@@ -72,11 +72,33 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   return { ok: null, ev };
 }
 
+/** G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): the G4 reports survive the temp worktree cleanup (measured
+ * #815: the flaky test could not be named). Copies `<wt>/.gate/<file>` → `<dest>/<file>`; never throws. → the copied names; copy errors are pushed
+ * into the optional `errors` array (the caller turns them into a WARN). */
+export const G4_REPORT_FILES = ['e2e-summary.txt', 'e2e-results.json', 'e2e-stats.json', 'e2e-fail-history.json', 'evidence.json'];
+export function keepGateReports({ wt, dest, fs = {}, errors = [] }) {
+  const f = { existsSync, mkdirSync, copyFileSync, ...fs };
+  const kept = [];
+  for (const name of G4_REPORT_FILES) {
+    try {
+      const src = join(wt, '.gate', name);
+      if (!f.existsSync(src)) continue;
+      f.mkdirSync(dest, { recursive: true });
+      f.copyFileSync(src, join(dest, name));
+      kept.push(name);
+    } catch (e) { errors.push(`${name}: ${msg(e)}`); /* best effort: a report copy must not fail the gate */ }
+  }
+  return kept;
+}
+
 /**
  * G4.1–G4.3. Detached temporary worktree at the PR head, `merge --no-commit --no-ff <base>`, merge-result SHA as an unreferenced
- * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed).
+ * commit object. Cleanup is attempted (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed);
+ * every cleanup failure is reported as a WARN step.
  */
-export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null }) {
+export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null,
+  fsx = {} }) {
+  const fsc = { existsSync, rmSync, ...fsx }; // G4-TAKARITAS-SZUK: injectable for the cleanup test
   const git = (args, cwd = root, env) => exec('git', args, { cwd, timeoutMs: 600_000, env: env ? { ...process.env, ...env } : undefined });
   const steps = [];
   const wt = mkdtempSync(join(tmpdir(), `g4-${n}-`));
@@ -84,6 +106,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
   const add = git(['worktree', 'add', '--detach', wt, headSha]);
   if (add.code !== 0) return [{ name: 'G4.1 PR-fej helyben', status: STATUS.FAIL, note: `worktree add ${headSha.slice(0, 12)}: ${(add.stderr || '').trim().split('\n')[0]}` }];
   const junction = join(wt, 'source', 'node_modules');
+  let ranSha = null; // the merge-result sha the G4.3 gate ran on (its reports are kept before the cleanup)
   try {
     const h = git(['rev-parse', 'HEAD'], wt).stdout.trim();
     steps.push({ name: 'G4.1 PR-fej helyben', status: h === headSha ? STATUS.PASS : STATUS.FAIL, note: `HEAD ${h.slice(0, 12)} ${h === headSha ? '==' : '≠'} PR head ${headSha.slice(0, 12)}` });
@@ -123,6 +146,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
       if (cc.ok && g43CacheUsable(cev)) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.PASS, note: `E1 (G4, ugyanerre a merge-eredményre már lefutott): ${cc.reason}` }); return steps; }
     }
     if (!existsSync(junction) && existsSync(join(root, 'source', 'node_modules'))) symlinkSync(join(root, 'source', 'node_modules'), junction, 'junction');
+    ranSha = sha;
     const g = runGate({ exec, wt, mergeResultSha: sha, headSha });
     if (g.ok === false) { steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: STATUS.FAIL, note: g.note }); return steps; }
     // Review #843 (Codex P2): the time AFTER the (≈100 min) full run — the entry time would make fresh evidence look future.
@@ -132,11 +156,27 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
 `); }
     return steps;
   } finally {
-    git(['merge', '--abort'], wt);
-    try { unlinkSync(junction); } catch { /* no junction was created */ }
-    git(['worktree', 'remove', '--force', wt]);
-    if (existsSync(wt)) rmSync(wt, { recursive: true, force: true });
-    git(['worktree', 'prune']);
+    // G4-TAKARITAS-SZUK: nothing in here may throw — an exception from `finally` replaces the returned result (measured #815:
+    // a G4.3 run became "adatgyűjtés FAIL EPERM"). Failures become one WARN step on the same `steps` array.
+    const notes = [];
+    const guarded = (what, fn) => { try { fn(); } catch (e) { notes.push(`${what}: ${msg(e)}`); } };
+    if (ranSha && cacheDir) guarded('jelentések', () => {
+      // one distinct directory per run: retries / concurrent runs of the same merge-result SHA never mix their reports
+      const dest = join(`${cacheDir}-jelentes`, ranSha, `${Date.now()}-${process.pid}`);
+      const errs = [];
+      const kept = keepGateReports({ wt, dest, errors: errs });
+      if (kept.length) notes.push(`G4 jelentések megőrizve: ${dest} (${kept.join(', ')})`);
+      if (errs.length) notes.push(`jelentés-megőrzési hiba: ${errs.join('; ')}`);
+    });
+    guarded('merge --abort', () => git(['merge', '--abort'], wt));
+    try { unlinkSync(junction); } catch (e) { if (e?.code !== 'ENOENT') notes.push(`junction: ${msg(e)}`); }
+    guarded('worktree remove', () => { const r = git(['worktree', 'remove', '--force', wt]); if (r.code !== 0 && fsc.existsSync(wt)) notes.push(`worktree remove: ${(r.stderr || '').trim().split('\n')[0]}`); });
+    guarded('rmSync', () => { if (fsc.existsSync(wt)) fsc.rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
+    guarded('worktree prune', () => { const r = git(['worktree', 'prune']); if (r.code !== 0) notes.push(`worktree prune: ${(r.stderr || '').trim().split('\n')[0]}`); });
+    const left = (() => { try { return fsc.existsSync(wt); } catch { return true; } })();
+    if (notes.length && (left || notes.some((x) => !x.startsWith('G4 jelentések')))) {
+      steps.push({ name: 'G4 temp-munkafa takarítása', status: STATUS.WARN, note: `${notes.join('; ')}${left ? ` — maradt: ${wt}` : ''}` });
+    } else if (notes.length) steps.push({ name: 'G4 jelentések', status: STATUS.PASS, note: notes.join('; ') });
   }
 }
 

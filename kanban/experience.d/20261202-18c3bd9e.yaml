@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-18c3bd9e"
+    status: rule
+    date: "2026-12-02"
+    observed: "P7C Buszok bankkör 4: 10 USD kerettel, élesben alkalmazva v5→v6, mért 4,2266 USD (becslés 4,8 / felső 6,0); a lektor nem állt meg, mert előtte a 0 USD-s szövegcserék (szóda) élesedtek"
+    fix: "Futtató: _p7c-bank2 minta 2×-es cache-írás árral, Render-kulcsok, STUDIO_BANK_CONCURRENCY=2, plafon 9,7"
+    rule: "Csak-bank kör előtt minden ismert lektor-leletet 0 USD-s szövegcserével javíts; a kör keretét a mért kör-ár ×2-vel kérd"
