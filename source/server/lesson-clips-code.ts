@@ -322,8 +322,12 @@ export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number
  * Egy fejezet kódos kisfilmje. Hang nélkül (nincs hangszolgáltató) a lépések a felirat-időzítéssel mennek; ha van hangszolgáltató,
  * de egy lépés hangja nem készül el, a fejezet sikertelen (a kódos kisfilm narrációja kötelező — tulajdonosi elv: Aoede).
  */
-export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, opts: { fitNarration?: boolean } = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats; voice: string | null } | { problems: string[]; stats: CodeChapterStats }> {
+/** `fitNarration: false`: the stored script is not shortened BEFORE the voice (re-voice); `shortenChat`: the text model of the post-voice
+ * shortening (the re-voice's `chat` answers the stored script); `lengthRetry: false`: no post-voice shortening (the retry pass). */
+export type CodeClipOpts = { fitNarration?: boolean; shortenChat?: ClipDeps["chat"]; lengthRetry?: boolean };
+export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, opts: CodeClipOpts = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats; voice: string | null } | { problems: string[]; stats: CodeChapterStats }> {
   const family = codeClipFamily(input.classroom);
+  const plainDeps = deps;
   const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
   const chat = { chat: (s: string, u: string) => { stats.chats++; return deps.chat(s, u); } };
   // KISFILM-ELEVENLABS-KOLTSEG: every voice call (gate retries and the unifyVoice re-record included) adds its metered fee.
@@ -431,6 +435,23 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     return { problems: [`hang: ${clipLogDetail(error)}`], stats };
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+  // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (owner 12-12): still over 75 s after the tempo (native segments are slower than the estimate) →
+  // the narration is shortened once and the chapter voiced again from the shortened script (no recursion, the stats are summed).
+  if (stats.ms > CODE_CLIP_LIMITS.totalMs && deps.speech && opts.lengthRetry !== false) {
+    const ask = opts.shortenChat ?? plainDeps.chat;
+    const ratio = Math.min(0.95, (0.95 * CODE_CLIP_TARGET_MS) / stats.ms);
+    const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.floor(s.say.length * ratio)), family, input, { chat: (sys, user) => { stats.chats++; return ask(sys, user); } });
+    logger.info(`[lesson-clips] kódos kisfilm ${Math.round(stats.ms / 1000)} s a hang után: ${shorter ? "rövidítve, újra hangosítva" : "a rövidítés nem sikerült, a 75 s-os hiba marad"}`);
+    if (shorter) {
+      const again = await makeChapterCodeClip(input, band, { ...plainDeps, chat: async () => JSON.stringify(shorter) }, putMedia, { fitNarration: false, lengthRetry: false });
+      const sum = { ...again.stats } as CodeChapterStats;
+      for (const k of ["speeches", "hears", "timings", "audio", "audioRetries", "audioImperfect", "bytes"] as const) sum[k] += stats[k];
+      sum.chats = stats.chats;
+      if (stats.ttsUsd || again.stats.ttsUsd) sum.ttsUsd = (stats.ttsUsd ?? 0) + (again.stats.ttsUsd ?? 0);
+      if (stats.ttsCredits || again.stats.ttsCredits) sum.ttsCredits = (stats.ttsCredits ?? 0) + (again.stats.ttsCredits ?? 0);
+      return { ...again, stats: sum };
+    }
+  }
   // Csak érvényes kisfilm hangja kerül a tárba (a bukott fejezet nem fogyaszt médiakeretet).
   const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
   // a failing media save returns the stats too: the synthesis is already paid and the caller must book it
@@ -460,10 +481,12 @@ export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band
   const speech = deps.speech;
   if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats: { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 } };
   const answer = codeClipDraftAnswer(clip);
+  let shortenCalls = 0;
   // #735 review: the stored look stays — the stored band drives the voice style, and band / family / variant / fallback video
   // of the stored clip are kept (a theme change since then must not swap the graphics or orphan the fallback media)
-  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia, { fitNarration: false });
-  result.stats.chats = 0;
+  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async () => answer, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia, { fitNarration: false, shortenChat: async (sys, user) => { shortenCalls++; return deps.chat(sys, user); } });
+  // only the real (post-voice shortening) text calls are counted: the stored script is the stub answer
+  result.stats.chats = shortenCalls;
   if (!("clip" in result)) return result;
   return { ...result, clip: { ...result.clip, band: clip.band, family: clip.family, variant: clip.variant, ...(clip.fallback ? { fallback: clip.fallback } : {}) } };
 }
