@@ -34,15 +34,30 @@ if (dry) out(0, { ok: true, action: 'would-take-over', from: old, to });
 // Serialize takeovers: exclusive-create lock, so only one process cancels, retargets and writes aktiv-session.txt.
 // A lock older than the gateway guard (60 s) + margin is stale (crashed process) and is replaced once.
 const lockFile = join(base, 'aktiv-session.lock');
-const takeLock = () => { writeFileSync(lockFile, `${process.pid} ${new Date().toISOString()}\n`, { flag: 'wx' }); };
+const reclaimFile = `${lockFile}.reclaim`;
+const token = `${process.pid} ${randomUUID()}`;
+const takeLock = () => { writeFileSync(lockFile, `${token}\n`, { flag: 'wx' }); };
+const lockBusy = () => out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
 try { takeLock(); } catch (err) {
   if (err.code !== 'EEXIST') out(3, { ok: false, reason: `lock: ${String(err.message).slice(0, 120)}` });
-  let stale = false;
-  try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
-  if (!stale) out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
-  try { unlinkSync(lockFile); takeLock(); } catch { out(7, { ok: false, reason: 'another take-over won the stale lock; nothing changed', from: old, to }); }
+  // Stale recovery is itself mutually exclusive (exclusive-create reclaim guard): the stale check, the removal and the new
+  // lock all happen inside it, so no second recoverer can unlink the lock we just created. A crashed reclaimer leaves the
+  // guard behind: that fails closed (exit 7; remove aktiv-session.lock.reclaim by hand).
+  try { writeFileSync(reclaimFile, `${token}\n`, { flag: 'wx' }); } catch { lockBusy(); }
+  try {
+    let stale = false;
+    try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
+    if (!stale) lockBusy();
+    try { unlinkSync(lockFile); } catch { /* already gone */ }
+    try { takeLock(); } catch { lockBusy(); }
+  } finally {
+    try { unlinkSync(reclaimFile); } catch { /* already gone */ }
+  }
 }
-process.on('exit', () => { try { unlinkSync(lockFile); } catch { /* already gone */ } });
+// release only our own lock (never a successor's)
+process.on('exit', () => {
+  try { if (readFileSync(lockFile, 'utf8').trim() === token) unlinkSync(lockFile); } catch { /* already gone */ }
+});
 // the winner of an earlier takeover may have changed the owner while we waited
 old = readOld();
 if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });

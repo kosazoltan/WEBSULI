@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +145,28 @@ test("SESSION-EGY-ELO review: a held takeover lock stops a second takeover with 
     assert.equal(r.status, 7, r.stdout + r.stderr);
     assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SESSION-EGY-ELO review: stale-lock recovery is exclusive (reclaim guard) and the lock is released only by its owner", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-reclaim-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    const lock = join(dir, "aktiv-session.lock");
+    writeFileSync(lock, "1 old\n");
+    const past = new Date(Date.now() - 600000);
+    utimesSync(lock, past, past); // stale
+    writeFileSync(join(dir, "aktiv-session.lock.reclaim"), "other recoverer\n"); // another recoverer is mid-recovery
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(lock, "utf8"), "1 old\n", "the stale lock is untouched while another recoverer holds the guard");
+    assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  assert.ok(src.includes("readFileSync(lockFile, 'utf8').trim() === token"), "exit handler unlinks only our own lock");
 });
 
 test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of silently using the gateway default", () => {
