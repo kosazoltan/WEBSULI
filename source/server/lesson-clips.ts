@@ -91,7 +91,16 @@ export const clipSourceHash = (source: string): string => createHash("sha256").u
 
 export type ClipRow = { lessonId: string; sectionIndex: number; heading: string; sourceHash: string | null; status: "ready" | "failed"; clip: unknown; attempts: number;
   /** KISFILM-KLIP-HANG-TAROLAS: the narrating voice (`shared/clip-voice.ts` format); NULL / missing = unknown or no clip. */
-  voice?: string | null };
+  voice?: string | null;
+  /** Last write of the row (`updated_at`); an unfinished claim older than CLIP_CLAIM_TTL_MS is an orphan. Missing = unknown (treated as live). */
+  updatedAt?: Date | null };
+/** A durable claim row older than this is an orphan of a crashed run: it no longer keeps the endpoint `pending`. */
+export const CLIP_CLAIM_TTL_MS = 20 * 60_000;
+/** A raw `execute()` path returns timestamps as text (timestamptz carries an offset) — a Date or such a string becomes a valid Date, anything else null. */
+export function clipDbDate(value: unknown): Date | null {
+  const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
 export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
 /** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
 export type ClipProducer = "server" | "backfill" | "revoice";
@@ -142,7 +151,19 @@ const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.ge
  * A gyártásra váró fejezetek: nincs azonos lenyomatú, érvényes kész soruk (videós VAGY kódos — a kész videós kisfilmet a kódos
  * gyártás soha nem írja felül), és van még próbálkozásuk. `code`: a kódos gyártás próbálkozásai a saját változatukhoz mérődnek.
  */
-export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false): Array<EligibleSection & { attempts: number }> {
+/**
+ * KISFILM-POTLAS-MARADEK: the manual, cost-capped backfill's `--max-attempts` (default: the server's `CLIP_MAX_ATTEMPTS`). Only a
+ * whole number 1–4 is accepted — a typo must not silently re-open every failed chapter.
+ */
+export function clipBackfillMaxAttempts(raw: string | undefined): number {
+  if (raw === undefined) return CLIP_MAX_ATTEMPTS;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw.trim()) || !Number.isInteger(n) || n < 1 || n > 4) throw new Error(`--max-attempts: 1–4 egész szám kell (kapott: "${raw}")`);
+  return n;
+}
+
+/** The chapters still to make. `maxAttempts`: the server keeps `CLIP_MAX_ATTEMPTS`; only the manual backfill raises it. */
+export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false, maxAttempts = CLIP_MAX_ATTEMPTS): Array<EligibleSection & { attempts: number }> {
   const byIndex = new Map(rows.map((r) => [r.sectionIndex, r]));
   return eligibleSections(lesson).flatMap((e) => {
     const row = byIndex.get(e.sectionIndex);
@@ -153,7 +174,7 @@ export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRo
     // a kódos gyártásnál a CODE_CLIP_VERSION (a videós bukás nem fogyasztja a kódos esélyt).
     const failed = row.clip as { promptVersion?: unknown; codeVersion?: unknown } | null;
     if (code ? failed?.codeVersion !== CODE_CLIP_VERSION : failed?.promptVersion !== CLIP_PROMPT_VERSION || failed?.codeVersion !== undefined) return [{ ...e, attempts: 0 }];
-    return row.attempts < CLIP_MAX_ATTEMPTS ? [{ ...e, attempts: row.attempts }] : [];
+    return row.attempts < maxAttempts ? [{ ...e, attempts: row.attempts }] : [];
   });
 }
 
@@ -166,7 +187,10 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   const parsed = mode === "off" ? null : parseLesson(lesson.json);
   if (!parsed) return { clips: [], pending: false };
   const rows = await store.rows(lessonId);
-  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0 };
+  // A claimed attempt (durable claim row, `claimed: true`) is a chapter still being generated even if it consumed the last attempt
+  // (clipTodo no longer lists it) — the client must keep polling until the final row replaces the claim.
+  const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true && (!r.updatedAt || now.getTime() - r.updatedAt.getTime() < CLIP_CLAIM_TTL_MS)));
+  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0) };
 }
 
 /** A külső szolgáltatók. A `speech` és a `video` hiányozhat (nincs kulcs): a kisfilm akkor is elkészül (tartalék hang, állókép). */
@@ -717,6 +741,8 @@ export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: numbe
 export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string; producer: ClipProducer }): Promise<CodeClipOutcome> {
   const { lesson, section } = job;
   const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}`, producer: job.producer };
+  // Durable attempt claim BEFORE the paid calls: a crash after the provider bill cannot re-bill the same numbered attempt on restart.
+  await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: 0, claimed: true } });
   let result: Awaited<ReturnType<typeof makeChapterCodeClip>>;
   try {
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
@@ -726,6 +752,8 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
       // K5d review T2: carry partial cost (TTS calls already made) so the spend log is accurate
       const partialUsd = error.partialStats ? codeClipCostUsd({ ...{ chats: 0, speeches: 0, hears: 0, timings: 0, audioRetries: 0, audioImperfect: 0, ms: 0, bytes: 0 }, ...error.partialStats }) : 0;
       logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos, ≈${partialUsd} USD részköltség)`);
+      // The abort burns no attempt: give the claimed one back.
+      await store.upsert({ ...base, attempts: Math.max(0, job.attempts - 1), status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: partialUsd } });
       return { status: "abort", usd: partialUsd, ...(error.partialStats?.ttsCredits ? { credits: error.partialStats.ttsCredits } : {}), problems: [error.message] };
     }
     throw error;

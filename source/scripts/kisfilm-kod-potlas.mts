@@ -6,13 +6,14 @@
  * Használat (élő DB, a szolgáltatói kulcsok környezetből):
  *   bash D:/tmp/withlivedb.sh bash D:/tmp/withrenderkeys.sh npx tsx scripts/kisfilm-kod-potlas.mts --lesson <id> [--lesson <id>…] | --all
  *     [--cap <USD, alap 5>] [--out <mappa, alap D:/tmp/kisfilm-kodbol-potlas>] [--dry] [--max-chapters <n>] [--el-credit-budget <kredit>]
+ *     [--max-attempts <1–4, alap CLIP_MAX_ATTEMPTS = 2>]  (KISFILM-POTLAS-MARADEK: célzott 3. kör a kétszer bukott fejezetekre)
  * ElevenLabs-elsődleges hangnál (LESSON_CLIP_TTS_PRIMARY=elevenlabs; KISFILM-ELEVENLABS-KOLTSEG, docs/specs/2026-12-05-kisfilm-elevenlabs-koltseg.md):
  * a karakterdíj (kredit × egységár) a fejezet USD-jében van; induláskor az előfizetésből (`/v1/user/subscription`) az egységár
  * (havidíj / keret) és a keretőr (90%); ha az előfizetés nem olvasható, kötelező a `--el-credit-budget` (a futás kreditkerete).
  * Napló: <out>/<lecke>.json (fejezetenként állapot, költség, változat, hossz, hibák), <out>/osszesito.json (halmozott költség —
  * újraindításkor innen folytat, a plafon a teljes futásra érvényes).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { lessonSchema } from "../shared/lesson-schema";
@@ -44,7 +45,7 @@ function args() {
   const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
   const lessons: string[] = [];
   a.forEach((x, i) => { if (x === "--lesson" && a[i + 1]) lessons.push(a[i + 1]); });
-  return { lessons, all: a.includes("--all"), dry: a.includes("--dry"), cap: Number(get("--cap") ?? 5), out: get("--out") ?? "D:/tmp/kisfilm-kodbol-potlas", maxChapters: Number(get("--max-chapters") ?? Infinity), elCreditBudget: get("--el-credit-budget") === undefined ? undefined : Number(get("--el-credit-budget")) };
+  return { lessons, all: a.includes("--all"), dry: a.includes("--dry"), cap: Number(get("--cap") ?? 5), out: get("--out") ?? "D:/tmp/kisfilm-kodbol-potlas", maxChapters: Number(get("--max-chapters") ?? Infinity), elCreditBudget: get("--el-credit-budget") === undefined ? undefined : Number(get("--el-credit-budget")), maxAttempts: a.includes("--max-attempts") ? get("--max-attempts") ?? "" : undefined };
 }
 
 async function main(): Promise<void> {
@@ -54,11 +55,39 @@ async function main(): Promise<void> {
   if (!opt.dry) process.env.CLIP_DB_READ_WRITE = "1";
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
-  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded } = await import("../server/lesson-clips");
+  const { clipTodo, clipMediaBudgetBytes, makeAndStoreCodeClip, clipRssGrowthExceeded, clipBackfillMaxAttempts } = await import("../server/lesson-clips");
+  let maxAttempts: number;
+  try { maxAttempts = clipBackfillMaxAttempts(opt.maxAttempts); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exit(2); }
   // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
   const budget = clipMediaBudgetBytes();
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
+  // One backfill per output directory: the shared summary (spend total) must not be read / overwritten by two runs at once.
+  if (!opt.dry) {
+    const lockFile = path.join(opt.out, ".potlas.lock");
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+    const readPid = () => { try { return Number(readFileSync(lockFile, "utf8").trim()); } catch { return NaN; } };
+    const busy = (pid: number) => { console.error(`[potlas] másik pótló fut ebben a mappában (pid ${pid}); egyszerre egy futás lehet.`); process.exit(2); };
+    const create = () => { try { writeFileSync(lockFile, String(process.pid), { flag: "wx" }); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; } };
+    let held = create();
+    if (!held) {
+      const pid = readPid();
+      if (Number.isInteger(pid) && pid > 0 && alive(pid)) busy(pid);
+      // Reclaiming a stale lock is itself mutually exclusive (exclusive takeover guard): two runners that both saw the same dead pid
+      // cannot delete each other's NEW lock — the loser re-reads the lock under the guard and finds the winner alive.
+      const guard = `${lockFile}.takeover`;
+      try { if (Date.now() - statSync(guard).mtimeMs > 60_000) rmSync(guard, { force: true }); } catch { /* no guard */ }
+      try { writeFileSync(guard, String(process.pid), { flag: "wx" }); } catch { console.error("[potlas] másik pótló éppen átveszi az elavult zárat; próbáld újra."); process.exit(2); }
+      try {
+        const again = readPid();
+        if (Number.isInteger(again) && again > 0 && alive(again)) busy(again);
+        rmSync(lockFile, { force: true });
+        held = create();
+      } finally { rmSync(guard, { force: true }); }
+    }
+    if (!held) { console.error("[potlas] a futászár foglalt."); process.exit(2); }
+    process.on("exit", () => { try { rmSync(lockFile, { force: true }); } catch { /* best effort */ } });
+  }
   const sumFile = path.join(opt.out, "osszesito.json");
   const summary: Summary = existsSync(sumFile) ? JSON.parse(readFileSync(sumFile, "utf8")) : { totalUsd: 0, ready: 0, failed: 0, lessonsDone: [], updatedAt: "" };
   delete summary.stoppedBy;
@@ -93,7 +122,7 @@ async function main(): Promise<void> {
     const { rows } = await db.execute(sql`SELECT id FROM lessons WHERE published_at IS NOT NULL ORDER BY published_at DESC`);
     ids = (rows as Array<{ id: unknown }>).map((r) => String(r.id));
   }
-  console.log(`[potlas] ${ids.length} lecke, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
+  console.log(`[potlas] ${ids.length} lecke, legfeljebb ${maxAttempts} próba/fejezet, plafon ${opt.cap} USD, eddig ${summary.totalUsd.toFixed(3)} USD${opt.dry ? " (száraz futás)" : ""}`);
   let chapters = 0, todoTotal = 0;
   // Nyugalmi memória a modulok (DB, tár, szolgáltatói kliensek) betöltése UTÁN (review #726): a memóriaőr az ehhez mért növekedést nézi.
   const baseRss = process.memoryUsage().rss;
@@ -102,7 +131,7 @@ async function main(): Promise<void> {
     const parsed = row?.publishedAt ? lessonSchema.safeParse(row.json) : null;
     if (!parsed?.success) continue;
     const lesson = parsed.data;
-    const todo = clipTodo(lesson, await dbClipStore.rows(id), true);
+    const todo = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts);
     if (!todo.length) continue;
     todoTotal += todo.length;
     if (opt.dry) { console.log(`[potlas] ${id} (${lesson.classroom}. o., ${lesson.subject}): ${todo.length} fejezet vár`); continue; }
@@ -121,7 +150,7 @@ async function main(): Promise<void> {
       let outcome = null as Awaited<ReturnType<typeof makeAndStoreCodeClip>> | "kesz" | null;
       for (let wait = 0; wait < 20 && !outcome; wait++) {
         outcome = await dbClipStore.exclusive(async () => {
-          const fresh = clipTodo(lesson, await dbClipStore.rows(id), true).find((s) => s.sectionIndex === section.sectionIndex);
+          const fresh = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts).find((s) => s.sectionIndex === section.sectionIndex);
           if (!fresh) return "kesz" as const;
           return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL, producer: "backfill" });
         });

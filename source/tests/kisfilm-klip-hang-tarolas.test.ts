@@ -147,14 +147,29 @@ test("makeAndStoreCodeClip: the ready row stores the voice, a failed row stores 
   const store = { upsert: async (row: ClipRow & { model: string; producer: ClipProducer }) => { rows.push(row); }, putMedia: async (_k: string, _m: string, bytes: Buffer) => mediaId(bytes) };
   const ok = await makeAndStoreCodeClip(store, codeDeps(), { lessonId: "lecke-1", lesson, section, attempts: 1, band: clipBandFor(6), producer: "backfill" });
   assert.equal(ok.status, "ready");
+  // The first write is the durable attempt claim (before the paid calls); the results follow it.
+  assert.deepEqual([rows[0].status, (rows[0].clip as { claimed?: boolean }).claimed, rows[0].attempts], ["failed", true, 1]);
+  rows.shift();
   assert.equal(rows[0].voice, "gemini/Aoede");
   // Merged with #837 (KISFILM-NAPI-KERET-EHEZES): the same row also keeps its producer for the daily cap.
   assert.equal(rows[0].producer, "backfill");
   assert.equal(ok.voice, "gemini/Aoede");
   const bad = await makeAndStoreCodeClip(store, { ...codeDeps(), chat: async () => "nem json" }, { lessonId: "lecke-1", lesson, section, attempts: 2, band: clipBandFor(6), producer: "backfill" });
   assert.equal(bad.status, "failed");
-  assert.equal(rows[1].producer, "backfill");
-  assert.equal(rows[1].voice ?? null, null);
+  assert.equal((rows[1].clip as { claimed?: boolean }).claimed, true);
+  assert.equal(rows[2].producer, "backfill");
+  assert.equal(rows[2].voice ?? null, null);
+});
+
+test("makeAndStoreCodeClip: the attempt is claimed durably BEFORE the provider call (a crash cannot re-bill it)", async () => {
+  const lesson = lesson6();
+  const section = eligibleSections(lesson)[0];
+  const rows: Array<ClipRow & { model: string; producer: ClipProducer }> = [];
+  const store = { upsert: async (row: ClipRow & { model: string; producer: ClipProducer }) => { rows.push(row); }, putMedia: async (_k: string, _m: string, bytes: Buffer) => mediaId(bytes) };
+  await assert.rejects(makeAndStoreCodeClip(store, { ...codeDeps(), chat: async () => { throw new Error("process died"); } }, { lessonId: "lecke-1", lesson, section, attempts: 3, band: clipBandFor(6), producer: "backfill" }), /process died/);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].attempts, 3);
+  assert.equal(rows[0].status, "failed");
 });
 
 test("Aoede re-voicer: clips already on the target voice are skipped and counted; unknown / other / mixed are re-voiced", () => {
