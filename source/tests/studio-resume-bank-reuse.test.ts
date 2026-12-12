@@ -49,6 +49,14 @@ test("A3: a legacy checkpoint (no unit identities) with volatile drift — reuse
   assert.deepEqual(resumed.quiz, built.quiz);
 });
 
+test("A4: a partially migrated checkpoint (units has only other packets) still reuses the unit-less packet by section", async () => {
+  const { lesson, built, checkpoint } = await firstRun("régi memória");
+  const partial: ExperienceCheckpoint = structuredClone(checkpoint);
+  partial.units = { "other-hash": { section: 99, strict: "x" } } as unknown as ExperienceCheckpoint["units"];
+  const resumed = await buildLessonExperience(lesson, concepts, { checkpoint: partial, memory: "új memória", call: neverCall });
+  assert.deepEqual(resumed.quiz, built.quiz);
+});
+
 test("R5: the exact-hash path is unchanged (same memory, no drift)", async () => {
   const { lesson, built, checkpoint } = await firstRun("M");
   const resumed = await buildLessonExperience(lesson, concepts, { checkpoint, memory: "M", call: neverCall });

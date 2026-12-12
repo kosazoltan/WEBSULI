@@ -822,17 +822,19 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     if (checkpoint.parts[hash] === undefined && !reviewFeedback.length && !seed) {
       const strict = strictPacketIdentity(teaching);
       const units = checkpoint.units ?? {};
-      if (Object.keys(units).length) {
-        for (const [h, u] of Object.entries(units)) if (u.section === unit.sectionIndex && u.strict === strict && checkpoint.parts[h] !== undefined)
-          resumeCandidates.push({ part: checkpoint.parts[h], hash: h, note: `${unit.sectionIndex + 1}. fejezet: mentett csomag átvéve (eltérő illékony azonosság: ${VOLATILE_PACKET_IDENTITY.join(" / ")})` });
-      } else {
-        const reviewed = new Set(Object.values(checkpoint.reviewedHashes ?? {}));
-        const ofSection = Object.entries(checkpoint.parts).filter(([, part]) => {
-          const items = (["methods", "tasks", "quiz"] as const).flatMap((b) => (part as Record<string, Array<{ sectionIndex?: unknown }>> | null)?.[b] ?? []);
-          return items.length > 0 && items.every((i) => i?.sectionIndex === unit.sectionIndex);
-        }).sort(([a], [b]) => Number(reviewed.has(b)) - Number(reviewed.has(a)));
-        for (const [h, part] of ofSection) resumeCandidates.push({ part, hash: h, note: `${unit.sectionIndex + 1}. fejezet: régi ellenőrzőpont mentett csomagja átvéve (fejezet szerint; illékony azonosság: memory / skill)` });
-      }
+      const reviewed = new Set(Object.values(checkpoint.reviewedHashes ?? {}));
+      // Csomagonként: van azonosság-metaadat → fejezet + szigorú azonosság szerint; nincs (részlegesen migrált / régi ellenőrzőpont)
+      // → a tételek fejezete szerint. A lektorált változat mindkét ágon elöl áll (a lektor javításai megmaradnak).
+      const ofSection = Object.entries(checkpoint.parts).filter(([h, part]) => {
+        if (part === undefined) return false;
+        const u = units[h];
+        if (u) return u.section === unit.sectionIndex && u.strict === strict;
+        const items = (["methods", "tasks", "quiz"] as const).flatMap((b) => (part as Record<string, Array<{ sectionIndex?: unknown }>> | null)?.[b] ?? []);
+        return items.length > 0 && items.every((i) => i?.sectionIndex === unit.sectionIndex);
+      }).sort(([a], [b]) => Number(reviewed.has(b)) - Number(reviewed.has(a)));
+      for (const [h, part] of ofSection) resumeCandidates.push({ part, hash: h, note: units[h]
+        ? `${unit.sectionIndex + 1}. fejezet: mentett csomag átvéve (eltérő illékony azonosság: ${VOLATILE_PACKET_IDENTITY.join(" / ")})`
+        : `${unit.sectionIndex + 1}. fejezet: régi ellenőrzőpont mentett csomagja átvéve (fejezet szerint; illékony azonosság: memory / skill)` });
     }
     const savedSources = checkpoint.parts[hash] !== undefined || !resumeCandidates.length
       ? [["checkpoint", fixSaved(checkpoint.parts[hash]), "", ""] as const]
