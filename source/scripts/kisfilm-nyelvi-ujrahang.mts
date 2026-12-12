@@ -34,6 +34,7 @@ function args() {
 
 async function main(): Promise<void> {
   const opt = args();
+  if (!Number.isFinite(opt.cap) || opt.cap < 0) { console.error(`Érvénytelen --cap érték (véges, nemnegatív USD-szám kell, pl. 0.5): ${opt.cap}`); process.exit(2); }
   if ([opt.dry, opt.write, !!opt.local].filter(Boolean).length !== 1) { console.error("Pontosan egy mód: --dry | --local <mappa> | --write"); process.exit(2); }
   const audit = JSON.parse(readFileSync(opt.audit, "utf8")) as { clips: Record<string, AuditClip> };
   const plans = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
@@ -96,7 +97,7 @@ async function main(): Promise<void> {
       let newClip: unknown, usd = 0, ms: number, oldAudio: string[], newAudio: string[], voice: string | null;
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
-        if (code.data.steps.some((s) => s.langSpans?.length)) return { skipped: "már natív szegmenses", usd: 0 };
+        if (code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
         // the audit's texts must be the clip's current narration (never old narration next to new visuals): a changed clip needs a new audit
         if (!sameNarration(a.texts, code.data.steps.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const section = eligibleSections(lesson).find((s) => s.sectionIndex === a.sectionIndex);
