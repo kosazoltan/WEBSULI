@@ -120,6 +120,21 @@ export function clipBandFor(classroom: number): DesignThemeId {
   return designThemeForClassroom(classroom);
 }
 
+/** KISFILM-HANG-TERMESZETES: the two narrator voices (ElevenLabs ids — the OpenRouter route uses the same ids). */
+export const CLIP_VOICE_VERA: ClipBandStyle["voice"] = VERA;
+export const CLIP_VOICE_CSABA: ClipBandStyle["voice"] = CSABA;
+/**
+ * Owner decision 2026-12-02: lower grades (1–4) hear Vera, upper grades (5–12) Csaba; an unknown / 0 / non-integer grade gets
+ * Csaba. By GRADE, not by band: the `adventure` band spans grades 3–5, and grade 5 is upper school.
+ */
+export function clipVoiceForClassroom(classroom: number): ClipBandStyle["voice"] {
+  return Number.isInteger(classroom) && classroom >= 1 && classroom <= 4 ? VERA : CSABA;
+}
+/** The other narrator — each is the other's fallback. */
+export function clipAltVoice(voice: Pick<ClipBandStyle["voice"], "id">): ClipBandStyle["voice"] {
+  return voice.id === VERA.id ? CSABA : VERA;
+}
+
 /**
  * Írásos tárgy a jelenetben (füzet, munkalap, tábla, könyv, képernyő…). Élő mérés (Render-napló 2026-11-26–28): a seedance-2.0-mini
  * kisfilmek 11 bukott fejezete a kezdőkép minőségkapuján bukott, „text: true” okkal — írás / nyelvtan témájú jeleneteknél a képmodell a

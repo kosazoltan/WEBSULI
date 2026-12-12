@@ -20,12 +20,12 @@ const severity = (entry: RuleEntry | undefined): number => {
 
 async function ruleSeverity(file: string, rule: string): Promise<number> {
   const config = await eslint.calculateConfigForFile(file);
-  return severity(config.rules?.[rule] as RuleEntry | undefined);
+  return severity(config?.rules?.[rule] as RuleEntry | undefined);
 }
 
 async function globalsOf(file: string): Promise<Record<string, unknown>> {
   const config = await eslint.calculateConfigForFile(file);
-  return (config.languageOptions?.globals ?? {}) as Record<string, unknown>;
+  return (config?.languageOptions?.globals ?? {}) as Record<string, unknown>;
 }
 
 test("no-console: a szerverben és a kliensben figyelmeztetés marad", async () => {
