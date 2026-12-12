@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource, type Clip2 } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
-  CLIP_CATCHUP_DAYS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
-  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
+  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
+  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipDbDate, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
   type ClipDeps, type ClipLesson, type ClipRow, type ClipStore,
 } from "../server/lesson-clips";
 import { mediaId } from "../server/lesson-clip-media";
@@ -225,6 +225,27 @@ test("a kiszolgálás csak a kész, v2, a fejezet mostani címéhez és szöveg�
   assert.deepEqual(servableClips(lesson, [row({ sectionIndex: 9 })]), []);
   // Egy tárolt, de már érvénytelen (v1) kész sor újragyártandó.
   assert.deepEqual(clipTodo(lesson, [row({ clip: { v: 1 } })]).map((t) => t.sectionIndex), [0, 1]);
+});
+
+test("a végső próba foglalása (claimed) alatt a végpont továbbra is pending: a kliens nem hagyja abba a lekérdezést", async () => {
+  const { store, rows } = memoryStore([makeLesson("pub")]);
+  const lesson = twoChapterLesson();
+  const claim = (i: number, over: Record<string, unknown>) => { const e = eligibleSections(lesson)[i]; rows.push({ lessonId: "pub", sectionIndex: i, heading: e.heading, sourceHash: e.hash, status: "failed", attempts: 2, clip: { promptVersion: CLIP_PROMPT_VERSION, ...over }, model: "m", producer: "server" } as never); };
+  claim(0, { claimed: true });
+  claim(1, {});
+  const res = await lessonClipsResponse(store, "pub", "auto", NOW);
+  assert.equal(res!.pending, true, "a foglalt végső próba még készül");
+  rows.length = 0;
+  claim(0, {});
+  claim(1, {});
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, false, "foglalás nélkül a kimerített fejezet nem várakozik");
+  rows.length = 0;
+  claim(0, { claimed: true });
+  claim(1, {});
+  (rows[0] as { updatedAt?: Date }).updatedAt = new Date(NOW.getTime() - CLIP_CLAIM_TTL_MS - 1000);
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, false, "az elárvult (lejárt) foglalás nem tart pendingben");
+  (rows[0] as { updatedAt?: Date }).updatedAt = new Date(NOW.getTime() - 60_000);
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, true, "a friss foglalás pending");
 });
 
 test("háttérkör: a friss lecke minden fejezete kisfilmet kap; a végpont kiadja; a következő kör nem gyárt újra", async () => {
@@ -850,4 +871,14 @@ test("kisfilm memóriaőr: a határ a mért nyugalmi plató fölött van, és a 
   const MB = 1024 * 1024;
   assert.ok(CLIP_RSS_LIMIT_BYTES > 346 * MB, `a határ (${CLIP_RSS_LIMIT_BYTES / MB} MB) nem lehet a mért plató (346 MB) alatt`);
   assert.ok(CLIP_RSS_LIMIT_BYTES + 50 * MB + 75 * MB <= 1024 * MB, "a határ + fejezet + átkódolás férjen bőven a 2 GB-os példányba (fél keret tartalék)");
+});
+
+test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakítja (a foglalás kora így mérhető)", () => {
+  const d = new Date("2026-12-12T10:00:00Z");
+  assert.equal(clipDbDate(d), d);
+  assert.equal(clipDbDate("2026-12-12 12:00:00.5+02")?.getTime(), new Date("2026-12-12T10:00:00.5Z").getTime());
+  assert.equal(clipDbDate("2026-12-12T10:00:00.000Z")?.getTime(), d.getTime());
+  assert.equal(clipDbDate("nem dátum"), null);
+  assert.equal(clipDbDate(null), null);
+  assert.equal(clipDbDate(undefined), null);
 });
