@@ -64,12 +64,17 @@ const URL_PAREN = /\s*\(\s*https?:\/\/[^\s)*]+\s*\)/giu;
 // KIADAS-FORRASUTALAS-2 (R2): kódként (`…`), csúcsos zárójelben (<…>) és markdown-linkként ([szöveg](…)) írt URL; a csillag az
 // URL-en belül is lehet (a záró `**` a lusta illesztés miatt kimarad).
 const URL_MD_LINK_START = /\[([^\]\n]+)\]\(\s*https?:\/\//giu;
-/** Review #884: a link célja kiegyensúlyozott zárójeleket és opcionális címet ("…") tartalmazhat; csak a szöveg (címke) marad. */
+/** Review #884: a link célja kiegyensúlyozott zárójeleket és opcionális címet ("…") tartalmazhat; csak a szöveg (címke) marad.
+ *  Review #884 (3. kör): az idézeten BELÜL kezdődő link érintetlen — az idézet szövege nem változhat, és a benne lévő URL-t a kiadási
+ *  kapu (raw-url) utasítja el. */
 function stripMdLinks(s: string): string {
+  const quoted = [...s.matchAll(QUOTED_ALL)].map((q) => [q.index, q.index + q[0].length] as const);
   let out = "";
   let last = 0;
   URL_MD_LINK_START.lastIndex = 0;
   for (let m = URL_MD_LINK_START.exec(s); m; m = URL_MD_LINK_START.exec(s)) {
+    const at = m.index;
+    if (quoted.some(([a, b]) => at > a && at < b)) continue;
     let i = m.index + m[0].length;
     let depth = 1;
     let inQuote = false;
