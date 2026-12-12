@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { withSessionLock } from "./db-advisory-lock";
-import type { ClipLesson, ClipRow, ClipStore } from "./lesson-clips";
+import { clipDbDate, type ClipLesson, type ClipRow, type ClipStore } from "./lesson-clips";
 import { mediaId, type ClipMedia } from "./lesson-clip-media";
 
 /** A kisfilmek éles adatrétege (docs/specs/2026-11-10-fejezet-kisfilmek-v2.md, 6.). A `lessons` táblát csak olvassa. */
@@ -55,7 +55,7 @@ export const dbClipStore: ClipStore = {
       lessonId: String(r.lesson_id), sectionIndex: Number(r.section_index), heading: String(r.heading),
       sourceHash: typeof r.source_hash === "string" ? r.source_hash : null, status: r.status === "ready" ? "ready" : "failed",
       clip: r.clip ?? null, attempts: Number(r.attempts ?? 0), voice: typeof r.voice === "string" ? r.voice : null,
-      updatedAt: r.updated_at instanceof Date ? r.updated_at : null,
+      updatedAt: clipDbDate(r.updated_at),
     }));
   },
   async upsert(row) {

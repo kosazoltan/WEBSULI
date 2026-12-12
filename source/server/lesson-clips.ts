@@ -94,6 +94,11 @@ export type ClipRow = { lessonId: string; sectionIndex: number; heading: string;
   updatedAt?: Date | null };
 /** A durable claim row older than this is an orphan of a crashed run: it no longer keeps the endpoint `pending`. */
 export const CLIP_CLAIM_TTL_MS = 20 * 60_000;
+/** A raw `execute()` path returns timestamps as text (timestamptz carries an offset) — a Date or such a string becomes a valid Date, anything else null. */
+export function clipDbDate(value: unknown): Date | null {
+  const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
 export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
 /** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
 export type ClipProducer = "server" | "backfill" | "revoice";

@@ -6,7 +6,7 @@ import { clipSource, type Clip2 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
   CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
-  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
+  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipDbDate, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
   type ClipDeps, type ClipLesson, type ClipRow, type ClipStore,
 } from "../server/lesson-clips";
 import { mediaId } from "../server/lesson-clip-media";
@@ -873,4 +873,14 @@ test("kisfilm memóriaőr: a határ a mért nyugalmi plató fölött van, és a 
   const MB = 1024 * 1024;
   assert.ok(CLIP_RSS_LIMIT_BYTES > 346 * MB, `a határ (${CLIP_RSS_LIMIT_BYTES / MB} MB) nem lehet a mért plató (346 MB) alatt`);
   assert.ok(CLIP_RSS_LIMIT_BYTES + 50 * MB + 75 * MB <= 1024 * MB, "a határ + fejezet + átkódolás férjen bőven a 2 GB-os példányba (fél keret tartalék)");
+});
+
+test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakítja (a foglalás kora így mérhető)", () => {
+  const d = new Date("2026-12-12T10:00:00Z");
+  assert.equal(clipDbDate(d), d);
+  assert.equal(clipDbDate("2026-12-12 12:00:00.5+02")?.getTime(), new Date("2026-12-12T10:00:00.5Z").getTime());
+  assert.equal(clipDbDate("2026-12-12T10:00:00.000Z")?.getTime(), d.getTime());
+  assert.equal(clipDbDate("nem dátum"), null);
+  assert.equal(clipDbDate(null), null);
+  assert.equal(clipDbDate(undefined), null);
 });
