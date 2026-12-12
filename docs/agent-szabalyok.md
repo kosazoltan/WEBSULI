@@ -9,6 +9,10 @@ rövid szabálysorát is igazítsd.
 - Tananyaggyártás vagy -javítás előtt olvasd el a `docs/lesson-improvement.md` folyamatot. Az évfolyamot a program a forrásból állapítja meg. A javításnál forrásellenőrzés, mentés, séma/fedettség, valódi böngészős próba és alkalmazás utáni visszaolvasás szükséges.
 
 - A felhasználó konkrét feladatából és az érintett forrásfájlokból indulj ki.
+- **ChatGPT/Codex programozási protokoll:** [`docs/agent-szabalyok-codex-protokoll.md`](agent-szabalyok-codex-protokoll.md).
+- **Felejthető lépés = szkript** (`~/.claude/CLAUDE.md`); az `AGENTS.md` méretkorlátjának őre: `source/tests/context-diet-guard.test.ts`.
+- **GH-COST-GUARD v2** (`GITHUB_KOLTSEGVEDELEM_AGENT_SPEC.md`, az `AGENTS.md` beágyazott blokkja): minden teszt, E2E is, helyben; a CI
+  csak olcsó megerősítés (`.github/workflows/`, audit: `npm run gate:workflows`, `docs/specs/2026-12-02-gh-cost-guard-ci.md`).
 - Kód, teszt, build és célzott ellenőrzés előnyt élvez a széles audittal szemben.
 - **Háromfázisú munka kötelező** (tulajdonosi utasítás 2026-09-09): először terv (`docs/specs/`), utána mesterséges intelligencia számára olvasható végrehajtási utasítás (`*-vegrehajtas.md`), majd a javítás / módosítás / bővítés. A 1–2. fázis átugrása tilos. Ha a tulajdonos már kérte a munkát, a 2. fázis után azonnal a 3. következik — ne várj második „mehet” üzenetre. Részletek: `docs/agent-haromfazisu-munka.md`.
 - Titkot (API-kulcs, jelszó, token) soha ne írj chatbe, kódba vagy commitba —
@@ -58,7 +62,7 @@ Spec, végrehajtási utasítás, javítás, fejlesztés vagy implementáció **f
   `-vegrehajtas.md` vagy `review`-ban ragadt jegy félbehagyott munka gyanúja: a saját
   végrehajtási utasítása szerint be kell fejezni.
 - **Önfejlesztési hurok (tulajdonosi utasítás 2026-11-03):** minden hibából, tévedésből, rossz
-  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](docs/agent-csapdak.md)
+  döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](agent-csapdak.md)
   katalógusban, és ha kell, javul a skill / runbook / kanban-leírás / memória. Várakozás (háttérfolyamat,
   CI, alügynök) alatt ez a kitöltő munka — passzív várakozás helyett.
 - **Windows fejlesztés: kizárólag x64.** A `source/` mappában gépenként `npm.cmd ci`; a `node_modules` másolása tilos. Gyanús natív hibánál `npm run doctor:arch`. A CI `native-arch` jobja x64-en ténylegesen betölti a natív kötéseket, tesztel és buildel.
@@ -76,8 +80,8 @@ blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 2. **Szakasz-kapu minden fejlesztési szakasz után:** `npm run gate:stage` (lint gyors mód + a változott fájlok egységtesztjei + minden
    őr-teszt). Csak zöld után lehet továbblépni; előbb a helyi hibát kell javítani.
 3. **Független ellenőr = helyi GPU-ellenőr** (tulajdonosi döntés 2026-11-23, `docs/specs/2026-11-23-vak-kor-kivezetes.md`): a PR
-   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (helyi Ollama-modell, angol megbízás, felhős
-   token nélkül) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
+   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (2026-12-04 óta OpenRouter `deepseek/deepseek-v4.1-flash`,
+   angol megbízás; a GPU szabad az E2E-nek — helyi Gemma csak `--provider ollama`) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
    vélemény csak a script által kockázatosnak jelölt fájloknál, egyszer / PR, ajánlásként. A `high` leletet a kódból ellenőrizd.
 4. **A kapuk sorrendje:** `gate:stage` (szakaszonként) → `gate:push` → `local-review.mjs` →
    `gate:pr -- --body-file <leírás.md>` → push + PR → zöld CI → közvetlenül a merge előtt `gate:merge -- <PR>`. A `git push`,
@@ -91,7 +95,7 @@ A külső (Gemini) „második vélemény” KIKAPCSOLVA (tulajdonosi döntés 2
 ajánld; visszakapcsolni csak új tulajdonosi döntéssel lehet.
 
 Skillek (`.agents/skills/` forrás, `.claude/skills/` tükör): `websuli-lint-ellenor`, `websuli-fejlesztesi-ellenor`,
-`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](docs/minosegkapuk.md).
+`websuli-push-elotti-kapu`, `websuli-pr-elotti-kapu`, `websuli-merge-elotti-kapu`. Runbook: [`docs/minosegkapuk.md`](minosegkapuk.md).
 A kezelt `agentic-qa-kit` blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 
 ## Verifikáció
@@ -109,6 +113,16 @@ automatikus rollback az előző élő deployra, ismeretlen hibasornál GYANUS (r
 ellenőrzés helyett ezt használd. Opcionális PR-onkénti próba: `docs/specs/<slug>-elo-proba.txt`, soronként
 `URL|várt részszöveg` (a `/`-rel kezdődő az API-hoszthoz) vagy `LOG|regex|N` (N percen belül megjelenik a naplóban).
 Részletek: `docs/specs/2026-11-29-elo-proba.md`.
+
+### Böngészős (E2E) teszt-skillek (tulajdonosi utasítás 2026-12-03)
+
+E2E-teszt írásakor, flaky-teszt diagnózisakor és helyi `gate:e2e`-hiba kivizsgálásakor töltsd be a repóba másolt
+skilleket: `.hermes/skills/e2e-testing-patterns/SKILL.md` (+ `references/details.md`) és `.hermes/skills/playwright/SKILL.md`.
+A repó E2E-futtatása mindig a harnessen át megy (`cd source && npm run test:e2e -- <spec>`; zár, teszt-DB, konfig). A
+hivatalos `mcr.microsoft.com/playwright:v1.57.0-noble` Docker-kép CSAK önálló böngészős diagnózisra való (playwright-cli,
+egyedi spec a képen belül) — a harness a teszt-DB-hez Docker-démont kér, ezért a képen belül nem fut. A playwright skill
+„CLI, nem tesztspec” alapelve az ad-hoc böngészőzésre vonatkozik: helyi `gate:e2e`-hiba diagnózisánál a meglévő spec
+futtatása (harnessen át) megengedett és elvárt. A tesztgyengítés tilalma (E2E-spec S7.3) változatlan.
 
 ### E2E-karantén (tulajdonosi döntés 2026-12-01)
 

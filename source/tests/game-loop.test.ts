@@ -46,15 +46,15 @@ test("az első képkocka csak időalapot rögzít (nincs lépés)", () => {
   assert.equal(steps(), 0);
 });
 
-test("250 ms-os ugrásnál legfeljebb 5 lépés, és az alpha 0..1 között marad", () => {
+test("250 ms-os ugrásnál pontosan 15 lépés (a teljes valós idő), és az alpha 0..1 között marad", () => {
   const { loop, steps } = counter();
   loop.frame(0);
   const alpha = loop.frame(250);
-  assert.equal(steps(), 5);
+  assert.equal(steps(), 15);
   assert.ok(alpha >= 0 && alpha <= 1);
-  // 10 s-os ugrás (háttérből visszatérő lap) sem futtat többet: a lemaradás eldobva.
+  // 10 s-os ugrás (háttérből visszatérő lap) sem futtat többet a 250 ms-os képkocka-plafonnál: a lemaradás eldobva.
   loop.frame(10_250);
-  assert.equal(steps(), 10);
+  assert.equal(steps(), 30);
 });
 
 test("a maxSteps állítható; érvénytelen beállítás hiba", () => {
@@ -180,11 +180,14 @@ test("akadozó (250 ms-os) képkocka hitstoppal: a tartás után a képkockánk�
   const { loop, steps } = counter();
   loop.frame(0);
   loop.holdFor(80);
-  loop.frame(250); // 80 ms tartás, 170 ms futás → 10 lépésnyi idő, de legfeljebb 5 fut; a többi eldobva
-  assert.equal(steps(), 5);
+  loop.frame(250); // 80 ms tartás, 170 ms futás → 10 lépésnyi idő, mind lefut (a 15-ös plafon alatt)
+  assert.equal(steps(), 10);
   assert.equal(loop.holdRemainingMs(), 0);
   loop.frame(250 + 1000 / 60);
-  assert.ok(steps() <= 7, "a plafon feletti lemaradás nem fut le utólag (nincs „spiral of death”)");
+  assert.equal(steps(), 11, "a tartás után a valós idő szerint halad");
+  // A képkocka-plafon (250 ms) feletti kiesés tartás után sem fut le utólag (nincs „spiral of death”).
+  loop.frame(250 + 1000 / 60 + 5_000);
+  assert.equal(steps(), 26);
 });
 
 test("hitstop + szünet együtt: a tartás lejárta után is szünet marad, folytatásra fut", () => {
@@ -237,7 +240,7 @@ function simulate(frameIntervals: (i: number) => number, totalMs: number) {
 test("a fix lépésű hurok eredménye független a képkocka-időktől (30 Hz, 60 Hz, 144 Hz, egyenetlen)", () => {
   const total = 10_000;
   const jitter = createRng("akadozás");
-  // Az egyenetlen közök 1–66 ms: így egy képkocka sosem éri el az 5 lépéses plafont (66 + 16,7 < 5 × 16,7 = 83,3).
+  // Az egyenetlen közök 1–66 ms: így egy képkocka sosem éri el a lépésplafont (66 + 16,7 < 15 × 16,7 = 250).
   const jittered = Array.from({ length: 5000 }, () => 1 + jitter.next() * 65);
   const runs = [
     simulate(() => 1000 / 60, total),
@@ -298,4 +301,12 @@ test("a hitstop a sim eredményét nem változtatja: azonos lépésszámnál azo
   const run60 = simulateWithHitstops(() => 1000 / 60, total, 37);
   const k = Math.floor(run60.length / 37);
   assert.ok(Math.abs(run60.length - Math.floor((total - 90 * k) / SIM_STEP_MS)) <= 1, `${run60.length} lépés, ${k} hitstop`);
+});
+
+test("lassú eszköz (4–12 fps): a játékidő a valós idővel halad, mint a kérdés-óra (JATEK-FIX-IDOLEPES)", () => {
+  for (const fps of [4, 6, 10]) {
+    const { loop, steps } = counter();
+    runFrames(loop, 0, 1000 / fps, fps * 3);
+    assert.equal(steps(), 180, `${fps} fps: 3 s valós idő = 180 lépés (kapott: ${steps()})`);
+  }
 });

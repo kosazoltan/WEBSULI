@@ -24,12 +24,14 @@ import { ArrowLeft, ShieldAlert, Sparkles, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   cancelGameFrame,
+  cancelWhenFramesFlow,
   GameHud,
   GameShell,
   PauseMenu,
   ResultScreen,
   StartScreen,
   requestGameFrame,
+  runWhenFramesFlow,
   useBestScore,
   useHaptics,
   useTouchCapable,
@@ -1892,6 +1894,14 @@ export default function SpaceAsteroidQuiz() {
       setPaused(true);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    // JATEKTESZT-STABIL: a natív vesztést (GPU-folyamat újraindulása) a böngésző a preventDefault után magától visszaállítja —
+    // ilyenkor a jelenet magától újraépül (mint a „Grafika újraindítása” gombbal), nem marad a felesleges gomb. A menet
+    // szünetben marad: a folytatásról a gyerek dönt (K.4/7).
+    const onContextRestored = () => {
+      setGfxLost(false);
+      setSceneEpoch((n) => n + 1);
+    };
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2("#050a2a", 0.012);
@@ -2090,9 +2100,11 @@ export default function SpaceAsteroidQuiz() {
       rezoneNowRef.current();
     };
     handleResize();
-    const ro = new ResizeObserver(handleResize);
+    // Review G-7: during the pause the resize waits for the next real frame (setSize would clear the frozen frame).
+    const onResize = () => runWhenFramesFlow(handleResize);
+    const ro = new ResizeObserver(onResize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", onResize);
 
     /* ===================== Render loop ===================== */
     // FONTOS: ref-eken keresztül hívjuk a tick/render-t, NEM közvetlen
@@ -2125,7 +2137,9 @@ export default function SpaceAsteroidQuiz() {
       sceneDisposed = true;
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", onResize);
+      cancelWhenFramesFlow(handleResize);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
       sparkles.dispose();

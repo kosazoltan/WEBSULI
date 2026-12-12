@@ -3,8 +3,11 @@
  *
  * A rAF a valós időt adja (`frame(nowMs)`), a szimuláció mindig `SIM_STEP_MS` (1/60 s) lépésekben halad. Így a sim
  * végállapota a lépések sorozatától függ, nem a képkocka-időktől: azonos seed + bemenetsor → azonos végállapot 30, 60 vagy
- * 120 Hz-es kijelzőn is. Képkockánként legfeljebb `maxSteps` (alap 5) lépés fut; a nagyobb lemaradást a hurok eldobja
- * („spiral of death” elleni védelem) — ilyenkor a sim lassabban halad a valós időnél, de determinisztikus marad.
+ * 120 Hz-es kijelzőn is. Egy képkocka legfeljebb `maxFrameMs` (alap 250 ms) valós időt számol el, és képkockánként legfeljebb
+ * `maxSteps` lépés fut — az alapérték `ceil(maxFrameMs / SIM_STEP_MS)` (15), így a játékidő 4 fps-ig a valós idővel halad,
+ * ugyanúgy, mint a képkocka-időből számoló kérdés-óra (JATEKTESZT-STABIL, docs/specs/2026-12-03-jatek-fix-idolepes.md: a régi
+ * 5-ös plafon 12 fps alatt lelassította a játékidőt, és szétcsúszott a kérdés-órától). A 250 ms-nál hosszabb kiesés
+ * (háttérlap) továbbra is eldobva („spiral of death” elleni védelem) — ilyenkor a sim lemarad, de determinisztikus marad.
  *
  * A kérdés alatti lassítás a `setTimeScale` szorzója (KSZ-4: nem a `dt` torzítása): a lépés hossza változatlan, csak
  * ritkábban jön. A hurok nem olvas órát (nincs `performance.now` / `Date.now`): az időt a hívó adja.
@@ -20,7 +23,7 @@ export const MIN_SLOW_MO = 0.35;
 const EPS = 1e-6;
 
 export type FixedLoop = {
-  /** A rAF valós `nowMs`-ével hívandó; legfeljebb 5 lépést futtat; visszaadja az interpolációs alphát (0..1). */
+  /** A rAF valós `nowMs`-ével hívandó; legfeljebb `maxSteps` lépést futtat; visszaadja az interpolációs alphát (0..1). */
   frame(nowMs: number): number;
   /**
    * 0 = szünet; 0.35..1 = kérdés alatti lassítás; 1 = normál. A (0; 0,35) közötti érték 0,35-re, az 1 feletti 1-re
@@ -54,8 +57,8 @@ export function createFixedLoop(
   step: (dtMs: number) => void,
   opts: { maxSteps?: number; maxFrameMs?: number } = {},
 ): FixedLoop {
-  const maxSteps = opts.maxSteps ?? 5;
   const maxFrameMs = opts.maxFrameMs ?? 250;
+  const maxSteps = opts.maxSteps ?? Math.ceil(maxFrameMs / SIM_STEP_MS - EPS);
   if (!Number.isInteger(maxSteps) || maxSteps < 1) {
     throw new RangeError(`loop: a maxSteps pozitív egész legyen (kapott: ${maxSteps})`);
   }

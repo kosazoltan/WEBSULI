@@ -1,12 +1,18 @@
+# CEL: felhős review-botok (Sourcery AI, Codex, Vercel Agent) meghívása CSAK a `cloud-review` címkés PR-en (tulajdonosi döntés
+#      2026-12-02, docs/specs/2026-12-02-ellenorzo-struktura-helyi.md); az alapértelmezett független ellenőr a helyi GPT
+#      (scripts/qa/gates/local-review-gpt.mjs). Egy komment SHA-nként; a workflow nem merge-el és nem javít.
+# TRIGGER: PR (opened, ready_for_review, synchronize, reopened, labeled); címke nélkül, draft PR-en és botra a job kimarad
+#          (0 számlázott perc); dokumentum / memória / kanban útvonalak NEM.
+# BECSULT_KOLTSEG: címkés PR-eseményenként ~1 számlázott perc × ~30 / hó ≈ 30 perc / hó (címke nélkül 0)
+# FELELOS: Kósa Zoltán
 name: Auto Review
 
-# Automatikus review-indito: minden uj / ready / frissitett PR-en egy kommenttel
-# meghivja a review botokat (Sourcery AI, Codex, Vercel Agent).
+# A címkét a fő session teszi fel komplex PR-en (komplex-pr.sh javaslata alapján): gh pr edit <N> --add-label cloud-review
 #
 # Mukodes:
-#   - PR nyitas / draft->ready / sync / ujranyitas -> egy komment a fej SHA-jara:
+#   - cimke feltetele / cimkes PR uj commitja (labeled / sync / ready / ujranyitas) -> egy komment a fej SHA-jara:
 #     @sourcery-ai review + @codex review + @vercel run a review
-#   - SHA-nkent egyszer fut (allapotkulcs a kommentben).
+#   - SHA-nkent egyszer fut (allapotkulcs a kommentben); cimke nelkul a job kimarad.
 #
 # Ez a workflow NEM merge-el es nem javit. A merge-et az orkesztrator vegzi a
 # minosegkapuk utan (docs/minosegkapuk.md, npm run gate:merge).
@@ -23,19 +29,29 @@ name: Auto Review
 
 on:
   pull_request:
-    types: [opened, ready_for_review, synchronize, reopened]
+    types: [opened, ready_for_review, synchronize, reopened, labeled]
+    paths-ignore: ['**.md', 'docs/**', 'memory/**', 'kanban/**', 'vault/**', 'TRAPS.md', '.gate/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
-  pull-requests: write
-  issues: write
   contents: read
 
 jobs:
   trigger-review-bots:
     name: Trigger Sourcery + Codex review
     runs-on: ubuntu-latest
-    # Draft PR-eken nem futunk - csak ready_for_review utan
-    if: github.event.pull_request.draft == false
+    timeout-minutes: 5
+    # Least privilege (GH-COST-GUARD R5.13): a PR-komment a GITHUB_TOKEN-nel `pull-requests: write`-ot kér (az `issues: write`
+    # PR-en nem elég és nem is kell); az issues csak olvasás. Copilot reviewer-kérés sehol (R7.1).
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+    # Draft PR-en és botra nem futunk; felhős review csak a `cloud-review` címkével (2026-12-02)
+    if: github.event.pull_request.draft != true && github.actor != 'github-actions[bot]' && contains(github.event.pull_request.labels.*.name, 'cloud-review')
     steps:
       - name: Check if already reviewed in this push
         id: check
@@ -69,7 +85,7 @@ jobs:
             const stateKey = process.env.STATE_KEY;
             const body = [
               stateKey,
-              '## :robot: Auto review triggered',
+              '## :robot: Auto review triggered (cloud-review cimke)',
               '',
               'Review-kerest kuldtunk az alabbi botoknak a legfrissebb commit-ra:',
               '',

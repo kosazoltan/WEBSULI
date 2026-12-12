@@ -16,6 +16,7 @@ import { ttsAudioStore } from "../../tts/audio-store";
 import { and, eq, or } from "drizzle-orm";
 import { SOURCE_VISUALS_SCHEMA_VERSION } from "../../../shared/source-visuals";
 import { sourceImagesEnabled } from "../../../shared/source-image";
+import { authenticAutofetchEnabled, liveAuthenticFetcher } from "../gates/authentic-fetch";
 
 
 /**
@@ -184,6 +185,8 @@ async function singleRunDeps(ownerId: string, progress: (p: SingleRunProgress) =
     log: (m: string) => logger.info(m),
     // SK4: a kiadás előtti kapu hangmeglét-ellenőrzése a TTS-tárból (csak olvas, szeletekben).
     ttsHas: (ids: string[]) => ttsAudioStore().has(ids),
+    // IRODALOM-SZOVEG-AUTO-LETOLTES: public-domain texts of the works named in a literature lesson (hu.wikisource); off: STUDIO_AUTHENTIC_AUTOFETCH=off.
+    ...(authenticAutofetchEnabled() ? { authenticFetcher: liveAuthenticFetcher() } : {}),
   };
 }
 

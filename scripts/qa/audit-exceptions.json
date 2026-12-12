@@ -1,0 +1,219 @@
+{
+  "leiras": "G2.6 audit exceptions (owner decision 2026-12-02, CI-SAJAT-FUTTATO): named package + advisory IDs, each expiring. Unfixable items may run to 2027-01-01; fixable ones only to 2026-12-31 (FUGGOSEG-AUDIT-FRISSITES). A new advisory, a new package or an expired entry fails the gate. Measured 2026-12-02 on the merged lock: every high/critical item has a fix (patch or major), none is fix-less.",
+  "kivetelek": [
+    {
+      "package": "body-parser",
+      "severity": "high",
+      "advisories": [
+        "GHSA-27r3-jxmh-p828",
+        "GHSA-v422-hmwv-36x6"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "brace-expansion",
+      "severity": "high",
+      "advisories": [
+        "GHSA-3jxr-9vmj-r5cp",
+        "GHSA-6j4f-fj2g-mc7p",
+        "GHSA-f886-m6hf-6m8v",
+        "GHSA-mh99-v99m-4gvg",
+        "GHSA-q2hr-2g5m-vwhr",
+        "GHSA-qhr7-859c-m2p7",
+        "GHSA-rgw5-rvv9-x895"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "compression",
+      "severity": "high",
+      "advisories": [
+        "GHSA-vc2v-76pw-4v95"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "cross-spawn",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-ghv9-86vm-4v8m",
+        "GHSA-m6qr-m48x-3xhh"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "dompurify",
+      "severity": "high",
+      "advisories": [
+        "GHSA-39q2-94rc-95cp",
+        "GHSA-55q2-fjhq-7xh7",
+        "GHSA-6688-9rhm-gjv2",
+        "GHSA-76mc-f452-cxcm",
+        "GHSA-c2j3-45gr-mqc4",
+        "GHSA-c6gr-qvv4-5v3f",
+        "GHSA-cj63-jhhr-wcxv",
+        "GHSA-cjmm-f4jc-qw8r",
+        "GHSA-cmwh-pvxp-8882",
+        "GHSA-crv5-9vww-q3g8",
+        "GHSA-gvmj-g25r-r7wr",
+        "GHSA-h7mw-gpvr-xq4m",
+        "GHSA-h8r8-wccr-v5f2",
+        "GHSA-hpcv-96wg-7vj8",
+        "GHSA-hrxw-jjj6-2g2j",
+        "GHSA-mrv2-3pqr-j5jr",
+        "GHSA-qm7q-q8h9-jg8q",
+        "GHSA-r47g-fvhr-h676",
+        "GHSA-rp9w-3fw7-7cwq",
+        "GHSA-v2wj-7wpq-c8vv",
+        "GHSA-v9jr-rg53-9pgp",
+        "GHSA-vxr8-fq34-vvx9",
+        "GHSA-x4vx-rjvf-j5p4"
+      ],
+      "fix": "npm audit fix (dompurify 3.5.1 via isomorphic-dompurify, already on fix/fuggoseg-audit-b #847)",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable; advisories published 2026-12-03/04 after the 12-02 measurement — short exception until #847 lands (same owner policy 2026-12-02)"
+    },
+    {
+      "package": "engine.io",
+      "severity": "high",
+      "advisories": [
+        "GHSA-v775-f652-7rv6"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "follow-redirects",
+      "severity": "high",
+      "advisories": [
+        "GHSA-8r9p-f939-6h3c",
+        "GHSA-mrwp-f3q8-3g9p",
+        "GHSA-q3jh-wrc6-jgq8"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "lodash",
+      "severity": "high",
+      "advisories": [
+        "GHSA-f23m-r3pf-42rh",
+        "GHSA-r5fr-rjxr-66jc"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "minimatch",
+      "severity": "high",
+      "advisories": [
+        "GHSA-23c5-xmqv-rm74",
+        "GHSA-3ppc-4f35-3m26",
+        "GHSA-7r86-cg39-jmmj",
+        "GHSA-c859-jr93-m5j4",
+        "GHSA-g3hv-75wg-m249"
+      ],
+      "fix": "major: archiver@8.0.0",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "nanoid",
+      "severity": "high",
+      "advisories": [
+        "GHSA-28wg-ghj8-5hjv",
+        "GHSA-2v37-7h3g-55p8",
+        "GHSA-mwcw-c2x4-8c55",
+        "GHSA-xwg4-73v4-xw9w"
+      ],
+      "fix": "major: hunspell-asm@0.0.8",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "path-to-regexp",
+      "severity": "high",
+      "advisories": [
+        "GHSA-37ch-88jc-xwx2"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "proxy-addr",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-jqcg-44mw-7w3h"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "socket.io-adapter",
+      "severity": "high",
+      "advisories": [],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "source-map-js",
+      "severity": "high",
+      "advisories": [
+        "GHSA-68fv-2mgg-jv7q"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "ws",
+      "severity": "high",
+      "advisories": [
+        "GHSA-37g9-w4hg-h9qr"
+      ],
+      "fix": "npm audit fix",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    },
+    {
+      "package": "zod",
+      "severity": "high",
+      "advisories": [
+        "GHSA-mrhx-c7xc-m3w5"
+      ],
+      "fix": "major: zod@4.6.7",
+      "lejarat": "2026-12-31",
+      "feladat": "FUGGOSEG-AUDIT-FRISSITES",
+      "ok": "fixable (owner decision 2026-12-02: short exception until the dependency task lands)"
+    }
+  ]
+}

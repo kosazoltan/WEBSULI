@@ -7,7 +7,9 @@ import speedQuizMath from "./game-win-cases/speed-quiz-math";
 import tornadoHunter200 from "./game-win-cases/tornado-hunter-200";
 import tsunamiEnglish from "./game-win-cases/tsunami-english";
 import type { GameWinCase } from "./game-win-cases/types";
+import type { DailyGameId } from "../client/src/lib/dailyChallenge";
 import wordLadderHuEn from "./game-win-cases/word-ladder-hu-en";
+import { dailyChallengeNoon } from "./support/game-daily-day";
 import { waitForStable } from "./support/game-mobile-quality";
 
 /**
@@ -77,6 +79,9 @@ async function forceWin(page: Page, path: string, force: Record<string, unknown>
 for (const g of GAMES) {
   test(`${g.path}: győzelmi/lezáró képernyő viewporton, gombok ≥44px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    // E2E-GWP-ASTEROID: the daily challenge adds a `daily_1` badge on the game's own day (mért 12-04: aszteroida 7 → 8 jelvény,
+    // gomb alja 827 → 862 px). The clock is pinned to that day: deterministic, and the longest result content is measured.
+    await page.clock.setFixedTime(dailyChallengeNoon(g.path.replace("/games/", "") as DailyGameId));
     await forceWin(page, g.path, g.force);
     const result = page.getByTestId(g.resultTestId);
     await expect(result).toBeVisible({ timeout: 10_000 });

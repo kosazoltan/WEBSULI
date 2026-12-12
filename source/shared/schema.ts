@@ -55,6 +55,14 @@ export const htmlFiles = pgTable("html_files", {
   contentType: varchar("content_type").notNull().default('html'),
   displayOrder: integer("display_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  /**
+   * ADMIN-TARGY-FELULIRAS (migrations/0054, docs/specs/2026-12-07-admin-targy-feluliras.md): stored admin override of the card
+   * subject — a key of `shared/subject-override.ts`, `egyeb` (the „Egyéb” group) or NULL (automatic, computed). `_by` / `_at`:
+   * who set it and when (audit).
+   */
+  subjectOverride: varchar("subject_override", { length: 32 }),
+  subjectOverrideBy: varchar("subject_override_by").references(() => users.id, { onDelete: "set null" }),
+  subjectOverrideAt: timestamp("subject_override_at", { withTimezone: true }),
 }, (table) => ({
   classroomIdx: index("html_files_classroom_idx").on(table.classroom),
   createdAtIdx: index("html_files_created_at_idx").on(table.createdAt),
@@ -66,6 +74,10 @@ export const insertHtmlFileSchema = createInsertSchema(htmlFiles).omit({
   id: true,
   userId: true,
   createdAt: true,
+  // ADMIN-TARGY-FELULIRAS: only the admin subject route writes the override.
+  subjectOverride: true,
+  subjectOverrideBy: true,
+  subjectOverrideAt: true,
 }).extend({
   title: z.string().min(1, "A cím nem lehet üres"),
   content: z.string().min(1, "A tartalom nem lehet üres"),
@@ -730,9 +742,13 @@ export const lessonClips = pgTable(
     clip: jsonb("clip"),
     origin: varchar("origin", { length: 8 }).notNull().$type<"handmade" | "auto">(),
     model: varchar("model", { length: 80 }),
+    /** KISFILM-NAPI-KERET-EHEZES: who wrote the row; the server's daily cap counts only `server`. NULL = older row. */
+    producer: varchar("producer", { length: 8 }).$type<"server" | "backfill" | "revoice">(),
     attempts: integer("attempts").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** KISFILM-KLIP-HANG-TAROLAS (0052): the narrating voice, e.g. `gemini/Aoede` (shared/clip-voice.ts). NULL = unknown. */
+    voice: varchar("voice", { length: 160 }),
   },
   (table) => ({ sectionUnique: uniqueIndex("lesson_clips_section_unique").on(table.lessonId, table.sectionIndex) }),
 );

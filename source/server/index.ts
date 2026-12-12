@@ -5,6 +5,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { mountTtsRateLimits } from "./tts/rate-limits";
 import { clientIpKeyGenerator } from "./lib/client-ip";
+import { sanitizeServerErrorMessage } from "./lib/error-response";
 import { createArbiterLimiters } from "./arbiter/limits";
 import compression from "compression";
 import helmet from "helmet";
@@ -431,10 +432,10 @@ app.use((req, res, next) => {
     capturedJsonResponse = bodyJson;
     // Sanitize 500 error messages in production to prevent SQL/internal detail leakage
     if (res.statusCode >= 500 && process.env.NODE_ENV !== 'development' && bodyJson?.message) {
+      // SEC-08: the pattern list lives in lib/error-response.ts (DB, network, JS internals, paths / stack traces).
       const msg = String(bodyJson.message);
-      if (msg.includes('Failed query:') || msg.includes('does not exist') || msg.includes('violates')) {
-        bodyJson = { ...bodyJson, message: 'Szerver hiba történt' };
-      }
+      const safe = sanitizeServerErrorMessage(msg);
+      if (safe !== msg) bodyJson = { ...bodyJson, message: safe };
     }
     return originalResJson.apply(res, [bodyJson, ...args]);
   };

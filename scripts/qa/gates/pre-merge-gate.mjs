@@ -12,15 +12,19 @@ import {
 } from './lib.mjs';
 import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
+import { costGuardMergeSteps } from '../../ops/gh-cost-guard/pre-merge.mjs';
 
-/** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi számít). */
+/** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi NEM kihagyott számít). */
 export function requiredChecks(required, checkRuns = [], statuses = []) {
   const problems = [];
   for (const ctxName of required) {
     const runs = checkRuns.filter((c) => c.name === ctxName).sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
     const st = statuses.filter((s) => s.context === ctxName);
     if (runs.length) {
-      const c = runs[0];
+      // MERGE-SKIPPED-CHECK (docs/specs/2026-12-10-merge-skipped-check.md): a skipped run of the same name (the CI (docs) workflow
+      // creates them) decides only when no other run exists — it must not hide the latest real result.
+      const real = runs.filter((r) => r.conclusion !== 'skipped');
+      const c = (real.length ? real : runs)[0];
       if (c.status !== 'completed') problems.push(`${ctxName}: még fut (${c.status})`);
       else if (c.conclusion !== 'success') problems.push(`${ctxName}: ${c.conclusion}`);
     } else if (st.length) {
@@ -474,6 +478,13 @@ async function main() {
       // 1. vak kör L1: a kis javítás a REST fájllistából (státusz, az átnevezés régi útja, a bináris fájl `patch` nélkül jön).
       small: smallFromPullFiles(prFilesForSmall(exec, root, d?.pr?.number ?? n), cfg.smallFix),
     })) gate.add(r.name, r.status, r.note);
+    // GH-COST-GUARD G4 (docs/specs/2026-12-02-gh-cost-guard-g3g4.md): R7 HALT, G4.5 owner approval, G4.1–G4.3 merge simulation +
+    // full local gate on the merge result — the simulation / heavy run only when every other step above is green.
+    const prerequisitesOk = !gate.failed();
+    for (const s of costGuardMergeSteps({ exec, root, n, headSha: head, prerequisitesOk })) {
+      gate.add(s.name, s.status, s.note);
+      if (/^JOVAHAGYAS-KELL #/.test(s.note)) gate.log(s.note);
+    }
   } catch (e) {
     gate.add('adatgyűjtés (gh / hálózat)', STATUS.FAIL, String(e?.message ?? e).split('\n')[0]);
   }

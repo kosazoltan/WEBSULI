@@ -89,6 +89,27 @@ async function chaseUntilCaught(page: Page): Promise<void> {
 test.describe("valódi érintés", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("WebGL: a böngésző által visszaállított környezeten az aréna újra 3D, nem marad a lapos tartalékon (JATEKTESZT-STABIL)", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    const arena = page.locator('[data-testid="br-board"] canvas').first();
+    await expect(arena).toBeVisible({ timeout: 10_000 });
+    await arena.evaluate((c) => {
+      const canvas = c as HTMLCanvasElement;
+      const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext;
+      const ext = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { __restoreGl: () => void }).__restoreGl = () => ext.restoreContext();
+      ext.loseContext();
+    });
+    // vesztés: a DOM-tartalék látszik, a vászon rejtve
+    await expect(arena).toBeHidden({ timeout: 5_000 });
+    await page.evaluate(() => (window as unknown as { __restoreGl: () => void }).__restoreGl());
+    // visszaállítás: a jelenet újraépül ugyanazon a vásznon
+    await expect(arena).toBeVisible({ timeout: 5_000 });
+    expect(await arena.evaluate((c) => ((c as HTMLCanvasElement).getContext("webgl2") ?? (c as HTMLCanvasElement).getContext("webgl"))!.isContextLost())).toBe(false);
+  });
+
   test("kampó nélkül: futás böködéssel, elkapás, jó és rossz ketrec, „Miért?”, a 90 mp végén eredménylap", async ({ page }) => {
     test.setTimeout(240_000);
     const errors: string[] = [];
@@ -213,6 +234,31 @@ test.describe("kampóval mért szabályok", () => {
     expect(still.clock, "„Miért?” alatt az óra áll").toBe(0);
     await page.getByTestId("quiz-feedback-dismiss").tap();
     await expect.poll(() => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe().simTime!), { timeout: 5_000 }).toBeGreaterThan(0);
+  });
+
+  test("J5b-1: a rivális látható és a tanító szakasz után mozog; a rossz ketrecből szökött lény a riválisé (HUD-probe)", async ({ page }) => {
+    await startWithQuestion(page);
+    await expect(page.getByTestId("br-rival")).toBeVisible();
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    const p0 = await probe();
+    expect(p0.rivalCaught, "a lap rivális mellett fut").not.toBeNull();
+    const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    const bb = (await bad.boundingBox())!;
+    await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForFunction(
+      (n) => Number((window as unknown as GameWindow).__websuliGame!.probe().rivalCaught ?? -1) > n,
+      Number(p0.rivalCaught),
+      { timeout: 10_000 },
+    );
+    // A rivális a tanító szakasz (5 s világidő) után elindul a legközelebbi szabad lény felé.
+    await page.waitForFunction(
+      (xy) => {
+        const pr = (window as unknown as GameWindow).__websuliGame!.probe();
+        return Number(pr.simTime) > 6000 && String(pr.rivalXY) !== xy;
+      },
+      String(p0.rivalXY),
+      { timeout: 30_000 },
+    );
   });
 
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
