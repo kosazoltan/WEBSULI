@@ -98,11 +98,14 @@ test("korlátok: 61 tételből 60 marad; a karakterkeret feletti tétel kimarad"
   assert.deepEqual(big.dropped, [{ id: "t2", reason: "a leltár legfeljebb 40000 karakter" }], "a második már a keret fölött van");
 });
 
-test("a döntési fa 4 szintig érvényes; az 5 szint mély fa kimarad", () => {
+test("a döntési fa 3 szintig egy tétel; a mélyebb fa bomlik (FOTERV-D3), a túl mély beágyazás kimarad", () => {
   const tree = (depth: number) => sanitizeSourceVisuals([{ ...base, id: "v1", kind: "decisionTree", data: { root: chain(depth) } }], ctx);
-  assert.equal(tree(4).visuals.length, 1);
-  assert.equal(tree(5).visuals.length, 0);
-  assert.match(tree(5).dropped[0].reason, /legfeljebb 4 szint/);
+  assert.equal(tree(3).visuals.length, 1);
+  assert.deepEqual(tree(4).visuals.map((v) => v.id), ["v1", "v1-1"]);
+  assert.deepEqual(tree(5).visuals.map((v) => v.id), ["v1", "v1-1"]);
+  assert.deepEqual(tree(5).dropped, []);
+  // A séma maga a 4 szintet elutasítja (a bontás a séma előtt fut).
+  assert.match(sourceVisualSchema.safeParse({ ...base, id: "v1", kind: "decisionTree", data: { root: chain(4) } }).error?.issues[0]?.message ?? "", /legfeljebb 3 szint/);
   // Review J3: 5 000 szint mély fa (iteratívan építve) → nincs kivétel, a tétel kimarad; a mellette álló jó tétel megmarad.
   let deep: SourceDecisionNode = { text: "levél" };
   for (let i = 0; i < 5000; i++) deep = { text: "kérdés", branches: [{ label: "igen", node: deep }] };
@@ -114,6 +117,38 @@ test("a döntési fa 4 szintig érvényes; az 5 szint mély fa kimarad", () => {
   const safe = sanitizeSourceVisuals([hostile, { ...base, id: "v2", kind: "process", data: VALID.process }], ctx);
   assert.deepEqual(safe.visuals.map((v) => v.id), ["v2"]);
   assert.deepEqual(safe.dropped, [{ id: "v9", reason: "váratlan hiba: bumm hamis sor" }]);
+});
+
+test("review #820 (R7): a folytatás azonosítója nem ütközik a szülővel, a leltár más tételével, a betöltőben sem", () => {
+  // A szülő `abcdefghij-1` — a naiv `<id>-1` újra a szülő azonosítója lenne.
+  const own = sanitizeSourceVisuals([{ ...base, id: "abcdefghij-1", kind: "decisionTree", data: { root: chain(4) } }], ctx);
+  assert.equal(own.visuals.length, 2);
+  assert.deepEqual(own.dropped, []);
+  assert.notEqual(own.visuals[1].id, "abcdefghij-1");
+  // `t1` folytatása nem veheti el a valódi `t1-1` azonosítót (a valódi tétel a fa UTÁN jön).
+  const other = sanitizeSourceVisuals([{ ...base, id: "t1", kind: "decisionTree", data: { root: chain(4) } }, { ...base, id: "t1-1", kind: "process", data: VALID.process }], ctx);
+  assert.deepEqual(other.dropped, []);
+  const ids = other.visuals.map((v) => v.id);
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, 3);
+  assert.ok(ids.includes("t1-1") && other.visuals.find((v) => v.id === "t1-1")?.kind === "process");
+  const parent = other.visuals.find((v) => v.id === "t1") as { data: { continuedIn?: string[] } };
+  const cont = other.visuals.find((v) => v.kind === "decisionTree" && v.id !== "t1")!;
+  assert.deepEqual(parent.data.continuedIn, [cont.id]);
+  // A betöltő ugyanígy (a valódi `t1-1` egy MÁSIK fájlban).
+  const loaded = visualsOfSourceFiles([{ visuals: [{ ...base, id: "t1", kind: "decisionTree", data: { root: chain(4) } }] }, { visuals: [{ ...base, id: "t1-1", kind: "process", data: VALID.process }] }]);
+  assert.equal(new Set(loaded.map((v) => v.id)).size, 3);
+  assert.equal(loaded.length, 3);
+});
+
+test("review #820 (R8): rossz alakú (5 ágú 3. szintű csomópont) fa nem bomlik részekre — egészében kiesik", () => {
+  const five = { text: "5 ág", branches: [1, 2, 3, 4, 5].map((i) => ({ label: `a${i}`, node: { text: `levél ${i}` } })) };
+  const root: SourceDecisionNode = { text: "gyökér", branches: [{ label: "igen", node: { text: "közép", branches: [{ label: "x", node: five }] } }] };
+  const out = sanitizeSourceVisuals([{ ...base, id: "v1", kind: "decisionTree", data: { root } }], ctx);
+  assert.deepEqual(out.visuals, []);
+  assert.equal(out.dropped.length, 1);
+  assert.equal(out.dropped[0].id, "v1");
+  assert.deepEqual(visualsOfSourceFiles([{ visuals: [{ ...base, id: "v1", kind: "decisionTree", data: { root } }] }]), []);
 });
 
 test("verified: szóegyezés az oldal szövegével → text; különben (vagy oldalszöveg nélkül) visual-only; a modell értéke nem számít", () => {
