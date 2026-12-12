@@ -33,7 +33,7 @@ function stored(): CodeClipDraft {
 }
 const shortReply = JSON.stringify({ say: FIXTURE_DRAFT_STUDIO.steps.map((s) => s.say) });
 
-/** Re-voice-like deps: `chat` answers the stored script; the voice of a step carrying the suffix is 30 s (native segments). */
+/** Re-voice-like deps: `chat` answers the stored script; a step carrying the suffix is 45 s (3 × 45 s > the 110 s cap). */
 function deps(alwaysLong = false): ClipDeps & { spoken: string[] } {
   const spoken: string[] = [];
   return {
@@ -43,13 +43,13 @@ function deps(alwaysLong = false): ClipDeps & { spoken: string[] } {
     check: async () => { throw new Error("no check"); },
     still: async () => { throw new Error("no still"); },
     speech: async (text) => { spoken.push(text); return Object.assign(Buffer.from(`hang:${text}`), { tts: "openai" }); },
-    audioMs: (b) => (alwaysLong || b.toString().includes("hosszabbító") ? 30_000 : 6_200),
+    audioMs: (b) => (alwaysLong || b.toString().includes("hosszabbító") ? 45_000 : 6_200),
   };
 }
 
 const put = async (_k: string, _m: string, b: Buffer) => mediaId(b);
 
-test("a clip over 75 s after the voice is shortened and voiced ONCE more — the clip is made, both passes are counted", async () => {
+test("a clip over the 110 s cap after the voice is shortened and voiced ONCE more — the clip is made, both passes are counted", async () => {
   const d = deps();
   const asks: string[] = [];
   const shortenChat = async (_s: string, u: string) => { asks.push(u); return shortReply; };
@@ -59,24 +59,24 @@ test("a clip over 75 s after the voice is shortened and voiced ONCE more — the
   assert.equal(asks.length, 1, "one shortening call");
   assert.equal(d.spoken.length, 2 * n, "two voice passes");
   assert.ok(r.stats.speeches >= 2 * n, `speeches=${r.stats.speeches}`);
-  assert.ok(r.stats.ms <= 75_000, `ms=${r.stats.ms}`);
+  assert.ok(r.stats.ms <= 110_000, `ms=${r.stats.ms}`);
   assert.ok(r.clip.steps.every((s) => !s.say.includes("hosszabbító")), "the clip carries the shortened script");
 });
 
-test("an unusable shortening keeps the 75 s failure (no second voice pass)", async () => {
+test("an unusable shortening keeps the length failure (no second voice pass)", async () => {
   const d = deps();
   const r = await makeChapterCodeClip(input(), clipBandFor(6), d, put, { fitNarration: false, shortenChat: async () => "nem JSON" });
   assert.ok("problems" in r);
-  assert.match(r.problems.join(" "), /75 mp/);
+  assert.match(r.problems.join(" "), /110 mp/);
   assert.equal(d.spoken.length, FIXTURE_DRAFT_STUDIO.steps.length);
 });
 
-test("the retry happens at most once: still too long after shortening → the 75 s failure stands", async () => {
+test("the retry happens at most once: still too long after shortening → the length failure stands", async () => {
   const d = deps(true);
   let asks = 0;
   const r = await makeChapterCodeClip(input(), clipBandFor(6), d, put, { fitNarration: false, shortenChat: async () => { asks++; return shortReply; } });
   assert.ok("problems" in r);
-  assert.match(r.problems.join(" "), /75 mp/);
+  assert.match(r.problems.join(" "), /110 mp/);
   assert.equal(asks, 1);
   assert.equal(d.spoken.length, 2 * FIXTURE_DRAFT_STUDIO.steps.length);
 });

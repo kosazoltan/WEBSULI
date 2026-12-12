@@ -83,25 +83,22 @@ test("a tanító ív kötelező: kérdés → fogalmak → szabály → miért �
   assert.equal(codeClipDraftSchema.safeParse({ ...FIXTURE_DRAFT_PLAY, steps: FIXTURE_DRAFT_PLAY.steps.slice(0, 6) }).success, false, "6 lépés kevés");
 });
 
-test("a kisfilm legfeljebb 75 mp", () => {
+test("a kisfilm legfeljebb 110 mp (tulajdonosi utasítás 2026-12-12 #394)", () => {
   const clip = fixtureCodeClip(FIXTURE_DRAFT_STUDIO, { band: "studio", family: "studio", variant: "studio-millimeter" });
   assert.equal(codeClipSchema.safeParse(clip).success, true);
-  const long = { ...clip, steps: clip.steps.map((s) => ({ ...s, ms: 9000 })) };
-  const parsed = codeClipSchema.safeParse(long);
+  const n = clip.steps.length;
+  assert.equal(codeClipSchema.safeParse({ ...clip, steps: clip.steps.map((s) => ({ ...s, ms: Math.floor(104_000 / n) })) }).success, true, "104 s érvényes");
+  const parsed = codeClipSchema.safeParse({ ...clip, steps: clip.steps.map((s) => ({ ...s, ms: Math.ceil(112_000 / n) })) });
   assert.equal(parsed.success, false);
-  assert.ok(!parsed.success && parsed.error.issues.some((i) => i.message.includes("75 mp")));
+  assert.ok(!parsed.success && parsed.error.issues.some((i) => i.message.includes("110 mp")));
 });
 
-test("nyelvi kisfilm (natív szegmens) legfeljebb 90 mp — tulajdonosi döntés 2026-12-12", () => {
+test("a nyelvi és a nem nyelvi kisfilm korlátja azonos (110 mp)", () => {
   const clip = fixtureCodeClip(FIXTURE_DRAFT_STUDIO, { band: "studio", family: "studio", variant: "studio-millimeter" });
-  const n = clip.steps.length;
   const word = clip.steps[0].say.split(" ")[0];
-  const lang = (ms: number) => ({ ...clip, steps: clip.steps.map((s, i) => ({ ...s, ms, ...(i === 0 ? { langSpans: [{ from: 0, to: word.length, lang: "en" }] } : {}) })) });
-  assert.equal(codeClipMaxMs(lang(1000)), 90_000);
-  assert.equal(codeClipMaxMs(clip), 75_000);
-  assert.equal(codeClipSchema.safeParse(lang(Math.floor(85_000 / n))).success, true, "85 s nyelvi kisfilm érvényes");
-  const over = codeClipSchema.safeParse(lang(Math.ceil(92_000 / n)));
-  assert.ok(!over.success && over.error.issues.some((i) => i.message.includes("90 mp")));
+  const lang = { ...clip, steps: clip.steps.map((s, i) => ({ ...s, ...(i === 0 ? { langSpans: [{ from: 0, to: word.length, lang: "en" }] } : {}) })) };
+  assert.equal(codeClipMaxMs(lang), 110_000);
+  assert.equal(codeClipMaxMs(clip), 110_000);
 });
 
 test("revealSchedule: az elem a kimondott szavához igazodik, nem csökken, a lépésen belül marad", () => {
