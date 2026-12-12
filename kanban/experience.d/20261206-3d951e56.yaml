@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-3d951e56"
+    status: fixed
+    date: "2026-12-06"
+    observed: "10 nyitott + 5 PR nélküli záróhurok-ág (12-01…12-06), 3 PR ütközött a TRAP-tömörítés miatt"
+    fix: "egy gyűjtőág a mai mainről: 37 TRAP-sor (28 archívumba, 9 a TRAP.md-be), 11 kártya, 39 jelölő, 3 skill-blokk, TUDAS + útmutató; a régi PR-ok záró-kommenttel"
+    rule: "záróhurok-PR-t ne hagyj napokig nyitva: a hozzáfűzős fájlok a tömörítés után ütköznek; a tudást gyűjtőágba fogd össze, tartalmi egyezés-ellenőrzéssel"

@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-b340295d"
+    status: rule
+    date: "2026-12-06"
+    observed: "Cron Top repok: WEBSULI 125,30 USD - Actions-csokkentest kertek"
+    fix: "Billing usage API SKU-bontas: WEBSULI Actions netto 0 (publikus), 125,30 = Copilot 12-01..03; workflow-valtozas nem kell"
+    rule: "Koltseg-feladat elott product+sku+netAmount bontas a billing usage API-bol; publikus repo Actions-perce ingyenes"

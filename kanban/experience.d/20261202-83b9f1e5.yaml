@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-83b9f1e5"
+    status: rule
+    date: "2026-12-02"
+    observed: "P-054 review-maradék: 4 PR-on (#789/#791/#792/#795) jogos szálak — szűrő-regex, kulcsvalidálás, ?? 0 mérés, memória vs tartós állapot"
+    fix: "RED-teszt + javítás PR-onként, láncok a központi LÁNC-SORBA (orj9r/orj8r/orj10r/orj5r)"
+    rule: "ismeretlen érték külön állapot; sikert csak a művelet után jelezz; tartós állapot mellett a memória csak gyorsítótár"
