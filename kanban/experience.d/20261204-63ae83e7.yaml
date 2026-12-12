@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261204-63ae83e7"
+    status: fixed
+    date: "2026-12-04"
+    observed: "Minden PR a teljes E2E-készletet futtatta (1241 teszt, ~88 perc), a PR-hoz nem tartozó játék-flaky-k is buktatták"
+    fix: "scripts/qa/e2e-erintett.mjs + gate:e2e --erintett: érintett specek + smoke; globális / hiba → teljes; mérve 5 ágon (3,5–29 perc vagy teljes)"
+    rule: "PR-kapu: érintett + smoke (gate:full --e2e-erintett); merge előtt és éjjel a teljes készlet; új alkalmazásmappa → e2e-terkep.json szabály"

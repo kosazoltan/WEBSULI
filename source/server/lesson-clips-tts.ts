@@ -18,22 +18,78 @@ export const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
 /** A Gemini PCM-kimenetének alap mintavétele (a `mimeType` `rate=` része felülírja). */
 export const GEMINI_PCM_RATE = 24000;
 
-export type ClipTtsSettings = { primary?: string; geminiVoice: string; openAiVoice: string };
+/**
+ * `fallback: false` (KISFILM-ELEVENLABS-KOLTSEG, `LESSON_CLIP_TTS_FALLBACK=off`): only the primary provider speaks — a failing
+ * sentence fails the chapter instead of silently switching to another voice. `elevenLabsUsdPerCredit`: the measured unit price
+ * (`ELEVENLABS_USD_PER_CREDIT`). Both keys exist only when set, so the default settings object is unchanged.
+ */
+export type ClipTtsSettings = { primary?: string; geminiVoice: string; openAiVoice: string; fallback?: false; elevenLabsUsdPerCredit?: number };
 export function clipTtsSettings(env: Record<string, string | undefined> = process.env): ClipTtsSettings {
+  const unit = Number(env.ELEVENLABS_USD_PER_CREDIT);
   return {
     primary: env.LESSON_CLIP_TTS_PRIMARY?.trim() || undefined,
     geminiVoice: env.LESSON_CLIP_TTS_GEMINI_VOICE?.trim() || "Aoede",
     openAiVoice: env.LESSON_CLIP_TTS_OPENAI_VOICE?.trim() || "nova",
+    ...(env.LESSON_CLIP_TTS_FALLBACK?.trim().toLowerCase() === "off" ? { fallback: false as const } : {}),
+    ...(Number.isFinite(unit) && unit > 0 ? { elevenLabsUsdPerCredit: unit } : {}),
   };
 }
 
-/** A hangszolgáltatók sorrendje: a `primary` előre kerül (a többi sorrendje marad), `off`: nincs szerveroldali hang; csak az elérhető. */
-export function clipTtsOrder(primary: string | undefined, available: Record<ClipTtsName, boolean>): ClipTtsName[] {
+/**
+ * A hangszolgáltatók sorrendje: a `primary` előre kerül (a többi sorrendje marad), `off`: nincs szerveroldali hang; csak az elérhető.
+ * `fallback === false`: csak a `primary` (ha nincs ilyen / nem elérhető, üres — soha nem egy másik hang).
+ */
+export function clipTtsOrder(primary: string | undefined, available: Record<ClipTtsName, boolean>, fallback = true): ClipTtsName[] {
   const wanted = primary?.trim().toLowerCase();
   if (wanted === "off") return [];
   const head = CLIP_TTS_DEFAULT_ORDER.find((name) => name === wanted);
+  if (!fallback && head) return available[head] ? [head] : [];
   const order = head ? [head, ...CLIP_TTS_DEFAULT_ORDER.filter((name) => name !== head)] : [...CLIP_TTS_DEFAULT_ORDER];
   return order.filter((name) => available[name]);
+}
+
+/**
+ * KISFILM-ELEVENLABS-KOLTSEG (spec docs/specs/2026-12-05-kisfilm-elevenlabs-koltseg.md): ElevenLabs bills credits per character.
+ * Multipliers measured from `GET /v1/models` (`model_rates.character_cost_multiplier`, 2026-12-05); an unknown model counts 1.
+ */
+export const ELEVENLABS_CREDITS_PER_CHAR: Readonly<Record<string, number>> = {
+  eleven_v4: 1, eleven_v3: 1, eleven_multilingual_v2: 1,
+  eleven_v4_turbo: 0.5, eleven_v3_conversational: 0.5, eleven_flash_v2_5: 0.5, eleven_turbo_v2_5: 0.5,
+};
+/** Credits of one TTS call: the response `character-cost` header when it is a number, else ceil(characters × multiplier). */
+export function elevenLabsCredits(text: string, model: string, characterCost?: string | null): number {
+  const header = characterCost == null || characterCost.trim() === "" ? NaN : Number(characterCost);
+  if (Number.isFinite(header) && header >= 0) return header;
+  return Math.ceil(text.length * (ELEVENLABS_CREDITS_PER_CHAR[model] ?? 1));
+}
+/** Flat monthly list prices (USD) of the self-serve plans — the marginal price of a credit is fee / credit limit. */
+export const ELEVENLABS_PLAN_USD: Readonly<Record<string, number>> = { starter: 5, creator: 22, pro: 99, scale: 330, business: 1320 };
+/**
+ * Conservative unit price when the plan is not readable (the key has no `user_read`, measured 12-05: 401 `missing_permissions`):
+ * the Creator plan's usage-based overage price, 0.30 USD / 1000 credits — every list plan's marginal price is below it.
+ */
+export const ELEVENLABS_DEFAULT_USD_PER_CREDIT = 0.0003;
+export type ElevenLabsSubscription = { tier?: string; character_count?: number; character_limit?: number };
+export function elevenLabsUsdPerCredit(sub: ElevenLabsSubscription | null, env: Record<string, string | undefined> = process.env): { usdPerCredit: number; source: "subscription" | "env" | "default"; note: string } {
+  const fee = sub?.tier ? ELEVENLABS_PLAN_USD[sub.tier.trim().toLowerCase()] : undefined;
+  const limit = Number(sub?.character_limit);
+  if (fee !== undefined && Number.isFinite(limit) && limit > 0) return { usdPerCredit: fee / limit, source: "subscription", note: `${sub!.tier}: ${fee} USD / ${limit} kredit` };
+  const unit = Number(env.ELEVENLABS_USD_PER_CREDIT);
+  if (Number.isFinite(unit) && unit > 0) return { usdPerCredit: unit, source: "env", note: "ELEVENLABS_USD_PER_CREDIT" };
+  return { usdPerCredit: ELEVENLABS_DEFAULT_USD_PER_CREDIT, source: "default", note: "Creator keret feletti díj (0,30 USD / 1000 kredit), felső becslés" };
+}
+/** ElevenLabs `quota_exceeded` body → the numbers of its message (empty object if unparseable); any other body → null. */
+export function elevenLabsQuota(body: string): { limit?: number; remaining?: number; required?: number } | null {
+  let json: unknown;
+  try { json = JSON.parse(body); } catch { return null; }
+  const detail = (json as { detail?: { status?: unknown; code?: unknown; message?: unknown } })?.detail;
+  if (detail?.status !== "quota_exceeded" && detail?.code !== "quota_exceeded") return null;
+  const m = /quota of (\d+)\D+?(\d+) credits remaining\D+?(\d+) credits are required/.exec(String(detail.message ?? ""));
+  return m ? { limit: Number(m[1]), remaining: Number(m[2]), required: Number(m[3]) } : {};
+}
+/** Credit guard: stop when the plan's used credits plus this run's credits reach `ratio` (default 90%) of the limit. */
+export function elevenLabsQuotaStop(sub: { character_count: number; character_limit: number }, runCredits: number, ratio = 0.9): boolean {
+  return sub.character_count + runCredits >= ratio * sub.character_limit;
 }
 
 export function geminiTtsBody(text: string, voice: string): string {

@@ -1,24 +1,44 @@
 #!/usr/bin/env node
-// Helyi (GPU-n futó) fejlesztési ellenőr — a felhős „vak kör” alügynök-ellenőrzés helyett (docs/specs/2026-11-23-vak-kor-kivezetes.md).
-// A diffet fájlonként a helyi Ollama-modellnek adja (ANGOL megbízással — a helyi modell magyarul nem ért megbízhatóan), a leleteket
+// Független fejlesztési ellenőr — a felhős „vak kör” alügynök-ellenőrzés helyett (docs/specs/2026-11-23-vak-kor-kivezetes.md).
+// SEGED-LLM-OPENROUTER (tulajdonosi döntés 2026-12-04 ~14:20, docs/specs/2026-12-04-seged-llm-openrouter.md): a GPU szabad az
+// E2E-nek, ezért ALAPBÓL az OpenRouter `deepseek/deepseek-v4.1-flash` nézi (reasoning KI, JSON-mód, kulcs: OPENROUTER_API_KEY env);
+// a régi helyi Ollama-út (`gemma4:26b`) `--provider ollama` / `WEBSULI_LOCAL_REVIEW_PROVIDER=ollama` esetén.
+// A diffet fájlonként a modellnek adja (ANGOL megbízással — mérten pontosabb), a leleteket
 // összesíti, a jelentést a scratchpadba írja, és ugyanabba a `review-<fej>.json` bizonyítékba rögzíti az ítéletet, amit a
 // pre-pr-gate / pre-merge-gate olvas. Felhős tokent nem éget.
 //
 // Használat:
 //   node scripts/qa/gates/local-review.mjs [--base origin/main] [--head HEAD] [--ki <jelentés.md>]
-//        [--model <ollama-modell>] [--url http://localhost:11434] [--allow-remote] [--refuted <lelet-id,...> --refuted-reason "<miért hamis>"]
+//        [--provider openrouter|ollama] [--model <modell>] [--url <végpont>] [--allow-remote]
+//        [--refuted <lelet-id,...> --refuted-reason "<miért hamis>"]
 // Ítélet: nincs high lelet → IGEN; csak medium/low → IGEN, FELTÉTELLEL; high → NEM. A high leletet az orkesztrátor a KÓDBÓL
 // ellenőrzi: valódi → javítás + újrafuttatás; hamis → `--refuted <id> --refuted-reason "..."` (a cáfolat a bizonyítékba kerül).
 // Kilépés: 0 rögzítve (IGEN / FELTÉTELLEL), 1 NEM vagy hiba (üres diff, értelmezhetetlen válasz, cáfolat indok nélkül), 3 a modell
-// nem érhető el. A modell csak egy-egy fájl diffjét látja: fájlokon átívelő hibát a kockázatos fájloknál a felhős vélemény fed.
+// nem érhető el (álló Ollama; OpenRouteren hiányzó kulcs / 401 / 402 / 403 / 404). A modell csak egy-egy fájl diffjét látja: fájlokon átívelő hibát a kockázatos fájloknál a felhős vélemény fed.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { argValue, isMain, makeContext, verdictLine, writeEvidence } from './lib.mjs';
 
+export const PROVIDERS = ['openrouter', 'ollama'];
+/** Szolgáltató: `--provider` > WEBSULI_LOCAL_REVIEW_PROVIDER > `openrouter` (tulajdonosi döntés 2026-12-04: a GPU szabad). */
+export function resolveProvider(env = process.env, args = []) {
+  const i = args.indexOf('--provider');
+  const p = String((i >= 0 ? args[i + 1] : '') || env.WEBSULI_LOCAL_REVIEW_PROVIDER || 'openrouter').trim().toLowerCase();
+  if (!PROVIDERS.includes(p)) throw new Error(`ismeretlen szolgáltató: ${p} (openrouter | ollama)`);
+  return p;
+}
+export const OPENROUTER_DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
 // 2026-11-24 tulajdonosi döntés (docs/specs/2026-11-24-helyi-ellenor-gemma.md): Gemma 4 26B A4B — 27/27 vs 25/27, 195 vs 74 tok/s.
-export const DEFAULT_MODEL = process.env.WEBSULI_LOCAL_REVIEW_MODEL || 'gemma4:26b';
+export const OLLAMA_DEFAULT_MODEL = 'gemma4:26b';
+export function defaultModel(provider, env = process.env) {
+  return env.WEBSULI_LOCAL_REVIEW_MODEL || (provider === 'ollama' ? OLLAMA_DEFAULT_MODEL : OPENROUTER_DEFAULT_MODEL);
+}
+const safeProvider = () => { try { return resolveProvider(process.env, []); } catch { return 'openrouter'; } };
+export const DEFAULT_PROVIDER = safeProvider();
+export const DEFAULT_MODEL = defaultModel(DEFAULT_PROVIDER);
+export const OPENROUTER_URL = 'https://openrouter.ai/api/v1';
 /** OLLAMA_HOST → URL: a megadott séma megmarad (https marad https), séma nélkül http (PR #541 Copilot / Sourcery). */
 export function ollamaUrl(host = process.env.OLLAMA_HOST) {
   if (!host) return 'http://localhost:11434';
@@ -221,6 +241,30 @@ export function renderReport({ head, base, model, findings, verdict, risky, refu
 
 export class ModelUnavailable extends Error {}
 
+/** OpenRouter chat/completions kérés (a szerver OpenRouterProvider mintájára). A deepseek-v4.1-flash alapból gondolkodik és rövid
+ * `max_tokens` mellett ÜRES content-et ad (mérve 2026-12-04) → `reasoning.enabled=false`. A kulcs csak a fejlécben utazik. */
+export function buildOpenRouterRequest(baseUrl, model, prompt, { seed = 42, apiKey = '' } = {}) {
+  return {
+    url: `${String(baseUrl).replace(/\/+$/, '')}/chat/completions`,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, 'HTTP-Referer': 'https://websuli.vip', 'X-Title': 'WebSuli local-review' },
+    body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }], temperature: 0, max_tokens: 1500, seed,
+      reasoning: { enabled: false }, response_format: { type: 'json_object' }, usage: { include: true } }),
+  };
+}
+
+/** OpenRouter-válasz besorolása: kulcs- / keret- / modellhiba → elérhetetlen (exit 3); 429 / 5xx / törzsbeli hiba → átmeneti. */
+export function classifyOpenRouterResponse(status, body) {
+  if ([401, 402, 403, 404].includes(status)) return { kind: 'unavailable' };
+  if (status < 200 || status >= 300) return { kind: 'error' };
+  let j;
+  try { j = JSON.parse(body); } catch { return { kind: 'ok', content: '' }; }
+  if (j?.error) return { kind: 'error' };
+  return { kind: 'ok', content: j?.choices?.[0]?.message?.content ?? '' };
+}
+
+/** Futásonkénti token-összesítő (költség-napló a jelentésbe). */
+export const usageTotals = { prompt: 0, completion: 0, cost: 0, calls: 0 };
+
 async function callModel(url, model, prompt, opts = {}) {
   // Átmeneti Ollama-hiba (2026-11-23 élő futás: „fetch failed” a 15/50. darabnál) → legfeljebb 3 próbálkozás, növekvő várakozással.
   for (let attempt = 1; ; attempt++) {
@@ -232,7 +276,22 @@ async function callModel(url, model, prompt, opts = {}) {
   }
 }
 
-async function callModelOnce(url, model, prompt, { seed = 42 } = {}) {
+async function callModelOnce(url, model, prompt, { seed = 42, provider = 'ollama' } = {}) {
+  if (provider === 'openrouter') {
+    const apiKey = (process.env.OPENROUTER_API_KEY || '').trim();
+    if (!apiKey) throw new ModelUnavailable('nincs OPENROUTER_API_KEY a környezetben');
+    const req = buildOpenRouterRequest(url, model, prompt, { seed, apiKey });
+    const r = await fetch(req.url, { method: 'POST', signal: AbortSignal.timeout(CALL_TIMEOUT_MS), headers: req.headers, body: req.body });
+    const text = await r.text();
+    const out = classifyOpenRouterResponse(r.status, text);
+    if (out.kind === 'unavailable') throw new ModelUnavailable(`a modell nem érhető el: ${model} (openrouter HTTP ${r.status})`);
+    if (out.kind === 'error') throw new Error(`openrouter HTTP ${r.status}`);
+    try {
+      const u = JSON.parse(text).usage || {};
+      usageTotals.prompt += u.prompt_tokens || 0; usageTotals.completion += u.completion_tokens || 0; usageTotals.cost += Number(u.cost) || 0; usageTotals.calls += 1;
+    } catch { /* a költség-napló nem buktathat */ }
+    return out.content;
+  }
   const r = await fetch(`${url}/api/chat`, {
     method: 'POST',
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS), // elakadt Ollama / GPU nem tarthatja fel végtelenül a kaput (PR #541 Sourcery)
@@ -263,12 +322,12 @@ export function classifyModelResponse(status, body) {
 
 /** Egy darab ellenőrzése: 2 próbálkozás; ha a válasz így is értelmezhetetlen (a 9B modell nagy darabon ismétlő hurokba esik és a
  * korlát levágja), a darab hunk-határon felezve, legfeljebb 2 szintig (2026-11-23, PR-C: AdventCalendar.tsx). */
-export async function reviewChunk(url, model, chunk, depth) {
-  const first = await callModel(url, model, buildPrompt(chunk));
+export async function reviewChunk(url, model, chunk, depth, { provider = 'ollama' } = {}) {
+  const first = await callModel(url, model, buildPrompt(chunk), { provider });
   const parsed = parseFindings(first, chunk.file);
   if (parsed !== null) return parsed;
   // 2. próba: javító újrakérdezés, más seed-del — az azonos kérés determinisztikusan ugyanazt a hibás választ adná.
-  const second = await callModel(url, model, buildReaskPrompt(chunk, first), { seed: 43 });
+  const second = await callModel(url, model, buildReaskPrompt(chunk, first), { seed: 43, provider });
   const reparsed = parseFindings(second, chunk.file);
   if (reparsed !== null) { process.stderr.write(`[local-review] javító újrakérdezés sikeres (${chunk.file})\n`); return reparsed; }
   process.stderr.write(`[local-review] értelmezhetetlen válasz kétszer (${chunk.file}): ${JSON.stringify(String(second).slice(0, 200))}\n`);
@@ -277,7 +336,7 @@ export async function reviewChunk(url, model, chunk, depth) {
   if (halves.length < 2) return null;
   const all = [];
   for (const h of halves) {
-    const r = await reviewChunk(url, model, h, depth + 1);
+    const r = await reviewChunk(url, model, h, depth + 1, { provider });
     if (r === null) return null;
     all.push(...r);
   }
@@ -289,13 +348,16 @@ async function main() {
   const ctx = makeContext({});
   const base = argValue(args, '--base', 'origin/main');
   const headArg = argValue(args, '--head', 'HEAD');
-  const model = argValue(args, '--model', DEFAULT_MODEL);
-  const url = argValue(args, '--url', DEFAULT_URL);
+  let provider;
+  try { provider = resolveProvider(process.env, args); } catch (e) { process.stderr.write(`[local-review] HIBA: ${e.message}\n`); process.exit(1); }
+  const model = argValue(args, '--model', defaultModel(provider));
+  const url = argValue(args, '--url', provider === 'openrouter' ? OPENROUTER_URL : DEFAULT_URL);
   const refuted = new Set(String(argValue(args, '--refuted', '')).split(',').map((s) => s.trim()).filter(Boolean));
   const refutedReason = String(argValue(args, '--refuted-reason', '')).trim();
   // Cáfolat csak indoklással (terv D3; PR #541 Copilot / Sourcery) — még a modellhívások előtt.
   if (refuted.size && !refutedReason) { process.stderr.write('[local-review] HIBA: a --refuted mellé nem üres --refuted-reason kell\n'); process.exit(1); }
-  if (!isLocalUrl(url) && !args.includes('--allow-remote')) {
+  // A helyi-végpont őr az Ollama-ágé; az OpenRouter-ág a tulajdonosi döntés (2026-12-04) szerinti felhős út.
+  if (provider === 'ollama' && !isLocalUrl(url) && !args.includes('--allow-remote')) {
     process.stderr.write(`[local-review] HIBA: nem helyi modell-végpont (${url}) — a diff titkot tartalmazhat; csak --allow-remote kapcsolóval\n`); process.exit(1);
   }
   const hr = ctx.git.run(['rev-parse', '--verify', `${headArg}^{commit}`]);
@@ -308,12 +370,16 @@ async function main() {
   // Üres diff (rossz --base, vagy a fej = alap) nem adhat elfogadó bizonyítékot (PR #541 Sourcery).
   if (!chunks.length && !skipped.length) { process.stderr.write(`[local-review] HIBA: üres diff (${base}...${head}) — rossz --base?\n`); process.exit(1); }
   const baseSha = ctx.git.run(['merge-base', base, head]).stdout.trim();
-  try { await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(10_000) }); } catch { process.stderr.write(`[local-review] a helyi modell nem érhető el (${url}) — indítsd az Ollamát.\n`); process.exit(3); }
+  if (provider === 'ollama') {
+    try { await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(10_000) }); } catch { process.stderr.write(`[local-review] a helyi modell nem érhető el (${url}) — indítsd az Ollamát.\n`); process.exit(3); }
+  } else if (!(process.env.OPENROUTER_API_KEY || '').trim()) {
+    process.stderr.write('[local-review] nincs OPENROUTER_API_KEY a környezetben — a modell nem érhető el (vagy --provider ollama).\n'); process.exit(3);
+  }
   const t0 = Date.now();
   const findings = [];
   for (const [i, c] of chunks.entries()) {
     process.stdout.write(`[local-review] ${i + 1}/${chunks.length} ${c.file}\n`);
-    const parsed = await reviewChunk(url, model, c, 0);
+    const parsed = await reviewChunk(url, model, c, 0, { provider });
     // Felezés után is értelmezhetetlen válasz → nincs bizonyíték (a sikertelen ellenőrzés nem lehet IGEN; PR #541 P1).
     if (parsed === null) { process.stderr.write(`[local-review] HIBA: értelmezhetetlen modellválasz (${c.file}) — nincs ítélet\n`); process.exit(1); }
     for (const f of parsed) findings.push({ ...f, id: findingId(f) });
@@ -329,9 +395,10 @@ async function main() {
   writeFileSync(tmp, text);
   renameSync(tmp, out);
   writeEvidence(ctx.evDir, `review-${head}`, {
-    kind: 'review', reviewer: 'local-llm', model, head, base, baseSha, skipped, verdict, ok: verdict !== 'NEM', report: out,
+    kind: 'review', reviewer: 'local-llm', provider, model, head, base, baseSha, skipped, verdict, ok: verdict !== 'NEM', report: out,
     reportSha256: createHash('sha256').update(text).digest('hex'), findings: findings.length, refuted: [...refuted], refutedReason, risky, at: new Date().toISOString(),
   });
+  if (usageTotals.calls) process.stdout.write(`[local-review] ${provider}: ${usageTotals.calls} hívás, be ${usageTotals.prompt} / ki ${usageTotals.completion} token, ~$${usageTotals.cost.toFixed(5)}\n`);
   process.stdout.write(`${text}\n[local-review] jelentés: ${out}\n${verdictLine(verdict, head)}\n`);
   process.exit(verdict === 'NEM' ? 1 : 0);
 }

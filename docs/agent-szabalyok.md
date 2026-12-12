@@ -80,8 +80,8 @@ blokkon KÍVÜL áll, hogy egy kitfrissítés ne írja felül.
 2. **Szakasz-kapu minden fejlesztési szakasz után:** `npm run gate:stage` (lint gyors mód + a változott fájlok egységtesztjei + minden
    őr-teszt). Csak zöld után lehet továbblépni; előbb a helyi hibát kell javítani.
 3. **Független ellenőr = helyi GPU-ellenőr** (tulajdonosi döntés 2026-11-23, `docs/specs/2026-11-23-vak-kor-kivezetes.md`): a PR
-   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (helyi Ollama-modell, angol megbízás, felhős
-   token nélkül) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
+   megnyitása ELŐTT és minden javító push után `node scripts/qa/gates/local-review.mjs` (2026-12-04 óta OpenRouter `deepseek/deepseek-v4.1-flash`,
+   angol megbízás; a GPU szabad az E2E-nek — helyi Gemma csak `--provider ollama`) rögzíti az ítéletet. A felhős „vak kör” (friss alügynök minden fejre, újra-vak körök) **kivezetve**; felhős második
    vélemény csak a script által kockázatosnak jelölt fájloknál, egyszer / PR, ajánlásként. A `high` leletet a kódból ellenőrizd.
 4. **A kapuk sorrendje:** `gate:stage` (szakaszonként) → `gate:push` → `local-review.mjs` →
    `gate:pr -- --body-file <leírás.md>` → push + PR → zöld CI → közvetlenül a merge előtt `gate:merge -- <PR>`. A `git push`,
@@ -113,6 +113,16 @@ automatikus rollback az előző élő deployra, ismeretlen hibasornál GYANUS (r
 ellenőrzés helyett ezt használd. Opcionális PR-onkénti próba: `docs/specs/<slug>-elo-proba.txt`, soronként
 `URL|várt részszöveg` (a `/`-rel kezdődő az API-hoszthoz) vagy `LOG|regex|N` (N percen belül megjelenik a naplóban).
 Részletek: `docs/specs/2026-11-29-elo-proba.md`.
+
+### Böngészős (E2E) teszt-skillek (tulajdonosi utasítás 2026-12-03)
+
+E2E-teszt írásakor, flaky-teszt diagnózisakor és helyi `gate:e2e`-hiba kivizsgálásakor töltsd be a repóba másolt
+skilleket: `.hermes/skills/e2e-testing-patterns/SKILL.md` (+ `references/details.md`) és `.hermes/skills/playwright/SKILL.md`.
+A repó E2E-futtatása mindig a harnessen át megy (`cd source && npm run test:e2e -- <spec>`; zár, teszt-DB, konfig). A
+hivatalos `mcr.microsoft.com/playwright:v1.57.0-noble` Docker-kép CSAK önálló böngészős diagnózisra való (playwright-cli,
+egyedi spec a képen belül) — a harness a teszt-DB-hez Docker-démont kér, ezért a képen belül nem fut. A playwright skill
+„CLI, nem tesztspec” alapelve az ad-hoc böngészőzésre vonatkozik: helyi `gate:e2e`-hiba diagnózisánál a meglévő spec
+futtatása (harnessen át) megengedett és elvárt. A tesztgyengítés tilalma (E2E-spec S7.3) változatlan.
 
 ### E2E-karantén (tulajdonosi döntés 2026-12-01)
 

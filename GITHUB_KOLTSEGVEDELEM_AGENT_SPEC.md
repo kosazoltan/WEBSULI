@@ -124,7 +124,7 @@ G3.2  branch rebased on latest origin/main; after rebase ⇒ rerun G2 (new HEAD_
 G3.3  diff scope: only files relevant to task; no unrelated refactor; no FOREIGN paths
 G3.4  PR body MUST contain section "## Helyi kapu eredmény" with: head_sha, each check name, PASS/FAIL, durations, e2e count passed/total
 G3.5  open as draft until G3.1–G3.4 PASS; then ready_for_review
-G3.6  ≤2 open agent PRs per repo; exceed ⇒ BLOCK
+G3.6  ≤6 open agent PRs per repo (WEBSULI, owner 2026-12-06; was 2; override GH_COST_GUARD_MAX_OPEN_PRS); exceed ⇒ BLOCK
 G3.7  one task = one PR
 ```
 
