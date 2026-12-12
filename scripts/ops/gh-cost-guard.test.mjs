@@ -391,7 +391,9 @@ test('G4-TAKARITAS-SZUK: keepGateReports copies the existing G4 reports and neve
   assert.deepEqual(keepGateReports({ wt, dest }), ['e2e-summary.txt', 'e2e-results.json']);
   assert.match(readFileSync(join(dest, 'e2e-summary.txt'), 'utf8'), /flaky=1/);
   const boom = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
-  assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom } }), []);
+  const errors = [];
+  assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom }, errors }), []);
+  assert.equal(errors.length, 2); assert.match(errors[0], /EPERM/);
 });
 
 // PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — draft open + `gh pr ready` seconds later

@@ -73,9 +73,10 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
 }
 
 /** G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): the G4 reports survive the temp worktree cleanup (measured
- * #815: the flaky test could not be named). Copies `<wt>/.gate/<file>` → `<dest>/<file>`; never throws. → the copied names. */
+ * #815: the flaky test could not be named). Copies `<wt>/.gate/<file>` → `<dest>/<file>`; never throws. → the copied names; copy errors are pushed
+ * into the optional `errors` array (the caller turns them into a WARN). */
 export const G4_REPORT_FILES = ['e2e-summary.txt', 'e2e-results.json', 'e2e-stats.json', 'e2e-fail-history.json', 'evidence.json'];
-export function keepGateReports({ wt, dest, fs = {} }) {
+export function keepGateReports({ wt, dest, fs = {}, errors = [] }) {
   const f = { existsSync, mkdirSync, copyFileSync, ...fs };
   const kept = [];
   for (const name of G4_REPORT_FILES) {
@@ -85,14 +86,15 @@ export function keepGateReports({ wt, dest, fs = {} }) {
       f.mkdirSync(dest, { recursive: true });
       f.copyFileSync(src, join(dest, name));
       kept.push(name);
-    } catch { /* best effort: a report copy must not fail the gate */ }
+    } catch (e) { errors.push(`${name}: ${msg(e)}`); /* best effort: a report copy must not fail the gate */ }
   }
   return kept;
 }
 
 /**
  * G4.1–G4.3. Detached temporary worktree at the PR head, `merge --no-commit --no-ff <base>`, merge-result SHA as an unreferenced
- * commit object. Always cleaned up (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed).
+ * commit object. Cleanup is attempted (merge --abort, junction unlinked BEFORE the worktree removal, worktree removed);
+ * every cleanup failure is reported as a WARN step.
  */
 export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mode, dryRun = false, runGate = runFullGate, clock = Date.now, cacheDir = null,
   fsx = {} }) {
@@ -159,15 +161,18 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
     const notes = [];
     const guarded = (what, fn) => { try { fn(); } catch (e) { notes.push(`${what}: ${msg(e)}`); } };
     if (ranSha && cacheDir) guarded('jelentések', () => {
-      const dest = join(`${cacheDir}-jelentes`, ranSha);
-      const kept = keepGateReports({ wt, dest });
+      // one distinct directory per run: retries / concurrent runs of the same merge-result SHA never mix their reports
+      const dest = join(`${cacheDir}-jelentes`, ranSha, `${Date.now()}-${process.pid}`);
+      const errs = [];
+      const kept = keepGateReports({ wt, dest, errors: errs });
       if (kept.length) notes.push(`G4 jelentések megőrizve: ${dest} (${kept.join(', ')})`);
+      if (errs.length) notes.push(`jelentés-megőrzési hiba: ${errs.join('; ')}`);
     });
     guarded('merge --abort', () => git(['merge', '--abort'], wt));
-    try { unlinkSync(junction); } catch { /* no junction was created */ }
+    try { unlinkSync(junction); } catch (e) { if (e?.code !== 'ENOENT') notes.push(`junction: ${msg(e)}`); }
     guarded('worktree remove', () => { const r = git(['worktree', 'remove', '--force', wt]); if (r.code !== 0 && fsc.existsSync(wt)) notes.push(`worktree remove: ${(r.stderr || '').trim().split('\n')[0]}`); });
     guarded('rmSync', () => { if (fsc.existsSync(wt)) fsc.rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
-    guarded('worktree prune', () => git(['worktree', 'prune']));
+    guarded('worktree prune', () => { const r = git(['worktree', 'prune']); if (r.code !== 0) notes.push(`worktree prune: ${(r.stderr || '').trim().split('\n')[0]}`); });
     const left = (() => { try { return fsc.existsSync(wt); } catch { return true; } })();
     if (notes.length && (left || notes.some((x) => !x.startsWith('G4 jelentések')))) {
       steps.push({ name: 'G4 temp-munkafa takarítása', status: STATUS.WARN, note: `${notes.join('; ')}${left ? ` — maradt: ${wt}` : ''}` });
