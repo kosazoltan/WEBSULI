@@ -869,13 +869,15 @@ test("review J4: a különálló kinyerés lenyomata a leltár sémaverzióját 
   const rows = [["a.txt", "text", "első"]];
   // Rögzített alak (nem a kódból számolva): a verziócímke a lenyomat része.
   // S3a-2a (review #740): a leltár normalizálása miatt a verzió 2 — a régi (1) lenyomatú, hiányos leltárú térkép nem jön vissza.
-  assert.equal(SOURCE_VISUALS_SCHEMA_VERSION, 2);
-  assert.equal(singleRunMapHash(files, " Cím ", true), sha(["single-run-map-2", "source-visuals-2", "Cím", rows]));
+  // FOTERV-D3: a döntési fa legfeljebb 3 szint (bontással) → a verzió 3; a 2-es lenyomatú térkép sem jön vissza.
+  assert.equal(SOURCE_VISUALS_SCHEMA_VERSION, 3);
+  assert.equal(singleRunMapHash(files, " Cím ", true), sha(["single-run-map-2", "source-visuals-3", "Cím", rows]));
+  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-2", "Cím", rows]), "a v2 lenyomat nem találat");
   assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-1", "Cím", rows]), "a v1 lenyomat nem találat");
   // A leltár előtti (S1a előtti) lenyomat ugyanarra a fájlra MÁS: a régi, leltár nélküli térkép nem találat.
   assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "Cím", rows]));
   // Mutáció: más sémaverzió más lenyomatot adna.
-  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-3", "Cím", rows]));
+  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-4", "Cím", rows]));
   assert.equal(singleRunMapHash(files, "Cím", true), singleRunMapHash(files, "Cím", true), "determinisztikus");
 });
 

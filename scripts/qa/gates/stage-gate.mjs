@@ -20,10 +20,30 @@ export function stemOf(file) {
   return b;
 }
 
+export const SRC_EXT = 'tsx|ts|mts|cts|jsx|js|mjs|cjs';
+
+/**
+ * (d) Path-segment reference of a changed source file in a test's text (measured K20 miss, 12-06 pgtakaritas: e2e-mode.test.ts
+ * reads `join(root, "scripts", "run-e2e-tests.ts")` — no slash before the name, so the import pattern (b) did not see it).
+ * The quoted base name WITH its extension; a bare `"index.ts"` names no file, so index.<ext> needs its parent dir with it.
+ */
+export function sourceRefRe(file) {
+  const parts = file.split('/');
+  const base = parts[parts.length - 1];
+  const q = '["\'`]';
+  if (/^index\.[^.]+$/.test(base) && parts.length > 1) {
+    const dir = escapeRe(parts[parts.length - 2]);
+    return new RegExp(`${q}${dir}${q}\\s*,\\s*${q}${escapeRe(base)}${q}|(?:^|[/"'\`])${dir}/${escapeRe(base)}\\b`);
+  }
+  return new RegExp(`${q}${escapeRe(base)}${q}`);
+}
+
 /**
  * Determinisztikus leképezés: változott fájl → érintett `source/tests/*.test.ts`.
  * (a) névtő: a teszt neve tartalmazza a törzset (kebab vagy kisbetűs); (b) import: a teszt szövegében `/<törzs>"|'|.ts|.js`;
- * (c) játék-csoport: a fájl útja illik egy játék kulcsszavára → a kulcsszavas nevű tesztek; közös játékmotor → minden játék.
+ * (c) játék-csoport: a fájl útja illik egy játék kulcsszavára → a kulcsszavas nevű tesztek; közös játékmotor → minden játék;
+ * (d) útvonal-szegmens (CELZOTT-FORRASUT): a teszt a forrást idézőjeles alapnévvel olvassa (`join(root, "scripts", "x.ts")`),
+ *     `index.<ext>`-nél a szülőmappával együtt (`"server", "index.ts"` / `server/index.ts`).
  * @returns {{ tests: string[], unmapped: string[] }} — a tesztek `tests/<név>` alakban (a `source/`-hoz relatív)
  */
 export function mapTests({ changed, testFiles, readTest, games = {}, sharedGamePatterns = [] }) {
@@ -33,16 +53,22 @@ export function mapTests({ changed, testFiles, readTest, games = {}, sharedGameP
   for (const file of changed) {
     if (!file.startsWith('source/')) continue;
     if (/^source\/tests\/[^/]+\.test\.ts$/.test(file)) { tests.add(file.replace(/^source\//, '')); continue; }
-    if (!/\.(?:ts|tsx|js|mjs|cjs|jsx)$/.test(file) || /^source\/tests\//.test(file)) continue;
+    if (!new RegExp(`\\.(?:${SRC_EXT})$`).test(file) || /^source\/tests\//.test(file)) continue;
     const stem = stemOf(file);
     const k = kebab(stem);
     const low = stem.toLowerCase();
-    const importRe = new RegExp(`/${escapeRe(stem)}(?:["'\`]|\\.(?:ts|tsx|js|mjs)\\b)`);
+    const importRe = new RegExp(`/${escapeRe(stem)}(?:["'\`]|\\.(?:${SRC_EXT})\\b)`);
+    const refRe = sourceRefRe(file);
     const hits = new Set();
     for (const t of testFiles) {
       const name = basename(t).replace(/\.test\.ts$/, '').toLowerCase();
       if ((k.length >= 4 && name.includes(k)) || (low.length >= 4 && name.replace(/-/g, '').includes(low.replace(/-/g, '')))) hits.add(t);
-      else if (stem.length >= 3 && importRe.test(readTest(t))) hits.add(t);
+      else {
+        // Review #878: the quoted path reference (d) names the file with its extension, so it is checked for any stem length;
+        // the length guard only protects the import-name pattern (b) from short-stem false hits.
+        const text = readTest(t);
+        if ((stem.length >= 3 && importRe.test(text)) || refRe.test(text)) hits.add(t);
+      }
     }
     const sharedGame = sharedGamePatterns.some((p) => file.startsWith(p));
     for (const re of gameRes) {
