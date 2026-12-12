@@ -80,3 +80,13 @@ test("the retry happens at most once: still too long after shortening → the 75
   assert.equal(asks, 1);
   assert.equal(d.spoken.length, 2 * FIXTURE_DRAFT_STUDIO.steps.length);
 });
+
+test("measured 12-12: a rejected shortening gets ONE feedback round with the reason — the second, valid reply is used", async () => {
+  const d = deps();
+  const asks: string[] = [];
+  const shortenChat = async (_s: string, u: string) => { asks.push(u); return asks.length === 1 ? "Here is the shorter script: say: …" : shortReply; };
+  const r = await makeChapterCodeClip(input(), clipBandFor(6), d, put, { fitNarration: false, shortenChat });
+  assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : ""));
+  assert.equal(asks.length, 2);
+  assert.match(asks[1], /NEM volt elfogadható: formátum/);
+});
