@@ -65,6 +65,7 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "POST /api/logout": "kijelentkezés — Origin-allowlist",
   "POST /api/error-report": "szerver-szerver hibajelentés — HMAC-aláírás (verifyErrorReportSignature)",
   "POST /api/client-error": "böngészős hibajelentés — Origin-allowlist + IP-korlát + napi plafon",
+  "POST /api/mp-error": "P-018 többjátékos hibajelzés (vendég is, típus + kód, személyes adat nélkül) — Origin-allowlist + IP-korlát",
   "GET /api/design-assets/:id/thumb": "nyilvános arculati kép (csak olvasás)",
   "GET /api/design-assets/:id": "nyilvános arculati kép (csak olvasás)",
   "GET /api/source-images/:id": "D1H: a lecke kivágott forrásképe (nyilvános, tartalomcímzett, csak olvasás)",
