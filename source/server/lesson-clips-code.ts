@@ -1,4 +1,4 @@
-import { codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
+import { codeClipDraftSchema, codeClipMaxMs, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
@@ -453,7 +453,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
   // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (owner 12-12): still over 75 s after the tempo (native segments are slower than the estimate) →
   // the narration is shortened once and the chapter voiced again from the shortened script (no recursion, the stats are summed).
-  if (stats.ms > CODE_CLIP_LIMITS.totalMs && deps.speech && opts.lengthRetry !== false) {
+  if (stats.ms > codeClipMaxMs({ steps }) && deps.speech && opts.lengthRetry !== false) {
     const ask = opts.shortenChat ?? plainDeps.chat;
     const ratio = Math.min(0.95, (0.95 * CODE_CLIP_TARGET_MS) / stats.ms);
     const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.floor(s.say.length * ratio)), family, input, { chat: (sys, user) => { stats.chats++; return ask(sys, user); } });

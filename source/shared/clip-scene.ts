@@ -25,6 +25,8 @@ export const CODE_CLIP_LIMITS = {
   // K5 (mérve): 1000 karakter = 88 s nyers hang; 900 ≈ 79 s → ×1,08 tempóval 73 s, a ×1,18-as plafonon belül (a 75 s-os hangkapu tart).
   total: { play: 700, studio: 900, cinema: 900 } satisfies Record<ClipFamily, number>,
   totalMs: 75_000,
+  // Tulajdonosi döntés 2026-12-12 (űrlap): a nyelvi kisfilm (natív szegmenssel) legfeljebb 90 s — a natív hang lassabb a mesélőnél.
+  totalMsLang: 90_000,
 } as const;
 
 const SAY_HARD_MAX = 240;
@@ -94,9 +96,14 @@ export const codeClipSchema = z.object({
   else if (variant.family !== clip.family) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["variant"], message: "A változat nem ennek a korosztálynak készült." });
   for (const problem of codeClipStructureProblems(clip, clip.family)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: problem });
   const ms = clip.steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
-  if (ms > CODE_CLIP_LIMITS.totalMs) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: `A kisfilm legfeljebb ${CODE_CLIP_LIMITS.totalMs / 1000} mp lehet (most ${Math.round(ms / 1000)} mp).` });
+  const max = codeClipMaxMs(clip);
+  if (ms > max) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: `A kisfilm legfeljebb ${max / 1000} mp lehet (most ${Math.round(ms / 1000)} mp).` });
 });
 export type CodeClip = z.infer<typeof codeClipSchema>;
+/** A kisfilm hosszkorlátja: natív szegmenses (nyelvi) kisfilmnél 90 s, egyébként 75 s (tulajdonosi döntés 2026-12-12). */
+export function codeClipMaxMs(clip: { steps: ReadonlyArray<{ langSpans?: ReadonlyArray<unknown> }> }): number {
+  return clip.steps.some((s) => s.langSpans?.length) ? CODE_CLIP_LIMITS.totalMsLang : CODE_CLIP_LIMITS.totalMs;
+}
 
 /** Kiszolgált kisfilm: v2 (videós) vagy v3 (kódos). A kliens és a szerver ugyanezzel szűr. */
 export const servedClipSchema = z.union([clip2Schema, codeClipSchema]);
