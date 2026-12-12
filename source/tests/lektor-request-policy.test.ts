@@ -7,11 +7,16 @@ import { OpenRouterProvider } from "../server/ai/OpenRouterProvider";
 import { AIProviderTimeoutError } from "../server/ai/AIProvider";
 
 test("a valódi Studio lektorkérés Responses medium, teljes bemenet, nincs szerveres tárolás", async t => {
-  const previous = process.env.XAI_API_KEY;
-  process.env.XAI_API_KEY = "test-placeholder";
-  t.after(() => { if (previous === undefined) delete process.env.XAI_API_KEY; else process.env.XAI_API_KEY = previous; });
+  // GROK-KIVEZETES (2026-12-02): the lektor request policy is pinned on the Grok replacement, GPT-6.2-SOL (direct OpenAI).
+  const previous = process.env.AI_INTEGRATIONS_OPENAI_API_KEY, previousRouter = process.env.OPENROUTER_API_KEY;
+  process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "test-placeholder";
+  delete process.env.OPENROUTER_API_KEY;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY; else process.env.AI_INTEGRATIONS_OPENAI_API_KEY = previous;
+    if (previousRouter !== undefined) process.env.OPENROUTER_API_KEY = previousRouter;
+  });
   t.mock.method(globalThis, "fetch", async (url: unknown, init?: RequestInit) => {
-    assert.equal(String(url), "https://api.x.ai/v1/responses");
+    assert.equal(String(url), "https://api.openai.com/v1/responses");
     const body = JSON.parse(String(init?.body));
     assert.deepEqual(body.reasoning, { effort: "medium" }); // 2026-09-20: értelmező lektorálás — medium
     // Spec 2026-09-29-lektor-tokenkeret (dokumentált változás): 12 000 → 32 000 (élesben a 4 forrásos leckénél csonkult).
@@ -24,7 +29,7 @@ test("a valódi Studio lektorkérés Responses medium, teljes bemenet, nincs sze
     assert.equal(body.stream, true);
     return new Response(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", sequence_number: 1, item_id: "m", output_index: 0, content_index: 0, delta: '{"notes":[]}', logprobs: [] })}\n\nevent: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 2, response: { id: "r", object: "response", status: "completed", output: [] } })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
   });
-  const provider = createStudioStepProvider("grok-4.6", "lektor");
+  const provider = createStudioStepProvider("gpt-6.2-sol", "lektor");
   const result = await callStepModel(provider, { step: "lektor", role: "lektor", model: provider.model, system: "Teljes lecke és forrás", user: "Csak hibajegyek" });
   assert.deepEqual(result.json, { notes: [] });
 });

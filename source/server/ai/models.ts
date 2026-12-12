@@ -7,6 +7,9 @@
  * (OCR-olvasók, besoroló, kinyerő, bank-, lektor-, tesztíró-, kvíz- és orkesztrátor-modellek) kivezetve.
  */
 
+import { logger } from "../lib/logger";
+import { assertAllowedLanguageModel, BlockedModelError, isBlockedLanguageModel } from "./model-guard";
+
 /** A tananyaggyártás modellpárja (az egyfutásos beszélgetés és a döntőbíró ezt használja). */
 export const LESSON_MODELS = { primary: "claude-opus-5-5", fallback: "gpt-6.1-sol" } as const;
 
@@ -97,8 +100,9 @@ export function effortFor(task: LegacyTask): "low" | "medium" | "high" | undefin
 
 /** Prefixes retained in old environment overrides also route directly. */
 export function providerForModel(modelId: string): AIVendor {
+  // GROK-KIVEZETES: Grok ids never reach a client (the former `xai` route is closed for language models).
+  assertAllowedLanguageModel(modelId);
   if (modelId.startsWith("openai/")) return "openai";
-  if (modelId.startsWith("x-ai/") || modelId.startsWith("grok-")) return "xai";
   if (modelId.includes("/")) return "openrouter";
   return modelId.startsWith("claude") ? "anthropic" : "openai";
 }
@@ -149,9 +153,12 @@ function legacyEnvVarName(task: LegacyTask): string {
  * the whole fallback chain.
  */
 export function resolveLegacyModel(task: LegacyTask, env: EnvLike = process.env): string {
-  const override = env[legacyEnvVarName(task)];
+  const name = legacyEnvVarName(task);
+  const override = env[name];
   if (typeof override === "string" && override.trim().length > 0) {
-    return override.trim();
+    if (!isBlockedLanguageModel(override)) return override.trim();
+    // GROK-KIVEZETES: a Grok override is refused loudly and the (non-Grok) code default is used instead.
+    logger.error(`[model-guard] ${name}: ${new BlockedModelError(override.trim()).message} A kódbeli alapérték marad.`);
   }
   const value = LEGACY_MODELS[task];
   return Array.isArray(value) ? value[0] : value;
