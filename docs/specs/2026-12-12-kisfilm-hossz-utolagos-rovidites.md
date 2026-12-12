@@ -36,3 +36,14 @@ Mért: a rövidítés és a visszajelzéses 2. próba után 7 nyelvi kisfilm mar
 Döntés: a nyelvi kisfilm (legalább egy lépésében natív szegmens, `langSpans`) hosszkorlátja **90 s**; a többi kisfilmé marad 75 s.
 `CODE_CLIP_LIMITS.totalMsLang = 90_000`, `codeClipMaxMs(clip)`; a séma-kapu és az utólagos rövidítés küszöbe ezt használja.
 Utána a 7 maradék újrapróbája (~1 USD, a 40 USD-s kereten belül).
+
+## Kiegészítés 2 — minden kisfilm legfeljebb 110 s (tulajdonosi utasítás 2026-12-12 #394, felülírja a 90/75 s-os bontást)
+
+- Az alaplogika: a kódos kisfilm hosszkorlátja **110 s** minden kisfilmre (`CODE_CLIP_LIMITS.totalMs = 110_000`); a nyelvi/nem nyelvi
+  bontás megszűnik. A mesélő-tempó célja (73 s) és a hang előtti rövidítési küszöb (84 s becslés) változatlan: a szokásos kisfilm
+  továbbra is ~75 s körül marad, a 110 s csak a bukást szünteti meg.
+- Gyökérok (75/76 s-os két kisfilm, mérve a naplókból): (1) a natív szegmenses hang minden magyar/idegen darabot külön szintetizál
+  (b665ee1e:1 — 9 lépés, 96 hanghívás, ebből 75 legfeljebb 9 karakteres, darabonként ~0,7–1,0 s hang a szünetekkel), a hosszbecslés
+  ezt nem számolja; (2) a rövidítést elutasította a kód (d1c9241f:6: a rövidített szövegből kimaradt a nyelvi jelölés, nyelvkapu 0 → 4;
+  b665ee1e:1: az ok akkor még nem volt naplózva); (3) a későbbi körök el sem jutottak hozzájuk: a költségelőszűrés (legrosszabb eset
+  2 × 3 × becslés) a plafonnál megállította a futást, miután minden kör elején a mindig bukó 104 s-os 1e0ad2ee:0 próbálkozott.
