@@ -241,24 +241,40 @@ export async function shortenCodeSays(draft: CodeClipDraft, limits: readonly num
 tartalom, ugyanazok a számok számjeggyel (új tény, új szám nem lehet), az ábrán szereplő kulcsszavak maradjanak. A kimondott szám hosszabb,
 mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.${code ? ` A [${code}]…[/${code}] jelölést tartsd meg.` : ""}
 ${list}`;
-  logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés)`);
-  let answer: string;
-  // #754 review: the call is optional — a provider error / timeout keeps the already valid original script (only shutdown aborts).
-  try { answer = await deps.chat(SHORTEN_SYSTEM, ask); }
-  catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a rövidítő kör nem érhető el, az eredeti szöveg marad: ${clipLogDetail(error)}`); return null; }
-  // #754 review: a reply in the full-script format (`steps[].say`) is accepted too.
-  const parsed = parseJsonObject(answer) as { say?: unknown; steps?: unknown } | null;
-  const said = parsed?.say;
-  const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
-  if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
-  const unmarked = (reply as string[]).map((r) => (code ? parseLangMarks(r, code) : { say: r.trim(), spans: [] }));
-  if (unmarked.some((u) => "error" in u)) return null;
-  const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
-  if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
-  // nyelvkapu: the shortening may not bring in a new language-gate error (an unmarked foreign word, Hungarian inside a mark).
-  if (code && gateCount(shorter, code) > gateCount(draft, code)) return null;
-  if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;
-  return shorter;
+  // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (measured 12-12 on 14 clips): the rejections were an unparsable reply (0/N texts) or a
+  // dropped language mark (nyelvkapu 0 → N). A second round gets the rejection reason as feedback.
+  const check = (answer: string): { shorter: CodeClipDraft } | { why: string } => {
+    // #754 review: a reply in the full-script format (`steps[].say`) is accepted too.
+    const parsed = parseJsonObject(answer) as { say?: unknown; steps?: unknown } | null;
+    const said = parsed?.say;
+    const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
+    if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return { why: `formátum (${reply.length}/${draft.steps.length} szöveg; a válasz eleje: ${answer.slice(0, 120).replace(/\s+/g, " ")})` };
+    const unmarked = (reply as string[]).map((r) => (code ? parseLangMarks(r, code) : { say: r.trim(), spans: [] }));
+    const bad = unmarked.find((u) => "error" in u) as { error: string } | undefined;
+    if (bad) return { why: `nyelvi jelölés: ${bad.error}` };
+    const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
+    if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return { why: "egy szöveg hosszabb lett" };
+    // nyelvkapu: the shortening may not bring in a new language-gate error (an unmarked foreign word, Hungarian inside a mark).
+    if (code && gateCount(shorter, code) > gateCount(draft, code)) return { why: `nyelvkapu ${gateCount(draft, code)} → ${gateCount(shorter, code)}: ${codeDraftLangGate(shorter, code).flatMap((g, i) => g.map((x) => `${i + 1}. ${x}`)).slice(0, 4).join(" | ")}` };
+    const schema = codeClipDraftSchema.safeParse(shorter);
+    if (!schema.success) return { why: `séma: ${schema.error.issues.slice(0, 3).map((x) => `${x.path.join(".")}: ${x.message}`).join(" | ")}` };
+    const problems = codeClipProblems(shorter, family, input.source, input.heading);
+    if (problems.length) return { why: `ellenőrző: ${problems.slice(0, 3).join(" | ")}` };
+    return { shorter };
+  };
+  let feedback = "";
+  for (let round = 1; round <= 2; round++) {
+    logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés, ${round}. próba)`);
+    let answer: string;
+    // #754 review: the call is optional — a provider error / timeout keeps the already valid original script (only shutdown aborts).
+    try { answer = await deps.chat(SHORTEN_SYSTEM, ask + feedback); }
+    catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a rövidítő kör nem érhető el, az eredeti szöveg marad: ${clipLogDetail(error)}`); return null; }
+    const r = check(answer);
+    if ("shorter" in r) return r.shorter;
+    logger.info(`[lesson-clips] a rövidítés elutasítva (${round}. próba): ${r.why.slice(0, 400)}`);
+    feedback = `\n\nAz előző válaszod NEM volt elfogadható: ${r.why.slice(0, 400)}\nJavítsd: KIZÁRÓLAG {"say":[…]} JSON, pontosan ${draft.steps.length} szöveggel${code ? `, és MINDEN idegen nyelvű szó [${code}]…[/${code}] jelölésben maradjon, magyar szó a jelölésen belül nem lehet` : ""}.`;
+  }
+  return null;
 }
 
 /** nyelvkapu: the gate problems of every step of a draft (its marked narration, with the clip's own term list). */
