@@ -208,7 +208,7 @@ test("médiakeret: csak a végleges (tempózott) hang kerül a tárba; a bukott 
   assert.equal(stored.length, ok.clip.steps.length);
   assert.ok(stored.every((x) => x === "tempo:"), String(stored));
   stored.length = 0;
-  const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), put);
+  const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 16000, tempo: undefined }), put); // > 110 s (#394)
   assert.ok("problems" in bad);
   assert.equal(stored.length, 0);
 });

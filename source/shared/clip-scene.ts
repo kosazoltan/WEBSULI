@@ -17,16 +17,15 @@ export const CODE_CLIP_ROLES = ["hook", "terms", "rule", "why", "proof", "exampl
 export type CodeClipRole = (typeof CODE_CLIP_ROLES)[number];
 export const CODE_CLIP_REQUIRED_ROLES: readonly CodeClipRole[] = ["hook", "terms", "rule", "why", "example", "mistake", "recap"];
 
-/** Lépésszám és hossz-plafonok családonként. A kisfilm legfeljebb 75 mp (a magyar Aoede-hang ~14 karakter/mp). */
+/** Lépésszám és hossz-plafonok családonként. A kisfilm legfeljebb 110 mp (tulajdonosi utasítás 2026-12-12 #394; a mesélő-tempó célja 73 s marad). */
 export const CODE_CLIP_LIMITS = {
   steps: [7, 10] as const,
   sayMin: 12,
   say: { play: 100, studio: 130, cinema: 140 } satisfies Record<ClipFamily, number>,
   // K5 (mérve): 1000 karakter = 88 s nyers hang; 900 ≈ 79 s → ×1,08 tempóval 73 s, a ×1,18-as plafonon belül (a 75 s-os hangkapu tart).
   total: { play: 700, studio: 900, cinema: 900 } satisfies Record<ClipFamily, number>,
-  totalMs: 75_000,
-  // Tulajdonosi döntés 2026-12-12 (űrlap): a nyelvi kisfilm (natív szegmenssel) legfeljebb 90 s — a natív hang lassabb a mesélőnél.
-  totalMsLang: 90_000,
+  // Tulajdonosi utasítás 2026-12-12 (#394, felülírja a 75 s / nyelvi 90 s bontást): minden kódos kisfilm legfeljebb 110 s.
+  totalMs: 110_000,
 } as const;
 
 const SAY_HARD_MAX = 240;
@@ -100,9 +99,9 @@ export const codeClipSchema = z.object({
   if (ms > max) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: `A kisfilm legfeljebb ${max / 1000} mp lehet (most ${Math.round(ms / 1000)} mp).` });
 });
 export type CodeClip = z.infer<typeof codeClipSchema>;
-/** A kisfilm hosszkorlátja: natív szegmenses (nyelvi) kisfilmnél 90 s, egyébként 75 s (tulajdonosi döntés 2026-12-12). */
-export function codeClipMaxMs(clip: { steps: ReadonlyArray<{ langSpans?: ReadonlyArray<unknown> }> }): number {
-  return clip.steps.some((s) => s.langSpans?.length) ? CODE_CLIP_LIMITS.totalMsLang : CODE_CLIP_LIMITS.totalMs;
+/** A kisfilm hosszkorlátja (tulajdonosi utasítás 2026-12-12 #394: egységesen 110 s, nyelvi és nem nyelvi kisfilmre is). */
+export function codeClipMaxMs(_clip: { steps: ReadonlyArray<{ langSpans?: ReadonlyArray<unknown> }> }): number {
+  return CODE_CLIP_LIMITS.totalMs;
 }
 
 /** Kiszolgált kisfilm: v2 (videós) vagy v3 (kódos). A kliens és a szerver ugyanezzel szűr. */
