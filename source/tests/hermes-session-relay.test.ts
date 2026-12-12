@@ -124,6 +124,29 @@ test("SESSION-EGY-ELO review: no ownership change while the old session still wo
   assert.ok(src.indexOf("cron-atiranyit.py") < src.lastIndexOf("writeFileSync(aktivFile"), "record the new writer only after the crons follow");
 });
 
+test("SESSION-EGY-ELO review: takeovers are serialized by a lock and only the exact unknown_execution error counts as a dead admission", () => {
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  assert.ok(src.includes("aktiv-session.lock") && src.includes("flag: 'wx'"), "exclusive-create lock");
+  assert.ok(src.indexOf("flag: 'wx'") < src.indexOf("'prompt.cancel'"), "lock before any cancel");
+  assert.ok(src.includes("err.gatewayMessage !== 'unknown_execution'"), "exact discriminator");
+  assert.doesNotMatch(src, /\/unknown_execution\/\.test/);
+});
+
+test("SESSION-EGY-ELO review: a held takeover lock stops a second takeover with exit 7 and no change", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-lock-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    writeFileSync(join(dir, "aktiv-session.lock"), "1 now\n");
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of silently using the gateway default", () => {
   const src = read("scripts/hermes/uj-session.mjs");
   const fn = src.slice(src.indexOf("function inheritedModel"), src.indexOf("function openInDesktop"));

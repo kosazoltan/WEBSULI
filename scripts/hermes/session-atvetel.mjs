@@ -5,10 +5,11 @@
 // stopped (its running turn and queued prompts cancelled over the gateway), archived, and its crons retargeted.
 // Usage: node scripts/hermes/session-atvetel.mjs [--to <session id>] [--dry-run]
 // Exit: 0 ok / nothing to do, 2 usage, 3 gateway error, 4 archive error, 5 old session still running (no change),
-//       6 cron retarget failed (archived, ownership NOT recorded — rerun retries).
+//       6 cron retarget failed (archived, ownership NOT recorded — rerun retries),
+//       7 another takeover holds the lock (aktiv-session.lock; nothing changed).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,12 +23,29 @@ if (!to) out(2, { ok: false, reason: 'no target session (--to or HERMES_SESSION_
 const hermesHome = process.env.HERMES_HOME || join(process.env.LOCALAPPDATA || '', 'hermes');
 const base = join(hermesHome, 'projekt-tudas', 'websuli');
 const aktivFile = join(base, 'aktiv-session.txt');
-const old = existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '';
+const readOld = () => (existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '');
+let old = readOld();
 if (!old || old === to) {
   if (!dry) writeFileSync(aktivFile, `${to}\n`);
   out(0, { ok: true, action: 'already-owner', session_id: to });
 }
 if (dry) out(0, { ok: true, action: 'would-take-over', from: old, to });
+
+// Serialize takeovers: exclusive-create lock, so only one process cancels, retargets and writes aktiv-session.txt.
+// A lock older than the gateway guard (60 s) + margin is stale (crashed process) and is replaced once.
+const lockFile = join(base, 'aktiv-session.lock');
+const takeLock = () => { writeFileSync(lockFile, `${process.pid} ${new Date().toISOString()}\n`, { flag: 'wx' }); };
+try { takeLock(); } catch (err) {
+  if (err.code !== 'EEXIST') out(3, { ok: false, reason: `lock: ${String(err.message).slice(0, 120)}` });
+  let stale = false;
+  try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
+  if (!stale) out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
+  try { unlinkSync(lockFile); takeLock(); } catch { out(7, { ok: false, reason: 'another take-over won the stale lock; nothing changed', from: old, to }); }
+}
+process.on('exit', () => { try { unlinkSync(lockFile); } catch { /* already gone */ } });
+// the winner of an earlier takeover may have changed the owner while we waited
+old = readOld();
+if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });
 
 const attach = JSON.parse(execFileSync('hermes gateway attach --json --start', { encoding: 'utf8', shell: true }));
 if (attach.state !== 'ready') out(3, { ok: false, reason: `gateway ${attach.state}` });
@@ -43,7 +61,11 @@ ws.addEventListener('message', (ev) => {
   let m; try { m = JSON.parse(ev.data); } catch { return; }
   const p = m.id != null && pending.get(m.id); if (!p) return;
   pending.delete(m.id);
-  if (m.error) p.reject(new Error(`${p.method}: ${m.error.message ?? JSON.stringify(m.error)}`)); else p.resolve(m.result);
+  if (m.error) {
+    const e = new Error(`${p.method}: ${m.error.message ?? JSON.stringify(m.error)}`);
+    e.gatewayMessage = String(m.error.message ?? ''); // raw discriminator (measured: exactly "unknown_execution")
+    p.reject(e);
+  } else p.resolve(m.result);
 });
 ws.addEventListener('error', (e) => out(3, { ok: false, reason: `websocket: ${e.message ?? 'error'}` }));
 ws.addEventListener('open', async () => {
@@ -60,7 +82,7 @@ ws.addEventListener('open', async () => {
         await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
         cancelled.push(p.admission_id);
       } catch (err) {
-        if (!/unknown_execution/.test(String(err.message))) throw err;
+        if (err.gatewayMessage !== 'unknown_execution') throw err;
         dead.add(p.admission_id);
       }
     }
