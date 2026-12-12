@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-603043b9"
+    status: rule
+    date: "2026-12-02"
+    observed: "P7C Buszok: a csak-bank kör mért ára 3,99 és 4,04 USD (teljes generálás); az 5 USD-s kerettel a ×2 indítási szabály (8,0 > 5) miatt a kör nem indulhatott"
+    fix: "A 0 USD-s lépések (pontozás-igazolás, 5 szóda-csere v4→v5) élőben lefutottak; a bankkör mért okkal nem indult, DÖNTÉS-KELL a keretre"
+    rule: "Fizetős kör keretét ugyanazon lecke mért kör-árából ×2-vel kérd (Buszok ≈ 8–10 USD), ne a központi becslésből"
