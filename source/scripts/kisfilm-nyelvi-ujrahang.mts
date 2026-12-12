@@ -28,7 +28,7 @@ function args() {
   const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
   return {
     dry: a.includes("--dry"), write: a.includes("--write"), local: get("--local"), cap: Number(get("--cap") ?? 15), max: Number(get("--max") ?? Infinity),
-    only: get("--only"), fixes: !a.includes("--no-fixes"), audit: get("--audit") ?? "D:/tmp/kisfilm-nyelvi/audit.json", out: get("--out") ?? "D:/tmp/kisfilm-nyelvi",
+    only: get("--only"), again: a.includes("--again"), fixes: !a.includes("--no-fixes"), audit: get("--audit") ?? "D:/tmp/kisfilm-nyelvi/audit.json", out: get("--out") ?? "D:/tmp/kisfilm-nyelvi",
   };
 }
 
@@ -38,6 +38,9 @@ async function main(): Promise<void> {
   if ([opt.dry, opt.write, !!opt.local].filter(Boolean).length !== 1) { console.error("Pontosan egy mód: --dry | --local <mappa> | --write"); process.exit(2); }
   const audit = JSON.parse(readFileSync(opt.audit, "utf8")) as { clips: Record<string, AuditClip> };
   const plans = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
+  // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS (owner 12-12): `--again` re-voices the already native clips with the merged + trimmed join,
+  // the most fragmented first (most foreign units), so a cost cap stops at the least gaining ones.
+  if (opt.again) plans.sort((x, y) => y.plan.foreignUnits - x.plan.foreignUnits);
   // nyelvkapu (owner rule 2026-12-05, accent ban): a clip whose texts would give a voice the wrong language has no plan — listed here.
   const gated = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const g = c.error ? [] : revoiceLangGate(c, { fixes: opt.fixes }); return g.length ? [{ key: c.key, g }] : []; });
   if (gated.length) {
@@ -98,7 +101,7 @@ async function main(): Promise<void> {
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
         // a pending text fix still needs the re-voice: the native mark proves only the voice language, not that the new fix is applied
-        if (!plan.fixes && code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
+        if (!opt.again && !plan.fixes && code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
         // the audit's texts must be the clip's current narration (never old narration next to new visuals): a changed clip needs a new audit
         if (!sameNarration(a.texts, code.data.steps.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const section = eligibleSections(lesson).find((s) => s.sectionIndex === a.sectionIndex);
@@ -128,7 +131,7 @@ async function main(): Promise<void> {
         const video = clip2Schema.safeParse(row.clip);
         if (!video.success) return { problem: "a kisfilm nem olvasható", usd: 0 };
         // idempotency marker of a video clip: the stored voice label has a native part once the re-voice was written
-        if (!plan.fixes && clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
+        if (!opt.again && !plan.fixes && clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
         if (!sameNarration(a.texts, video.data.scenes.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const result = await revoiceVideoClipNative(video.data, plan.texts, clipVoiceForClassroom(lesson.classroom), lang, deps, putMedia, only);
         usd += codeClipCostUsd({ chats: 0, speeches: result.stats.speeches, hears: result.stats.speeches, timings: 0, ttsUsd: result.stats.ttsUsd });
