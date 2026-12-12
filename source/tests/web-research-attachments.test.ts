@@ -46,7 +46,53 @@ test("A1 + A3: the search message — unchanged without attachments; with them l
   for (const part of ["https://pelda.hu/tortek-tankonyv", "jegyzet.txt", "tankonyv-oldal.jpg", "feladatlap.pdf", "számláló, nevező"]) assert.ok(m.includes(part), part);
   const long = searchMessageOf("K".repeat(7900), { files: [{ name: "hosszu.txt", kind: "text", content: "szöveg ".repeat(2000) }] });
   assert.ok(long.length <= SEARCH_MESSAGE_MAX, String(long.length));
-  assert.ok(long.startsWith("K".repeat(7900)), "the request is kept whole, the block shrinks");
+  // Review #892: a very long request is shortened so the attachment block keeps ≥ 1500 chars of room.
+  assert.ok(long.startsWith("K".repeat(6500)) && long.includes("CSATOLT ANYAGOK") && long.includes("hosszu.txt"), "the block keeps its room");
+  const full = searchMessageOf("K".repeat(SEARCH_MESSAGE_MAX), { links: ["https://pelda.hu/x"] });
+  assert.ok(full.length <= SEARCH_MESSAGE_MAX && full.includes("https://pelda.hu/x"), "even a maximal request keeps the links");
+});
+
+test("Review #892: signed-link secrets never reach the search prompt", () => {
+  const m = searchMessageOf("Törtek", { links: ["https://u:pw@cdn.hu/f.pdf?X-Amz-Signature=abc123&token=s3cret&page=2"] });
+  assert.ok(!/abc123|s3cret|u:pw/.test(m), m);
+  assert.ok(m.includes("page=2") && m.includes("cdn.hu/f.pdf"));
+});
+
+test("Review #892: renamed attachments stay unique against downloaded and attached names", () => {
+  const files = attachmentFilesForStudio({ files: [
+    { name: "a-page", kind: "text", content: "1" }, { name: "csatolt-a-page", kind: "text", content: "2" },
+  ] }, new Set(["a-page"]));
+  assert.equal(new Set(files.map((f) => f.name)).size, 2);
+  assert.ok(files.every((f) => f.name !== "a-page"));
+});
+
+test("Review #892: the primary-source instruction survives a very long request; the GPT fallback keeps the attachment block", async () => {
+  const { webStudioInstructions } = await import("../server/studio/web-studio-handoff");
+  const out = webStudioInstructions("Q".repeat(5000), true);
+  assert.ok(out.length <= 4000 && out.includes("elsődleges forrásai"));
+  const { gptGatherRequest } = await import("../server/studio/web-gather-gpt");
+  const message = searchMessageOf("R".repeat(500), { links: ["https://pelda.hu/forras"] });
+  assert.ok(gptGatherRequest({ message, classroom: 5, attachments: { links: ["https://pelda.hu/forras"] } }).request.includes("https://pelda.hu/forras"));
+});
+
+test("Review #892: a failed search still uses the teacher's links; without a usable link it stays fatal", async () => {
+  const h = harness({
+    gather: async () => { throw new Error("keresés bukott"); },
+    fetchLinks: async () => ({ sources: [page("https://pelda.hu/tortek-tankonyv")], failed: ["https://rossz.hu/x"] }),
+  });
+  await generateWebStudioLesson({ message: "Törtek", classroom: 5, attachments: { links: ["https://pelda.hu/tortek-tankonyv", "https://rossz.hu/x"] } }, h.observer, h.deps);
+  assert.equal(h.manufactured.length, 1);
+  const h2 = harness({ gather: async () => { throw new Error("keresés bukott"); }, fetchLinks: async () => ({ sources: [], failed: ["https://rossz.hu/x"] }) });
+  await assert.rejects(generateWebStudioLesson({ message: "Törtek", classroom: 5, attachments: { links: ["https://rossz.hu/x"] } }, h2.observer, h2.deps), /keresés bukott/);
+});
+
+test("Review #892: link downloads are bounded (3 at a time)", async () => {
+  const { fetchAttachmentLinks, LINK_CONCURRENCY } = await import("../server/studio/web-attachment-links");
+  let live = 0, peak = 0;
+  const text = "Törtek egyszerűsítése: a számlálót és a nevezőt osztjuk. ".repeat(6);
+  const download = async (url: string) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 5)); live--; return { url, title: url, text } as never; };
+  await fetchAttachmentLinks(Array.from({ length: 9 }, (_, i) => `https://a.hu/${i}`), undefined, download);
+  assert.ok(peak <= LINK_CONCURRENCY, String(peak));
 });
 
 test("Claude search: images and PDFs go as image / document blocks (≤ 4), text files do not", () => {

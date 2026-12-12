@@ -35,19 +35,39 @@ function textOf(file: AttachmentFile): string {
   try { return m[1] ? new TextDecoder().decode(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))) : decodeURIComponent(m[2]); } catch { return ""; }
 }
 
-/** R2: the search request — the teacher's request first (never cut), then the attachment block, shortened to fit 8000 chars. */
+/** Marks the start of the attachment block inside the search message (the GPT fallback keeps the block whole). */
+export const ATTACHMENT_BLOCK_MARKER = "\n\nCSATOLT ANYAGOK (a tanár adta";
+const SENSITIVE_PARAM = /token|sig|key|auth|secret|pass|pwd|credential|session|expires|x-amz|x-goog|sas|jwt|code/i;
+/** The model prompt never carries a bearer secret of a signed link: userinfo and sensitive query values are masked (the fetch uses the original). */
+export function redactLink(link: string): string {
+  try {
+    const u = new URL(link);
+    u.username = ""; u.password = ""; u.hash = "";
+    for (const name of [...u.searchParams.keys()]) if (SENSITIVE_PARAM.test(name)) u.searchParams.set(name, "REDACTED");
+    return u.toString();
+  } catch { return "(érvénytelen link)"; }
+}
+export const SEARCH_BLOCK_MIN = 1500;
+
+/** R2: the search request — the attachment block always keeps room (≥ 1500 chars): a very long request is shortened, not the block. */
 export function searchMessageOf(message: string, attachments: WebResearchAttachments | undefined): string {
   if (!hasAny(attachments)) return message;
-  const lines = ["", "", "CSATOLT ANYAGOK (a tanár adta — a keresés kiindulópontja, a tananyag elsődleges forrásai):"];
-  for (const link of attachments.links ?? []) lines.push(`- link: ${link}`);
+  const lines = [`${ATTACHMENT_BLOCK_MARKER} — a keresés kiindulópontja, a tananyag elsődleges forrásai):`];
+  for (const link of attachments.links ?? []) lines.push(`- link: ${redactLink(link)}`);
   for (const f of attachments.files ?? []) {
     const excerpt = textOf(f).replace(/\s+/g, " ").trim().slice(0, ATTACHMENT_LIMITS.excerptChars);
     lines.push(`- ${f.kind === "image" ? "fénykép" : "dokumentum"}: ${f.name}${excerpt ? ` — részlet: ${excerpt}` : ""}`);
   }
-  const room = SEARCH_MESSAGE_MAX - message.length;
   const block = lines.join("\n");
-  if (room <= 0) return message;
-  return message + (block.length <= room ? block : `${block.slice(0, Math.max(0, room - 1))}…`);
+  if (message.length + block.length <= SEARCH_MESSAGE_MAX) return message + block;
+  const blockRoom = Math.min(block.length, Math.max(SEARCH_BLOCK_MIN, SEARCH_MESSAGE_MAX - message.length));
+  const head = message.slice(0, SEARCH_MESSAGE_MAX - blockRoom);
+  return head + (block.length <= blockRoom ? block : `${block.slice(0, blockRoom - 1)}…`);
+}
+
+/** The effective search input (message + attachment block): the search checkpoint keys and the resumability check use THIS. */
+export function searchInputOf<T extends { message: string; attachments?: WebResearchAttachments }>(input: T): T {
+  return input.attachments ? { ...input, message: searchMessageOf(input.message, input.attachments) } : input;
 }
 
 /** Anthropic content blocks of the images / PDFs (≤ 4) — the primary search model sees them directly. */
@@ -67,7 +87,15 @@ export function attachmentImageBlocks(attachments: WebResearchAttachments | unde
   return out;
 }
 
-/** R4: the attached files for the Studio run — a name clashing with a downloaded page's file gets a `csatolt-` prefix. */
+/** R4: the attached files for the Studio run — a name clashing with a downloaded page's file is renamed, unique against every taken and attached name. */
 export function attachmentFilesForStudio(attachments: WebResearchAttachments | undefined, taken: Set<string>): AttachmentFile[] {
-  return (attachments?.files ?? []).map((f) => ({ ...f, name: taken.has(f.name) ? `csatolt-${f.name}`.slice(0, 255) : f.name }));
+  const files = attachments?.files ?? [];
+  const used = new Set([...taken, ...files.map((f) => f.name)]);
+  return files.map((f) => {
+    if (!taken.has(f.name)) return f;
+    let name = `csatolt-${f.name}`.slice(0, 255);
+    for (let i = 2; used.has(name); i++) name = `csatolt-${i}-${f.name}`.slice(0, 255);
+    used.add(name);
+    return { ...f, name };
+  });
 }

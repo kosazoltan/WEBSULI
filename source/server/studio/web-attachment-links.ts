@@ -7,6 +7,8 @@ import { sourceIsErrorPage, type FetchedTeachingSource } from "./web-teaching-re
  * only the error-page check and a minimal text length (a page with images / a scanned document stays for its visuals).
  */
 export const LINK_MIN_CHARS = 200;
+export const LINK_CONCURRENCY = 3;
+export const LINK_TOTAL_BUDGET = 40_000_000;
 export async function fetchAttachmentLinks(
   links: string[],
   signal?: AbortSignal,
@@ -14,10 +16,19 @@ export async function fetchAttachmentLinks(
 ): Promise<{ sources: FetchedTeachingSource[]; failed: string[] }> {
   const sources: FetchedTeachingSource[] = [];
   const failed: string[] = [];
-  const settled = await Promise.allSettled(links.map((url) => download(url, signal)));
+  // Bounded: LINK_CONCURRENCY downloads at a time and an aggregate retained-bytes budget per job.
+  const settled: PromiseSettledResult<PublicPage>[] = [];
+  for (let i = 0; i < links.length; i += LINK_CONCURRENCY) {
+    signal?.throwIfAborted();
+    settled.push(...await Promise.allSettled(links.slice(i, i + LINK_CONCURRENCY).map((url) => download(url, signal))));
+  }
+  let retained = 0;
   settled.forEach((result, i) => {
     if (result.status !== "fulfilled") { failed.push(links[i]); return; }
     const page = result.value;
+    const size = page.text.length + (page.images ?? []).reduce((n, img) => n + (img.dataUrl?.length ?? 0), 0) + (page.scan?.dataUrl?.length ?? 0);
+    if (retained + size > LINK_TOTAL_BUDGET) { failed.push(links[i]); return; }
+    retained += size;
     const source: FetchedTeachingSource = {
       url: page.url, title: page.title || page.url, text: page.text,
       ...(page.format ? { format: page.format } : {}), ...(page.images?.length ? { images: page.images } : {}),

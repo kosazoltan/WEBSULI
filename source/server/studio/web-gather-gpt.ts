@@ -1,6 +1,7 @@
 import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
 import { workflowCheckpoint, workflowUsage } from "../workflows/engine";
+import { ATTACHMENT_BLOCK_MARKER } from "../../shared/web-research-attachments";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
 import { isTeachingContent, sourceIsErrorPage, TEACHING_SOURCE_FILTER, type FetchedTeachingSource } from "./web-teaching-review";
 import { webResearchGatherParts, type WebResearchChatRequest, type WebResearchEvent } from "./web-research-agent";
@@ -150,9 +151,13 @@ export const openAiWebSearch: GptSearch = async ({ model, system, user, signal }
 export function gptGatherRequest(input: WebResearchChatRequest): { topicSeed: string; history: string; request: string } {
   const users = (input.conversationHistory ?? []).filter((m) => m.role === "user" && typeof m.content === "string").map((m) => m.content as string);
   const topicSeed = (users[0] ?? input.message).slice(0, 200);
-  const history = [...users, input.message].map((m) => m.trim()).filter(Boolean).slice(-6).map((m) => `- ${m.slice(0, 300)}`).join("\n");
+  // The attachment block (links, names, excerpts) rides separately: the 300-char cut applies to the request text only.
+  const at = input.message.indexOf(ATTACHMENT_BLOCK_MARKER);
+  const current = at < 0 ? input.message : input.message.slice(0, at);
+  const block = at < 0 ? "" : input.message.slice(at).trim().slice(0, 4000);
+  const history = [...users, current].map((m) => m.trim()).filter(Boolean).slice(-6).map((m) => `- ${m.slice(0, 300)}`).join("\n");
   const parts = webResearchGatherParts(input.classroom, input.title, topicSeed);
-  return { topicSeed, history, request: `${parts.request}\nA felhasználó kérései (a téma ezekből, legelső a fő téma):\n${history}` };
+  return { topicSeed, history, request: `${parts.request}\nA felhasználó kérései (a téma ezekből, legelső a fő téma):\n${history}${block ? `\n\n${block}` : ""}` };
 }
 export function gptGatherCheckpointInput(input: WebResearchChatRequest, model: string) {
   const { request } = gptGatherRequest(input);
