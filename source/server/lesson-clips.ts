@@ -225,7 +225,7 @@ export type ClipDeps = {
   /** KISFILM-NYELVI-NATIV-HANG: a foreign segment by a NATIVE voice of `lang` (never a Hungarian narrator); `tts`: the provider. */
   foreignSpeech?: (text: string, lang: ClipForeignLang) => Promise<Buffer & { tts?: string; ttsVoice?: string; usd?: number }>;
   /** KISFILM-NYELVI-NATIV-HANG: the segment mp3s joined into one (per part: atempo factor, pause before/after in ms). */
-  concat?: (parts: Array<{ bytes: Buffer; tempo?: number; padMs?: number }>) => Promise<Buffer>;
+  concat?: (parts: Array<{ bytes: Buffer; tempo?: number; padMs?: number; trim?: boolean }>) => Promise<Buffer>;
 };
 
 const OVERLAYS = `- {"kind":"title","text":"<legfeljebb 70 karakter>"} — a kisfilm címe; az ELSŐ jelenet ábrája mindig ez.
