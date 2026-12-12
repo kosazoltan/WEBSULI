@@ -30,6 +30,13 @@ test("A1 + R4: subject-memory drift between run and resume — the saved packet 
   assert.ok(fixes.some((f) => /memory/.test(f)), fixes.join(" | "));
 });
 
+test("R4b: the reuse log names only the volatile fields that actually drifted", async () => {
+  const { lesson, checkpoint } = await firstRun("régi");
+  const fixes: string[] = [];
+  await buildLessonExperience(lesson, concepts, { checkpoint, memory: "új", call: neverCall, onToolFix: (kind, list) => { if (kind === "bank-resume-reuse") fixes.push(...list); } });
+  assert.ok(fixes.length && fixes.every((f) => /memory/.test(f) && !/skillVersion|roleSkill/.test(f)), fixes.join(" | "));
+});
+
 test("A2: a strict identity change (the owner request) still rebuilds", async () => {
   const { lesson, checkpoint } = await firstRun("M");
   let calls = 0;

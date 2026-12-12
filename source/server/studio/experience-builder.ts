@@ -58,7 +58,7 @@ export type ExperienceCheckpoint = { hash: string; parts: Record<string, unknown
   /** Review #357: a lektor által valaha kifogásolt feladat-azonosítók — a gépi szigorítás tiltása a későbbi körökben is megmarad. */
   lektorReviewedIds?: string[];
   /** STUDIO-RESUME-BANK-UJRA: csomag-hash → fejezet + az illékony mezők nélküli (szigorú) tanítási azonosság. */
-  units?: Record<string, { section: number; strict: string }> };
+  units?: Record<string, { section: number; strict: string; volatile?: Record<string, string> }> };
 
 /**
  * STUDIO-RESUME-BANK-UJRA (docs/specs/2026-12-11-studio-resume-bank-ujra.md; mérve: job 98044a11, a 0–5. fejezet mentett csomagja
@@ -69,6 +69,11 @@ export const VOLATILE_PACKET_IDENTITY = ["skillVersion", "roleSkill", "memory"] 
 export function strictPacketIdentity(teaching: Record<string, unknown>): string {
   const strict = Object.fromEntries(Object.entries(teaching).filter(([k]) => !(VOLATILE_PACKET_IDENTITY as readonly string[]).includes(k)));
   return createHash("sha256").update(canonicalJson(strict)).digest("hex");
+}
+
+/** Per-field digests of the volatile identity fields — lets a resume log only the fields that really drifted. */
+export function volatileIdentityDigest(teaching: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(VOLATILE_PACKET_IDENTITY.map((k) => [k, createHash("sha256").update(canonicalJson(teaching[k] ?? null)).digest("hex").slice(0, 16)]));
 }
 
 /** Review #357: a kalibráció beállítása egy feladatra (a lektor által kifogásolt feladatra nincs gépi szigorítás). */
@@ -677,14 +682,40 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       ...(lessonOpenerEnabled() ? { opener: lessonOpenerVersion(effectiveLessonVariety()) } : {}) };
     return { taskCount, quizCount, taskTarget, quizTarget, methodKinds, teaching, baseHash: createHash("sha256").update(canonicalJson(teaching)).digest("hex") };
   };
+  // STUDIO-RESUME-BANK-UJRA (R1, R3): saved packets of the section that are resumable although the exact hash differs (only volatile
+  // identity fields drifted; legacy checkpoints without metadata are matched per packet by the section of their items). Reviewed
+  // (reviewer-corrected) packets come first, so rejected originals are never restored over their replacement.
+  const resumeCandidatesFor = (unit: (typeof plan.units)[number], teaching: Record<string, unknown>) => {
+    const strict = strictPacketIdentity(teaching);
+    const volatileNow = volatileIdentityDigest(teaching);
+    const units = checkpoint.units ?? {};
+    // Latest reviewed replacement first (later rounds win), unreviewed packets last.
+    const reviewedList = Object.values(checkpoint.reviewedHashes ?? {});
+    const reviewed = { rank: (h: string) => reviewedList.lastIndexOf(h) };
+    const found = Object.entries(checkpoint.parts).filter(([h, part]) => {
+      if (part === undefined) return false;
+      const u = units[h];
+      if (u) return u.section === unit.sectionIndex && u.strict === strict;
+      const items = (["methods", "tasks", "quiz"] as const).flatMap((b) => (part as Record<string, Array<{ sectionIndex?: unknown }>> | null)?.[b] ?? []);
+      return items.length > 0 && items.every((i) => i?.sectionIndex === unit.sectionIndex);
+    }).sort(([a], [b]) => reviewed.rank(b) - reviewed.rank(a));
+    return found.map(([h, part]) => {
+      const u = units[h];
+      const changed = u?.volatile ? VOLATILE_PACKET_IDENTITY.filter((k) => u.volatile![k] !== volatileNow[k]) : VOLATILE_PACKET_IDENTITY;
+      return { part, hash: h, note: u
+        ? `${unit.sectionIndex + 1}. fejezet: mentett csomag átvéve (eltérő illékony azonosság: ${(changed.length ? changed : VOLATILE_PACKET_IDENTITY).join(" / ")}${u.volatile ? "" : " — a mentés idejéből nem állapítható meg pontosan"})`
+        : `${unit.sectionIndex + 1}. fejezet: régi ellenőrzőpont mentett csomagja átvéve (fejezet szerint; illékony azonosság: memory / skill)` };
+    });
+  };
   // Élő futás 67a05970 (2026-09-24): a kifogás fogalom szerint minden olyan csomaghoz eljutott, amely ugyanazt a
   // fogalmat tanítja; ott a tétel ismeretlen, a célzott javítómód kiesett, és 9 kifogásból 91 tétel épült újra (új
   // hibákkal — a hurok nem konvergált). A kifogás ezért ahhoz a csomaghoz megy, amelyben a tétel TÉNYLEG van; a
   // fogalom szerinti szétosztás csak akkor marad, ha a tétel egyik csomagban sem található.
   const itemOwner = new Map<string, number>();
   if (deps.reviewFeedback?.length) plan.units.forEach((unit, unitIndex) => {
-    const { baseHash } = unitTeaching(unitIndex, unit);
-    const prior = checkpoint.parts[checkpoint.reviewedHashes?.[baseHash] ?? baseHash] as Partial<Record<typeof BANKS[number], Array<{ id?: unknown }>>> | undefined;
+    const { baseHash, teaching } = unitTeaching(unitIndex, unit);
+    const priorKey = checkpoint.reviewedHashes?.[baseHash] ?? baseHash;
+    const prior = checkpoint.parts[checkpoint.parts[priorKey] !== undefined ? priorKey : resumeCandidatesFor(unit, teaching)[0]?.hash ?? priorKey] as Partial<Record<typeof BANKS[number], Array<{ id?: unknown }>>> | undefined;
     for (const bank of BANKS) for (const item of Array.isArray(prior?.[bank]) ? prior[bank] : []) if (typeof item?.id === "string") itemOwner.set(item.id, unitIndex);
   });
   // Spec 2026-11-10-gyartas-meres (J1): `seed` — a keresztellenőrzésen megakadt KÉSZ csomag (a modell saját azonosítóival) és a
@@ -818,24 +849,7 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     // STUDIO-RESUME-BANK-UJRA (R1, R3): a pontos találat híján — folytatásban, visszajelzés és ütközés-javítás nélkül — a fejezet mentett
     // csomagja is jelölt, ha csak az illékony azonosság-mezők tértek el (régi, azonosság nélküli ellenőrzőpontnál a tételek fejezete
     // szerint, a lektorált változat elöl). Ugyanazon a mostani ellenőrzésen megy át, mint a pontos találat (R2).
-    const resumeCandidates: Array<{ part: unknown; note: string; hash: string }> = [];
-    if (checkpoint.parts[hash] === undefined && !reviewFeedback.length && !seed) {
-      const strict = strictPacketIdentity(teaching);
-      const units = checkpoint.units ?? {};
-      const reviewed = new Set(Object.values(checkpoint.reviewedHashes ?? {}));
-      // Csomagonként: van azonosság-metaadat → fejezet + szigorú azonosság szerint; nincs (részlegesen migrált / régi ellenőrzőpont)
-      // → a tételek fejezete szerint. A lektorált változat mindkét ágon elöl áll (a lektor javításai megmaradnak).
-      const ofSection = Object.entries(checkpoint.parts).filter(([h, part]) => {
-        if (part === undefined) return false;
-        const u = units[h];
-        if (u) return u.section === unit.sectionIndex && u.strict === strict;
-        const items = (["methods", "tasks", "quiz"] as const).flatMap((b) => (part as Record<string, Array<{ sectionIndex?: unknown }>> | null)?.[b] ?? []);
-        return items.length > 0 && items.every((i) => i?.sectionIndex === unit.sectionIndex);
-      }).sort(([a], [b]) => Number(reviewed.has(b)) - Number(reviewed.has(a)));
-      for (const [h, part] of ofSection) resumeCandidates.push({ part, hash: h, note: units[h]
-        ? `${unit.sectionIndex + 1}. fejezet: mentett csomag átvéve (eltérő illékony azonosság: ${VOLATILE_PACKET_IDENTITY.join(" / ")})`
-        : `${unit.sectionIndex + 1}. fejezet: régi ellenőrzőpont mentett csomagja átvéve (fejezet szerint; illékony azonosság: memory / skill)` });
-    }
+    const resumeCandidates = checkpoint.parts[hash] === undefined && !reviewFeedback.length && !seed ? resumeCandidatesFor(unit, teaching) : [];
     const savedSources = checkpoint.parts[hash] !== undefined || !resumeCandidates.length
       ? [["checkpoint", fixSaved(checkpoint.parts[hash]), "", ""] as const]
       : resumeCandidates.map((c) => ["checkpoint", fixSaved(c.part), c.note, c.hash] as const);
@@ -881,7 +895,9 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
     const reusedPacket = !!packet;
     // If teaching is unchanged, preserve the entire reviewed packet and replace
     // only its criticized IDs. This also retains fixes from preceding rounds.
-    const priorHash = checkpoint.reviewedHashes?.[baseHash] ?? baseHash;
+    // After a volatile-drift reuse the packet lives under its own (old) hash, not under the current baseHash.
+    const exactPriorHash = checkpoint.reviewedHashes?.[baseHash] ?? baseHash;
+    const priorHash = reviewFeedback.length && checkpoint.parts[exactPriorHash] === undefined ? resumeCandidatesFor(unit, teaching)[0]?.hash ?? exactPriorHash : exactPriorHash;
     const prior = salvageSchema.safeParse(checkpoint.parts[priorHash]);
     const reviewedIds = new Set(reviewFeedback.map(f => (f.previousItem as { id?: string } | undefined)?.id));
     // Review #357: a kifogásolt azonosítók a későbbi lektori körökben is tiltják a gépi szigorítást.
@@ -1196,7 +1212,7 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       }
     }
     checkpoint.parts[hash] = packet;
-    (checkpoint.units ??= {})[hash] = { section: unit.sectionIndex, strict: strictPacketIdentity(teaching) };
+    (checkpoint.units ??= {})[hash] = { section: unit.sectionIndex, strict: strictPacketIdentity(teaching), volatile: volatileIdentityDigest(teaching) };
     if (reviewFeedback.length) checkpoint.reviewedHashes![baseHash] = hash;
     await deps.save?.(checkpoint);
     return { packet, hash, raw };
