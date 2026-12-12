@@ -9,3 +9,5 @@ Terv: docs/specs/2026-12-12-kisfilm-hossz-utolagos-rovidites.md
    `revoiceCodeClip` a valódi szövegmodellt adja `shortenChat`-ként.
 3. Ellenőrzés: célzott teszt, a lesson-clips / lesson-clips-code tesztjei, typecheck, lánc; utána a 25 kisfilm élő újrahangja
    (tulajdonosi döntés 12-12, ~5 USD a 40-es keretből), majd a pótlás 3. köre 10 USD-s plafonnal.
+4. Kiegészítés (tulajdonosi döntés 12-12 20:1x): RED `source/tests/clip-scene.test.ts` — nyelvi kisfilm 90 s-ig érvényes, 90 s fölött
+   nem, a nem nyelvi marad 75 s; kód: `shared/clip-scene.ts` (`totalMsLang`, `codeClipMaxMs`), `server/lesson-clips-code.ts` küszöb.

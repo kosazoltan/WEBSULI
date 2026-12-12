@@ -29,3 +29,10 @@ ezt a 25-öt" — then the kisfilm backfill round 3 runs with a 10 USD cap.
       and the stats count both voice passes.
 - [ ] The retry happens at most once; a rejected shortening keeps the 75 s problem.
 - [ ] Re-voice of the 25 failed clips (owner: ~4–5 USD, within the 40 USD cap), then backfill round 3 (10 USD cap).
+
+## Kiegészítés — nyelvi kisfilm 90 s (tulajdonosi döntés 2026-12-12 20:1x, űrlap)
+
+Mért: a rövidítés és a visszajelzéses 2. próba után 7 nyelvi kisfilm maradt 75–104 s-on (a natív szegmensek lassabbak).
+Döntés: a nyelvi kisfilm (legalább egy lépésében natív szegmens, `langSpans`) hosszkorlátja **90 s**; a többi kisfilmé marad 75 s.
+`CODE_CLIP_LIMITS.totalMsLang = 90_000`, `codeClipMaxMs(clip)`; a séma-kapu és az utólagos rövidítés küszöbe ezt használja.
+Utána a 7 maradék újrapróbája (~1 USD, a 40 USD-s kereten belül).
