@@ -142,13 +142,18 @@ async function main(): Promise<void> {
         // #866: the row stores its voice (narrator + native) and producer — a NULL voice would make the narrator re-voicer redo it.
         await dbClipStore.upsert(nativeRevoiceRow(row, { clip: newClip, model, voice, only, narrator: clipVoiceForClassroom(lesson.classroom).name }));
       } else {
-        const dir = path.join(outDir, `${a.lessonId.slice(0, 8)}-${a.sectionIndex + 1}`);
-        mkdirSync(dir, { recursive: true });
-        const gap = { padMs: 250 };
-        writeFileSync(path.join(dir, "uj.mp3"), await mp3Concat(newAudio.map((id) => ({ bytes: media.get(id)!, ...gap }))));
-        const olds = (await Promise.all(oldAudio.map((id) => loadClipMedia(id)))).flatMap((m) => (m ? [{ bytes: m.bytes, ...gap }] : []));
-        if (olds.length) writeFileSync(path.join(dir, "regi.mp3"), await mp3Concat(olds));
-        writeFileSync(path.join(dir, "terv.json"), JSON.stringify({ key: plan.key, lesson: a.lessonTitle, heading: a.heading, kind: a.kind, texts: plan.texts, issues: a.issues, usd, ms, voice, clip: newClip }, null, 2));
+        try {
+          const dir = path.join(outDir, `${a.lessonId.slice(0, 8)}-${a.sectionIndex + 1}`);
+          mkdirSync(dir, { recursive: true });
+          const gap = { padMs: 250 };
+          writeFileSync(path.join(dir, "uj.mp3"), await mp3Concat(newAudio.map((id) => ({ bytes: media.get(id)!, ...gap }))));
+          const olds = (await Promise.all(oldAudio.map((id) => loadClipMedia(id)))).flatMap((m) => (m ? [{ bytes: m.bytes, ...gap }] : []));
+          if (olds.length) writeFileSync(path.join(dir, "regi.mp3"), await mp3Concat(olds));
+          writeFileSync(path.join(dir, "terv.json"), JSON.stringify({ key: plan.key, lesson: a.lessonTitle, heading: a.heading, kind: a.kind, texts: plan.texts, issues: a.issues, usd, ms, voice, clip: newClip }, null, 2));
+        } catch (error) {
+          // the synthesis is already paid: return the spend with the problem so it is booked and saved (a throw would lose it from the cap accounting)
+          return { problem: `helyi export hiba: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300), usd };
+        }
       }
       return { usd, ms };
     };
