@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -276,6 +276,18 @@ test('G2.8 owner decision: shared websuli push budget; over 30 only with a writt
   assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 30, 'a permit is per day');
   for (let i = 0; i < 5; i += 1) counterRecord({ ...base, kind: 'dispatch' });
   assert.equal(counterCheck({ ...base, kind: 'dispatch' }).code, 77, 'the permit does not raise the dispatch limit');
+});
+
+test('review #887: counterRecord is serialised by a lock (held lock blocks, stale lock is reclaimed, lock released)', () => {
+  const dir = tmp(); const permitDir = tmp();
+  const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
+  mkdirSync(join(dir, '.record.lock'));
+  assert.throws(() => counterRecord({ ...base, lock: { timeoutMs: 80 } }), /lock timeout/);
+  assert.equal(counterCheck(base).count, 0, 'nothing recorded while the lock is held');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, '.record.lock'), old, old);
+  assert.equal(counterRecord(base).count, 1, 'stale lock reclaimed');
+  assert.equal(existsSync(join(dir, '.record.lock')), false, 'lock released');
 });
 
 test('G2.8 owner decision: the default push agent for WEBSULI is the shared "websuli"', () => {

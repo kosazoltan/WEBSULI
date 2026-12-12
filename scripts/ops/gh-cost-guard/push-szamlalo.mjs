@@ -11,7 +11,7 @@
 // Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”): over the daily limit only with a written owner permit:
 // <GH_COST_GUARD_PERMIT_DIR|D:/tmp/gh-push-engedely>/<YYYY-MM-DD>.txt, lines `engedély: +N push, tulajdonos űrlap <time>` → limit
 // limit + ΣN. Only the main session writes that file, after the owner's form answer. Blocked → `PUSH-ENGEDELY-KELL` line, exit 76.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { argValue, isMain, makeGit, realExec } from '../../qa/gates/lib.mjs';
 import { appendLine, ciFailDecision, counterDir, countEntries, EXIT, haltFile, isHalted, limitFor, localDay, readText } from './lib.mjs';
@@ -52,11 +52,31 @@ export function counterCheck({ dir, kind, repo, agent, day = localDay(), permitD
   return { count, limit, permit, ok: count < limit, code: count < limit ? 0 : (kind === 'dispatch' ? EXIT.DISPATCH_LIMIT : EXIT.PUSH_LIMIT) };
 }
 
-export function counterRecord({ dir, kind, repo, agent, detail = '', day = localDay(), at = new Date(), permitDir = permitDirOf() }) {
-  const c = counterCheck({ dir, kind, repo, agent, day, permitDir });
-  if (!c.ok) return c;
-  appendLine(join(dir, `${day}.log`), [at.toISOString(), kind, repo, agent, String(detail).replace(/[\t\n]/g, ' ')].join('\t'));
-  return { ...c, count: c.count + 1 };
+/** Serialise check + append across processes (review #887): exclusive `mkdir` lock; a lock older than `staleMs` is reclaimed. */
+export function withCounterLock(dir, fn, { timeoutMs = 5000, staleMs = 30_000 } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, '.record.lock');
+  const t0 = Date.now();
+  for (;;) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if (e?.code !== 'EEXIST') throw e;
+      let age = 0;
+      try { age = Date.now() - statSync(lock).mtimeMs; } catch { continue; }
+      if (age > staleMs) { rmSync(lock, { recursive: true, force: true }); continue; }
+      if (Date.now() - t0 > timeoutMs) throw new Error(`push-szamlalo: lock timeout (${lock})`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { return fn(); } finally { rmSync(lock, { recursive: true, force: true }); }
+}
+
+export function counterRecord({ dir, kind, repo, agent, detail = '', day = localDay(), at = new Date(), permitDir = permitDirOf(), lock = {} }) {
+  return withCounterLock(dir, () => {
+    const c = counterCheck({ dir, kind, repo, agent, day, permitDir });
+    if (!c.ok) return c;
+    appendLine(join(dir, `${day}.log`), [at.toISOString(), kind, repo, agent, String(detail).replace(/[\t\n]/g, ' ')].join('\t'));
+    return { ...c, count: c.count + 1 };
+  }, lock);
 }
 
 export function ciFailRecord({ dir, n, sig, at = new Date() }) {

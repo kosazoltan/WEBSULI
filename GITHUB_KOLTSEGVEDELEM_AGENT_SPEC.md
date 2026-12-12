@@ -325,7 +325,7 @@ Order: STOP → REPORT → FIX (minimal diff) → G1..G2 → PR via G3.
 
 ## R7 — AGENT BEHAVIOR LIMITS
 ```yaml
-max_pushes_per_day_per_repo_per_agent: 10
+max_pushes_per_day_per_repo_per_agent: 30   # owner 2026-12-04 (was 10); above it only with a written owner permit (30 + N)
 max_open_agent_prs_per_repo: 2
 max_workflow_dispatch_per_day_per_repo: 5
 max_copilot_agent_sessions_concurrent_per_repo: 1
