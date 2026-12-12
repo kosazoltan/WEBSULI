@@ -51,13 +51,22 @@ ws.addEventListener('open', async () => {
   try {
     await rpc('runtime.describe', {});
     const s = await rpc('session.resume', { session_id: old });
+    // Measured 2026-12-12: an idle session can list a stale non-terminal pending entry whose execution no longer exists;
+    // prompt.cancel then fails with unknown_execution. Such an entry is already dead: skip it instead of aborting.
+    const dead = new Set();
     for (const p of s.pending ?? []) {
       if (p.status === 'terminal') continue;
-      await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
-      cancelled.push(p.admission_id);
+      try {
+        await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
+        cancelled.push(p.admission_id);
+      } catch (err) {
+        if (!/unknown_execution/.test(String(err.message))) throw err;
+        dead.add(p.admission_id);
+      }
     }
     // the cancel is asynchronous: wait (bounded) until the old session is idle with no live prompt
-    const busy = (st) => Boolean(st.running) || (st.pending ?? []).some((p) => p.status !== 'terminal');
+    const busy = (st) => Boolean(st.running)
+      || (st.pending ?? []).some((p) => p.status !== 'terminal' && !dead.has(p.admission_id));
     let after = await rpc('session.resume', { session_id: old });
     for (let i = 0; i < 10 && busy(after); i++) {
       await new Promise((r) => setTimeout(r, 2000));
