@@ -3,6 +3,21 @@
 Feladat-DB: KIADAS-FORRASUTALAS-2 (szülő: GYARTAS-ALL-1210, tulajdonos #361: a gyártás nem állhat meg egy fordulat miatt).
 Előzmény: docs/specs/2026-12-10-kiadas-forrasutalas.md (#875, 731697c2, élesben).
 
+## Cél
+A gyártás ne álljon meg egy forrásutaló fordulat / nyers URL miatt; a hiteles idézet és a pontozási szabály közben ne változzon.
+
+## Nem-cél
+- A „PDF” szó tisztítása (jelentése gépileg nem állítható vissza; marad kapu-hiba).
+- Általános Markdown-értelmező: csak a `[címke](URL "cím")` link-forma tisztul.
+- Az archívum szerkezetének vagy a pontozó logikájának módosítása.
+
+## Elfogadás (EARS)
+- WHEN a szöveg nyers / formázott URL-t tartalmaz (kód, csúcsos, link — kiegyensúlyozott zárójellel vagy címmel is), THE tisztító SHALL az URL-t (és a címet) eltávolítani és a link címkéjét megtartani.
+- WHEN a szöveg beágyazott („…„…”…”), »…« vagy sortörésen átnyúló "…" idézetet tartalmaz, THE tisztító SHALL az idézetet érintetlenül hagyni, és a kapu SHALL nem jelezni az idézeten belüli forrásutalást.
+- WHEN a tisztítás megváltoztatja egy feladat kérdését, mintáját vagy pontozási mezőjét, THE archívum SHALL a (szekció, azonosító) párral azonosított bejegyzésben a végleges értékeket tartalmazni, a már nem létező mintát törölve.
+- IF a tisztítás után a mezőben nem marad betű vagy szám, THEN az eredeti SHALL megmaradni.
+- WHILE az előkészített hangú nyelv szószedete szerepel, THE tisztító SHALL a szószedetet nem módosítani.
+
 ## Mért rések (Sourcery, #875 2. kör)
 1. Nagybetűs „A Feltöltött Anyag” — a tisztító kis/nagybetű-érzékeny, a kapu nem → a futás megáll.
 2. Formázott URL (`` `https://…` ``, `<https://…>`, `[szöveg](https://…)`, csillag az URL-ben) — a tisztító nem veszi ki → `raw-url` → megáll.

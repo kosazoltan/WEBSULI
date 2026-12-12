@@ -76,3 +76,33 @@ test("R8: előkészített hangú (en-GB) szószedet nem tisztul — a hang a gy�
   const hu = { experience: { language: "hu", glossary: [{ word: "róka", example: "A róka, lásd https://example.org/r." }] } };
   assert.equal(scrubSourceReferences(hu).lesson.experience.glossary[0].example, "A róka, lásd.");
 });
+
+test("Review #884 (2. kör): link-cél zárójellel / címmel, kiemelés URL körül, beágyazott és több soros idézet", () => {
+  assert.equal(one("Lásd [térkép](https://example.org/a_(b)) itt."), "Lásd térkép itt.");
+  assert.equal(one('Lásd [térkép](https://example.org/map "Térkép cím") itt.'), "Lásd térkép itt.");
+  assert.equal(one("Ez **fontos https://example.org/x** szöveg."), "Ez **fontos** szöveg.");
+  const nested = "Ő írta: „Mondta: „a forrás szerint” így, és »a forrás szerint« úgy”.";
+  assert.equal(one(nested), nested);
+  assert.ok(gateOk(nested));
+  const multi = 'Idézet: "első sor\na forrás szerint második sor" vége.';
+  assert.equal(one(multi), multi);
+  assert.ok(gateOk(multi));
+});
+
+test("Review #884 (2. kör): az archívum kulcsa szekció + azonosító, a pontozási mezők és a törölt minta szinkronban", () => {
+  const archive = [
+    { id: "t1", sectionIndex: 0, q: "Régi A?", sample: "régi", required: [["a"]], bonus: [["b"]] },
+    { id: "t1", sectionIndex: 1, q: "Régi B?", sample: "régi B", required: [["c"]] },
+  ];
+  const tasks = [
+    { id: "t1", sectionIndex: 0, q: "A?", required: [["x"]], bonus: [], minWords: 3 },
+    { id: "t1", sectionIndex: 1, q: "B?", sample: "B minta", required: [["c"]] },
+  ];
+  const out = syncAnswerKeyArchive(archive, tasks) as Array<Record<string, unknown>>;
+  assert.equal(out[0].q, "A?");
+  assert.equal("sample" in out[0], false);
+  assert.deepEqual(out[0].required, [["x"]]);
+  assert.deepEqual(out[0].bonus, []);
+  assert.equal(out[1].q, "B?");
+  assert.equal(out[1].sample, "B minta");
+});

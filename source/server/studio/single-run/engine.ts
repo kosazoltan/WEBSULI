@@ -8,7 +8,8 @@
  * J2 (átvilágítás 2026-10-16): a gyakorlóbank csomagjai, a lektorálás körei és a kulcsmentes ellenőrzések ugyanazzal a modellpárral, de
  * FRISS, célzott beszélgetésben futnak (önálló kérés; a lektor független a gyártás menetétől). J3: futásonkénti telemetria a jobon.
  */
-import { finalPracticeReport, practiceQuotaEnabled } from "../../../shared/practice-policy";
+import { isDeepStrictEqual } from "node:util";
+import { finalPracticeReport,practiceQuotaEnabled } from "../../../shared/practice-policy";
 import { lessonSchema, modelLessonSchema, type Lesson } from "../../../shared/lesson-schema";
 import { newTryProblems } from "../../../shared/try-scoring";
 import { seedFrom } from "../../../shared/seeded";
@@ -698,12 +699,24 @@ type ArchiveTaskFields = { sample?: string; required?: string[][]; bonus?: strin
  * KIADAS-FORRASUTALAS-2 (R7): a kiadás előtti tisztítás a véglegesített archívum UTÁN fut — az archív bejegyzés kérdése és mintája
  * a végleges (tisztított) feladatéhoz igazodik, azonosító szerint. Változatlan feladatnál a bejegyzés ugyanaz az objektum.
  */
-export function syncAnswerKeyArchive<E extends { id?: unknown; q: string } & Record<string, unknown>>(entries: ReadonlyArray<E>, tasks: ReadonlyArray<{ id: string; q: string; sample?: string }>): E[] {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
+export function syncAnswerKeyArchive<E extends { id?: unknown; q: string } & Record<string, unknown>>(entries: ReadonlyArray<E>, tasks: ReadonlyArray<{ id: string; sectionIndex?: number; q: string } & ArchiveTaskFields>): E[] {
+  // Review #884: a kulcs szekció + azonosító (különböző szekciók feladatai azonos azonosítót kaphatnak).
+  const keyOf = (section: unknown, id: string) => JSON.stringify([typeof section === "number" ? section : null, id]);
+  const byKey = new Map(tasks.map((t) => [keyOf(t.sectionIndex, t.id), t]));
   return entries.map((e) => {
-    const t = typeof e.id === "string" ? byId.get(e.id) : undefined;
-    if (!t || (t.q === e.q && (t.sample === undefined || t.sample === e.sample))) return e;
-    return { ...e, q: t.q, ...(t.sample !== undefined ? { sample: t.sample } : {}) };
+    const t = typeof e.id === "string" ? byKey.get(keyOf(e.sectionIndex, e.id)) : undefined;
+    if (!t) return e;
+    const out: Record<string, unknown> = { ...e, q: t.q };
+    // Review #884: a VÉGLEGES feladat minden pontozási mezője átkerül; a már nem létező minta (sample) kikerül az archívumból.
+    if (t.sample !== undefined) out.sample = t.sample; else delete out.sample;
+    if (Array.isArray(t.required)) {
+      Object.assign(out, { required: t.required, bonus: t.bonus ?? [], minWords: t.minWords, needsSentence: t.needsSentence });
+      for (const key of ["requiredPhrases", "requiredOrder", "requiredDistinct"] as const) {
+        const value = t[key];
+        if (Array.isArray(value) && value.length) out[key] = value; else delete out[key];
+      }
+    }
+    return isDeepStrictEqual(out, e) ? e : (out as E);
   });
 }
 export function finalizeAnswerKeyArchive(entries: ReadonlyArray<{ sectionIndex: number; q: string } & Record<string, unknown>>, tasks: ReadonlyArray<{ id: string; sectionIndex: number; q: string } & ArchiveTaskFields>) {

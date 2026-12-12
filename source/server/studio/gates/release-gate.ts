@@ -63,7 +63,29 @@ function tananyagSuffix(raw: string): string {
 const URL_PAREN = /\s*\(\s*https?:\/\/[^\s)*]+\s*\)/giu;
 // KIADAS-FORRASUTALAS-2 (R2): kódként (`…`), csúcsos zárójelben (<…>) és markdown-linkként ([szöveg](…)) írt URL; a csillag az
 // URL-en belül is lehet (a záró `**` a lusta illesztés miatt kimarad).
-const URL_MD_LINK = /\[([^\]\n]+)\]\(\s*https?:\/\/[^)\s]+\s*\)/giu;
+const URL_MD_LINK_START = /\[([^\]\n]+)\]\(\s*https?:\/\//giu;
+/** Review #884: a link célja kiegyensúlyozott zárójeleket és opcionális címet ("…") tartalmazhat; csak a szöveg (címke) marad. */
+function stripMdLinks(s: string): string {
+  let out = "";
+  let last = 0;
+  URL_MD_LINK_START.lastIndex = 0;
+  for (let m = URL_MD_LINK_START.exec(s); m; m = URL_MD_LINK_START.exec(s)) {
+    let i = m.index + m[0].length;
+    let depth = 1;
+    let inQuote = false;
+    for (; i < s.length && depth > 0; i++) {
+      const c = s[i];
+      if (c === '"') inQuote = !inQuote;
+      else if (!inQuote && c === "(") depth++;
+      else if (!inQuote && c === ")") depth--;
+    }
+    if (depth > 0) continue; // nincs záró zárójel: nem link, a többi minta kezeli
+    out += s.slice(last, m.index) + m[1];
+    last = i;
+    URL_MD_LINK_START.lastIndex = i;
+  }
+  return out + s.slice(last);
+}
 const URL_CODE = /\s*`\s*https?:\/\/[^`\s]+\s*`/giu;
 const URL_ANGLE = /\s*<\s*https?:\/\/[^>\s]+\s*>/giu;
 const URL_BARE = /\s*https?:\/\/\S+?(?=[.,;:!?)*]*(?:\s|$))/giu;
@@ -73,7 +95,6 @@ function scrubPlain(s: string): string {
     .replace(ATTR_AFTER_SENTENCE, (_m, p: string, em: string | undefined, c: string) => p + (em ?? "") + c.toUpperCase())
     .replace(ATTR_INLINE, " ")
     .replace(UPLOADED, (_m, a: string, f: string, suffix: string) => `${a} ${f[0] === "F" ? "Tananyag" : "tananyag"}${tananyagSuffix(suffix)}`)
-    .replace(URL_MD_LINK, "$1")
     .replace(URL_CODE, "")
     .replace(URL_ANGLE, "")
     .replace(URL_PAREN, "")
@@ -87,9 +108,11 @@ function scrubPlain(s: string): string {
 // vegyes idézőjel („… "…" …”, „… »…« …”) is az idézet része marad.
 // Review #884: nem mohó — a külső „…” az ELSŐ záró ” -ig tart; közben csak KIEGYENSÚLYOZOTT beágyazott pár ("…", “…”, »…«) szerepelhet,
 // így két külön idézet közötti szöveg nem válik idézetté.
-const QUOTED = /(„(?:[^„”“"»]|"[^"\n]*"|“[^“”„]*”|»[^«]*«)*[”“]|“[^“„]*”|"[^"\n]*")/u;
+// Review #884 (2. kör): beágyazott „…”, »…« és több soros "…" is védett (egyenes idézőjel sortörésen át is).
+const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
 function scrubText(s: string): string {
-  const out = s.split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
+  // A link-cím ("…") idézőjel-szerű: a linkeket az idézet-szétvágás ELŐTT, egészben kell kezelni (az idézetben a nyers URL úgyis kapu-hiba).
+  const out = stripMdLinks(s).split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
   // Review #875 + R6: ha a mezőből csak írásjel / szóköz maradna, az eredeti marad (a kiadási kapu jelzi, nem üres mező kerül ki).
   return /[\p{L}\p{N}]/u.test(out) ? out : s;
 }
