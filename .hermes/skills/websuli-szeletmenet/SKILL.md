@@ -45,3 +45,6 @@ diagnosztikai / félkész változások commit nélkül elveszhetnek vagy rossz �
   szerint: „a nagy terjedelem és a részleges eredmény nem ok a megállásra; ne kérdezz, amíg minden DONE-tétel nincs ellenőrizve”.
   (Lásd: `AGENTS.md` „GPT goal contract”.)
 - Megállni csak tulajdonosi döntésnél, tiltott megkerülésnél vagy valódi akadálynál szabad (egy kipróbált, hatókörön belüli alternatíva után).
+- Egymásra épülő szeletek, amelyek ugyanazokat a mag-sorokat érintik (pl. J5b-1 → J5b-2 → J5b-3): a következő ágat az előző
+  ágáról indítsd (testvérágak ütköznének a központi merge-nél), a PR-leírás első mondata a függés és a merge-sorrend. Új
+  mechanika után a meglévő időtúllépéses e2e-ket is futtasd: több kérdés hosszabb menetet ad (D5).
