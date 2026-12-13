@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { argValue, createGate, isMain, makeGit, realExec, STATUS } from '../../qa/gates/lib.mjs';
+import { argValue, createGate, isMain, makeGit, realExec, redact, STATUS } from '../../qa/gates/lib.mjs';
 import { approvalReasons, checkEvidence, counterDir, decideApproval, guardMode, haltFile, isHalted, readPkg } from './lib.mjs';
 
 const msg = (e) => String(e?.message ?? e).split('\n')[0];
@@ -63,20 +63,31 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   // G43-ERINTETT-E2E (owner 2026-12-10): only the affected E2E specs on the merge result; the full suite runs nightly on main.
   // GH_COST_GUARD_G43_E2E=teljes restores the full suite.
   const scope = process.env.GH_COST_GUARD_G43_E2E === 'teljes' ? [] : ['--e2e-erintett'];
+  const warnings = [];
   for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status', ...scope]], ['gate:evidence', []]]) {
     const r = exec('npm', ['run', s, ...extra], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
     // G43-NAPLO (#834 12-13): the full output survives the temp worktree cleanup (G4_REPORT_FILES), and a failure names
     // the failing sub-gate rows — "kilépési kód 1" alone made the retry a blind round.
-    const text = `${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`;
-    try { mkdirSync(join(wt, '.gate'), { recursive: true }); writeFileSync(join(wt, '.gate', `g43-${s.replace(':', '-')}.log`), text); } catch { /* best effort: never masks the gate result */ }
+    // Review #895: redacted like every gate output (no e-mail / token in the retained report or the note).
+    const text = redact(`${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`);
+    try {
+      const gateDir = join(wt, '.gate');
+      mkdirSync(gateDir, { recursive: true });
+      const logPath = join(gateDir, `g43-${s.replace(':', '-')}.log`);
+      // Review #895: a tracked symlink at the log path must not redirect the write — unlink it, then create with O_EXCL ('wx').
+      try { unlinkSync(logPath); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+      writeFileSync(logPath, text, { flag: 'wx' });
+    } catch (e) { warnings.push(`g43-${s.replace(':', '-')}.log nem írható: ${msg(e)}`); /* never masks the gate result, but is reported */ }
     if (r.code !== 0) {
-      const rows = text.split(/\r?\n/).filter((l) => /^\s*FAIL\s+\S/.test(l)).slice(0, 3).map((l) => l.replace(/\s+/g, ' ').trim().slice(0, 160));
-      return { ok: false, note: `npm run ${s} kilépési kód ${r.code}${rows.length ? ` — ${rows.join(' ; ')}` : ''}` };
+      // Review #895: terminal control characters (ESC / OSC / C1) are stripped from the echoed rows.
+      const rows = text.split(/\r?\n/).filter((l) => /^\s*FAIL\s+\S/.test(l)).slice(0, 3)
+        .map((l) => [...l].map((c) => (c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159) ? ' ' : c)).join('').replace(/\s+/g, ' ').trim().slice(0, 160));
+      return { ok: false, warnings, note: `npm run ${s} kilépési kód ${r.code}${rows.length ? ` — ${rows.join(' ; ')}` : ''}${warnings.length ? ` [${warnings.join('; ')}]` : ''}` };
     }
   }
   let ev = null;
   try { ev = JSON.parse(readFileSync(join(wt, '.gate', 'evidence.json'), 'utf8')); } catch { /* missing → checkEvidence reports */ }
-  return { ok: null, ev };
+  return { ok: null, ev, warnings };
 }
 
 /** G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): the G4 reports survive the temp worktree cleanup (measured
@@ -159,6 +170,7 @@ export function simulateMerge({ exec, root, n, headSha, base = 'origin/main', mo
     // Review #843 (Codex P2): the time AFTER the (≈100 min) full run — the entry time would make fresh evidence look future.
     const c = checkEvidence(g.ev, { headSha, gate: 'G4', mergeResultSha: sha, now: clock() });
     steps.push({ name: 'G4.3 teljes kapu a merge-eredményen', status: c.ok ? STATUS.PASS : STATUS.FAIL, note: `E1 (G4): ${c.reason}` });
+    if (g.warnings?.length) steps.push({ name: 'G4.3 naplófájl', status: STATUS.WARN, note: g.warnings.join('; ') });
     if (c.ok && cached) { mkdirSync(cacheDir, { recursive: true }); writeFileSync(cached, `${JSON.stringify(g.ev, null, 2)}
 `); }
     return steps;

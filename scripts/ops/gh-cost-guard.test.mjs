@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -382,6 +382,29 @@ test('G43-NAPLO: a failing gate:full keeps its output in .gate/g43-gate-full.log
   assert.match(log, /unit-tests/);
   assert.match(log, /warn/);
   assert.ok(G4_REPORT_FILES.includes('g43-gate-full.log') && G4_REPORT_FILES.includes('g43-gate-evidence.log'));
+});
+
+// Review #895: redaction, terminal controls, symlinked log path, reported write failures.
+test('G43-NAPLO (review #895): log and note are redacted, control chars stripped, a symlinked log is not followed, write failure is reported', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n2-'));
+  const target = join(wt, 'victim.txt');
+  writeFileSync(target, 'keep');
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  let linked = true;
+  try { symlinkSync(target, join(wt, '.gate', 'g43-gate-full.log'), 'file'); } catch { linked = false; }
+  const out = 'FAIL unit-tests \u001b]0;pwn\u0007 owner@example.com x\n';
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.note, /owner@example\.com/);
+  assert.ok(![...r.note].some((c) => c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159)));
+  assert.doesNotMatch(readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8'), /owner@example\.com/);
+  if (linked) assert.equal(readFileSync(target, 'utf8'), 'keep');
+  // unwritable log directory: .gate is a file → the failure is reported, the gate result stays FAIL
+  const wt2 = mkdtempSync(join(tmpdir(), 'g43n3-'));
+  writeFileSync(join(wt2, '.gate'), 'x');
+  const r2 = runFullGate({ exec: () => ({ code: 1, stdout: 'FAIL a b', stderr: '' }), wt: wt2, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r2.ok, false);
+  assert.match(r2.note, /nem írható/);
 });
 
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
