@@ -311,8 +311,9 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   const others = [...works.filter((w) => w !== main), ...unavailable].map((w) => normalizeQuoteText(w.title)).filter((t) => t.length >= 3 && t !== title);
   const sentencesWhere = (keep: (normalized: string) => boolean) =>
     strings.flatMap((s) => sentencesOf(s.text).filter((x) => keep(normalizeQuoteText(x))).map((x) => ({ path: s.path, text: x })));
-  const scoped = input.attribution === "strict" ? sentencesWhere((n) => contains(n, title))
-    : others.length ? sentencesWhere((n) => contains(n, title) || !others.some((o) => contains(n, o)))
+  // A sentence naming the main work AND another one (a comparison) is not measured: its numbers may belong to either work.
+  const scoped = input.attribution === "strict" ? sentencesWhere((n) => contains(n, title) && !others.some((o) => contains(n, o)))
+    : others.length ? sentencesWhere((n) => !others.some((o) => contains(n, o)))
     : strings;
   const structural = verse ? structuralFindings(scoped, verse) : [];
   const uniqueBad = [...new Set(bad.map((b) => b.quote))];

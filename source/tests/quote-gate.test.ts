@@ -340,3 +340,14 @@ test("IDEZET-KAPU-TOBB-MU (2): the main work (named in the lesson title) keeps i
   const ambiguous = quoteGate({ lesson, authentic: [...csaladiKor(), estem], titles: ["Arany János: Családi kör és Petőfi Sándor: Egy estém otthon"] });
   assert.equal(ambiguous.structural.length, 0, "two works in the title → no main work, no structure verdict");
 });
+
+test("IDEZET-KAPU-TOBB-MU (review #894): a sentence comparing the main work with another one is not measured against the main work", () => {
+  const other = { title: "Más vers", text: "Egy sor\nKét sor\n\nHárom sor\nNégy sor" };
+  const lesson = { title: "Arany János: Családi kör", sections: [{ blocks: [
+    { kind: "explain", text: "A Családi kör 14 versszakból, a Más vers 2 versszakból áll." },
+  ] }] };
+  for (const attribution of ["default", "strict"] as const) {
+    const v = quoteGate({ lesson, authentic: [...csaladiKor(), other], titles: ["Arany János: Családi kör"], attribution });
+    assert.equal(v.structural.length, 0, `${attribution}: ${JSON.stringify(v.structural)}`);
+  }
+});
