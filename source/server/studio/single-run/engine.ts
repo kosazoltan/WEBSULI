@@ -66,6 +66,7 @@ import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
+import { stripSourceAttributions } from "../source-attribution";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
@@ -1486,6 +1487,17 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // 7. Végellenőrzés (ugyanazok a determinisztikus kapuk, mint a régi végkapun) és közzététel.
   await workflowPhase("gate");
   phase("gate", "Végellenőrzés és közzététel…");
+  // STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): the safe source attribution
+  // („a forrás szerint …”) is removed before every final gate — the release gate has no repair round and a resume restarts at the
+  // reviewer, which never touches it (measured: job 92988dd6, 3 identical stops). The release gate below runs unchanged on the
+  // result: any other source reference still stops the run.
+  const attribution = stripSourceAttributions(lesson);
+  if (attribution.fixed.length) {
+    lesson = attribution.lesson;
+    output = { ...output, lesson };
+    log(`[EGYFUTÁS] Végellenőrzés: forrás-hivatkozó bevezető törölve (${attribution.fixed.length}): ${attribution.fixed.slice(0, 10).join(", ")}`);
+    warnings.push(`A végkapu ${attribution.fixed.length} helyen törölte a forrásra hivatkozó bevezetőt („a forrás szerint”).`);
+  }
   // Review #260: a választásos kapu MINDIG a teljes leckén (tanítási check-blokkok is), a nyitott aritmetikai leletekkel együtt.
   const choice = resolveChoiceGate(lesson, openBankFindingFlags(lesson, openFindings));
   if ("error" in choice) throw new SingleRunError("végellenőrzés", [choice.error]);
