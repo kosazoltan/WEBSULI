@@ -94,3 +94,38 @@ test('review #662: két commitból squash-olt korábbi szelet mindkét commitja 
   const blobAt2 = (f, sha) => (sha === 'BASE' ? ws[f] : blobs[sha][f]) ?? null;
   assert.deepEqual([...upstreamPrefix(commits, blobAt2)], [], 'szóköz-eltérés → nem azonos, nem marad ki');
 });
+
+// 12-11 (mért, #806 j5b2): több main-beolvasztás után a `log --reverse` sorrendjében egy KÉSŐBBI commit nem leszármazottja egy
+// korábbinak (párhuzamos ág). Ennek fáján a korábbi commit által hozzáadott fájl hiányzik — a base-ben sincs → null === null, az
+// előtag hamisan átnyúlt a saját terv- / végrehajtási commiton, és a kapu „Nincs végrehajtási utasítás” hibát adott.
+test('nemlineáris történet: az előtag nem nyúlik át olyan commiton, amelynek nem leszármazottja a következő', () => {
+  const base = { 'a.ts': 'v1' };
+  // s1 = a main-be squash-olt szelet (lineáris), d1 = saját végrehajtási dok., x1 = egy párhuzamos vonal commitja (d1 nincs a fáján)
+  const blobs = { s1: { 'a.ts': 'v1' }, d1: { 'a.ts': 'v1', 'docs/specs/x-vegrehajtas.md': 'v' }, x1: { 'a.ts': 'v1' } };
+  const blobAt = (f, sha) => (sha === 'BASE' ? base[f] : blobs[sha][f]) ?? null;
+  const commits = [{ sha: 's1', files: ['a.ts'] }, { sha: 'd1', files: ['docs/specs/x-vegrehajtas.md'] }, { sha: 'x1', files: ['a.ts'] }];
+  const anc = { s1: [], d1: ['s1'], x1: ['s1'] };
+  const isAncestor = (a, b) => anc[b].includes(a);
+  assert.deepEqual([...upstreamPrefix(commits, blobAt)], ['s1', 'd1', 'x1'], 'leszármazás-ellenőrzés nélkül a hiba reprodukálva');
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)], ['s1', 'x1'], 'a saját végrehajtási commit (d1) vizsgált marad; csak a base-azonos ős-lánc marad ki');
+});
+
+// Review #889 (Vercel, Codex): két párhuzamos, külön-külön base-azonos lánc — mindkettő kimarad, nem csak az utolsó.
+test('párhuzamos base-azonos láncok: mindkét lánc kimarad (nem csak az utolsó)', () => {
+  const base = { 'a.ts': 'v1', 'b.ts': 'v1' };
+  const blobs = { s: { 'a.ts': 'v1' }, x: { 'a.ts': 'v1', 'b.ts': 'v1' } };
+  const blobAt = (f, sha) => (sha === 'BASE' ? base[f] : blobs[sha][f]) ?? null;
+  const commits = [{ sha: 's', files: ['a.ts'] }, { sha: 'x', files: ['a.ts', 'b.ts'] }];
+  const isAncestor = () => false; // párhuzamos vonalak: s nem őse x-nek
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)].sort(), ['s', 'x']);
+});
+
+// Review #889 (Sourcery): az ős a leszármazott UTÁN áll a log-sorrendben (dátum-eltérés) — az ős-lánc így is a kimaradók közé kerül.
+test('az ős a leszármazott után áll a sorrendben: a teljes tartományból épül a lánc', () => {
+  const base = { 'a.ts': 'v1', 'b.ts': 'v1' };
+  const blobs = { child: { 'a.ts': 'v1', 'b.ts': 'v1' } };
+  const blobAt = (f, sha) => (sha === 'BASE' ? base[f] : blobs[sha]?.[f]) ?? null;
+  const commits = [{ sha: 'child', files: ['a.ts'] }, { sha: 'parent', files: ['b.ts'] }];
+  const isAncestor = (a, b) => b === 'child' && a === 'parent';
+  assert.deepEqual([...upstreamPrefix(commits, blobAt, isAncestor)].sort(), ['child', 'parent']);
+});

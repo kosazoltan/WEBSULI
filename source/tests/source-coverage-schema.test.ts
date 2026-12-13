@@ -34,7 +34,11 @@ test("C1: ismeretlen kulcs a táblán (rejtett sor) — nem megjelent; ugyanaz k
 test("C1: 4 szintű döntési fa — a megjelenítő legfeljebb 3 szintet rajzol", () => {
   const leaf = (t: string) => ({ text: t });
   const deep = { text: "gyökér", branches: [{ label: "a", node: { text: "k1", branches: [{ label: "b", node: { text: "k2", branches: [{ label: "c", node: leaf("levél") }, { label: "d", node: leaf("más") }] } }, { label: "e", node: leaf("x") }] } }, { label: "f", node: leaf("y") }] };
-  const tree = V({ id: "d1", kind: "decisionTree", data: { root: deep } });
+  // FOTERV-D3 (docs/specs/2026-12-02-foterv-d3-fa-3-szint.md): the source inventory item itself is at most 3 levels (a deeper one
+  // is split on load); only the lesson block can still carry the 4-level tree the player refuses to draw.
+  const shallow = { text: "gyökér", branches: [{ label: "a", node: { text: "k1", branches: [{ label: "b", node: leaf("k2") }, { label: "e", node: leaf("x") }] } }, { label: "f", node: leaf("y") }] };
+  assert.throws(() => V({ id: "d1", kind: "decisionTree", data: { root: deep } }), /legfeljebb 3 szint/, "előfeltétel: 4 szintű forrástétel nincs");
+  const tree = V({ id: "d1", kind: "decisionTree", data: { root: shallow } });
   const block = A("decisionTree", { root: deep }, "d1");
   assert.ok(sourceVisualProblems(block), "előfeltétel: 4 szint a lejátszón hibás");
   assert.equal(judge(tree, [block]).shown, false);
