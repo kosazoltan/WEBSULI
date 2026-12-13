@@ -424,6 +424,16 @@ test('G43-NAPLO (review #895): an output over 8 KiB keeps its early FAIL row and
   assert.doesNotMatch(log, /abcdefghijklmnop1234/);
 });
 
+test('G43-NAPLO (review #895 P1): Bearer, blank lines, then the credential across a chunk boundary is still masked', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n5-'));
+  const out = `${'x '.repeat(4088)}\nBearer\n\n   \nzyxwvutsrqponmlk9876\nFAIL unit-tests 1.0 s`;
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.doesNotMatch(log, /zyxwvutsrqponmlk9876/);
+  assert.match(log, /Bearer <token>/);
+});
+
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
   const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
   assert.equal(g43CacheUsable(ev('erintett'), {}), true);

@@ -57,7 +57,7 @@ export function g43CacheUsable(ev, env = process.env) {
  * Review #895: `redact()` keeps only the last REDACT_CAP characters (capTail), so a gate output over 8 KiB lost its beginning —
  * with it an early FAIL row, from both the retained log and the note. Here the whole output is redacted in line chunks of at
  * most REDACT_CAP characters (each chunk is under the cap, so nothing is cut); a chunk never ends on a line whose last word is
- * `Bearer`, so the token on the next line is still masked. A single line over the cap keeps its tail (redact's own rule).
+ * `Bearer` (or on blank lines after one), so the token on a following line is still masked. A single line over the cap keeps its tail (redact's own rule).
  */
 export function redactWhole(text) {
   const out = [];
@@ -67,9 +67,13 @@ export function redactWhole(text) {
   for (const line of String(text ?? '').split('\n')) {
     if (line.length >= REDACT_CAP) { flush(); out.push(redact(line)); continue; }
     if (n + line.length + 1 > REDACT_CAP) {
-      const carry = buf.length && /\bBearer\s*$/i.test(buf[buf.length - 1]) ? buf.pop() : null;
+      // Review #895 (P1): `Bearer` may be followed by blank / whitespace-only lines before the credential — carry the whole
+      // run (the Bearer line and the blank lines after it) into the next chunk.
+      let k = buf.length;
+      while (k > 0 && /^\s*$/.test(buf[k - 1])) k--;
+      const carry = k > 0 && /\bBearer\s*$/i.test(buf[k - 1]) ? buf.splice(k - 1) : [];
       flush();
-      if (carry !== null) { buf.push(carry); n = carry.length + 1; }
+      for (const c of carry) { buf.push(c); n += c.length + 1; }
     }
     buf.push(line);
     n += line.length + 1;
