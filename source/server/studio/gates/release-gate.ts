@@ -13,7 +13,7 @@ import { hasPreparedAudio, ttsAudioHash } from "../../../shared/tts-audio-key";
 import { registerGate, type GateInput, type GateResult } from "./types";
 
 /** A nem megjelenő (gépi) mezők: ezek szövege nem kerül a gyerek elé, a mintakeresés kihagyja. */
-const MACHINE_KEYS = new Set([
+export const MACHINE_KEYS = new Set([
   "kind", "animKind", "id", "localId", "conceptId", "conceptIds", "tryKind", "lang", "language", "shape", "src", "href", "url", "imageId",
   "sourceId", "assetId", "hash", "mapId", "variety", "openingForm", "marker", "sourceVisualId", "covers", "role", "voice", "audioId", "icon",
   "color", "unit", "format", "layout", "type", "mode", "key", "slug", "version", "sourceHash", "contentHash", "svg", "credit", "sourceUrl",
@@ -114,7 +114,7 @@ function scrubPlain(s: string): string {
 // Review #884: nem mohó — a külső „…” az ELSŐ záró ” -ig tart; közben csak KIEGYENSÚLYOZOTT beágyazott pár ("…", “…”, »…«) szerepelhet,
 // így két külön idézet közötti szöveg nem válik idézetté.
 // Review #884 (2. kör): beágyazott „…”, »…« és több soros "…" is védett (egyenes idézőjel sortörésen át is).
-const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
+export const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
 function scrubText(s: string): string {
   // A link-cím ("…") idézőjel-szerű: a linkeket az idézet-szétvágás ELŐTT, egészben kell kezelni (az idézetben a nyers URL úgyis kapu-hiba).
   const out = stripMdLinks(s).split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");

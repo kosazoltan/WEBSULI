@@ -8,6 +8,7 @@ import type { PipelineStore, JobPatch } from "../server/studio/pipeline-store";
 import type { MapConcept } from "../server/studio/coverage";
 import type { SourceVisual } from "../shared/source-visuals";
 import type { FetchOutcome, WorkRef } from "../server/studio/gates/authentic-fetch";
+import { forbiddenTextHits } from "../server/studio/gates/release-gate";
 
 /* docs/specs/2026-10-16-egy-futas.md (B, S3): egy modell, egy beszélgetés — forrás → tudásbank → terv → tananyag → ábra → bank → lektor →
    végellenőrzés → közzététel; a determinisztikus ellenőrzés a beszélgetésben megy vissza; más modell nem hívódik. */
@@ -1232,6 +1233,49 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   const reportMem = memoryStore();
   const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
   assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
+});
+
+/* STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): job 92988dd6 stopped three times at the
+   release gate (`source-file`, lesson.misconceptions[4].text) — the resume restarts at the reviewer, which never touches the text. */
+const MEASURED_MISCONCEPTION = "Egy vár keletkezéséről szóló monda eredetmonda – a forrás szerint a települések, várak keletkezése a történeti mondák témája.";
+async function releaseStoppedJob(misconception: string): Promise<SavedOutput> {
+  const mem = memoryStore();
+  const failing = () => ({ gate: "release", ok: false, problems: ["tiltott minta (source-file)"], metrics: { forbiddenHits: 1, schemaOk: 1 } });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(scriptedClient(), mem, []), releaseGate: failing }));
+  const saved = structuredClone(mem.steps.at(-1)!.output) as SavedOutput;
+  assert.equal((saved.gateStop as { gate?: string } | undefined)?.gate, "release");
+  (saved.lesson as { misconceptions: Array<{ conceptId: string; text: string }> }).misconceptions = [{ conceptId: "area", text: misconception }];
+  return saved;
+}
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E1: the release-stopped job with the measured misconception resumes and publishes", async () => {
+  const saved = await releaseStoppedJob(MEASURED_MISCONCEPTION);
+  assert.deepEqual(forbiddenTextHits(saved.lesson).map((h) => `${h.pattern} ${h.path} „${h.sample}”`), [
+    "source-file lesson.misconceptions[0].text „monda eredetmonda – a forrás szerint a települések”",
+  ], "the saved lesson reproduces the measured finding");
+  const mem = memoryStore();
+  const logs: string[] = [];
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, { ...resumeDeps(scriptedClient(), mem, saved), log: (m) => logs.push(m) });
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(mem.published(), 1);
+  const stored = mem.lessons.get("lesson1") as { misconceptions: Array<{ text: string }> };
+  assert.equal(stored.misconceptions[0].text, "Egy vár keletkezéséről szóló monda eredetmonda – a települések, várak keletkezése a történeti mondák témája.");
+  assert.ok(!("gateStop" in (mem.steps.at(-1)!.output as Record<string, unknown>)), "the stop marker is cleared");
+  assert.ok(logs.some((l) => l.includes("lesson.misconceptions[0].text")), "the removal is logged: " + logs.join(" | ").slice(0, 300));
+});
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E3: an unsafe source reference still stops the resumed job at the release gate", async () => {
+  // Main-merge 12-11: since KIADAS-FORRASUTALAS (#875) „a feltöltött anyag” is scrubbed before the gate; a „PDF” reference
+  // stays a release-gate error — that is the unsafe case here.
+  const saved = await releaseStoppedJob("A monda szerepel a PDF harmadik oldalán.");
+  const mem = memoryStore();
+  await assert.rejects(() => runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, resumeDeps(scriptedClient(), mem, saved)), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, "kiadási kapu");
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+  assert.equal((mem.steps.at(-1)!.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
 });
 
 /* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomáson eldobott forrásábra → PONTOSAN EGY célzott javító
