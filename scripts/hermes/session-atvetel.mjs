@@ -44,15 +44,19 @@ try { takeLock(); } catch (err) {
   // lock all happen inside it, so no second recoverer can unlink the lock we just created. A crashed reclaimer leaves the
   // guard behind: that fails closed (exit 7; remove aktiv-session.lock.reclaim by hand).
   try { writeFileSync(reclaimFile, `${token}\n`, { flag: 'wx' }); } catch { lockBusy(); }
+  // `out` exits the process (a `finally` would not run): decide inside the guard, remove the guard, only then report busy.
+  let taken = false;
   try {
     let stale = false;
     try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
-    if (!stale) lockBusy();
-    try { unlinkSync(lockFile); } catch { /* already gone */ }
-    try { takeLock(); } catch { lockBusy(); }
+    if (stale) {
+      try { unlinkSync(lockFile); } catch { /* already gone */ }
+      try { takeLock(); taken = true; } catch { /* a successor won the race */ }
+    }
   } finally {
     try { unlinkSync(reclaimFile); } catch { /* already gone */ }
   }
+  if (!taken) lockBusy();
 }
 // release only our own lock (never a successor's)
 process.on('exit', () => {
