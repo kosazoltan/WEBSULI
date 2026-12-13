@@ -327,6 +327,32 @@ test("IDEZET-KAPU-TOBB-MU (1): the unavailable work's own title in quote marks i
   assert.equal(ok.metrics.verified, 1);
 });
 
+test("IDEZET-KAPU-TOBB-MU (review #894): no authentic text, yet a quote attributed to an unavailable work is unverifiable; others stay unjudged", () => {
+  const v = quoteGate({ lesson: estemLesson, authentic: [], attribution: "strict", unavailable: ESTEM_UNAVAILABLE });
+  assert.equal(v.ok, false);
+  assert.equal(v.metrics.unverifiable, 1);
+  const none = quoteGate({ lesson: { text: "A vers sora: „Borozgatánk anyámmal, ivott a jó öreg”" }, authentic: [], attribution: "strict", unavailable: ESTEM_UNAVAILABLE });
+  assert.equal(none.ok, true);
+  assert.equal(quoteGate({ lesson: estemLesson, authentic: [] }).metrics.noAuthentic, 1);
+});
+
+test("IDEZET-KAPU-TOBB-MU (review #894): a fabricated quote containing the unavailable work's title stays unverifiable", () => {
+  const lesson = { text: "Petőfi Sándor: Egy estém otthon: „Egy estém otthon ivott a jó öreg anyám”." };
+  const v = quoteGate({ lesson, authentic: csaladiKor(), attribution: "strict", unavailable: ESTEM_UNAVAILABLE });
+  assert.equal(v.ok, false);
+  assert.equal(v.metrics.unverifiable, 1);
+});
+
+test("IDEZET-KAPU-TOBB-MU (review #894): same title, different author — the named author selects the work", () => {
+  const same = [{ title: "Családi kör", author: "Másik Szerző" }];
+  const lesson = { text: "Arany János: Családi kör: „Feketén bólingat az eperfa lombja”." };
+  const v = quoteGate({ lesson, authentic: csaladiKor(), attribution: "strict", unavailable: same });
+  assert.equal(v.ok, true, JSON.stringify(v.problems));
+  const other = quoteGate({ lesson: { text: "Másik Szerző: Családi kör: „Feketén bólingat az eperfa lombja”." }, authentic: csaladiKor(), attribution: "strict", unavailable: same });
+  assert.equal(other.ok, false);
+  assert.equal(other.metrics.unverifiable, 1);
+});
+
 test("IDEZET-KAPU-TOBB-MU (2): the main work (named in the lesson title) keeps its structure check next to a second mentioned work", () => {
   const [, estem] = fetchedWorks();
   const lesson = { title: "Arany János: Családi kör", sections: [{ blocks: [

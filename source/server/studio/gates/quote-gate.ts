@@ -194,6 +194,9 @@ const withVariants = (s: string, variants: ReadonlyArray<[string, string]>) => v
 function namedTargets(clause: string, p: Prepared): Prepared["works"] {
   const n = normalizeQuoteText(clause);
   const byTitle = p.works.filter((w) => w.title.length >= 3 && contains(n, w.title));
+  // Same title, different authors: the author named in the clause picks the work (available or not); otherwise all stay (ambiguous).
+  const byAuthor = byTitle.length > 1 ? byTitle.filter((w) => w.author.length >= 3 && contains(n, w.author)) : [];
+  if (byAuthor.length) return byAuthor;
   return byTitle.length ? byTitle : p.works.filter((w) => w.author.length >= 3 && contains(n, w.author));
 }
 
@@ -261,8 +264,10 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   /** IDEZET-KAPU-TOBB-MU: works named in the lesson whose text could not be fetched (transient failure). */
   unavailable?: ReadonlyArray<UnavailableWork> }): QuoteVerdict {
   const strings = lessonStrings(input.lesson);
-  if (!input.authentic.length) return { gate: "quote", ok: true, problems: [], metrics: { noAuthentic: 1 }, badQuotes: [], structural: [], verse: null };
   const unavailable = input.unavailable ?? [];
+  // No authentic text: nothing can be judged, except a quote attributed to a work whose fetch failed (unverifiable, blocking).
+  const noText = !input.authentic.length;
+  if (noText && !unavailable.length) return { gate: "quote", ok: true, problems: [], metrics: { noAuthentic: 1 }, badQuotes: [], structural: [], verse: null };
   const p = prepare(input.authentic, unavailable);
   const bad: QuoteFinding[] = [];
   let verified = 0, unattributed = 0;
@@ -277,14 +282,17 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
       // Review #862: a quote whose clause names a work is verified against THAT work only (no pass on another work's line).
       const targets = namedTargets(clause, p);
       const reachable = targets.filter((w) => w.available);
+      if (noText && !(targets.length && !reachable.length)) continue;
       const against = targets.length ? { normalized: reachable.map((w) => w.normalized).join(" ") } : p;
       const parts = quote.split(SPLIT).map((x) => withVariants(normalizeQuoteText(x), p.variants)).filter((x) => x.split(" ").filter(Boolean).length >= QUOTE_MIN_WORDS);
       const missing = (parts.length ? parts : [whole]).filter((x) => !partFound(x, against));
       if (!missing.length) { verified += 1; continue; }
+      // IDEZET-KAPU-TOBB-MU: the clause names only works whose text could not be fetched - the quote cannot be verified (blocking).
+      // Checked BEFORE the name test: a fabricated quote that merely contains the work's title / author is still unverifiable;
+      // only a quote that is nothing but the name itself is a reference.
+      if (targets.length && !reachable.length && !p.names.some((n) => whole === n)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
       // Állítás a szerzőről / a műről (a neve az idézeten belül) — nem műidézet.
       if (p.names.some((n) => contains(whole, n) || whole.includes(n)) || introducedAsNotTheWork(before, p.names)) { unattributed += 1; continue; }
-      // IDEZET-KAPU-TOBB-MU: the clause names only works whose text could not be fetched — the quote cannot be verified (blocking).
-      if (targets.length && !reachable.length) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
       if (input.attribution === "strict") {
         // Review #862: only the quote's OWN clause introduces it — a verse word, or the work's title / author's full name.
         if (targets.length || STRICT_ATTRIBUTION.test(clause)) bad.push({ path, quote, missing });
@@ -301,8 +309,14 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   const works = distinctAuthenticTexts(input.authentic);
   // IDEZET-KAPU-TOBB-MU: the main work — the only one, or the one the lesson title names; a second, merely mentioned work no longer
   // switches the structure check off.
-  const candidates = works.length === 1 ? works : corpusTextsFor(input.titles ?? [], works);
-  const main = candidates.length === 1 ? candidates[0] : null;
+  let candidates = works.length === 1 ? works : corpusTextsFor(input.titles ?? [], works);
+  // Same-title works of different authors: the author named in the titles decides; without it the main work is unknown.
+  const titlesNorm = (input.titles ?? []).filter((t): t is string => typeof t === "string").map(normalizeQuoteText);
+  const authorNamed = (a?: string) => !!a && titlesNorm.some((t) => contains(t, normalizeQuoteText(a)));
+  if (candidates.length > 1) { const byAuthor = candidates.filter((w) => authorNamed(w.author)); if (byAuthor.length) candidates = byAuthor; }
+  const main0 = candidates.length === 1 ? candidates[0] : null;
+  const rivalUnavailable = !!main0 && !authorNamed(main0.author) && unavailable.some((u) => normalizeQuoteText(u.title) === normalizeQuoteText(main0.title) && normalizeQuoteText(u.author ?? "") !== normalizeQuoteText(main0.author ?? ""));
+  const main = rivalUnavailable ? null : main0;
   const verse = main ? verseStructure(main.text) : null;
   // Review #862: a merely MENTIONED work (strict) is measured only in the sentences that name it — „A szonett 14 sorból áll.” is not
   // a claim about the Füstbement terv mentioned next to it.

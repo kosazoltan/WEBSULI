@@ -1739,10 +1739,14 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
       if (!authentic.length) {
         const missing = fetchNote ? `${AUTHENTIC_TEXT_MISSING_NOTE} ${fetchNote}` : AUTHENTIC_TEXT_MISSING_NOTE;
-        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing], metrics: { noAuthentic: 1 } });
+        // A quote attributed to a work whose fetch failed is reported as a quote-specific unverifiable finding as well.
+        const unv = unavailable.length ? quoteGate({ lesson: publishable, authentic, titles, unavailable }) : null;
+        const extra = unv && !unv.ok ? unv.problems : [];
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing, ...extra], metrics: { noAuthentic: 1, ...(unv?.metrics.unverifiable ? { unverifiable: unv.metrics.unverifiable } : {}) } });
         log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
         noteOut("authentic_text_missing", missing);
-        return mode === "enforce" ? [missing] : null;
+        if (unv && !unv.ok) noteOut("quote_gate", quoteGateNote(unv));
+        return mode === "enforce" ? [missing, ...extra] : null;
       }
       // Texts only for works MENTIONED in the lesson (none is the lesson's own work) → strict attribution (genre lessons' examples).
       const attribution = attached || corpusTextsFor(titles, authentic).length ? "default" as const : "strict" as const;
