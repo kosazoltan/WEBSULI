@@ -179,13 +179,16 @@ test('elővágás: a korlát a 32 KB-os főági futáshoz képest legalább 8× 
   const { mainRedact } = await import('./kitakaro-main-baseline.mjs');
   // A korlátos út legrosszabb esete a korlátközeli farok (a korlát feletti egyszavas futást a vágás teljesen elhagyja).
   const tail = (n) => 'q'.repeat(200) + ' w1 w2 ' + 'a'.repeat(n - 30);
-  const best = (fn) => {
+  const best = (fn, n) => {
     let b = Infinity;
-    for (let i = 0; i < 3; i++) { const t0 = performance.now(); fn(); b = Math.min(b, performance.now() - t0); }
+    for (let i = 0; i < n; i++) { const t0 = performance.now(); fn(); b = Math.min(b, performance.now() - t0); }
     return b;
   };
-  const capped = best(() => redact(tail(REDACT_CAP)));
-  const main32 = best(() => mainRedact(tail(32 * 1024)));
+  // FLAKE-REDACT-ARANY (12-13): the capped run is short (~20 ms), so one scheduler hiccup on a loaded machine inflated its
+  // best-of-3 to 56 ms (7.3x, idle 16-27x). The minimum is the estimate of the intrinsic cost: the cheap side gets 15
+  // samples (~0.3 s), the 32 KB side keeps 3 (~0.4 s each); the 8x threshold is unchanged.
+  const capped = best(() => redact(tail(REDACT_CAP)), 15);
+  const main32 = best(() => mainRedact(tail(32 * 1024)), 3);
   assert.ok(REDACT_CAP < 32 * 1024, `REDACT_CAP = ${REDACT_CAP}`);
   assert.ok(capped * 8 < main32, `korlátos: ${capped.toFixed(0)} ms, főági 32 KB: ${main32.toFixed(0)} ms (legalább 8× kell)`);
 });
