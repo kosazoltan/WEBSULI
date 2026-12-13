@@ -372,11 +372,11 @@ test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_
 // sub-gate; the temp worktree cleanup took the output. The step note names the FAIL rows and the full output is kept.
 test('G43-NAPLO: a failing gate:full keeps its output in .gate/g43-gate-full.log and names the FAIL rows in the note', () => {
   const wt = mkdtempSync(join(tmpdir(), 'g43n-'));
-  const out = ['> gate:full', 'unit-tests          | FAIL    |  256.7s | 2 failed', 'lint                | PASS    |   10.0s |', ''].join('\n');
+  const out = ['> gate:full', 'FAIL unit-tests       256.7 s (exit 1)', 'PASS lint                10.0 s', ''].join('\n');
   const r = runFullGate({ exec: (_c, args) => (args[1] === 'gate:full' ? { code: 1, stdout: out, stderr: 'warn' } : { code: 0 }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
   assert.equal(r.ok, false);
   assert.match(r.note, /npm run gate:full kilépési kód 1/);
-  assert.match(r.note, /unit-tests\s+\| FAIL/);
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
   assert.doesNotMatch(r.note, /lint/);
   const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
   assert.match(log, /unit-tests/);

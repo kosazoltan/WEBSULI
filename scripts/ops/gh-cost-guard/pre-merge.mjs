@@ -70,7 +70,7 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
     const text = `${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`;
     try { mkdirSync(join(wt, '.gate'), { recursive: true }); writeFileSync(join(wt, '.gate', `g43-${s.replace(':', '-')}.log`), text); } catch { /* best effort: never masks the gate result */ }
     if (r.code !== 0) {
-      const rows = text.split(/\r?\n/).filter((l) => /\|\s*FAIL\s*\|/.test(l)).slice(0, 3).map((l) => l.replace(/\s+/g, ' ').trim().slice(0, 160));
+      const rows = text.split(/\r?\n/).filter((l) => /^\s*FAIL\s+\S/.test(l)).slice(0, 3).map((l) => l.replace(/\s+/g, ' ').trim().slice(0, 160));
       return { ok: false, note: `npm run ${s} kilépési kód ${r.code}${rows.length ? ` — ${rows.join(' ; ')}` : ''}` };
     }
   }
