@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,6 +144,20 @@ test("SESSION-EGY-ELO review: a held takeover lock stops a second takeover with 
     });
     assert.equal(r.status, 7, r.stdout + r.stderr);
     assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+test("#891 review: rejecting a FRESH lock leaves no reclaim guard behind (later stale recovery is not blocked)", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-fresh-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    writeFileSync(join(dir, "aktiv-session.lock"), "1 now\n");
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(existsSync(join(dir, "aktiv-session.lock.reclaim")), false, "the reclaim guard must be removed before exit");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
