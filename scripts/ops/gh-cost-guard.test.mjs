@@ -407,6 +407,23 @@ test('G43-NAPLO (review #895): log and note are redacted, control chars stripped
   assert.match(r2.note, /nem írható/);
 });
 
+// Review #895 (codex + vercel): output over REDACT_CAP lost its beginning (capTail) — an early FAIL row vanished from both the
+// retained log and the note. The whole output is redacted in line chunks; secrets anywhere in it are still masked.
+test('G43-NAPLO (review #895): an output over 8 KiB keeps its early FAIL row and every line, still redacted', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n4-'));
+  const filler = Array.from({ length: 200 }, (_, i) => `PASS step-${i}        1.0 s  owner${i}@example.com`).join('\n');
+  const out = ['FAIL unit-tests       256.7 s (exit 1)', 'auth: Bearer', 'abcdefghijklmnop1234', filler, 'vége'].join('\n');
+  assert.ok(out.length > 8 * 1024);
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /FAIL unit-tests/);
+  assert.match(log, /step-0 /);
+  assert.match(log, /vége/);
+  assert.doesNotMatch(log, /@example\.com/);
+  assert.doesNotMatch(log, /abcdefghijklmnop1234/);
+});
+
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
   const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
   assert.equal(g43CacheUsable(ev('erintett'), {}), true);

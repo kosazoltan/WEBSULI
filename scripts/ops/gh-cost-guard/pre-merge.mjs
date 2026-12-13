@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { argValue, createGate, isMain, makeGit, realExec, redact, STATUS } from '../../qa/gates/lib.mjs';
+import { argValue, createGate, isMain, makeGit, realExec, redact, REDACT_CAP, STATUS } from '../../qa/gates/lib.mjs';
 import { approvalReasons, checkEvidence, counterDir, decideApproval, guardMode, haltFile, isHalted, readPkg } from './lib.mjs';
 
 const msg = (e) => String(e?.message ?? e).split('\n')[0];
@@ -54,6 +54,31 @@ export function g43CacheUsable(ev, env = process.env) {
 }
 
 /**
+ * Review #895: `redact()` keeps only the last REDACT_CAP characters (capTail), so a gate output over 8 KiB lost its beginning —
+ * with it an early FAIL row, from both the retained log and the note. Here the whole output is redacted in line chunks of at
+ * most REDACT_CAP characters (each chunk is under the cap, so nothing is cut); a chunk never ends on a line whose last word is
+ * `Bearer`, so the token on the next line is still masked. A single line over the cap keeps its tail (redact's own rule).
+ */
+export function redactWhole(text) {
+  const out = [];
+  let buf = [];
+  let n = 0;
+  const flush = () => { if (buf.length) out.push(redact(buf.join('\n'))); buf = []; n = 0; };
+  for (const line of String(text ?? '').split('\n')) {
+    if (line.length >= REDACT_CAP) { flush(); out.push(redact(line)); continue; }
+    if (n + line.length + 1 > REDACT_CAP) {
+      const carry = buf.length && /\bBearer\s*$/i.test(buf[buf.length - 1]) ? buf.pop() : null;
+      flush();
+      if (carry !== null) { buf.push(carry); n = carry.length + 1; }
+    }
+    buf.push(line);
+    n += line.length + 1;
+  }
+  flush();
+  return out.join('\n');
+}
+
+/**
  * Default G4.3 runner: full local gate + E1 writer in the merge-result worktree (HEAD = merge result, clean tree — gate:full
  * requires both). `--no-fix`: the eslint autofix must not touch the simulation; `--no-status`: the merge result is not pushed.
  * `--e2e-erintett` (G43-ERINTETT-E2E, docs/specs/2026-12-10-g43-erintett-e2e.md): only the affected E2E specs + smoke.
@@ -69,7 +94,7 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
     // G43-NAPLO (#834 12-13): the full output survives the temp worktree cleanup (G4_REPORT_FILES), and a failure names
     // the failing sub-gate rows — "kilépési kód 1" alone made the retry a blind round.
     // Review #895: redacted like every gate output (no e-mail / token in the retained report or the note).
-    const text = redact(`${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`);
+    const text = redactWhole(`${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`);
     try {
       const gateDir = join(wt, '.gate');
       mkdirSync(gateDir, { recursive: true });
