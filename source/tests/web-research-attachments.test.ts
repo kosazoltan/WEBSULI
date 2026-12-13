@@ -53,9 +53,9 @@ test("A1 + A3: the search message — unchanged without attachments; with them l
 });
 
 test("Review #892: signed-link secrets never reach the search prompt", () => {
-  const m = searchMessageOf("Törtek", { links: ["https://u:pw@cdn.hu/f.pdf?X-Amz-Signature=abc123&token=s3cret&page=2"] });
+  const m = searchMessageOf("Törtek", { links: ["https://u:pw@cdn.example.com/f.pdf?X-Amz-Signature=abc123&token=s3cret&page=2"] });
   assert.ok(!/abc123|s3cret|u:pw/.test(m), m);
-  assert.ok(m.includes("page=2") && m.includes("cdn.hu/f.pdf"));
+  assert.ok(m.includes("page=2") && m.includes("cdn.example.com/f.pdf"));
 });
 
 test("Review #892: renamed attachments stay unique against downloaded and attached names", () => {
