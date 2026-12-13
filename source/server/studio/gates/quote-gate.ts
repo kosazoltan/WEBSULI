@@ -290,7 +290,8 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
       // IDEZET-KAPU-TOBB-MU: the clause names only works whose text could not be fetched - the quote cannot be verified (blocking).
       // Checked BEFORE the name test: a fabricated quote that merely contains the work's title / author is still unverifiable;
       // only a quote that is nothing but the name itself is a reference.
-      if (targets.length && !reachable.length && !p.names.some((n) => whole === n)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
+      // Review #894 r3: a quote the clause gives to another speaker (a student…) keeps its exemption even next to an unavailable work.
+      if (targets.length && !reachable.length && !p.names.some((n) => whole === n) && !introducedAsNotTheWork(before, p.names)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
       // Állítás a szerzőről / a műről (a neve az idézeten belül) — nem műidézet.
       if (p.names.some((n) => contains(whole, n) || whole.includes(n)) || introducedAsNotTheWork(before, p.names)) { unattributed += 1; continue; }
       if (input.attribution === "strict") {
@@ -313,7 +314,12 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   // Same-title works of different authors: the author named in the titles decides; without it the main work is unknown.
   const titlesNorm = (input.titles ?? []).filter((t): t is string => typeof t === "string").map(normalizeQuoteText);
   const authorNamed = (a?: string) => !!a && titlesNorm.some((t) => contains(t, normalizeQuoteText(a)));
-  if (candidates.length > 1) { const byAuthor = candidates.filter((w) => authorNamed(w.author)); if (byAuthor.length) candidates = byAuthor; }
+  // Review #894 r3: the author narrows only within a SAME-title group — two different titles with one author named stay two works.
+  if (candidates.length > 1) {
+    const byTitle = new Map<string, typeof candidates>();
+    for (const w of candidates) { const k = normalizeQuoteText(w.title); byTitle.set(k, [...(byTitle.get(k) ?? []), w]); }
+    candidates = [...byTitle.values()].flatMap((g) => { if (g.length < 2) return g; const named = g.filter((w) => authorNamed(w.author)); return named.length ? named : g; });
+  }
   const main0 = candidates.length === 1 ? candidates[0] : null;
   const rivalUnavailable = !!main0 && !authorNamed(main0.author) && unavailable.some((u) => normalizeQuoteText(u.title) === normalizeQuoteText(main0.title) && normalizeQuoteText(u.author ?? "") !== normalizeQuoteText(main0.author ?? ""));
   const main = rivalUnavailable ? null : main0;
