@@ -377,3 +377,20 @@ test("IDEZET-KAPU-TOBB-MU (review #894): a sentence comparing the main work with
     assert.equal(v.structural.length, 0, `${attribution}: ${JSON.stringify(v.structural)}`);
   }
 });
+
+test("IDEZET-KAPU-TOBB-MU (review #894 r3): a quote attributed to a student after an unavailable work is the other-speaker exemption, not unverifiable", () => {
+  const lesson = { text: "Petőfi Sándor: Egy estém otthon kapcsán egy tanuló így szólt: „Borozgatánk anyámmal, ivott a jó öreg”." };
+  for (const attribution of ["strict", "default"] as const) {
+    const v = quoteGate({ lesson, authentic: csaladiKor(), attribution, unavailable: ESTEM_UNAVAILABLE });
+    assert.equal(v.badQuotes.length, 0, attribution + ": " + JSON.stringify(v.badQuotes));
+    assert.equal(v.metrics.unverifiable ?? 0, 0, attribution);
+  }
+});
+
+test("IDEZET-KAPU-TOBB-MU (review #894 r3): the author narrowing only separates SAME-title works — two titles with one author named stay ambiguous", () => {
+  const [, estem] = fetchedWorks();
+  const lesson = { title: "Arany János: Családi kör és Egy estém otthon", sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
+  const v = quoteGate({ lesson, authentic: [...csaladiKor(), estem], titles: ["Arany János: Családi kör és Egy estém otthon"] });
+  assert.equal(v.structural.length, 0, "two different works in the title → no main work, even if only one author is named");
+  assert.equal(v.verse, null);
+});
