@@ -85,6 +85,8 @@ export type BrainRotSimOptions = {
    * pereme bent. A bot ilyenkor is tudjon válaszolni (bármelyik ketrecre), és ne legyen idő előtti válasz.
    */
   startInCageZone?: boolean;
+  /** J5b-1: run with the rival thief (the page runs with it). */
+  rival?: boolean;
 };
 
 export type BrainRotSim = {
@@ -185,6 +187,7 @@ export function createSimGame(opts: BrainRotSimOptions): BrainRotSim {
     arenaW: SIM_BOARD.w / unitPx,
     arenaH: SIM_BOARD.h / unitPx,
     questionRoundMs: baseWindowMs, // D5-módosítás, mint a lapon
+    rival: opts.rival ?? false,
   });
   const d = driver;
   const core = d.core;

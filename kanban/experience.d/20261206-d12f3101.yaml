@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-d12f3101"
+    status: rule
+    date: "2026-12-06"
+    observed: "élő lezárásnál a next_step szerinti 'vár eseményre' tételek közül több már mérhető volt (Render-napló, studio_jobs, bundle-grep, érintés-emuláció)"
+    fix: "CEL-ES-TERV (a): 50 tétel kesz élő bizonyítékkal, 8 vár/blokkolt, 1 hibás → új prio-1 feladat"
+    rule: "VÁR ESEMÉNYRE előtt próbáld: Render logs API ASCII-szűrővel, read-only DB telemetria, élő bundle-grep, CDP érintés-emuláció (játékonként új fülön)"

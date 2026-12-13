@@ -8,7 +8,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useState, useEffect } from "react";
 import { CLASSROOMS, isValidClassroom, DEFAULT_CLASSROOM } from "@shared/classrooms";
 import { TRACKS } from "@shared/tracks";
+import { SUBJECT_OVERRIDE_KEYS, SUBJECT_OVERRIDE_OTHER, isSubjectOverride } from "@shared/subject-override";
+import { subjectLabel } from "@shared/subjects";
 import { Checkbox } from "@/components/ui/checkbox";
+
+/** The editor's save payload; `subjectOverride`: key / `egyeb` / null = back to automatic (ADMIN-TARGY-FELULIRAS). */
+export type FileEditUpdates = { title?: string; description?: string; classroom?: number; tracks?: string[]; subjectOverride?: string | null };
+
+/** UI-only value of the „Automatikus (számított)” option (Radix Select has no empty value); saved as null. */
+const AUTO_SUBJECT = "auto";
+const subjectChoiceOf = (override: string | null | undefined) => (isSubjectOverride(override) ? override : AUTO_SUBJECT);
 
 interface FileEditDialogProps {
   file: {
@@ -18,8 +27,11 @@ interface FileEditDialogProps {
     classroom: number;
     /** #1986: külön tananyagcsoport-tagság. */
     tracks?: string[];
+    /** ADMIN-TARGY-FELULIRAS: the subject shown on the card now (computed or overridden) and the stored override. */
+    subject?: string | null;
+    subjectOverride?: string | null;
   };
-  onSave: (id: string, updates: { title?: string; description?: string; classroom?: number; tracks?: string[] }) => void;
+  onSave: (id: string, updates: FileEditUpdates) => void;
   onCancel: () => void;
 }
 
@@ -35,8 +47,13 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
   const [tracks, setTracks] = useState<string[]>(initialTracks);
   const tracksChanged = JSON.stringify([...tracks].sort()) !== JSON.stringify(initialTracks);
 
+  const initialSubject = subjectChoiceOf(file.subjectOverride);
+  const [subjectChoice, setSubjectChoice] = useState<string>(initialSubject);
+  const subjectChanged = subjectChoice !== initialSubject;
+
   useEffect(() => {
     setTracks([...(file.tracks ?? [])].sort());
+    setSubjectChoice(subjectChoiceOf(file.subjectOverride));
     setTitle(file.title);
     setDescription(file.description || "");
     // Biztosítjuk hogy classroom mindig valid érték (0-12), default 1
@@ -45,7 +62,7 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
 
   const handleSubmit = () => {
     if (title.trim()) {
-      const updates: { title?: string; description?: string; classroom?: number; tracks?: string[] } = {};
+      const updates: FileEditUpdates = {};
       
       // Only include changed fields
       if (title.trim() !== file.title) {
@@ -61,6 +78,7 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
         updates.classroom = classroom;
       }
       if (tracksChanged) updates.tracks = [...tracks].sort();
+      if (subjectChanged) updates.subjectOverride = subjectChoice === AUTO_SUBJECT ? null : subjectChoice;
       
       // Only save if there are actual changes
       if (Object.keys(updates).length > 0) {
@@ -74,7 +92,8 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
     title.trim() !== file.title ||
     description.trim() !== (file.description || '') ||
     classroom !== file.classroom ||
-    tracksChanged;
+    tracksChanged ||
+    subjectChanged;
 
   return (
     // docs/specs/2026-10-19-admin-reszponzivitas.md (5): nem portál — az alsó admin menü (z-50, később a DOM-ban) rárajzolt az
@@ -119,7 +138,7 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
                 setTracks((cur) => cur.filter((id) => TRACKS.find((t) => t.id === id)?.contentGrade === next));
               }}
             >
-              <SelectTrigger data-testid="select-edit-classroom">
+              <SelectTrigger id="edit-classroom" className="min-h-11" data-testid="select-edit-classroom">
                 <SelectValue placeholder="Válassz osztályt" />
               </SelectTrigger>
               <SelectContent>
@@ -132,6 +151,27 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
             </Select>
             <p className="text-xs text-muted-foreground mt-1">
               Az osztály manuálisan is módosítható, ha a cím alapján nem jó
+            </p>
+          </div>
+
+          {/* ADMIN-TARGY-FELULIRAS (docs/specs/2026-12-07-admin-targy-feluliras.md): stored subject override; ≥ 44 px targets. */}
+          <div>
+            <Label htmlFor="edit-subject">Tantárgy</Label>
+            <Select value={subjectChoice} onValueChange={setSubjectChoice}>
+              <SelectTrigger id="edit-subject" className="min-h-11" data-testid="select-edit-subject">
+                <SelectValue placeholder="Automatikus (számított)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={AUTO_SUBJECT} className="min-h-11">Automatikus (számított)</SelectItem>
+                <SelectItem value={SUBJECT_OVERRIDE_OTHER} className="min-h-11">Egyéb</SelectItem>
+                {SUBJECT_OVERRIDE_KEYS.map((key) => (
+                  <SelectItem key={key} value={key} className="min-h-11">{subjectLabel(key)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1" data-testid="text-edit-subject-current">
+              A kártyán most: {subjectLabel(file.subject)} ({isSubjectOverride(file.subjectOverride) ? "kézi beállítás" : "számított"}).
+              Az „Automatikus” a címből és a tartalomból számolt tantárgyat adja vissza.
             </p>
           </div>
 
@@ -173,12 +213,14 @@ export default function FileEditDialog({ file, onSave, onCancel }: FileEditDialo
         <div className="flex gap-2 sm:gap-3 justify-end pt-4 border-t mt-4 flex-shrink-0">
           <Button
             variant="outline"
+            className="min-h-11"
             onClick={onCancel}
             data-testid="button-cancel-edit-footer"
           >
             Mégse
           </Button>
           <Button
+            className="min-h-11"
             onClick={handleSubmit}
             disabled={!title.trim() || !hasChanges}
             data-testid="button-save-edit"

@@ -15,7 +15,8 @@ import {
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const LINTABLE = /^source\/(?:client\/src|server)\/.+\.(?:ts|tsx|js|jsx)$/;
-const SOURCE_TS = /^source\/.+\.(?:ts|tsx)$/;
+// Review #878: a .mts / .cts is TypeScript — a changed one triggers `npm run check` in the fast gate too.
+export const SOURCE_TS = /^source\/.+\.(?:ts|tsx|mts|cts)$/;
 const SCRIPT_FILE = /^(?:scripts|source\/scripts)\/|\.(?:sh|ps1|cmd|bat)$|(?:^|\/)package\.json$|^\.github\/|^\.claude\/settings/;
 const SKIP_SCAN = /(?:^|\/)package-lock\.json$|\.(?:png|jpe?g|gif|webp|ico|woff2?|ttf|pdf|zip|mp3|mp4|wasm)$/i;
 
@@ -140,7 +141,7 @@ export async function runLintSteps({ gate, ctx, mode }) {
   }
 
   await gate.step('npm run check (tsc)', () => {
-    if (mode === 'fast' && !tsChanged) return { status: STATUS.SKIP, note: 'gyors mód: nincs változott .ts/.tsx' };
+    if (mode === 'fast' && !tsChanged) return { status: STATUS.SKIP, note: 'gyors mód: nincs változott .ts/.tsx/.mts/.cts' };
     const nm = needModules();
     if (nm) return nm;
     const r = exec('npm', ['run', 'check'], { cwd: src });
