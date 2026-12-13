@@ -421,6 +421,13 @@ test('GATE-E2E-EXTRA-DOCS: the docs-only skip runs before the locks; the fallbac
   assert.ok(src.includes("'--test-list-invert', existsSync(pInv) ? pInv : qInv"), 'blocking configs exclude quarantine + platform-known');
 });
 
+test('GATE-E2E-EXTRA-DOCS: a default full main run removes the docs-only marker before the --extra skip', () => {
+  const src = readFileSync(new URL('./gate-e2e.mjs', import.meta.url), 'utf8');
+  const m = /if \(!argv\.includes\('--erintett'\) && !argv\.includes\('--extra'\)\) rmSync\(join\(gate, 'e2e-docs-only-head\.txt'\)/.exec(src);
+  assert.ok(m, 'full run drops the marker');
+  assert.ok(m.index < src.indexOf('const early = extraPlan'), 'before the extra skip');
+});
+
 // GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): revteljes / secaudit — a docs-only PR (scope nincs)
 // left no invert list, and `--extra` handed the missing file to the harness -> ENOENT -> e2e-kiegeszito FAIL.
 test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing list, keeps an existing one', async () => {

@@ -365,6 +365,8 @@ async function main(argv) {
       return 0;
     }
   }
+  // A default full main run supersedes an earlier docs-only scoped run: drop its marker so the supplement is not skipped.
+  if (!argv.includes('--erintett') && !argv.includes('--extra')) rmSync(join(gate, 'e2e-docs-only-head.txt'), { force: true });
   if (argv.includes('--extra')) {
     // Docs-only head: skip BEFORE the locks / GPU release / exemption check (nothing to run, nothing to wait for). Own log file: the
     // active run's e2e-extra.log must not be truncated without the lock (#858).
