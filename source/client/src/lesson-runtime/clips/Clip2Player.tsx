@@ -5,6 +5,7 @@ import { CLIP_BAND_STYLE } from "@shared/clip-style";
 import type { Section } from "@shared/lesson-schema";
 import { ttsAudioUrl } from "@shared/speech-fallback";
 import { ClipOverlay } from "./clip2-overlays";
+import { ClipEndContinue } from "./ClipEndContinue";
 import { narrate, type ClipAudioMode } from "./narrate";
 import "./lesson-clips.css";
 import "./lesson-clips2.css";
@@ -110,6 +111,7 @@ export function Clip2Player({ playlist, audio, onClose, onDone }: { playlist: Cl
         <div className="clip-dots" aria-hidden>{clip.scenes.map((_, i) => <span key={i} data-testid="clip-scene-dot" data-state={i < sceneIdx ? "done" : i === sceneIdx ? "now" : "todo"} />)}</div>
         <button type="button" className="clip-icon-btn" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={captions ? "Felirat kikapcsolása" : "Felirat bekapcsolása"} data-testid="clip-cc">{captions ? <Captions size={22} /> : <CaptionsOff size={22} />}</button>
         {mode === "silent" && <p className="clip-note" role="status">A hang most nem érhető el — a kisfilm felirattal megy tovább.</p>}
+        {finished && <ClipEndContinue onContinue={onClose} />}
       </div>
     </div>
   </div>;
