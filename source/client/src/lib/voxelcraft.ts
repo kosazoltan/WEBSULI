@@ -289,6 +289,8 @@ export function findVoxelSpawn(w: VoxelWorld): { x: number; y: number; z: number
           // FLAKE-BLOCK-CRAFT-REAL-TOUCH (12-13): the topmost solid block of a tree column is a leaf / the trunk — never spawn on
           // a canopy (the start look skips leaves, the crosshair then points at nothing and the first taps mine nothing).
           if (ground === LEAVES || ground === LOG) break;
+          // A surface mob (creeper / zombie) is a solid cell on the grass: skip its column too, never stand on a mob.
+          if (ground === CREEPER || ground === ZOMBIE || ground === SKELETON || ground === SPIDER) break;
           if (
             vSolid(ground) &&
             !vSolid(vGet(w, x, y + 1, z)) && vGet(w, x, y + 1, z) !== WATER &&

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRng, seedFrom } from "../shared/game-rng";
-import { BLOCK_CRAFT_GAME_ID, BLOCK_CRAFT_LEVELS, genCfgFor } from "../client/src/lib/blockcraft/core";
+import { BLOCK_CRAFT_GAME_ID, BLOCK_CRAFT_LEVELS, createRuneMine, genCfgFor } from "../client/src/lib/blockcraft/core";
 import {
-  LEAVES, LOG, PLAYER_EYE, RUNE_ORE, findVoxelSpawn, generateVoxelWorld, groundStartTarget, lookDirection, pickStartLook,
-  raycastVoxel, vGet, vMineable,
+  CREEPER, LEAVES, LOG, PLAYER_EYE, RUNE_ORE, ZOMBIE, findVoxelSpawn, generateVoxelWorld, groundStartTarget, lookDirection,
+  pickStartLook, raycastVoxel, vGet, vMineable, type VoxelHit,
 } from "../client/src/lib/voxelcraft";
 
 // FLAKE-BLOCK-CRAFT-REAL-TOUCH (docs/specs/2026-12-13-kockavadasz-spawn-lomb.md): the world is a daily seed; on some days the
@@ -21,12 +21,19 @@ test("every daily world: the spawn stands on ground (never on leaves / a trunk) 
         const world = generateVoxelWorld(genCfgFor(BLOCK_CRAFT_LEVELS[idx]!), createRng(seedFrom(BLOCK_CRAFT_GAME_ID, seed, "world", run, idx)).next);
         const spawn = findVoxelSpawn(world);
         const under = vGet(world, Math.floor(spawn.x), Math.floor(spawn.y) - 1, Math.floor(spawn.z));
+        // the page's order: startLevel places the rune ore into the world BEFORE the start look is picked
+        const baseYaw = Math.PI * 0.25;
+        const facing = lookDirection(baseYaw, 0);
+        createRuneMine({
+          seed: seedFrom(seed, run), questions: () => null, minGapMs: 0, player: () => spawn, movePlayer: () => {},
+        }).startLevel(world, idx, { x: facing.x, z: facing.z });
         // the page's start look: ground targets only (no leaves, nothing above the eye), never the rune ore
         const ground = groundStartTarget(spawn.y);
-        const look = pickStartLook(world, spawn, Math.PI * 0.25, -0.5, 3.2, (h) => ground(h) && h.t !== RUNE_ORE);
+        const accept = (h: VoxelHit) => ground(h) && h.t !== RUNE_ORE;
+        const look = pickStartLook(world, spawn, baseYaw, -0.5, 3.2, accept);
         const d = lookDirection(look.yaw, look.pitch);
         const hit = raycastVoxel(world, spawn.x, spawn.y + PLAYER_EYE, spawn.z, d.x, d.y, d.z, 3.2);
-        if (under === LEAVES || under === LOG || !hit || !vMineable(hit.t) || hit.t === RUNE_ORE) {
+        if (under === LEAVES || under === LOG || under === CREEPER || under === ZOMBIE || !hit || !vMineable(hit.t) || !accept(hit)) {
           bad.push(`${day} run ${run} level ${idx + 1}: under=${under} target=${hit ? hit.t : "none"}`);
         }
       }

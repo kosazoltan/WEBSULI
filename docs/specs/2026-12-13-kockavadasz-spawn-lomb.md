@@ -18,8 +18,24 @@
 
 `findVoxelSpawn` only accepts a column whose standing block is ground (not LEAVES / LOG); the fallback stays as before.
 
-## Acceptance
+## Non-goals
 
-- [ ] RED: for every day of Dec 2026 – Jan 2027 × runs 0–3 × the 5 levels, the spawn stands on ground (not LEAVES / LOG) and
-      `pickStartLook` with the page filter finds a mineable, non-rune block within 3.2.
+- No change to world generation, tree placement, the start-look filter (`groundStartTarget`) or the rune-ore placement.
+- No change to other games' spawn logic.
+
+## Edge cases
+
+- A skipped column (canopy / trunk / surface mob on top) falls through to the next spiral column; the spiral radius stays 12.
+- A column topped by a creeper / zombie / skeleton / spider is skipped too (a mob is `vSolid`, never a standing surface).
+- If no column qualifies, the old fallback position is returned unchanged.
+- The start look is checked after `startLevel` has placed the rune ore (the page's order), and the final hit must pass the same
+  filter as the page (ground target, not leaves, not above the eye, not rune ore).
+
+## Acceptance (EARS)
+
+- [ ] WHEN a Kockavadász world of any day of Dec 2026 – Jan 2027 × runs 0–3 × the 5 levels is generated, THE spawn SHALL stand on
+      ground (not LEAVES / LOG / a mob).
+- [ ] WHEN the start look is picked after `startLevel`, THE raycast hit within 3.2 SHALL be mineable and pass the page's ground
+      filter and not be rune ore.
+- [ ] IF no spiral column qualifies, THEN `findVoxelSpawn` SHALL return the unchanged fallback position.
 - [ ] `block-craft-real-touch.spec.ts` passes locally on today's date.
