@@ -93,6 +93,8 @@ export function WebResearchAgentPanel() {
   const [pending, setPending] = useState<PendingResearch | null>(storedResearch);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [linksText, setLinksText] = useState("");
+  // Number of file picks still being read / resized: starting the run is blocked meanwhile, so no attachment is silently dropped.
+  const [readingCount, setReadingCount] = useState(0);
   // Mirror of `attachedFiles` for async reads: every change is applied to the latest list, never to a captured snapshot.
   const attachedRef = useRef<AttachedFile[]>([]);
   const updateAttached = (next: AttachedFile[]) => { attachedRef.current = next; setAttachedFiles(next); };
@@ -198,7 +200,7 @@ export function WebResearchAgentPanel() {
   }, [pending]);
 
   const handleSend = async (message: string) => {
-    if (isLoading || isSaving) return;
+    if (isLoading || isSaving || readingCount > 0) return;
     setFailure(null); setSavedId(null); setGeneratedHtml(""); setSources([]); setWarnings([]); setCanResume(false);
     const links = linksOf(linksText);
     const attachments: WebResearchAttachments = { ...(links.length ? { links } : {}), ...(attachedFiles.length ? { files: attachedFiles } : {}) };
@@ -232,18 +234,21 @@ export function WebResearchAgentPanel() {
   const addAttachments = async (list: FileList | null) => {
     const picked = Array.from(list ?? []);
     const skipped: string[] = [];
-    for (const file of picked) {
-      const kind = attachmentKind(file);
-      const current = attachedRef.current;
-      if (!kind || file.size > ATTACH_MAX_BYTES || current.length >= ATTACHMENT_LIMITS.files || current.some((f) => f.name === file.name)) { skipped.push(file.name); continue; }
-      try {
-        const read = await readAttachment(file, kind);
-        // Applied to the LATEST list (another pick / a removal may have happened while this read was pending).
-        const latest = attachedRef.current;
-        if (latest.length >= ATTACHMENT_LIMITS.files || latest.some((f) => f.name === read.name)) { skipped.push(file.name); continue; }
-        updateAttached([...latest, read]);
-      } catch { skipped.push(file.name); }
-    }
+    setReadingCount((n) => n + 1);
+    try {
+      for (const file of picked) {
+        const kind = attachmentKind(file);
+        const current = attachedRef.current;
+        if (!kind || file.size > ATTACH_MAX_BYTES || current.length >= ATTACHMENT_LIMITS.files || current.some((f) => f.name === file.name)) { skipped.push(file.name); continue; }
+        try {
+          const read = await readAttachment(file, kind);
+          // Applied to the LATEST list (another pick / a removal may have happened while this read was pending).
+          const latest = attachedRef.current;
+          if (latest.length >= ATTACHMENT_LIMITS.files || latest.some((f) => f.name === read.name)) { skipped.push(file.name); continue; }
+          updateAttached([...latest, read]);
+        } catch { skipped.push(file.name); }
+      }
+    } finally { setReadingCount((n) => n - 1); }
     if (skipped.length) toast({ title: "Kimaradt csatolmány", description: `${skipped.join(", ")} — fénykép, PDF, DOCX, TXT/MD vagy MHT, legfeljebb 8 MB és ${ATTACHMENT_LIMITS.files} fájl.`, variant: "destructive" });
   };
 
@@ -361,7 +366,7 @@ export function WebResearchAgentPanel() {
             description="Pl.: Keress 5. osztályos törtes tananyagot, és készíts belőle interaktív HTML-t"
             messages={messages}
             onSendMessage={handleSend}
-            isLoading={isLoading || isSaving}
+            isLoading={isLoading || isSaving || readingCount > 0}
             placeholder="Pl.: Keress tananyagot 5. osztályos törtekhez, és készítsd el"
             aiName="Tananyagkészítő"
             aiIcon={<Globe className="w-5 h-5 text-primary" />}

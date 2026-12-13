@@ -174,3 +174,18 @@ test("R3: link download — error page / too short / thrown link is failed, a vi
   assert.deepEqual(out.sources.map((s) => s.url), ["https://jo.hu/a", "https://kep.hu"]);
   assert.deepEqual(out.failed, ["https://rovid.hu", "https://404.hu", "https://dob.hu"]);
 });
+
+test("R3: a signed link's token never reaches the downloaded source (url / fallback title)", async () => {
+  const { fetchAttachmentLinks } = await import("../server/studio/web-attachment-links");
+  const long = "A törtek egyszerűsítésekor a számlálót és a nevezőt ugyanazzal a számmal osztjuk. ".repeat(4);
+  const signed = "https://cdn.example.hu/a.pdf?token=SECRETVALUE&page=2";
+  const out = await fetchAttachmentLinks([signed], undefined, async (url) => ({ url, title: "", text: long }) as never);
+  assert.equal(out.sources.length, 1);
+  assert.doesNotMatch(JSON.stringify(out.sources), /SECRETVALUE/);
+});
+
+test("R3: the panel blocks sending while a file pick is still being read", () => {
+  const src = readFileSync(new URL("../client/src/components/studio/WebResearchAgentPanel.tsx", import.meta.url), "utf8");
+  assert.match(src, /readingCount > 0\) return;/);
+  assert.match(src, /isLoading=\{isLoading \|\| isSaving \|\| readingCount > 0\}/);
+});

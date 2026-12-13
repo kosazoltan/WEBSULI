@@ -1,4 +1,5 @@
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
+import { redactLink } from "../../shared/web-research-attachments";
 import { sourceIsErrorPage, type FetchedTeachingSource } from "./web-teaching-review";
 
 /**
@@ -29,8 +30,11 @@ export async function fetchAttachmentLinks(
     const size = page.text.length + (page.images ?? []).reduce((n, img) => n + (img.dataUrl?.length ?? 0), 0) + (page.scan?.dataUrl?.length ?? 0);
     if (retained + size > LINK_TOTAL_BUDGET) { failed.push(links[i]); return; }
     retained += size;
+    // The downloaded page keeps its URL unless it carries a bearer secret (userinfo / sensitive query value): then the masked form goes on.
+    const masked = redactLink(page.url);
+    const safeUrl = masked === new URL(page.url).toString() ? page.url : masked;
     const source: FetchedTeachingSource = {
-      url: page.url, title: page.title || page.url, text: page.text,
+      url: safeUrl, title: page.title || safeUrl, text: page.text,
       ...(page.format ? { format: page.format } : {}), ...(page.images?.length ? { images: page.images } : {}),
       ...(page.needsOcr ? { needsOcr: true } : {}), ...(page.scan ? { scan: page.scan } : {}),
     };
