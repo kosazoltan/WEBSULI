@@ -174,18 +174,22 @@ test('vak L4 (9effab11): korlátközeli, nehezen maszkolható farok a két kihag
 test('elővágás: a korlát a 32 KB-os főági futáshoz képest legalább 8× olcsóbb legrosszabb esetet ad (gépfüggetlen arány)', async () => {
   // A 32 KB-os korlát legrosszabb esete a gate:pr párhuzamos futásában 1109 ms lett; a 16 KB-os a CI-futón (ubuntu) 451–485 ms —
   // az abszolút ms-korlát gépfüggő, ezért ugyanazon a gépen, ugyanakkor mért ARÁNY a mérce: a korlátos `redact` és a változatlan
-  // főági kitakaró 32 KB-os, szóköz nélküli farkon (3 mérés legjobbja mindkettőn).
+  // főági kitakaró 32 KB-os, szóköz nélküli farkon (a mérések legjobbja: 15 korlátos + 3 főági minta, felváltva).
   const { REDACT_CAP } = await import('./lib.mjs');
   const { mainRedact } = await import('./kitakaro-main-baseline.mjs');
   // A korlátos út legrosszabb esete a korlátközeli farok (a korlát feletti egyszavas futást a vágás teljesen elhagyja).
   const tail = (n) => 'q'.repeat(200) + ' w1 w2 ' + 'a'.repeat(n - 30);
-  const best = (fn) => {
-    let b = Infinity;
-    for (let i = 0; i < 3; i++) { const t0 = performance.now(); fn(); b = Math.min(b, performance.now() - t0); }
-    return b;
-  };
-  const capped = best(() => redact(tail(REDACT_CAP)));
-  const main32 = best(() => mainRedact(tail(32 * 1024)));
+  const time = (fn) => { const t0 = performance.now(); fn(); return performance.now() - t0; };
+  // FLAKE-REDACT-ARANY (12-13): the capped run is short (~20 ms), so one scheduler hiccup on a loaded machine inflated its
+  // best-of-3 to 56 ms (7.3x, idle 16-27x). The minimum estimates the intrinsic cost: the capped path gets 15 samples
+  // (~0.3 s), the 32 KB main path 3 samples (~0.4 s each); the 8x threshold is unchanged. The samples are INTERLEAVED
+  // (one main32 sample after every 5th capped sample), so both minima come from comparable machine load.
+  let capped = Infinity;
+  let main32 = Infinity;
+  for (let i = 0; i < 15; i++) {
+    capped = Math.min(capped, time(() => redact(tail(REDACT_CAP))));
+    if (i % 5 === 0) main32 = Math.min(main32, time(() => mainRedact(tail(32 * 1024))));
+  }
   assert.ok(REDACT_CAP < 32 * 1024, `REDACT_CAP = ${REDACT_CAP}`);
   assert.ok(capped * 8 < main32, `korlátos: ${capped.toFixed(0)} ms, főági 32 KB: ${main32.toFixed(0)} ms (legalább 8× kell)`);
 });
