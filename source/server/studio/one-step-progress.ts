@@ -185,6 +185,13 @@ export function pruneRuns(now: number = Date.now()): void {
   }
 }
 
+/** Number of runs of this process that are still working (not finished) — the split route's concurrency limit reads it. */
+export function activeRunCount(): number {
+  let n = 0;
+  for (const run of runs.values()) if (!FINISHED.has(run.phase)) n++;
+  return n;
+}
+
 /** Test seam: the store is module-global by design. */
 export function __resetRunsForTest(): void {
   runs.clear();

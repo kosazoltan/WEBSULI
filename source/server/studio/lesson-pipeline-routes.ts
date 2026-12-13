@@ -22,11 +22,12 @@ import { COUPON_GAME_IDS, conceptIdResolver, exportQuizItemsFromChecks } from ".
 import { canonicalLessonQuiz } from "./canonical-quiz-bank";
 import { fromMapBody } from "./from-map-body";
 import { outlineSchema } from "./step-io";
-import { decideOneStepAction, parseOneStepRequest, type OneStepRequest } from "./one-step";
+import { decideOneStepAction, parseOneStepRequest, parseOneStepSplitRequest, type OneStepRequest } from "./one-step";
 import {
   createRun as createRunBase,
   flushRun,
   getRun as getRunBase,
+  activeRunCount,
   markOrphanedRuns,
   progressPatch,
   resolveRunLessonId,
@@ -245,6 +246,34 @@ lessonPipelineRouter.post("/lessons/one-step", async (req: Request, res: Respons
 
   const userId = (req.user as { id?: string } | undefined)?.id;
   res.status(202).json({ runId: startOneStepRun(parsed.data, userId) });
+});
+
+/**
+ * POST /api/studio/lessons/one-step/split — GYARTAS-TOBB-LECKE: the owner approved the split on the card; N separate productions
+ * start with the same source, each with its own sub-request and title. Rejecting the split uses the single-lesson route above.
+ */
+const SPLIT_KEY_TTL_MS = 60 * 60_000;
+const MAX_CONCURRENT_RUNS = 6;
+const startedSplits = new Map<string, { runIds: string[]; at: number }>();
+lessonPipelineRouter.post("/lessons/one-step/split",async (req: Request, res: Response) => {
+  const parsed = parseOneStepSplitRequest(req.body);
+  if (!parsed.ok) return res.status(400).json({ message: "Hibás kérés.", issues: parsed.issues });
+  const userId = (req.user as { id?: string } | undefined)?.id;
+  const { lessons: parts, splitKey, ...common } = parsed.data;
+  // Review #832: idempotent per approved split — a retry / double submit returns the runs already started, never a second batch.
+  const dedupeKey = splitKey ? `${userId ?? "-"}:${splitKey}` : undefined;
+  const now = Date.now();
+  for (const [k, v] of startedSplits) if (now - v.at > SPLIT_KEY_TTL_MS) startedSplits.delete(k);
+  const earlier = dedupeKey ? startedSplits.get(dedupeKey) : undefined;
+  if (earlier) return res.status(202).json({ runIds: earlier.runIds });
+  // Review #832: server-side concurrency limit — the parts all run in this process; refuse (nothing started) beyond the limit.
+  if (activeRunCount() + parts.length > MAX_CONCURRENT_RUNS) {
+    return res.status(429).json({ message: "Most túl sok gyártás fut egyszerre — várd meg, amíg néhány befejeződik, és jóváhagyd újra a bontást." });
+  }
+  const runIds = parts.map((part) => startOneStepRun({ ...common, instructions: part.instructions, ...(part.title ? { title: part.title } : {}) }, userId));
+  if (dedupeKey) startedSplits.set(dedupeKey, { runIds, at: now });
+  logger.info(`[STUDIO] Jóváhagyott bontás: ${runIds.length} külön gyártás indult ugyanabból a forrásból.`);
+  res.status(202).json({ runIds });
 });
 
 /**
