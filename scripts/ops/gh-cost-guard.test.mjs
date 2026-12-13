@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { G4_REPORT_FILES, approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -366,6 +366,22 @@ test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_
   };
   assert.ok(runWith(undefined).includes('--e2e-erintett'));
   assert.ok(!runWith('teljes').includes('--e2e-erintett'));
+});
+
+// G43-NAPLO (docs/specs/2026-12-13-g43-naplo.md): #834 12-13 — "gate:full kilépési kód 1" with no name / log of the failing
+// sub-gate; the temp worktree cleanup took the output. The step note names the FAIL rows and the full output is kept.
+test('G43-NAPLO: a failing gate:full keeps its output in .gate/g43-gate-full.log and names the FAIL rows in the note', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n-'));
+  const out = ['> gate:full', 'unit-tests          | FAIL    |  256.7s | 2 failed', 'lint                | PASS    |   10.0s |', ''].join('\n');
+  const r = runFullGate({ exec: (_c, args) => (args[1] === 'gate:full' ? { code: 1, stdout: out, stderr: 'warn' } : { code: 0 }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.match(r.note, /npm run gate:full kilépési kód 1/);
+  assert.match(r.note, /unit-tests\s+\| FAIL/);
+  assert.doesNotMatch(r.note, /lint/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /unit-tests/);
+  assert.match(log, /warn/);
+  assert.ok(G4_REPORT_FILES.includes('g43-gate-full.log') && G4_REPORT_FILES.includes('g43-gate-evidence.log'));
 });
 
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {

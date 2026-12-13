@@ -65,7 +65,14 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
   const scope = process.env.GH_COST_GUARD_G43_E2E === 'teljes' ? [] : ['--e2e-erintett'];
   for (const [s, extra] of [['gate:full', ['--', '--no-fix', '--no-status', ...scope]], ['gate:evidence', []]]) {
     const r = exec('npm', ['run', s, ...extra], { cwd: wt, env, timeoutMs: 4 * 3600_000 });
-    if (r.code !== 0) return { ok: false, note: `npm run ${s} kilépési kód ${r.code}` };
+    // G43-NAPLO (#834 12-13): the full output survives the temp worktree cleanup (G4_REPORT_FILES), and a failure names
+    // the failing sub-gate rows — "kilépési kód 1" alone made the retry a blind round.
+    const text = `${r.stdout ?? ''}${r.stderr ? `\n${r.stderr}` : ''}`;
+    try { mkdirSync(join(wt, '.gate'), { recursive: true }); writeFileSync(join(wt, '.gate', `g43-${s.replace(':', '-')}.log`), text); } catch { /* best effort: never masks the gate result */ }
+    if (r.code !== 0) {
+      const rows = text.split(/\r?\n/).filter((l) => /\|\s*FAIL\s*\|/.test(l)).slice(0, 3).map((l) => l.replace(/\s+/g, ' ').trim().slice(0, 160));
+      return { ok: false, note: `npm run ${s} kilépési kód ${r.code}${rows.length ? ` — ${rows.join(' ; ')}` : ''}` };
+    }
   }
   let ev = null;
   try { ev = JSON.parse(readFileSync(join(wt, '.gate', 'evidence.json'), 'utf8')); } catch { /* missing → checkEvidence reports */ }
@@ -75,7 +82,7 @@ export function runFullGate({ exec, wt, mergeResultSha, headSha }) {
 /** G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): the G4 reports survive the temp worktree cleanup (measured
  * #815: the flaky test could not be named). Copies `<wt>/.gate/<file>` → `<dest>/<file>`; never throws. → the copied names; copy errors are pushed
  * into the optional `errors` array (the caller turns them into a WARN). */
-export const G4_REPORT_FILES = ['e2e-summary.txt', 'e2e-results.json', 'e2e-stats.json', 'e2e-fail-history.json', 'evidence.json'];
+export const G4_REPORT_FILES = ['e2e-summary.txt', 'e2e-results.json', 'e2e-stats.json', 'e2e-fail-history.json', 'evidence.json', 'g43-gate-full.log', 'g43-gate-evidence.log'];
 export function keepGateReports({ wt, dest, fs = {}, errors = [] }) {
   const f = { existsSync, mkdirSync, copyFileSync, ...fs };
   const kept = [];
