@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { G4_REPORT_FILES, approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -366,6 +366,72 @@ test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_
   };
   assert.ok(runWith(undefined).includes('--e2e-erintett'));
   assert.ok(!runWith('teljes').includes('--e2e-erintett'));
+});
+
+// G43-NAPLO (docs/specs/2026-12-13-g43-naplo.md): #834 12-13 — "gate:full kilépési kód 1" with no name / log of the failing
+// sub-gate; the temp worktree cleanup took the output. The step note names the FAIL rows and the full output is kept.
+test('G43-NAPLO: a failing gate:full keeps its output in .gate/g43-gate-full.log and names the FAIL rows in the note', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n-'));
+  const out = ['> gate:full', 'FAIL unit-tests       256.7 s (exit 1)', 'PASS lint                10.0 s', ''].join('\n');
+  const r = runFullGate({ exec: (_c, args) => (args[1] === 'gate:full' ? { code: 1, stdout: out, stderr: 'warn' } : { code: 0 }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.match(r.note, /npm run gate:full kilépési kód 1/);
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
+  assert.doesNotMatch(r.note, /lint/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /unit-tests/);
+  assert.match(log, /warn/);
+  assert.ok(G4_REPORT_FILES.includes('g43-gate-full.log') && G4_REPORT_FILES.includes('g43-gate-evidence.log'));
+});
+
+// Review #895: redaction, terminal controls, symlinked log path, reported write failures.
+test('G43-NAPLO (review #895): log and note are redacted, control chars stripped, a symlinked log is not followed, write failure is reported', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n2-'));
+  const target = join(wt, 'victim.txt');
+  writeFileSync(target, 'keep');
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  let linked = true;
+  try { symlinkSync(target, join(wt, '.gate', 'g43-gate-full.log'), 'file'); } catch { linked = false; }
+  const out = 'FAIL unit-tests \u001b]0;pwn\u0007 owner@example.com x\n';
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.note, /owner@example\.com/);
+  assert.ok(![...r.note].some((c) => c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159)));
+  assert.doesNotMatch(readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8'), /owner@example\.com/);
+  if (linked) assert.equal(readFileSync(target, 'utf8'), 'keep');
+  // unwritable log directory: .gate is a file → the failure is reported, the gate result stays FAIL
+  const wt2 = mkdtempSync(join(tmpdir(), 'g43n3-'));
+  writeFileSync(join(wt2, '.gate'), 'x');
+  const r2 = runFullGate({ exec: () => ({ code: 1, stdout: 'FAIL a b', stderr: '' }), wt: wt2, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r2.ok, false);
+  assert.match(r2.note, /nem írható/);
+});
+
+// Review #895 (codex + vercel): output over REDACT_CAP lost its beginning (capTail) — an early FAIL row vanished from both the
+// retained log and the note. The whole output is redacted in line chunks; secrets anywhere in it are still masked.
+test('G43-NAPLO (review #895): an output over 8 KiB keeps its early FAIL row and every line, still redacted', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n4-'));
+  const filler = Array.from({ length: 200 }, (_, i) => `PASS step-${i}        1.0 s  owner${i}@example.com`).join('\n');
+  const out = ['FAIL unit-tests       256.7 s (exit 1)', 'auth: Bearer', 'abcdefghijklmnop1234', filler, 'vége'].join('\n');
+  assert.ok(out.length > 8 * 1024);
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /FAIL unit-tests/);
+  assert.match(log, /step-0 /);
+  assert.match(log, /vége/);
+  assert.doesNotMatch(log, /@example\.com/);
+  assert.doesNotMatch(log, /abcdefghijklmnop1234/);
+});
+
+test('G43-NAPLO (review #895 P1): Bearer, blank lines, then the credential across a chunk boundary is still masked', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n5-'));
+  const out = `${'x '.repeat(4088)}\nBearer\n\n   \nzyxwvutsrqponmlk9876\nFAIL unit-tests 1.0 s`;
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.doesNotMatch(log, /zyxwvutsrqponmlk9876/);
+  assert.match(log, /Bearer <token>/);
 });
 
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
