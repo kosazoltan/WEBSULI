@@ -95,6 +95,15 @@ test("Review #892: link downloads are bounded (3 at a time)", async () => {
   assert.ok(peak <= LINK_CONCURRENCY, String(peak));
 });
 
+test("Review #892: the total budget is enforced per batch (an over-budget page is dropped as soon as its batch settles)", async () => {
+  const { fetchAttachmentLinks, LINK_CONCURRENCY, LINK_TOTAL_BUDGET } = await import("../server/studio/web-attachment-links");
+  const big = "a".repeat(Math.floor(LINK_TOTAL_BUDGET / 2) + 1);
+  const urls = Array.from({ length: LINK_CONCURRENCY * 2 }, (_, i) => `https://a.hu/${i}`);
+  const out = await fetchAttachmentLinks(urls, undefined, async (url) => ({ url, title: url, text: big }) as never);
+  assert.equal(out.sources.length, 1);
+  assert.equal(out.failed.length, urls.length - 1);
+});
+
 test("Claude search: images and PDFs go as image / document blocks (≤ 4), text files do not", () => {
   const blocks = attachmentImageBlocks(att);
   assert.deepEqual(blocks.map((b) => b.type), ["image", "document"]);

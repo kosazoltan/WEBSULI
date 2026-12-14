@@ -18,17 +18,13 @@ export async function fetchAttachmentLinks(
   const sources: FetchedTeachingSource[] = [];
   const failed: string[] = [];
   // Bounded: LINK_CONCURRENCY downloads at a time and an aggregate retained-bytes budget per job.
-  const settled: PromiseSettledResult<PublicPage>[] = [];
-  for (let i = 0; i < links.length; i += LINK_CONCURRENCY) {
-    signal?.throwIfAborted();
-    settled.push(...await Promise.allSettled(links.slice(i, i + LINK_CONCURRENCY).map((url) => download(url, signal))));
-  }
   let retained = 0;
-  settled.forEach((result, i) => {
-    if (result.status !== "fulfilled") { failed.push(links[i]); return; }
+  // Each batch is accepted / rejected right after it settles, so rejected pages are released before the next batch downloads.
+  const accept = (result: PromiseSettledResult<PublicPage>, link: string): void => {
+    if (result.status !== "fulfilled") { failed.push(link); return; }
     const page = result.value;
     const size = page.text.length + (page.images ?? []).reduce((n, img) => n + (img.dataUrl?.length ?? 0), 0) + (page.scan?.dataUrl?.length ?? 0);
-    if (retained + size > LINK_TOTAL_BUDGET) { failed.push(links[i]); return; }
+    if (retained + size > LINK_TOTAL_BUDGET) { failed.push(link); return; }
     retained += size;
     // The downloaded page keeps its URL unless it carries a bearer secret (userinfo / sensitive query value): then the masked form goes on.
     const masked = redactLink(page.url);
@@ -39,8 +35,14 @@ export async function fetchAttachmentLinks(
       ...(page.needsOcr ? { needsOcr: true } : {}), ...(page.scan ? { scan: page.scan } : {}),
     };
     const visual = Boolean(page.images?.length || page.needsOcr || page.scan);
-    if (sourceIsErrorPage(source) || (!visual && page.text.trim().length < LINK_MIN_CHARS)) { failed.push(links[i]); return; }
+    if (sourceIsErrorPage(source) || (!visual && page.text.trim().length < LINK_MIN_CHARS)) { failed.push(link); return; }
     if (!sources.some((s) => s.url === source.url)) sources.push(source);
-  });
+  };
+  for (let i = 0; i < links.length; i += LINK_CONCURRENCY) {
+    signal?.throwIfAborted();
+    const batch = links.slice(i, i + LINK_CONCURRENCY);
+    const results = await Promise.allSettled(batch.map((url) => download(url, signal)));
+    results.forEach((result, j) => accept(result, batch[j]));
+  }
   return { sources, failed };
 }
