@@ -195,7 +195,7 @@ export default function ResultScreen({
                 {extra && <div className="game-result-extra">{extra}</div>}
               </div>
               <div className="game-result-actions">
-                {extraActions}
+                {/* DOM order = tab order: "Újra" first (first Tab from the dialog); CSS `order` keeps extraActions above it. */}
                 <button
                   type="button"
                   data-testid={retryTestId ?? "game-result-retry"}
@@ -210,6 +210,7 @@ export default function ResultScreen({
                   <ArrowLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
                   {backLabel}
                 </button>
+                {extraActions}
               </div>
             </div>
           </motion.div>

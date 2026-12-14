@@ -124,18 +124,27 @@ for (const g of GAMES) {
       const report = await page.evaluate((sel) => {
         const root = document.querySelector(sel);
         if (!root) return [{ label: "missing result root", ok: false }];
-        return Array.from(root.querySelectorAll("button")).map((b) => {
+        const pageOverflowX = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        const rows = Array.from(root.querySelectorAll("button")).map((b) => {
           const r = b.getBoundingClientRect();
           const inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 2 && r.right <= innerWidth + 2;
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-          const ok = inView && hit != null && (hit === b || b.contains(hit));
+          // Label clipping: the button's own content must fit its box (no cut-off text).
+          const clipped = b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1;
+          const ok = inView && !clipped && hit != null && (hit === b || b.contains(hit));
           const hitLabel = hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? "").trim().slice(0, 24)}"` : "null";
           return {
             label: `"${(b.textContent ?? "").trim().slice(0, 24)}" y=${Math.round(r.top)}–${Math.round(r.bottom)} → ${hitLabel}`,
             ok,
           };
         });
+        if (pageOverflowX > 1) rows.push({ label: `page horizontal overflow ${pageOverflowX}px`, ok: false });
+        return rows;
       }, `[data-testid="${g.resultTestId}"]`);
+      if (g.path === "/games/tornado-hunter-200") {
+        // The forced win must show "Tovább" (next level); otherwise retry/back alone would pass the hit tests.
+        await expect(page.getByTestId("tornado-next-level"), `${vp.width}×${vp.height}: Tovább gomb`).toBeVisible();
+      }
       expect(report.length, `${vp.width}×${vp.height}: legalább egy gomb`).toBeGreaterThan(0);
       const covered = report.filter((r) => !r.ok).map((r) => r.label);
       expect(covered, `${vp.width}×${vp.height}: takart vagy képernyőn kívüli gomb`).toEqual([]);

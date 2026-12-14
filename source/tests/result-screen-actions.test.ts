@@ -44,7 +44,7 @@ function actionRow(html: string) {
   return html.slice(start);
 }
 
-test("extraActions: a játékspecifikus gomb a ragadós gombsorban, az „Újra” előtt", () => {
+test("extraActions: a játékspecifikus gomb a ragadós gombsorban; DOM-ban az „Újra” után (első Tab = Újra), vizuálisan fölötte", () => {
   const html = render({
     ...base,
     extraActions: createElement("button", { type: "button", "data-testid": "x-next" }, "Tovább"),
@@ -53,7 +53,9 @@ test("extraActions: a játékspecifikus gomb a ragadós gombsorban, az „Újra�
   const next = row.indexOf('data-testid="x-next"');
   const retry = row.indexOf('data-testid="game-result-retry"');
   assert.ok(next >= 0, "az extraActions gomb a .game-result-actions soron belül van");
-  assert.ok(retry > next, "az extraActions az „Újra” gomb előtt áll");
+  assert.ok(retry >= 0 && retry < next, "az „Újra” a DOM-ban az extraActions előtt áll (első Tab az Újra gombra)");
+  const css = readFileSync(join(root, "client/src/index.css"), "utf8");
+  assert.match(css, /\.game-result-actions > \[data-game-retry\]\s*\{\s*order:\s*1/, "CSS order: az extraActions vizuálisan az Újra fölött marad");
   assert.equal(html.indexOf('data-testid="x-next"'), html.length - row.length + next, "a gomb csak egyszer, a sorban");
 });
 
