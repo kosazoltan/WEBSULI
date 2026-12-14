@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-71c254b7"
+    status: rule
+    date: "2026-12-06"
+    observed: "sticky eredménygombsor kis telefonon eltakarta a törzsbeli Menü/Tovább gombot (360x640: 525-573 a 461-607 sor alatt)"
+    fix: "ResultScreen extraActions; a két játék gombja a ragadós sorba"
+    rule: "eredménykártya-gomb csak extraActions-ben; takarást elementFromPoint-tel mérj görgetés nélkül"

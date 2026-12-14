@@ -850,6 +850,9 @@ html[data-game-paused="true"] canvas { filter: blur(6px); }
 }
 .game-result-actions { display: grid; gap: 10px; }
 .game-result-actions .game-btn { width: 100%; min-height: 52px; }
+/* DOM order is retry, back, extraActions (first Tab → retry); visually extraActions stay above retry. */
+.game-result-actions > [data-game-retry] { order: 1; }
+.game-result-actions > [data-testid="game-result-back"] { order: 2; }
 /* E2E-GWP-ASTEROID: sok új jelvény (pl. első győzelem a napi kihívás napján: 8 db) tömör címkével — ikon + név; a teljes
    név + pont az akadálymentes címkében marad. Mért 390×844: 8 teljes sor + 16 px túlfolyás, a gombok a kártyán kívül. */
 .game-result-badges-compact { gap: 4px; }
