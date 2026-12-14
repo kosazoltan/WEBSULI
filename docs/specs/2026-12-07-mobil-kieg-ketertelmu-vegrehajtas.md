@@ -30,3 +30,9 @@ Terv: docs/specs/2026-12-07-mobil-kieg-ketertelmu.md
   `open` (alulhatározott, „= ?”) hely 1 blokkban van: **egyetlen érintett lecke** a `c6e58c75…` „Kivonás 10-es átlépéssel -
   3. osztály”, 5. fejezet 5. blokk (`answers: ["12","3"]`). Tartalmi javítás (lecke-javító út, nem élő DB-írás): a 2. hely
   szövege pl. „A tízeseknél: ___ − 8 = 5” (kulcs 13) vagy „3 tízesből kölcsönzés után ___ tízes lesz” (kulcs 13).
+
+## A #903 javítása
+
+1. A source/tests/fill-blank-math.test.ts fájlban reprodukáld a hatványos, előjeles és implicit szorzásos hibákat. Vizsgáld a fordított oldalsorrendet, a helyes kulcsot és a téves részmegoldást.
+2. A source/shared/fill-blank-math.ts fájlban ellenőrizd a kifejezés mindkét határát. A meglévő egyszerű és nyitott esetekkel együtt futtasd a source könyvtárban a `node --import tsx --test tests/fill-blank-math.test.ts` parancsot. Elvárt kilépési kód 0.
+3. Ismételd meg a helyi kapukat, a független ellenőrzést és a PR helyi eredményének hitelesítését az új fejen.

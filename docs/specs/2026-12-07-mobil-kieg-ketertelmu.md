@@ -52,3 +52,7 @@ Szülő: MOBIL-TANULOUT-ELO (élő mobil végigjárás 2026-12-06, lelet K6). Fe
   kihagyása, nem szám az `open` helyen hiba; `generatedTryProblems("fillBlank", …)` jelzi az `open` helyet és az egyenletnek
   ellentmondó kulcsot; forrásőr: a `FillBlank` a közös ellenőrzőt használja.
 - 0 USD élő felmérés (csak olvasó DB): hány publikált lecke hány kiegészítő blokkja érintett (`open` / ellentmondó kulcs).
+
+## A #903 felülvizsgálata
+
+Az egyszerű egyenlet felismerése csak önálló kifejezésnél engedélyezett. Az előjeles hiány, a hatvány, az implicit szorzás, a zárójel, a változó vagy más nem támogatott művelet mellett a megadott kulcs döntsön. A tanulói ellenőrzés és a gyártási kapu azonos döntést hozzon. A bevezető szöveg utáni kettőspont, az egyszerű negatív szám és a nyitott kérdést követő szöveges megjegyzés továbbra is működjön.
