@@ -271,6 +271,7 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   const p = prepare(input.authentic, unavailable);
   const bad: QuoteFinding[] = [];
   let verified = 0, unattributed = 0;
+  const fullAuthors = new Set([...input.authentic, ...unavailable].map((t) => (t.author ? normalizeQuoteText(t.author) : "")).filter(Boolean));
   for (const { path, text } of strings) {
     for (const m of text.matchAll(QUOTE)) {
       const quote = m[1];
@@ -291,7 +292,8 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
       // Checked BEFORE the name test: a fabricated quote that merely contains the work's title / author is still unverifiable;
       // only a quote that is nothing but the name itself is a reference.
       // Review #894 r3: a quote the clause gives to another speaker (a student…) keeps its exemption even next to an unavailable work.
-      if (targets.length && !reachable.length && !p.names.some((n) => whole === n) && !introducedAsNotTheWork(before, p.names)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
+      // Review #894 r4: the author's FULL normalized name (p.names keeps only the first name element) is a name reference too.
+      if (targets.length && !reachable.length && !p.names.some((n) => whole === n) && !fullAuthors.has(whole) &&!introducedAsNotTheWork(before, p.names)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
       // Állítás a szerzőről / a műről (a neve az idézeten belül) — nem műidézet.
       if (p.names.some((n) => contains(whole, n) || whole.includes(n)) || introducedAsNotTheWork(before, p.names)) { unattributed += 1; continue; }
       if (input.attribution === "strict") {

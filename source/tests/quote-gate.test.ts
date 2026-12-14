@@ -394,3 +394,11 @@ test("IDEZET-KAPU-TOBB-MU (review #894 r3): the author narrowing only separates 
   assert.equal(v.structural.length, 0, "two different works in the title → no main work, even if only one author is named");
   assert.equal(v.verse, null);
 });
+
+test("IDEZET-KAPU-TOBB-MU (review #894 r4): the unavailable work's full (3-part) author name in quote marks is a name reference, not an unverifiable quote", () => {
+  const unavailable = [{ title: "A Reményhez", author: "Csokonai Vitéz Mihály" }];
+  for (const attribution of ["strict", "default"] as const) {
+    const v = quoteGate({ lesson: { text: "A Reményhez szerzője: „Csokonai Vitéz Mihály”." }, authentic: csaladiKor(), attribution, unavailable });
+    assert.equal(v.badQuotes.length, 0, attribution + ": " + JSON.stringify(v.badQuotes));
+  }
+});
