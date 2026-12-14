@@ -28,6 +28,15 @@ A 12-05-i mérés (FLAKE-ADVENT-1205): unit-csomag az E2E mellett 1,5–13× las
 párhuzamos futások számával csökken, és a gép 4 nehéz helynél többet nem enged. A flaky-k a FLAKY-ADMIN-MERGE szabály szerint
 külön FLAKE-feladatot kapnak; tartós romlásnál `E2E_NEHEZ_KIZAR=1` / `E2E_REPO_SLOTS=1`.
 
+## Párhuzamos terhelés alatt előjött flaky-k (ugyanebben a PR-ban — a párhuzamosság feltétele)
+
+- **FLAKE-ASTEROID-WHY-3** (`tests/remaining-learning.spec.ts`, e2eparhuzamos 12-14 06:56, 2/2 próba): a helyes kristály
+  címkéjét `innerText`-tel olvasta; amíg a mozgó kristály nincs kirajzolva, ez `''` → elvárt „” (kapott „no problem”).
+  Javítás: `textContent` (elrendezéstől független) + várakozás a nem üres címkére.
+- **FLAKE-HANDOFF-T0** (`tests/lesson-result-handoff-db.integration.ts`, mobilpdf 12-14 04:47, 1/272 futás): fix 400 ms-os
+  alvás után oldotta fel a „provider down” hibát; terhelés alatt A 50 ms-ra késleltetett első küldése csak utána futott →
+  sikerült → 2 részleges levél. Javítás: a feloldás előtt megvárja a ténylegesen elbukott küldést.
+
 ## Elfogadás
 
 - `repo-lock.test.mjs`: 3 hely → 3 párhuzamos szerzés, a 4. vár; elavult hely átvehető; öröklés a 2. helyről.

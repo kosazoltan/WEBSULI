@@ -28,8 +28,9 @@ const C = (await import(specC)) as Instance;
 const DELAY = 1500;
 const sent: Array<{ subject: string; to: string; via: string }> = [];
 const failing = new Set<string>();
+const failedVia: string[] = []; // FLAKE-HANDOFF-T0: every send that hit the "provider down" fault
 for (const [via, inst] of [["A", A], ["B", B], ["C", C]] as const) {
-  inst.setResultSender(async (subject, _html, to) => { if (failing.has(via)) throw new Error("provider down"); sent.push({ subject, to, via }); });
+  inst.setResultSender(async (subject, _html, to) => { if (failing.has(via)) { failedVia.push(via); throw new Error("provider down"); } sent.push({ subject, to, via }); });
   inst.setPartialDelay(DELAY);
   inst.setRetryDelay(60_000);
 }
@@ -65,7 +66,7 @@ const ADMINS = ["admin-a@example.test", "admin-b@example.test"];
 const recipientsOf = (mails: Array<{ to: string }>) => mails.map(m => m.to).sort();
 const finalMails = () => sent.filter(m => !/félbehagyva/.test(m.subject));
 // Each test starts without other tests' leftover handed-off rows (they would be adopted by the next adoption call).
-const reset = async () => { sent.length = 0; failing.clear(); A.resetResultShutdownForTests(); await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL WHERE status = 'pending'`); };
+const reset = async () => { sent.length = 0; failing.clear(); failedVia.length = 0; A.resetResultShutdownForTests(); await db.execute(sql`UPDATE lesson_result_partial_handoff SET status = 'dropped', payload = NULL WHERE status = 'pending'`); };
 const handoffRows = async (roundId: string) => (await db.execute(sql`SELECT status, payload IS NULL AS scrubbed FROM lesson_result_partial_handoff
   WHERE lesson_id = 'handoff-lesson' AND round_id = ${roundId}`)).rows as Array<{ status: string; scrubbed: boolean }>;
 
@@ -157,7 +158,9 @@ test("review #811 T0: a failed first send's retry still honours a final of the l
     failing.add("A");
     const now = Date.now();
     await post(A, "fp-retry", "h7-retry", { picks: picksOf(3), partial: true, lastAnsweredAt: now, startedAt: now - 20_000 });
-    await sleep(400);
+    // FLAKE-HANDOFF-T0 (12-14 04:47, 1 of 272 runs, 3 parallel chains): a fixed 400 ms sleep let the fault be lifted before
+    // A's first (50 ms delayed) send ran under load -> it succeeded and 2 partial mails went out. Wait for the failed send.
+    await waitFor(() => failedVia.includes("A"));
     failing.delete("A");
     // the learner finishes a newer round on the new instance before the 60 s retry
     await post(B, "fp-retry", "h7-newer", { picks: picksOf(20), startedAt: now });

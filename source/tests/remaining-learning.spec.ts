@@ -84,7 +84,11 @@ test('asteroid wrong-answer explanation: no blocking dialog, the Why? card stays
   await ask();
   const id=(await crystals.getAttribute('data-quiz-id'))??'';
   const prompt=(await page.getByTestId('sa-prompt').innerText()).trim();
-  const correct=(await crystals.locator('[data-correct="true"] .sa-crystal-label').innerText()).trim();
+  // FLAKE-ASTEROID-WHY-3 (12-14, 3 parallel E2E runs): innerText is '' while the moving crystal is not laid out, so the test
+  // expected „” (received „no problem”). textContent is layout-independent; wait until the label is filled.
+  const correctLabel=crystals.locator('[data-correct="true"] .sa-crystal-label');
+  await expect.poll(async()=>((await correctLabel.textContent())??'').trim(),{timeout:10000}).not.toBe('');
+  const correct=((await correctLabel.textContent())??'').trim();
   // FLAKE-ASTEROID-WHY-2: a mozgó kristályt a kérdéssáv kártyája időnként takarja (CI: „play-question-card intercepts pointer
   // events”, majd „element was detached” 150 s-ig). A választást a gomb billentyűzetes aktiválási útján adjuk le
   // VALÓS billentyűzettel (látható, fókuszálható gomb + Enter → pointerTapHandlers.onClick, detail 0) — review #653: nem
