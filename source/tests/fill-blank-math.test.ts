@@ -68,6 +68,14 @@ test("generation gate: an open blank and a key contradicting its equation get a 
   assert.deepEqual(generatedTryProblems("fillBlank", { text: "5 + ___ = 12", answers: ["7"] }), []);
 });
 
+test("a leading negative number keeps its sign", () => {
+  assert.deepEqual(classifyFillBlank("−5 + 3 = ___"), [{ kind: "solved", value: -2 }]);
+  assert.deepEqual(classifyFillBlank("-5 + ___ = 2"), [{ kind: "solved", value: 7 }]);
+  assert.equal(checkFillBlank("-5 + ___ = 2", ["7"], ["-3"]).state, "wrong");
+  assert.equal(checkFillBlank("-5 + ___ = 2", ["7"], ["7"]).state, "correct");
+  assert.deepEqual(classifyFillBlank("8 - 5 = ___"), [{ kind: "solved", value: 3 }]);
+});
+
 test("source guard: the learner-side FillBlank uses the shared checker", () => {
   const src = readFileSync(new URL("../client/src/lesson-runtime/blocks/try-blocks.tsx", import.meta.url), "utf8");
   assert.match(src, /from "@shared\/fill-blank-math"/);

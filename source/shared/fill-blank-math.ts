@@ -37,6 +37,11 @@ function tokenize(text: string): Tok[] {
     if (b) { out.push({ t: "blank", i: blank++ }); i += b[0].length; continue; }
     const n = NUMBER.exec(rest);
     if (n) { out.push({ t: "num", v: Number(n[0].replace(",", ".")) }); i += n[0].length; continue; }
+    // A minus right before a digit, where no term precedes it, is the sign of a negative number (`−5 + 3 = ___`), not an operator.
+    if ((ch === "-" || ch === "−" || ch === "–") && !isTerm(out[out.length - 1])) {
+      const sn = NUMBER.exec(text.slice(i + 1));
+      if (sn) { out.push({ t: "num", v: -Number(sn[0].replace(",", ".")) }); i += 1 + sn[0].length; continue; }
+    }
     if (ch === "?") { out.push({ t: "q" }); i++; continue; }
     if (ch === "=") { out.push({ t: "eq" }); i++; continue; }
     if (OPS[ch]) { out.push({ t: "op", op: OPS[ch] }); i++; continue; }
