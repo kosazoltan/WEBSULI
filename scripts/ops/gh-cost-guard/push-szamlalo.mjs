@@ -6,12 +6,12 @@
 //   node push-szamlalo.mjs ci-hiba record --pr N --sig "<failing checks>"   exit 78 + HALT file + TRAP candidate at the 3rd same in a row
 //   node push-szamlalo.mjs ci-hiba ok --pr N                                  success: history + HALT cleared
 //   node push-szamlalo.mjs ci-hiba status --pr N                              exit 78 when halted
-// push = max 10/day/repo/agent (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
+// push = max 30/day/repo/agent (owner 2026-12-04; was 20; before 2026-12-03: 10) (agent: --agent | GH_COST_GUARD_AGENT | `websuli` for the WEBSULI repo — one budget for the whole
 // WEBSULI system, owner decision 2026-12-02 | current branch elsewhere); dispatch (workflow run / rerun) = max 5/day/repo.
-// Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”): over 10 pushes only with a written owner permit:
+// Owner decision 2026-12-02 („10 push felett írásos engedéllyel futtathatja csak”): over the daily limit only with a written owner permit:
 // <GH_COST_GUARD_PERMIT_DIR|D:/tmp/gh-push-engedely>/<YYYY-MM-DD>.txt, lines `engedély: +N push, tulajdonos űrlap <time>` → limit
-// 10 + ΣN. Only the main session writes that file, after the owner's form answer. Blocked → `PUSH-ENGEDELY-KELL` line, exit 76.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+// limit + ΣN. Only the main session writes that file, after the owner's form answer. Blocked → `PUSH-ENGEDELY-KELL` line, exit 76.
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { argValue, isMain, makeGit, realExec } from '../../qa/gates/lib.mjs';
 import { appendLine, ciFailDecision, counterDir, countEntries, EXIT, haltFile, isHalted, limitFor, localDay, readText } from './lib.mjs';
@@ -39,7 +39,7 @@ export function defaultAgent({ repo, env = process.env, branch }) {
 }
 
 export function pushLimitMessage({ count, limit, who, day = localDay(), permitDir = permitDirOf() }) {
-  return `PUSH-ENGEDELY-KELL: ${count}/${limit} ma (${who}) — BLOCK; 10 push felett csak írásos tulajdonosi engedéllyel: a fő session `
+  return `PUSH-ENGEDELY-KELL: ${count}/${limit} ma (${who}) — BLOCK; a napi keret felett csak írásos tulajdonosi engedéllyel: a fő session `
     + `űrlapon kérdez, majd sort ír: ${join(permitDir, `${day}.txt`).replace(/\\/g, '/')} ← "engedély: +N push, tulajdonos űrlap <időpont>"; `
     + 'addig kötegeld a commitokat helyben';
 }
@@ -52,11 +52,31 @@ export function counterCheck({ dir, kind, repo, agent, day = localDay(), permitD
   return { count, limit, permit, ok: count < limit, code: count < limit ? 0 : (kind === 'dispatch' ? EXIT.DISPATCH_LIMIT : EXIT.PUSH_LIMIT) };
 }
 
-export function counterRecord({ dir, kind, repo, agent, detail = '', day = localDay(), at = new Date(), permitDir = permitDirOf() }) {
-  const c = counterCheck({ dir, kind, repo, agent, day, permitDir });
-  if (!c.ok) return c;
-  appendLine(join(dir, `${day}.log`), [at.toISOString(), kind, repo, agent, String(detail).replace(/[\t\n]/g, ' ')].join('\t'));
-  return { ...c, count: c.count + 1 };
+/** Serialise check + append across processes (review #887): exclusive `mkdir` lock; a lock older than `staleMs` is reclaimed. */
+export function withCounterLock(dir, fn, { timeoutMs = 5000, staleMs = 30_000 } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, '.record.lock');
+  const t0 = Date.now();
+  for (;;) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if (e?.code !== 'EEXIST') throw e;
+      let age = 0;
+      try { age = Date.now() - statSync(lock).mtimeMs; } catch { continue; }
+      if (age > staleMs) { rmSync(lock, { recursive: true, force: true }); continue; }
+      if (Date.now() - t0 > timeoutMs) throw new Error(`push-szamlalo: lock timeout (${lock})`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { return fn(); } finally { rmSync(lock, { recursive: true, force: true }); }
+}
+
+export function counterRecord({ dir, kind, repo, agent, detail = '', day = localDay(), at = new Date(), permitDir = permitDirOf(), lock = {} }) {
+  return withCounterLock(dir, () => {
+    const c = counterCheck({ dir, kind, repo, agent, day, permitDir });
+    if (!c.ok) return c;
+    appendLine(join(dir, `${day}.log`), [at.toISOString(), kind, repo, agent, String(detail).replace(/[\t\n]/g, ' ')].join('\t'));
+    return { ...c, count: c.count + 1 };
+  }, lock);
 }
 
 export function ciFailRecord({ dir, n, sig, at = new Date() }) {

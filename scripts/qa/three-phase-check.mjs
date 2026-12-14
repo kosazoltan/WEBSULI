@@ -62,19 +62,30 @@ export function decideThreePhase({ files: allFiles, commits: allCommits, readFil
  * `sha = 'BASE'` → base; hiányzó fájl → null). Az ilyen előtag (pl. egy squash-beolvadt korábbi szelet összes commitja) nem része a
  * vizsgálatnak; ami utána jön, igen.
  */
-export function upstreamPrefix(commits, blobAt) {
-  const touched = new Set();
-  let best = -1;
+export function upstreamPrefix(commits, blobAt, isAncestorArg) {
+  const kept = new Set();
+  // Alapértelmezés (lineáris történet): a korábbi commit őse a későbbinek.
+  const idx = new Map(commits.map((c, j) => [c.sha, j]));
+  const isAncestor = isAncestorArg ?? ((a, b) => idx.get(a) < idx.get(b));
+  // 12-11 (#806): több main-beolvasztás után a `log --reverse` sorrend nem leszármazási lánc — egy korábbi commit nem feltétlenül
+  // őse a későbbinek, és annak fáján a korábbi commit fájlja hiányzik (null === base null). Ezért a k-adik commit fáján CSAK a
+  // saját ősei (és saját maga) által érintett fájlok számítanak, és a kimaradó halmaz a legjobb k ős-lánca — egy nem-ős saját
+  // commit (pl. a végrehajtási utasítás egy párhuzamos vonalon) vizsgált marad.
+  // Review #889: a teljes tartományt nézzük (a `log --reverse` időrend nem topologikus: az ős a leszármazott UTÁN is állhat).
+  const chainOf = (k) => commits.filter((c, j) => j === k || isAncestor(c.sha, commits[k].sha));
   for (let k = 0; k < commits.length; k++) {
-    for (const f of commits[k].files) touched.add(f);
     const sha = commits[k].sha;
-    if ([...touched].every((f) => blobAt(f, sha) === blobAt(f, 'BASE'))) best = k;
+    const chain = chainOf(k);
+    const touched = new Set(chain.flatMap((c) => c.files));
+    // Review #889: MINDEN base-azonosnak bizonyult ős-lánc megmarad (párhuzamos láncoknál nem csak az utolsó).
+    if ([...touched].every((f) => blobAt(f, sha) === blobAt(f, 'BASE'))) for (const c of chain) kept.add(c.sha);
   }
-  return new Set(commits.slice(0, best + 1).map((c) => c.sha));
+  return kept;
 }
 
 function git(argv) {
-  return execFileSync('git', argv, { encoding: 'utf8' }).trim();
+  // Review #889: nagy tartomány (rev-list --parents, log --name-only) kimenete meghaladhatja az alap 1 MiB-et → ENOBUFS.
+  return execFileSync('git', argv, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 }).trim();
 }
 
 function main() {
@@ -94,7 +105,18 @@ function main() {
   // Q-3 + review #662: a base-en tartalmilag (bájtra) már meglévő commit-előtag kiszűrése.
   const blobAt = (p, sha) => { try { return git(['rev-parse', `${sha === 'BASE' ? base : sha}:${p}`]); } catch { return null; } };
   let upstream = new Set();
-  try { upstream = upstreamPrefix(commits, blobAt); } catch { /* régi viselkedés */ }
+  // 12-11 (#806): ős-reláció a tartomány szülőlistájából, memóriában (egy git-hívás, nem commit-páronként).
+  const parents = new Map(git(['rev-list', '--parents', `${mergeBase}..HEAD`]).split('\n').filter(Boolean).map((l) => { const [c, ...p] = l.split(' '); return [c, p]; }));
+  // Review #889: csak az utolsó lekérdezett commit ős-halmaza marad memóriában (az upstreamPrefix egymás után ugyanarra kérdez) → O(n) memória.
+  let lastSha = null; let lastSeen = null;
+  const ancOf = (sha) => {
+    if (sha === lastSha) return lastSeen;
+    const seen = new Set(); const stack = [...(parents.get(sha) ?? [])];
+    while (stack.length) { const c = stack.pop(); if (seen.has(c) || !parents.has(c)) continue; seen.add(c); stack.push(...parents.get(c)); }
+    lastSha = sha; lastSeen = seen; return seen;
+  };
+  const isAncestor = (a, b) => ancOf(b).has(a);
+  try { upstream = upstreamPrefix(commits, blobAt, isAncestor); } catch { /* régi viselkedés */ }
   const readFileAt = (p, sha) => { try { return execFileSync('git', ['show', `${sha ?? 'HEAD'}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
   const existsAt = (p, sha) => readFileAt(p, sha) !== null;
   const result = decideThreePhase({ files, commits, readFileAt, existsAt, upstream });

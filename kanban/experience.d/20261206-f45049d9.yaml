@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-f45049d9"
+    status: fixed
+    date: "2026-12-06"
+    observed: "Az Aoede-áthangoló minden kész kódos kisfilmet újrahangolt volna; dry-run: 472 ElevenLabs-hangú (tulajdonosi választás) is köztük"
+    fix: "lesson_clips.voice oszlop + revoiceTodo(cél + OWNER_CHOSEN_VOICES)"
+    rule: "Áthangoló csak tárolt hang alapján szűrve fusson; ismeretlen hang = dry-run-ban számold meg előbb"
