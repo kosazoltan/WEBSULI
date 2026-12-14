@@ -3382,6 +3382,14 @@ function PlayScreen(props: {
         onRetry={() => restartRef.current()}
         retryLabel="Újra"
         onBack={props.onBackToGames}
+        extraActions={
+          next && (
+            <button type="button" data-testid="tornado-next-level" className="game-btn game-btn-secondary w-full" onClick={next.go}>
+              Tovább: {next.label}
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )
+        }
         extra={
           result ? (
             <div className="flex flex-col gap-2 text-sm">
@@ -3412,12 +3420,6 @@ function PlayScreen(props: {
                 </dl>
               )}
               <ResultReview items={qRef.current?.director?.wrongList() ?? []} />
-              {next && (
-                <button type="button" data-testid="tornado-next-level" className="game-btn game-btn-secondary w-full" onClick={next.go}>
-                  Tovább: {next.label}
-                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                </button>
-              )}
             </div>
           ) : null
         }
