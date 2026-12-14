@@ -36,7 +36,7 @@ test("részfeladatok sorrendben: a felcserélt részeredmény nem teljes pont; i
   assert.equal(evaluateOpenAnswer("Az eredmények: 17/12, 7/12, 6, 2.", task).score, 1);
   assert.equal(evaluateOpenAnswer("Az eredmény: a 3 és a 4 közös nevezője 12, ezért 17/12; aztán 7/12; 6; 2.", task).score, 1);
   const swapped = evaluateOpenAnswer("Az eredmények: 7/12, 17/12, 6, 2.", task);
-  assert.equal(swapped.score, 0.5); assert.match(swapped.reason, /b rész/);
+  assert.equal(swapped.score, 0.5); assert.match(swapped.reason, /A b\) rész/);
   assert.equal(evaluateOpenAnswer("Az eredmény semmi.", task).score, 0);
   const grade = gradeTypedAnswers("7/12, 17/12, 6, 2", task.typedAnswers!);
   assert.deepEqual(grade.verdicts.map((v) => v.ok), [true, false, true, true]);

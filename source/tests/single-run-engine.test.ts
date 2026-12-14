@@ -8,6 +8,7 @@ import type { PipelineStore, JobPatch } from "../server/studio/pipeline-store";
 import type { MapConcept } from "../server/studio/coverage";
 import type { SourceVisual } from "../shared/source-visuals";
 import type { FetchOutcome, WorkRef } from "../server/studio/gates/authentic-fetch";
+import { forbiddenTextHits } from "../server/studio/gates/release-gate";
 
 /* docs/specs/2026-10-16-egy-futas.md (B, S3): egy modell, egy beszélgetés — forrás → tudásbank → terv → tananyag → ábra → bank → lektor →
    végellenőrzés → közzététel; a determinisztikus ellenőrzés a beszélgetésben megy vissza; más modell nem hívódik. */
@@ -450,6 +451,22 @@ test("J5: szókeret-túllépésnél egy rövidítő forduló; az érvényes, rö
   assert.ok(!out.lesson.sections[0].blocks.some((b) => b.kind === "explain" && (b.text ?? "").includes("lefedett rész nagysága. A terület")), "a rövidített változat ment tovább");
 });
 
+// P-028 S3b-2 review (#815): the author's own source-bound table (placed per the new author rule) survives the label cleanup even
+// when its caption / cells do not name the tagged concept — like the animator's source-bound figures.
+test("S3b-2 (review #815): a szerző forráshoz kötött táblája a címke-tisztítás után is megmarad", async () => {
+  const { experience: _bank, ...teaching } = structuredClone(fixture);
+  const table = { kind: "animate", animKind: "table", caption: "Jelek és egységek", coversConceptIds: ["area"], sourceVisualId: "v1",
+    params: { headers: ["jel", "egység"], rows: [["T", "cm²"]] } };
+  const blocks = teaching.sections.at(-1)!.blocks as unknown[];
+  blocks.splice(blocks.length - 1, 0, table);
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(teaching) : null));
+  const mem = memoryStore();
+  mem.saveVisuals([{ ...VISUAL_TABLE, sourceFile: "forras.txt", conceptIds: ["area"], verified: "text" } as SourceVisual]);
+  await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, visualDeps(client, mem));
+  const lesson = (mem.steps.at(-1)!.output as { lesson: { sections: Array<{ blocks: Array<{ sourceVisualId?: string }> }> } }).lesson;
+  assert.ok(lesson.sections.some((s) => s.blocks.some((b) => b.sourceVisualId === "v1")), "a v1 forrástábla a kész leckében");
+});
+
 // P-028 S3b-1 (docs/specs/2026-12-02-p028-s3b1-szokeret-forrasabra.md, E5): a leltárhoz kötött forrástábla nem számít a szókeretbe.
 test("S3b-1 (E5): a kereten belüli lecke + 300 szavas forrástábla — nincs rövidítő forduló, nincs length_over_budget", async () => {
   const { experience: _bank, ...teaching } = structuredClone(fixture);
@@ -853,13 +870,15 @@ test("review J4: a különálló kinyerés lenyomata a leltár sémaverzióját 
   const rows = [["a.txt", "text", "első"]];
   // Rögzített alak (nem a kódból számolva): a verziócímke a lenyomat része.
   // S3a-2a (review #740): a leltár normalizálása miatt a verzió 2 — a régi (1) lenyomatú, hiányos leltárú térkép nem jön vissza.
-  assert.equal(SOURCE_VISUALS_SCHEMA_VERSION, 2);
-  assert.equal(singleRunMapHash(files, " Cím ", true), sha(["single-run-map-2", "source-visuals-2", "Cím", rows]));
+  // FOTERV-D3: a döntési fa legfeljebb 3 szint (bontással) → a verzió 3; a 2-es lenyomatú térkép sem jön vissza.
+  assert.equal(SOURCE_VISUALS_SCHEMA_VERSION, 3);
+  assert.equal(singleRunMapHash(files, " Cím ", true), sha(["single-run-map-2", "source-visuals-3", "Cím", rows]));
+  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-2", "Cím", rows]), "a v2 lenyomat nem találat");
   assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-1", "Cím", rows]), "a v1 lenyomat nem találat");
   // A leltár előtti (S1a előtti) lenyomat ugyanarra a fájlra MÁS: a régi, leltár nélküli térkép nem találat.
   assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "Cím", rows]));
   // Mutáció: más sémaverzió más lenyomatot adna.
-  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-3", "Cím", rows]));
+  assert.notEqual(singleRunMapHash(files, "Cím", true), sha(["single-run-map-2", "source-visuals-4", "Cím", rows]));
   assert.equal(singleRunMapHash(files, "Cím", true), singleRunMapHash(files, "Cím", true), "determinisztikus");
 });
 
@@ -1214,6 +1233,49 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   const reportMem = memoryStore();
   const r = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(reportClient, reportMem, []), releaseGate: failing, gateModes: { release: "report" } });
   assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
+});
+
+/* STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): job 92988dd6 stopped three times at the
+   release gate (`source-file`, lesson.misconceptions[4].text) — the resume restarts at the reviewer, which never touches the text. */
+const MEASURED_MISCONCEPTION = "Egy vár keletkezéséről szóló monda eredetmonda – a forrás szerint a települések, várak keletkezése a történeti mondák témája.";
+async function releaseStoppedJob(misconception: string): Promise<SavedOutput> {
+  const mem = memoryStore();
+  const failing = () => ({ gate: "release", ok: false, problems: ["tiltott minta (source-file)"], metrics: { forbiddenHits: 1, schemaOk: 1 } });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(scriptedClient(), mem, []), releaseGate: failing }));
+  const saved = structuredClone(mem.steps.at(-1)!.output) as SavedOutput;
+  assert.equal((saved.gateStop as { gate?: string } | undefined)?.gate, "release");
+  (saved.lesson as { misconceptions: Array<{ conceptId: string; text: string }> }).misconceptions = [{ conceptId: "area", text: misconception }];
+  return saved;
+}
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E1: the release-stopped job with the measured misconception resumes and publishes", async () => {
+  const saved = await releaseStoppedJob(MEASURED_MISCONCEPTION);
+  assert.deepEqual(forbiddenTextHits(saved.lesson).map((h) => `${h.pattern} ${h.path} „${h.sample}”`), [
+    "source-file lesson.misconceptions[0].text „monda eredetmonda – a forrás szerint a települések”",
+  ], "the saved lesson reproduces the measured finding");
+  const mem = memoryStore();
+  const logs: string[] = [];
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, { ...resumeDeps(scriptedClient(), mem, saved), log: (m) => logs.push(m) });
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(mem.published(), 1);
+  const stored = mem.lessons.get("lesson1") as { misconceptions: Array<{ text: string }> };
+  assert.equal(stored.misconceptions[0].text, "Egy vár keletkezéséről szóló monda eredetmonda – a települések, várak keletkezése a történeti mondák témája.");
+  assert.ok(!("gateStop" in (mem.steps.at(-1)!.output as Record<string, unknown>)), "the stop marker is cleared");
+  assert.ok(logs.some((l) => l.includes("lesson.misconceptions[0].text")), "the removal is logged: " + logs.join(" | ").slice(0, 300));
+});
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E3: an unsafe source reference still stops the resumed job at the release gate", async () => {
+  // Main-merge 12-11: since KIADAS-FORRASUTALAS (#875) „a feltöltött anyag” is scrubbed before the gate; a „PDF” reference
+  // stays a release-gate error — that is the unsafe case here.
+  const saved = await releaseStoppedJob("A monda szerepel a PDF harmadik oldalán.");
+  const mem = memoryStore();
+  await assert.rejects(() => runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, resumeDeps(scriptedClient(), mem, saved)), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, "kiadási kapu");
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+  assert.equal((mem.steps.at(-1)!.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
 });
 
 /* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomáson eldobott forrásábra → PONTOSAN EGY célzott javító

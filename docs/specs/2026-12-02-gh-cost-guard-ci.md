@@ -77,8 +77,8 @@ A számlázás jobonként felfelé kerekített perc. A régi CI-futás ≈ 1 + 3
 | #842 után | 1+3+8+5 = 17 | 16 | 30 × 203 | ≈ 90 500 |
 | ez a PR | 1+3+8+1 = 13 | 3+8 = 11 | 0 (+ Render 30 × 1) | ≈ 63 200 (docs-PR: 5 perc) |
 
-A becslés a mért (viharos) futásszámmal számol; a G2.8 (≤ 10 push / nap / ügynök) és a concurrency-megszakítás ezt tovább
-csökkenti. A > 300 perc / hó (R5.15) miatt a változás EMBERI jóváhagyást kér (G4.5: workflow-fájl változik).
+A becslés a mért (viharos) futásszámmal számol; a G2.8 (≤ 30 push / nap / ügynök, 2026-12-04 óta; a becslés a korábbi 10-es keretre készült) és a
+concurrency-megszakítás ezt tovább csökkenti; a repó nyilvános, az Actions-perc ingyenes (tulajdonos 2026-12-06). A > 300 perc / hó (R5.15) miatt a változás EMBERI jóváhagyást kér (G4.5: workflow-fájl változik).
 
 ## Ütközés / nyitott pont
 
