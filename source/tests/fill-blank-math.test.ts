@@ -134,3 +134,18 @@ test("review #903: never solve a partial equation across a sign, power or implic
     { kind: "solved", value: 4 }, { kind: "open" },
   ]);
 });
+
+test("review #903: tolerance cannot swallow whole units or round tiny results to zero", () => {
+  for (const [text, correct, wrong] of [
+    ["___ + 0 = 1000000000000000", "1000000000000000", "1000000000000001"],
+    ["___ + 0 = 0.0000000000000001", "0.0000000000000001", "0"],
+    ["1000000000000000 + 1 = ___", "1000000000000001", "1000000000000000"],
+  ]) {
+    assert.equal(checkFillBlank(text, [correct], [wrong]).state, "wrong", text);
+    assert.equal(fillBlankSpecProblems(text, [wrong]).length, 1, text);
+    assert.deepEqual(fillBlankSpecProblems(text, [correct]), [], text);
+  }
+  assert.equal(classifyFillBlank("___ + 0 = 9007199254740993")[0].kind, "text");
+  assert.equal(classifyFillBlank("9007199254740991 + 2 = ___")[0].kind, "text");
+  assert.deepEqual(classifyFillBlank("___ : 5 = 0"), [{ kind: "solved", value: 0 }]);
+});

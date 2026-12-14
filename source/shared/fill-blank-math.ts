@@ -77,17 +77,20 @@ function tokenize(text: string): Tok[] {
 
 const isTerm = (t: Tok | undefined): boolean => !!t && (t.t === "num" || t.t === "blank" || t.t === "q");
 
-/** Equal up to binary representation error only (a few ULPs) — distinct decimal answers never collapse. */
-const sameNumber = (a: number, b: number): boolean => Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b));
+/** Allow roundoff such as 0.1 + 0.2. Cap the absolute error at a trillionth and never round a nonzero value to zero. */
+const sameNumber = (a: number, b: number): boolean =>
+  a === b || (a !== 0 && b !== 0 && Math.abs(a - b) <= Math.min(1e-12, Number.EPSILON * 16 * Math.max(Math.abs(a), Math.abs(b))));
 
 /** `x op y = z` with exactly one of x / y / z unknown (`null`); `null` when not solvable (division by zero, non-finite). */
 function solve(x: number | null, op: Op, y: number | null, z: number | null): number | null {
+  // Once integer precision is lost, the equation cannot override the author's exact text key.
+  if ([x, y, z].some((n) => n !== null && Math.abs(n) > Number.MAX_SAFE_INTEGER)) return null;
   let v: number | null = null;
   if (z === null && x !== null && y !== null) v = op === "+" ? x + y : op === "-" ? x - y : op === "*" ? x * y : y === 0 ? null : x / y;
   else if (x === null && y !== null && z !== null) v = op === "+" ? z - y : op === "-" ? z + y : op === "*" ? (y === 0 ? null : z / y) : y === 0 ? null : z * y;
   else if (y === null && x !== null && z !== null) v = op === "+" ? z - x : op === "-" ? x - z : op === "*" ? (x === 0 ? null : z / x) : z === 0 ? null : x / z;
   if (y === null && op === "/" && v === 0) return null; // 0 / ? = z (z ≠ 0) has no solution
-  return v !== null && Number.isFinite(v) ? v : null;
+  return v !== null && Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
 }
 
 /** Classifies every `___` blank of a fill-in text (in order). */
@@ -155,7 +158,7 @@ export function fillBlankAmbiguousNote(answers: readonly string[], blanks: reado
     : `Jól számoltál! Ez a hely többféleképpen is érthető — a lecke itt ezt várta: ${keys[0] ?? ""}.`;
 }
 
-const huNumber = (v: number): string => String(Number(v.toPrecision(12))).replace(".", ",");
+const huNumber = (v: number): string => String(Number.isInteger(v) ? v : Number(v.toPrecision(15))).replace(".", ",");
 
 /** Generation-boundary problems (repair round): an open blank, or a key that contradicts its blank's equation. */
 export function fillBlankSpecProblems(text: string, answers: readonly string[]): string[] {
