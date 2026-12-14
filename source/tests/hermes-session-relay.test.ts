@@ -183,6 +183,25 @@ test("SESSION-EGY-ELO review: stale-lock recovery is exclusive (reclaim guard) a
   assert.ok(src.includes("readFileSync(lockFile, 'utf8').trim() === token"), "exit handler unlinks only our own lock");
 });
 
+test("#891 review: an OLD lock whose owner process is still alive is never taken over (age alone is not a crash)", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-live-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    const lock = join(dir, "aktiv-session.lock");
+    writeFileSync(lock, `${process.pid} slow-owner\n`); // this test process is alive
+    const past = new Date(Date.now() - 600000);
+    utimesSync(lock, past, past);
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(lock, "utf8"), `${process.pid} slow-owner\n`, "a live owner's lock is untouched");
+    assert.equal(existsSync(join(dir, "aktiv-session.lock.reclaim")), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of silently using the gateway default", () => {
   const src = read("scripts/hermes/uj-session.mjs");
   const fn = src.slice(src.indexOf("function inheritedModel"), src.indexOf("function openInDesktop"));

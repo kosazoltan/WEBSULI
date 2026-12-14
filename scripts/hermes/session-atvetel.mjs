@@ -36,6 +36,9 @@ if (dry) out(0, { ok: true, action: 'would-take-over', from: old, to });
 const lockFile = join(base, 'aktiv-session.lock');
 const reclaimFile = `${lockFile}.reclaim`;
 const token = `${process.pid} ${randomUUID()}`;
+const ownerAlive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+};
 const takeLock = () => { writeFileSync(lockFile, `${token}\n`, { flag: 'wx' }); };
 const lockBusy = () => out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
 try { takeLock(); } catch (err) {
@@ -49,6 +52,14 @@ try { takeLock(); } catch (err) {
   try {
     let stale = false;
     try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
+    // Age alone never proves a crash (a slow archive / cron step can outlive 120 s): a lock whose owner process is still
+    // alive is never taken over (fail closed, exit 7). Only a dead (or unparseable-owner) lock is stale.
+    if (stale) {
+      try {
+        const ownerPid = Number.parseInt(readFileSync(lockFile, 'utf8').trim().split(' ')[0], 10);
+        if (Number.isInteger(ownerPid) && ownerPid > 0 && ownerAlive(ownerPid)) stale = false;
+      } catch { /* unreadable / gone: treat as stale */ }
+    }
     if (stale) {
       try { unlinkSync(lockFile); } catch { /* already gone */ }
       try { takeLock(); taken = true; } catch { /* a successor won the race */ }
