@@ -6,6 +6,7 @@ import { huOutOf } from "@shared/hu-number";
 import { clipMediaUrl } from "@shared/lesson-clip";
 import { ttsAudioUrl } from "@shared/speech-fallback";
 import { narrate, type ClipAudioMode } from "../narrate";
+import { ClipEndContinue } from "../ClipEndContinue";
 import { createCodeClipStage, type CodeClipStage } from "./engine";
 import { ROLE_LABEL } from "./fx";
 import { loadClipFonts } from "./fonts";
@@ -152,6 +153,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
         <div className="clip-dots" aria-hidden>{clip.steps.map((_, i) => <span key={i} data-testid="clip-scene-dot" data-state={i < step ? "done" : i === step ? "now" : "todo"} />)}</div>
         <button type="button" className="clip-icon-btn" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={captions ? "Felirat kikapcsolása" : "Felirat bekapcsolása"} data-testid="clip-cc">{captions ? <Captions size={22} /> : <CaptionsOff size={22} />}</button>
         {mode === "silent" && <p className="clip-note" role="status">A hang most nem érhető el — a kisfilm felirattal megy tovább.</p>}
+        {finished && <ClipEndContinue onContinue={onClose} />}
       </div>
     </div>
   </div>;

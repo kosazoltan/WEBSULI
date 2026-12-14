@@ -1611,7 +1611,7 @@ html[data-game-paused="true"] canvas { filter: blur(6px); }
 }
 @media (max-width: 480px) {
   .sponsor-bar { padding: 8px 10px; gap: 6px 10px; border-radius: 16px; }
-  .sponsor-bar-label { width: 100%; justify-content: center; font-size: 11px; }
+  .sponsor-bar-label { width: 100%; justify-content: center; font-size: 12px; }
   .sponsor-bar-link img { height: 32px; border-radius: 10px; }
 }
 
@@ -2108,7 +2108,7 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
   .home-top > .hero-bar { display: flex; flex-direction: column; justify-content: center; }
 }
 .sponsor-bar.sponsor-bar--tile { margin: 0 auto; flex-direction: column; flex-wrap: nowrap; gap: 10px; padding: 14px 16px; }
-.sponsor-bar--tile .sponsor-bar-label { flex-direction: column; gap: 6px; font-size: 11px; text-align: center; justify-content: center; }
+.sponsor-bar--tile .sponsor-bar-label { flex-direction: column; gap: 6px; font-size: 12px; text-align: center; justify-content: center; }
 .sponsor-bar--tile .sponsor-bar-divider { display: none; }
 .sponsor-bar--tile .sponsor-bar-logos { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
 @media (min-width: 1024px) {
@@ -2123,4 +2123,10 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
   .home-toolbar-search { flex: 1 1 0; max-width: none; margin: 0; }
   .home-toolbar-search input { min-width: 240px; }
   .home-toolbar-views { flex: 0 0 auto; flex-wrap: nowrap; }
+}
+
+/* MOBIL-ERINTESI-CEL (docs/specs/2026-12-06-mobil-erintesi-cel.md): below 640 px the primary controls are at least 44×44 px
+   touch targets. min-* wins over a smaller h-* utility, so the dense desktop layout (≥ 640 px) is untouched. */
+@media (max-width: 639px) {
+  .touch-target { min-height: 44px; min-width: 44px; justify-content: center; }
 }

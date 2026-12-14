@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-f4e3322b"
+    status: fixed
+    date: "2026-12-06"
+    observed: "Az enforce idézet-kapu a csak műveket említő irodalmi piszkozatokat 'hiteles műszöveg nélkül' állította meg (8b20e337 5x)"
+    fix: "authentic-fetch.ts: közkincs művek automatikus beszerzése hu.wikisource-ról + szigorú tulajdonítás"
+    rule: "Kapu-bemenetet pótló javítás előtt a kaput a valódi tárolt piszkozatokon szimuláld; védett szerzőtől teljes szöveget soha ne tölts le"

@@ -49,6 +49,7 @@ FLAG_RULES: dict[str, dict] = {
     "ADVENT_CALENDAR": {"on": {"on", "1", "true"}, "ref": "source/server/advent/clock.ts:9-10"},
     "MP_MODE": {"on": {"on"}, "partial": {"admin"}, "ref": "source/server/realtime/config.ts:46-47"},
     "STUDIO_SOURCE_VISUALS": {"on": {"on"}, "ref": "source/server/studio/source-visuals-flag.ts"},
+    "STUDIO_SOURCE_COVERAGE_GATE": {"on": {"enforce"}, "values": {"off", "report", "enforce"}, "ref": "source/server/studio/gates/config.ts (off|report|enforce; hiány → report)"},
     "STUDIO_LESSON_OPENER": {"on": {"on"}, "ref": "source/server/studio/lesson-opener-flag.ts"},
     "STUDIO_LESSON_VARIETY": {"on": {"on"}, "missing": "be",
                               "ref": "source/server/studio/lesson-variety-flag.ts (hiány + NODE_ENV=production → BE)"},
