@@ -57,7 +57,7 @@ function Result({ title, points, total, seconds, answers, summary, headings, onR
       {summary.mistakeIds.length > 0 && <button type="button" className="lesson-outline-btn fusion-result-review" onClick={onReviewMistakes}><ListChecks size={18} aria-hidden /> Hibáim átnézése</button>}
     </div>
     {authFailed && <p className="fusion-result-login" role="alert">A belépést nem sikerült ellenőrizni. <button type="button" className="lesson-ghost-btn" onClick={retryAuth}>Újra</button> <Link href="/login"><LogIn size={16} aria-hidden /> Szülő belépése</Link></p>}
-    {guest && <p className="fusion-result-login"><Link href="/login"><LogIn size={16} aria-hidden /> Lépj be, hogy a szülőd is lássa</Link></p>}
+    {guest && <p className="fusion-result-login"><Link href="/belepes"><LogIn size={16} aria-hidden /> Lépj be, hogy a szülőd is lássa</Link></p>}
     <button type="button" className="lesson-ghost-btn fusion-result-details" onClick={() => {
       const url = URL.createObjectURL(new Blob([JSON.stringify({ title, ...score, seconds, answers, measuredAt: new Date().toISOString(), assessment: "Gyakorló önellenőrzés; nem hivatalos jegy." }, null, 2)], { type: "application/json;charset=utf-8" }));
       const a = document.createElement("a"); a.href = url; a.download = "tanulasi-eredmeny.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
