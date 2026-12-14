@@ -105,3 +105,32 @@ test("review #900: impossible division, signs, sentence '?', many '?', precision
   assert.equal(newTryProblems(host(1), host(1)).length, 0);
   assert.equal(newTryProblems(host(1), host(2)).length, 1);
 });
+
+test("review #903: never solve a partial equation across a sign, power or implicit product", () => {
+  for (const [text, key, partial] of [
+    ["___ + 2 = 3²", "7", "1"],
+    ["___ + 2 = 3 ^ 2", "7", "1"],
+    ["2^3 + ___ = 11", "3", "8"],
+    ["___ + 3 = 2(4 + 1)", "7", "-1"],
+    ["(4 + 1)2 = ___ + 3", "7", "-1"],
+    ["−___ + 2 = 3", "-1", "1"],
+    ["- ___ = 2 + 3", "-5", "5"],
+    ["___ + 1 = 3!", "5", "2"],
+    ["___ + 1 = 3x", "5", "2"],
+    ["___ + 1 = 3 %", "-0,97", "2"],
+    ["___ + 1 = 3 × x", "5", "2"],
+    ["___ + 1 = .5", "-0,5", "4"],
+    ["√9 + ___ = 5", "2", "-4"],
+    ["___ = 1 + 2³.", "9", "3"],
+    ["___ = 1 + 2e3", "2001", "3"],
+  ]) {
+    assert.deepEqual(classifyFillBlank(text), [{ kind: "text" }], text);
+    assert.deepEqual(fillBlankSpecProblems(text, [key]), [], text);
+    assert.equal(checkFillBlank(text, [key], [key]).state, "correct", text);
+    assert.equal(checkFillBlank(text, [key], [partial]).state, "wrong", text);
+  }
+  assert.equal(classifyFillBlank("___ + ? = 3²")[0].kind, "text");
+  assert.deepEqual(classifyFillBlank("Számold ki: −3 + ___ = 1. Majd: 2 × ___ = ? (itt becsülj!)"), [
+    { kind: "solved", value: 4 }, { kind: "open" },
+  ]);
+});

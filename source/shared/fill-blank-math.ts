@@ -19,7 +19,7 @@ type Tok =
   | { t: "q" }
   | { t: "op"; op: Op }
   | { t: "eq" }
-  | { t: "paren" }
+  | { t: "math" }
   | { t: "other" };
 
 const BLANK = /^_{3,}/;
@@ -52,19 +52,30 @@ function tokenize(text: string): Tok[] {
       i++;
       continue;
     }
-    if (ch === "(" || ch === ")") { out.push({ t: "paren" }); i++; continue; }
+    // Keep an explanation after an open result ("= ? (itt is …)") separate from implicit multiplication.
+    if (ch === "(" || ch === ")") {
+      const note = ch === "(" && out.at(-1)?.t === "q" && /^\(\s*\p{L}{2,}/u.test(rest);
+      out.push({ t: note ? "other" : "math" });
+      i++;
+      continue;
+    }
+    if (ch === ":" && out.at(-1)?.t === "other") { out.push({ t: "other" }); i++; continue; }
     if (ch === "=") { out.push({ t: "eq" }); i++; continue; }
     if (OPS[ch]) { out.push({ t: "op", op: OPS[ch] }); i++; continue; }
-    // A word (or any other character run) is one opaque token: it separates equations.
+    // Only prose and sentence delimiters can end an equation. An exponent, root, factorial
+    // or attached variable is part of the expression, even if the solver cannot interpret it.
     const w = /^[^\s_\d?=+\-−–×·*:/÷()]+/u.exec(rest);
-    out.push({ t: "other" });
-    i += w ? w[0].length : 1;
+    const raw = w?.[0] ?? ch;
+    const glued = /[\d_]/u.test(text[i - 1] ?? "") || /[\d_]/u.test(text[i + raw.length] ?? "");
+    const leadingDecimal = /^[.,]$/u.test(raw) && /\d/u.test(text[i + raw.length] ?? "");
+    const prose = (!leadingDecimal && /^[.,;…„“”"'»«]+$/u.test(raw)) || (!glued && /^[\p{L}\p{M}]{2,}[.,;!]?$/u.test(raw));
+    out.push({ t: prose ? "other" : "math" });
+    i += raw.length;
   }
   return out;
 }
 
 const isTerm = (t: Tok | undefined): boolean => !!t && (t.t === "num" || t.t === "blank" || t.t === "q");
-const isJoin = (t: Tok | undefined): boolean => !!t && (t.t === "op" || t.t === "eq");
 
 /** Equal up to binary representation error only (a few ULPs) — distinct decimal answers never collapse. */
 const sameNumber = (a: number, b: number): boolean => Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -90,11 +101,8 @@ export function classifyFillBlank(text: string): BlankKind[] {
     const a = isTerm(w[0]) && w[1].t === "op" && isTerm(w[2]) && w[3].t === "eq" && isTerm(w[4]);
     const b = isTerm(w[0]) && w[1].t === "eq" && isTerm(w[2]) && w[3].t === "op" && isTerm(w[4]);
     if (!a && !b) continue;
-    // Part of a longer expression / chain (or glued to another term) → not a simple equation. A lone `:` after a word is a colon.
-    const before = toks[s - 1], before2 = toks[s - 2], after = toks[s + 5], after2 = toks[s + 6];
-    const paren = (t: Tok | undefined): boolean => t?.t === "paren";
-    if ((isJoin(before) && paren(before2)) || (isJoin(after) && paren(after2))) continue;
-    if (isTerm(before) || (isJoin(before) && isTerm(before2)) || isTerm(after) || (isJoin(after) && isTerm(after2))) continue;
+    // Never use a five-token substring of a longer expression as a complete equation.
+    if ((s > 0 && toks[s - 1].t !== "other") || (s + 5 < toks.length && toks[s + 5].t !== "other")) continue;
     const terms = [w[0], w[2], w[4]];
     const blanks = terms.filter((t) => t.t === "blank") as Array<{ t: "blank"; i: number }>;
     if (blanks.length !== 1) continue;
