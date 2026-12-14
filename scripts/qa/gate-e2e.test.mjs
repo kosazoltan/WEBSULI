@@ -453,3 +453,13 @@ test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing li
     assert.equal(extraPlan({ gate: dir, head: 'def456' }).invert, join(dir, 'e2e-quarantine-invert.txt'), 'R3 quarantine list first (as before)');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('E2E-PARHUZAMOS (owner 12-14 #399): gate:e2e asks ONE nehez.sh slot by default; E2E_NEHEZ_KIZAR=1 restores the exclusive lock', async () => {
+  const { gateNehez } = await import('./gate-e2e.mjs');
+  const sh = fileURLToPath(import.meta.url);
+  const got = [];
+  const hold = async (o) => { got.push(o.exclusive); return () => {}; };
+  await gateNehez({ env: {}, nehezSh: sh, insideNehez: () => false, hold, log: () => {} });
+  await gateNehez({ env: { E2E_NEHEZ_KIZAR: '1' }, nehezSh: sh, insideNehez: () => false, hold, log: () => {} });
+  assert.deepEqual(got, [false, true]);
+});

@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+// E2E-PARHUZAMOS (12-14): the single-slot tests below keep E2E_REPO_SLOTS=1; the slot test passes `slots` explicitly.
+process.env.E2E_REPO_SLOTS = '1';
 const { acquireRepoLock, budgetWorkers, liveLocks, lockPath, lockState, repoSlug, STALE_MS } = await import('./repo-lock.mjs');
 
 const dir = () => mkdtempSync(join(tmpdir(), 'repo-lock-test-'));
@@ -375,4 +377,29 @@ test('#858: the lock records whether its holder also holds the exclusive nehez.s
   assert.deepEqual([lockMod.lockInheritance({ env, content: c2 }).inherit, lockMod.lockInheritance({ env, content: c2 }).nehez], [true, false]);
   assert.equal(lockMod.lockInheritance({ env: {}, content: c1 }).nehez, false);
   rel2();
+});
+
+test('E2E-PARHUZAMOS (owner 12-14 #399): 3 repo-lock slots — three runs at once, the 4th waits, a freed slot is reused, inheritance from any slot', async () => {
+  const lockMod2 = await import('./repo-lock.mjs');
+  const d = dir();
+  const quiet = () => {};
+  const a = await acquireRepoLock({ slug: 'par', dir: d, waitMs: 0, slots: 3, log: quiet });
+  const b = await acquireRepoLock({ slug: 'par', dir: d, waitMs: 0, slots: 3, log: quiet });
+  const c = await acquireRepoLock({ slug: 'par', dir: d, waitMs: 0, slots: 3, log: quiet });
+  assert.deepEqual([a.file, b.file, c.file], [lockPath('par', d), lockPath('par', d, 2), lockPath('par', d, 3)]);
+  assert.equal(lockPath('par', d, 2), join(d, 'e2e-par.s2.lock'));
+  assert.equal(liveLocks(d, { e2eOnly: true }).length, 3, 'the worker budget counts every slot');
+  await assert.rejects(acquireRepoLock({ slug: 'par', dir: d, waitMs: 0, pollMs: 5, slots: 3, log: quiet }), /lock/);
+  b();
+  const b2 = await acquireRepoLock({ slug: 'par', dir: d, waitMs: 0, slots: 3, log: quiet });
+  assert.equal(b2.file, lockPath('par', d, 2));
+  a();
+  const inh = await lockMod2.acquireOrInheritRepoLock({ slug: 'par', dir: d, env: { GATE_E2E_LOCK_HELD: String(process.pid) }, waitMs: 0, slots: 3, log: quiet });
+  assert.equal(inh.inherited, true, 'a holder of slot 2 / 3 is inherited too');
+  assert.equal(lockMod2.lockContentFor({ slug: 'par', dir: d, env: { GATE_E2E_LOCK_HELD: String(process.pid) }, slots: 3 }) !== '', true);
+  b2(); c();
+  assert.equal(lockMod2.repoSlots({}), 3);
+  assert.equal(lockMod2.repoSlots({ E2E_REPO_SLOTS: '1' }), 1);
+  assert.equal(lockMod2.repoSlots({ E2E_REPO_SLOTS: 'x' }), 3);
+  assert.equal(lockMod2.repoSlots({ E2E_REPO_SLOTS: '99' }), 3);
 });

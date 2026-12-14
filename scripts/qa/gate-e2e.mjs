@@ -18,7 +18,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
+import { acquireOrInheritRepoLock, currentBudget, lockContentFor, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
 import { runsInsideNehez } from './proc-tree.mjs';
 import { erintettParts, selectFromGit, testFilter } from './e2e-erintett.mjs';
 import { flattenTests, partition } from './e2e-shards.mjs';
@@ -146,7 +146,7 @@ export async function hold(flag, parent, { pid = process.pid, isAlive = pidAlive
  * True when this run inherits the repo lock from a live holder that ALSO holds the exclusive nehez.sh lock (`nehez: true`).
  * A `repo-lock run` holder has the repo lock only — under it gate:e2e still asks for the nehez lock (#858).
  */
-export function nehezInherited({ env = process.env, content = readText(LOCK) } = {}) {
+export function nehezInherited({ env = process.env, content = lockContentFor({ slug: repoSlug(root), env }) } = {}) {
   return lockInheritance({ env, content }).nehez;
 }
 
@@ -166,8 +166,15 @@ export async function gateNehez({ env = process.env, nehezSh = NEHEZ_SH, insideN
     }
     if (inside === null) log('gate:e2e: nehez.sh ancestry unknown (process table unreadable) — asking for the exclusive lock as usual');
   }
-  return hold({ env, log, nehezSh });
+  if (env.GATE_E2E_NO_NEHEZ === '1') return hold({ env, log, nehezSh, exclusive: true }); // holdNehez logs + skips it
+  return hold({ env, log, nehezSh, exclusive: e2eNehezExclusive(env) });
 }
+
+/**
+ * E2E-PARHUZAMOS (owner 2026-12-14 #399, docs/specs/2026-12-14-e2e-parhuzamos.md): 2–3 chains run side by side, so an E2E
+ * takes ONE normal nehez.sh slot; `E2E_NEHEZ_KIZAR=1` restores the 12-05 exclusive lock (E2E-UNIT-NEM-FED).
+ */
+export function e2eNehezExclusive(env = process.env) { return env.E2E_NEHEZ_KIZAR === '1'; }
 
 /**
  * Both locks for one gate:e2e run: nehez.sh exclusive (outer), then the repo lock (inner). `lockedAt` is taken after BOTH

@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+// E2E-PARHUZAMOS (12-14): these single-slot tests keep E2E_REPO_SLOTS=1.
+process.env.E2E_REPO_SLOTS = '1';
 
 const { acquireHarnessLocks, stopTree, hasWorkersArg } = await import('./e2e-harness-lock.mjs');
 const { acquireRepoLock, lockPath, pidAlive } = await import('./repo-lock.mjs');
@@ -44,13 +46,13 @@ test('#858 harness: an own run takes the exclusive nehez lock first, then the re
   const events = [];
   let lockGoneAtNehezRelease = null;
   const r = await acquireHarnessLocks({ argv: ['x.spec.ts'], env: {}, slug: 'h2', dir: d, nehezSh: sh, flagDir: d,
-    hold: async (o) => { events.push(`nehez:${o.exclusive !== false}`); assert.equal(existsSync(lockPath('h2', d)), false, 'nehez is the OUTER lock'); return () => { lockGoneAtNehezRelease = !existsSync(lockPath('h2', d)); events.push('nehez-released'); }; },
+    hold: async (o) => { events.push(`nehez:${o.exclusive === true}`); assert.equal(existsSync(lockPath('h2', d)), false, 'nehez is the OUTER lock'); return () => { lockGoneAtNehezRelease = !existsSync(lockPath('h2', d)); events.push('nehez-released'); }; },
     insideNehez: () => false, budget: async () => { events.push('budget'); return { workers: 2, limited: null }; }, log: quiet });
   const lock = JSON.parse(readFileSync(lockPath('h2', d), 'utf8'));
   assert.equal(lock.nehez, true);
   assert.equal(lock.kind, 'test-e2e');
   assert.equal(r.inherited, false);
-  assert.deepEqual(events, ['nehez:true', 'budget']);
+  assert.deepEqual(events, ['nehez:false', 'budget'], 'E2E-PARHUZAMOS (12-14): one normal nehez.sh slot by default');
   assert.deepEqual(r.args, ['x.spec.ts', '--workers', '2']);
   r.setChild(process.pid);
   assert.equal(JSON.parse(readFileSync(lockPath('h2', d), 'utf8')).child_pid, process.pid);
