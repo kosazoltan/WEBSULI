@@ -212,9 +212,15 @@ type TryHost = { sections: Array<{ blocks: Array<{ kind: string; tryKind?: strin
  */
 export function newTryProblems(before: TryHost | null, after: TryHost): string[] {
   const key = (b: { tryKind?: string; spec?: unknown }) => `${b.tryKind}|${JSON.stringify(b.spec ?? null)}`;
-  const old = new Set((before?.sections ?? []).flatMap((s) => s.blocks.filter((b) => b.kind === "try").map(key)));
-  return after.sections.flatMap((s, si) => s.blocks.flatMap((b, bi) =>
-    b.kind === "try" && !old.has(key(b)) ? generatedTryProblems(b.tryKind ?? "", b.spec).map((m) => `sections.${si}.blocks.${bi}.spec: ${m}`) : []));
+  // Occurrence counts, not a plain set: an added identical copy of an old block is still a NEW block and must be checked.
+  const old = new Map<string, number>();
+  for (const s of before?.sections ?? []) for (const b of s.blocks) if (b.kind === "try") old.set(key(b), (old.get(key(b)) ?? 0) + 1);
+  return after.sections.flatMap((s, si) => s.blocks.flatMap((b, bi) => {
+    if (b.kind !== "try") return [];
+    const left = old.get(key(b)) ?? 0;
+    if (left > 0) { old.set(key(b), left - 1); return []; }
+    return generatedTryProblems(b.tryKind ?? "", b.spec).map((m) => `sections.${si}.blocks.${bi}.spec: ${m}`);
+  }));
 }
 
 export function generatedTryProblems(kind: string, spec: unknown): string[] {

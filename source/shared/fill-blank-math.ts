@@ -38,11 +38,19 @@ function tokenize(text: string): Tok[] {
     const n = NUMBER.exec(rest);
     if (n) { out.push({ t: "num", v: Number(n[0].replace(",", ".")) }); i += n[0].length; continue; }
     // A minus right before a digit, where no term precedes it, is the sign of a negative number (`−5 + 3 = ___`), not an operator.
-    if ((ch === "-" || ch === "−" || ch === "–") && !isTerm(out[out.length - 1])) {
+    if ((ch === "-" || ch === "−" || ch === "–" || ch === "+") && !isTerm(out[out.length - 1])) {
       const sn = NUMBER.exec(text.slice(i + 1));
-      if (sn) { out.push({ t: "num", v: -Number(sn[0].replace(",", ".")) }); i += 1 + sn[0].length; continue; }
+      if (sn) { const mag = Number(sn[0].replace(",", ".")); out.push({ t: "num", v: ch === "+" ? mag : -mag }); i += 1 + sn[0].length; continue; }
     }
-    if (ch === "?") { out.push({ t: "q" }); i++; continue; }
+    if (ch === "?") {
+      // A `?` right after a number / blank that no operator or `=` follows is sentence punctuation (`3 + 4 = ___?`), not an unknown term.
+      const prev = out[out.length - 1];
+      const next = /^\s*(.)/u.exec(text.slice(i + 1))?.[1];
+      const punctuation = !!prev && (prev.t === "num" || prev.t === "blank") && !(next && (next === "=" || OPS[next]));
+      out.push(punctuation ? { t: "other" } : { t: "q" });
+      i++;
+      continue;
+    }
     if (ch === "=") { out.push({ t: "eq" }); i++; continue; }
     if (OPS[ch]) { out.push({ t: "op", op: OPS[ch] }); i++; continue; }
     // A word (or any other character run) is one opaque token: it separates equations.
@@ -56,7 +64,10 @@ function tokenize(text: string): Tok[] {
 const isTerm = (t: Tok | undefined): boolean => !!t && (t.t === "num" || t.t === "blank" || t.t === "q");
 const isJoin = (t: Tok | undefined): boolean => !!t && (t.t === "op" || t.t === "eq");
 
-const round = (v: number): number => Math.round(v * 1e9) / 1e9;
+/** Equal up to binary representation error only (a few ULPs) — distinct decimal answers never collapse. */
+const sameNumber = (a: number, b: number): boolean => Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b));
+
+const round =(v: number): number => Math.round(v * 1e9) / 1e9;
 
 /** `x op y = z` with exactly one of x / y / z unknown (`null`); `null` when not solvable (division by zero, non-finite). */
 function solve(x: number | null, op: Op, y: number | null, z: number | null): number | null {
@@ -64,6 +75,7 @@ function solve(x: number | null, op: Op, y: number | null, z: number | null): nu
   if (z === null && x !== null && y !== null) v = op === "+" ? x + y : op === "-" ? x - y : op === "*" ? x * y : y === 0 ? null : x / y;
   else if (x === null && y !== null && z !== null) v = op === "+" ? z - y : op === "-" ? z + y : op === "*" ? (y === 0 ? null : z / y) : y === 0 ? null : z * y;
   else if (y === null && x !== null && z !== null) v = op === "+" ? z - x : op === "-" ? x - z : op === "*" ? (x === 0 ? null : z / x) : z === 0 ? null : x / z;
+  if (y === null && op === "/" && v === 0) return null; // 0 / ? = z (z ≠ 0) has no solution
   return v !== null && Number.isFinite(v) ? round(v) : null;
 }
 
@@ -88,7 +100,7 @@ export function classifyFillBlank(text: string): BlankKind[] {
     const [x, y, z] = a ? [w[0], w[2], w[4]] : [w[2], w[4], w[0]];
     const val = (t: Tok): number | null => (t.t === "num" ? t.v : null);
     if (terms.some((t) => t.t === "q")) {
-      if (terms.filter((t) => t.t === "q").length === 1) kinds[blanks[0].i] = { kind: "open" };
+      kinds[blanks[0].i] = { kind: "open" };
       continue;
     }
     const v = solve(val(x), opTok.op, val(y), val(z));
@@ -100,7 +112,9 @@ export function classifyFillBlank(text: string): BlankKind[] {
 /** A learner's entry as a number (decimal comma allowed, spaces ignored); `null` when it is not a plain number. */
 function asNumber(raw: string): number | null {
   const s = raw.replace(/\s/gu, "").replace(/[.!]+$/u, "").replace("−", "-").replace(",", ".");
-  return /^-?\d+(?:\.\d+)?$/.test(s) ? Number(s) : null;
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
 }
 
 /**
@@ -115,7 +129,7 @@ export function checkFillBlank(text: string, answers: readonly string[], values:
     if (textAnswerMatches(given, key)) return "ok";
     const kind = kinds[i] ?? { kind: "text" };
     const n = asNumber(given);
-    if (kind.kind === "solved" && n !== null && Math.abs(n - kind.value) < 1e-9) return "ok";
+    if (kind.kind === "solved" && n !== null && sameNumber(n, kind.value)) return "ok";
     if (kind.kind === "open" && n !== null) return "ambiguous";
     return "wrong";
   });
@@ -144,7 +158,7 @@ export function fillBlankSpecProblems(text: string, answers: readonly string[]):
     if (kind.kind !== "solved") return;
     const key = answers[i] ?? "";
     const n = asNumber(key);
-    if (n === null || Math.abs(n - kind.value) >= 1e-9) {
+    if (n === null || !sameNumber(n, kind.value)) {
       problems.push(`A kitöltős feladat ${i + 1}. helyének kulcsa (${key}) nem elégíti ki a hely egyenletét — a kiszámított érték ${huNumber(kind.value)}.`);
     }
   });

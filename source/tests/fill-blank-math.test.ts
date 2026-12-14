@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkFillBlank, classifyFillBlank, fillBlankAmbiguousNote, fillBlankSpecProblems } from "../shared/fill-blank-math";
-import { generatedTryProblems } from "../shared/try-scoring";
+import { generatedTryProblems, newTryProblems } from "../shared/try-scoring";
 
 // MOBIL-KIEG-KETERTELMU (docs/specs/2026-12-07-mobil-kieg-ketertelmu.md): the live 3rd-grade block (lesson c6e58c75…, chapter 5).
 const LIVE = {
@@ -80,4 +80,19 @@ test("source guard: the learner-side FillBlank uses the shared checker", () => {
   const src = readFileSync(new URL("../client/src/lesson-runtime/blocks/try-blocks.tsx", import.meta.url), "utf8");
   assert.match(src, /from "@shared\/fill-blank-math"/);
   assert.match(src, /checkFillBlank\(/);
+});
+
+test("review #900: impossible division, signs, sentence '?', many '?', precision, infinity, duplicate repair", () => {
+  assert.equal(classifyFillBlank("0 : ___ = 5")[0].kind, "text");
+  assert.deepEqual(classifyFillBlank("-5 + 3 = ___")[0], { kind: "solved", value: -2 });
+  assert.deepEqual(classifyFillBlank("3 + +4 = ___")[0], { kind: "solved", value: 7 });
+  assert.deepEqual(classifyFillBlank("Mennyi 3 + 4 = ___?")[0], { kind: "solved", value: 7 });
+  assert.equal(classifyFillBlank("___ + ? = ?")[0].kind, "open");
+  assert.equal(checkFillBlank("3 + 4 = ___", ["8"], ["+7"]).state, "correct");
+  assert.equal(checkFillBlank("3 + 4 = ___", ["8"], ["7.0000000001"]).state, "wrong");
+  assert.equal(checkFillBlank("___ + ? = 5", ["2"], ["9".repeat(400)]).state, "wrong");
+  const bad = { kind: "try", tryKind: "fillBlank", spec: { text: "___ + ? = ?", answers: ["1"] } };
+  const host = (n: number) => ({ sections: [{ blocks: Array.from({ length: n }, () => bad) }] });
+  assert.equal(newTryProblems(host(1), host(1)).length, 0);
+  assert.equal(newTryProblems(host(1), host(2)).length, 1);
 });
