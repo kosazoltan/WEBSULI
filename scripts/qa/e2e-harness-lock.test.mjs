@@ -83,17 +83,21 @@ test('#858 harness: wrapped in nehez.sh it asks no nehez lock (its own slot); un
   assert.equal(asked, 0);
   assert.equal(JSON.parse(readFileSync(lockPath('h4', d), 'utf8')).nehez, false);
   r.release();
-  await assert.rejects(acquireHarnessLocks({ argv: [], env: {}, slug: 'h4', dir: d, nehezSh: sh, hold, insideNehez: () => null, budget: async () => ({ workers: 1 }), log: quiet }),
+  // E2E-PARHUZAMOS: only the EXCLUSIVE request refuses on an unknown ancestry; the default one-slot request goes ahead.
+  await assert.rejects(acquireHarnessLocks({ argv: [], env: { E2E_NEHEZ_KIZAR: '1' }, slug: 'h4', dir: d, nehezSh: sh, hold, insideNehez: () => null, budget: async () => ({ workers: 1 }), log: quiet }),
     (e) => e.env === true && /process table/.test(e.message));
   assert.equal(asked, 0);
   assert.equal(existsSync(lockPath('h4', d)), false);
+  const r2 = await acquireHarnessLocks({ argv: [], env: {}, slug: 'h4', dir: d, nehezSh: sh, hold, insideNehez: () => null, budget: async () => ({ workers: 1 }), log: quiet });
+  assert.equal(asked, 1, 'unknown ancestry + one normal slot: asked, not refused');
+  r2.release();
   let probed = 0; // no nehez.sh on this host / GATE_E2E_NO_NEHEZ=1 → no process-table query at all
   for (const o of [{ nehezSh: join(tmpdir(), 'no-such-nehez.sh'), env: {} }, { nehezSh: sh, env: { GATE_E2E_NO_NEHEZ: '1' } }]) {
     const x = await acquireHarnessLocks({ argv: [], slug: 'h4', dir: d, hold, insideNehez: () => { probed += 1; return true; }, budget: async () => ({ workers: 1 }), log: quiet, ...o });
     x.release();
   }
   assert.equal(probed, 0);
-  assert.equal(asked, 0);
+  assert.equal(asked, 1, 'only the unknown-ancestry one-slot request above asked');
 });
 
 test('#858 harness: a repo lock that cannot be taken releases the nehez lock again', async () => {

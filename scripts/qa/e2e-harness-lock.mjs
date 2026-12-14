@@ -39,13 +39,17 @@ export async function acquireHarnessLocks({ cwd = process.cwd(), argv = [], env 
   let nehez = false;
   if (env.GATE_E2E_NO_NEHEZ !== '1' && existsSync(nehezSh)) {
     const inside = insideNehez();
-    if (inside === null) {
+    const exclusive = env.E2E_NEHEZ_KIZAR === '1';
+    // E2E-PARHUZAMOS: an unreadable process table (CIM busy under 3 parallel chains, 12-14 mobileredmeny 3x) only blocks the
+    // EXCLUSIVE request (it could wait for our own wrapper's slot); one normal slot of 4 cannot wait for itself.
+    if (inside === null && !exclusive) log('test:e2e: nehez.sh ancestry unknown (process table unreadable) — asking one normal nehez.sh slot');
+    if (inside === null && exclusive) {
       throw Object.assign(new Error('test:e2e: nehez.sh ancestry unknown (the process table could not be read) — not started: asking the exclusive nehez.sh lock could wait for our own nehez.sh wrapper'), { env: true });
     }
     if (inside) log('test:e2e: runs inside a nehez.sh slot — the exclusive nehez.sh lock is not asked (it would wait for that slot)');
     else {
       // E2E-PARHUZAMOS (12-14): one normal slot by default; E2E_NEHEZ_KIZAR=1 = the exclusive lock (E2E-UNIT-NEM-FED, 12-05)
-      releaseNehez = await hold({ env, log, nehezSh, exclusive: env.E2E_NEHEZ_KIZAR === '1', label: 'test:e2e', flag: nehezFlag(process.pid, flagDir) });
+      releaseNehez = await hold({ env, log, nehezSh, exclusive, label: 'test:e2e', flag: nehezFlag(process.pid, flagDir) });
       nehez = !releaseNehez.skipped;
     }
   }
