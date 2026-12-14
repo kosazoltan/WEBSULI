@@ -24,7 +24,7 @@ import { displayHeading, stripVerdictPrefix } from "@shared/lesson-ui-text";
 import { balancedLayouts, choiceSeed, displayOrder } from "@shared/option-order";
 import { summarizeResult, summaryCounts, type ResultSummary } from "./resultSummary";
 import { useLessonNext } from "./lessonNext";
-import { useIsGuest } from "./learnerAuth";
+import { useLearnerAuthState } from "./learnerAuth";
 import { LESSON_LIST_HREF } from "@/lib/next-lesson";
 import { huOutOf } from "@shared/hu-number";
 
@@ -40,7 +40,7 @@ const languageAdverb = (language: string) => LANGUAGE_ADVERB[language.split("-")
 function Result({ title, points, total, seconds, answers, summary, headings, onReviewMistakes }: { title: string; points: number; total: number; seconds: number; answers: unknown; summary: ResultSummary; headings: string[]; onReviewMistakes: () => void }) {
   const score = scoreSummary(points, total);
   const { next } = useLessonNext();
-  const guest = useIsGuest();
+  const { guest, failed: authFailed, retry: retryAuth } = useLearnerAuthState();
   return <section className="fusion-result" aria-label={`${title} eredmény`}>
     <span className="fusion-eyebrow">{title} · gyakorló eredmény</span><h3>{score.percent}% · {score.label} ({score.grade})</h3>
     <p>{score.points} / {score.total} pont · {Math.floor(seconds / 60)} perc {seconds % 60} másodperc</p>
@@ -56,7 +56,8 @@ function Result({ title, points, total, seconds, answers, summary, headings, onR
       </Link>
       {summary.mistakeIds.length > 0 && <button type="button" className="lesson-outline-btn fusion-result-review" onClick={onReviewMistakes}><ListChecks size={18} aria-hidden /> Hibáim átnézése</button>}
     </div>
-    {guest && <p className="fusion-result-login"><Link href="/belepes"><LogIn size={16} aria-hidden /> Lépj be, hogy a szülőd is lássa</Link></p>}
+    {authFailed && <p className="fusion-result-login" role="alert">A belépést nem sikerült ellenőrizni. <button type="button" className="lesson-ghost-btn" onClick={retryAuth}>Újra</button> <Link href="/login"><LogIn size={16} aria-hidden /> Szülő belépése</Link></p>}
+    {guest && <p className="fusion-result-login"><Link href="/login"><LogIn size={16} aria-hidden /> Lépj be, hogy a szülőd is lássa</Link></p>}
     <button type="button" className="lesson-ghost-btn fusion-result-details" onClick={() => {
       const url = URL.createObjectURL(new Blob([JSON.stringify({ title, ...score, seconds, answers, measuredAt: new Date().toISOString(), assessment: "Gyakorló önellenőrzés; nem hivatalos jegy." }, null, 2)], { type: "application/json;charset=utf-8" }));
       const a = document.createElement("a"); a.href = url; a.download = "tanulasi-eredmeny.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -132,7 +133,7 @@ export function LessonExperienceView({ experience: e, storageKey, reviewKey, hea
     const ids = (target === "tasks" ? taskSummary : quizSummary).mistakeIds;
     setMistakesOnly(target);
     // Tasks: the existing sample-answer block opens for every mistake (the model answer is the "correct answer" of a written task).
-    if (target === "tasks") setSamples(old => [...new Set([...old, ...ids])]);
+    if (target === "tasks") { setSamples(old => [...new Set([...old, ...ids])]); taskState.setRound(old => ({ ...old, sampleViewed: [...new Set([...old.sampleViewed, ...ids])] })); }
     requestAnimationFrame(() => {
       const element = (target === "tasks" ? taskElements : quizElements).current.get(ids[0]);
       element?.scrollIntoView({ block: "center" }); element?.focus({ preventScroll: true });
