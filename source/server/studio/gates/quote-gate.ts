@@ -158,17 +158,28 @@ export function introducingClause(before: string): string {
   return before.slice(cut);
 }
 
-type Prepared = { texts: AuthenticText[]; normalized: string; vocabulary: Set<string>; variants: Array<[string, string]>; names: string[];
-  /** Per work: normalized title / full author name and its own normalized text (review #862: a quote is checked against its NAMED work). */
-  works: Array<{ title: string; author: string; normalized: string }> };
+/** A work named in the lesson whose authentic text could not be obtained (IDEZET-KAPU-TOBB-MU: a transient fetch failure). */
+export type UnavailableWork = { title: string; author?: string };
+const workLabel = (w: UnavailableWork) => (w.author ? `${w.author}: ${w.title}` : w.title);
 
-function prepare(texts: ReadonlyArray<AuthenticText>): Prepared {
+type Prepared = { texts: AuthenticText[]; normalized: string; vocabulary: Set<string>; variants: Array<[string, string]>; names: string[];
+  /**
+   * Per work: normalized title / full author name and its own normalized text (review #862: a quote is checked against its NAMED
+   * work). IDEZET-KAPU-TOBB-MU: the unavailable works are listed too (`available: false`, no text) so a quote naming them is known.
+   */
+  works: Array<{ title: string; author: string; normalized: string; label: string; available: boolean }> };
+
+function prepare(texts: ReadonlyArray<AuthenticText>, unavailable: ReadonlyArray<UnavailableWork> = []): Prepared {
   const variants = texts.flatMap((t) => Object.entries(t.variants ?? {}).map(([a, b]) => [normalizeQuoteText(a), normalizeQuoteText(b)] as [string, string]));
   // Review #710: a változat-leképezés a hiteles szövegre is fut (szimmetrikus) — a modernizált helyesírású csatolt szöveg szó szerinti
   // sora így is egyezik (mindkét oldal a hiteles alakra kerül).
-  const works = texts.map((t) => ({ title: normalizeQuoteText(t.title), author: t.author ? normalizeQuoteText(t.author) : "", normalized: withVariants(normalizeQuoteText(t.text), variants) }));
-  const normalized = works.map((w) => w.normalized).join(" ");
-  const names = texts.flatMap((t) => [normalizeQuoteText(t.title), ...(t.author ? [normalizeQuoteText(t.author).split(" ")[0]] : [])]).filter((n) => n.length >= 3);
+  const works = [
+    ...texts.map((t) => ({ title: normalizeQuoteText(t.title), author: t.author ? normalizeQuoteText(t.author) : "", normalized: withVariants(normalizeQuoteText(t.text), variants), label: workLabel(t), available: true })),
+    ...unavailable.map((u) => ({ title: normalizeQuoteText(u.title), author: u.author ? normalizeQuoteText(u.author) : "", normalized: "", label: workLabel(u), available: false })),
+  ];
+  const normalized = works.filter((w) => w.available).map((w) => w.normalized).join(" ");
+  // An unavailable work's title / author inside a quote is a statement about it, not a quote from it — its names count too.
+  const names = [...texts, ...unavailable].flatMap((t) => [normalizeQuoteText(t.title), ...(t.author ? [normalizeQuoteText(t.author).split(" ")[0]] : [])]).filter((n) => n.length >= 3);
   return { texts: [...texts], normalized, vocabulary: new Set(normalized.split(" ")), variants, names, works };
 }
 
@@ -183,6 +194,9 @@ const withVariants = (s: string, variants: ReadonlyArray<[string, string]>) => v
 function namedTargets(clause: string, p: Prepared): Prepared["works"] {
   const n = normalizeQuoteText(clause);
   const byTitle = p.works.filter((w) => w.title.length >= 3 && contains(n, w.title));
+  // Same title, different authors: the author named in the clause picks the work (available or not); otherwise all stay (ambiguous).
+  const byAuthor = byTitle.length > 1 ? byTitle.filter((w) => w.author.length >= 3 && contains(n, w.author)) : [];
+  if (byAuthor.length) return byAuthor;
   return byTitle.length ? byTitle : p.works.filter((w) => w.author.length >= 3 && contains(n, w.author));
 }
 
@@ -192,7 +206,8 @@ function partFound(part: string, p: Pick<Prepared, "normalized">): boolean {
   return rx.test(p.normalized);
 }
 
-export type QuoteFinding = { path: string; quote: string; missing: string[] };
+/** `unverifiable`: the quote is attributed only to works whose text could not be obtained (their label) — blocking, not checkable. */
+export type QuoteFinding = { path: string; quote: string; missing: string[]; unverifiable?: string };
 export type StructureFinding = { path: string; claim: string; expected: string };
 export type QuoteVerdict = GateResult & { badQuotes: QuoteFinding[]; structural: StructureFinding[]; verse: { stanzas: number; lines: number } | null };
 
@@ -243,12 +258,20 @@ function structuralFindings(strings: ReadonlyArray<{ path: string; text: string 
  * A kapu: a lecke idézeteinek és szerkezeti állításainak összevetése a hiteles szöveg(ek)kel. Hiteles szöveg nélkül nem ítél
  * (`ok: true`, `metrics.noAuthentic = 1`) — a hiányt a motor jelzi.
  */
-export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<AuthenticText>; attribution?: "default" | "strict" }): QuoteVerdict {
+export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<AuthenticText>; attribution?: "default" | "strict";
+  /** IDEZET-KAPU-TOBB-MU: the lesson / map titles — the work they name is the lesson's main work (its structure is checked). */
+  titles?: ReadonlyArray<string | undefined>;
+  /** IDEZET-KAPU-TOBB-MU: works named in the lesson whose text could not be fetched (transient failure). */
+  unavailable?: ReadonlyArray<UnavailableWork> }): QuoteVerdict {
   const strings = lessonStrings(input.lesson);
-  if (!input.authentic.length) return { gate: "quote", ok: true, problems: [], metrics: { noAuthentic: 1 }, badQuotes: [], structural: [], verse: null };
-  const p = prepare(input.authentic);
+  const unavailable = input.unavailable ?? [];
+  // No authentic text: nothing can be judged, except a quote attributed to a work whose fetch failed (unverifiable, blocking).
+  const noText = !input.authentic.length;
+  if (noText && !unavailable.length) return { gate: "quote", ok: true, problems: [], metrics: { noAuthentic: 1 }, badQuotes: [], structural: [], verse: null };
+  const p = prepare(input.authentic, unavailable);
   const bad: QuoteFinding[] = [];
   let verified = 0, unattributed = 0;
+  const fullAuthors = new Set([...input.authentic, ...unavailable].map((t) => (t.author ? normalizeQuoteText(t.author) : "")).filter(Boolean));
   for (const { path, text } of strings) {
     for (const m of text.matchAll(QUOTE)) {
       const quote = m[1];
@@ -259,10 +282,18 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
       const clause = introducingClause(withoutQuotes(before));
       // Review #862: a quote whose clause names a work is verified against THAT work only (no pass on another work's line).
       const targets = namedTargets(clause, p);
-      const against = targets.length ? { normalized: targets.map((w) => w.normalized).join(" ") } : p;
+      const reachable = targets.filter((w) => w.available);
+      if (noText && !(targets.length && !reachable.length)) continue;
+      const against = targets.length ? { normalized: reachable.map((w) => w.normalized).join(" ") } : p;
       const parts = quote.split(SPLIT).map((x) => withVariants(normalizeQuoteText(x), p.variants)).filter((x) => x.split(" ").filter(Boolean).length >= QUOTE_MIN_WORDS);
       const missing = (parts.length ? parts : [whole]).filter((x) => !partFound(x, against));
       if (!missing.length) { verified += 1; continue; }
+      // IDEZET-KAPU-TOBB-MU: the clause names only works whose text could not be fetched - the quote cannot be verified (blocking).
+      // Checked BEFORE the name test: a fabricated quote that merely contains the work's title / author is still unverifiable;
+      // only a quote that is nothing but the name itself is a reference.
+      // Review #894 r3: a quote the clause gives to another speaker (a student…) keeps its exemption even next to an unavailable work.
+      // Review #894 r4: the author's FULL normalized name (p.names keeps only the first name element) is a name reference too.
+      if (targets.length && !reachable.length && !p.names.some((n) => whole === n) && !fullAuthors.has(whole) &&!introducedAsNotTheWork(before, p.names)) { bad.push({ path, quote, missing, unverifiable: [...new Set(targets.map((w) => w.label))].join(", ") }); continue; }
       // Állítás a szerzőről / a műről (a neve az idézeten belül) — nem műidézet.
       if (p.names.some((n) => contains(whole, n) || whole.includes(n)) || introducedAsNotTheWork(before, p.names)) { unattributed += 1; continue; }
       if (input.attribution === "strict") {
@@ -279,21 +310,45 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   }
   // Review #710: ugyanannak a műnek több példánya (csatolt + korpusz) egy műnek számít — a szerkezet így is ítélhető.
   const works = distinctAuthenticTexts(input.authentic);
-  const verse = works.length === 1 ? verseStructure(works[0].text) : null;
+  // IDEZET-KAPU-TOBB-MU: the main work — the only one, or the one the lesson title names; a second, merely mentioned work no longer
+  // switches the structure check off.
+  let candidates = works.length === 1 ? works : corpusTextsFor(input.titles ?? [], works);
+  // Same-title works of different authors: the author named in the titles decides; without it the main work is unknown.
+  const titlesNorm = (input.titles ?? []).filter((t): t is string => typeof t === "string").map(normalizeQuoteText);
+  const authorNamed = (a?: string) => !!a && titlesNorm.some((t) => contains(t, normalizeQuoteText(a)));
+  // Review #894 r3: the author narrows only within a SAME-title group — two different titles with one author named stay two works.
+  if (candidates.length > 1) {
+    const byTitle = new Map<string, typeof candidates>();
+    for (const w of candidates) { const k = normalizeQuoteText(w.title); byTitle.set(k, [...(byTitle.get(k) ?? []), w]); }
+    candidates = [...byTitle.values()].flatMap((g) => { if (g.length < 2) return g; const named = g.filter((w) => authorNamed(w.author)); return named.length ? named : g; });
+  }
+  const main0 = candidates.length === 1 ? candidates[0] : null;
+  const rivalUnavailable = !!main0 && !authorNamed(main0.author) && unavailable.some((u) => normalizeQuoteText(u.title) === normalizeQuoteText(main0.title) && normalizeQuoteText(u.author ?? "") !== normalizeQuoteText(main0.author ?? ""));
+  const main = rivalUnavailable ? null : main0;
+  const verse = main ? verseStructure(main.text) : null;
   // Review #862: a merely MENTIONED work (strict) is measured only in the sentences that name it — „A szonett 14 sorból áll.” is not
   // a claim about the Füstbement terv mentioned next to it.
-  const title = works.length === 1 ? normalizeQuoteText(works[0].title) : "";
-  const scoped = input.attribution === "strict"
-    ? strings.flatMap((s) => sentencesOf(s.text).filter((x) => contains(normalizeQuoteText(x), title)).map((x) => ({ path: s.path, text: x })))
+  const title = main ? normalizeQuoteText(main.title) : "";
+  // IDEZET-KAPU-TOBB-MU: a sentence naming ANOTHER work (and not the main one) is not a claim about the main work.
+  const others = [...works.filter((w) => w !== main), ...unavailable].map((w) => normalizeQuoteText(w.title)).filter((t) => t.length >= 3 && t !== title);
+  const sentencesWhere = (keep: (normalized: string) => boolean) =>
+    strings.flatMap((s) => sentencesOf(s.text).filter((x) => keep(normalizeQuoteText(x))).map((x) => ({ path: s.path, text: x })));
+  // A sentence naming the main work AND another one (a comparison) is not measured: its numbers may belong to either work.
+  const scoped = input.attribution === "strict" ? sentencesWhere((n) => contains(n, title) && !others.some((o) => contains(n, o)))
+    : others.length ? sentencesWhere((n) => !others.some((o) => contains(n, o)))
     : strings;
   const structural = verse ? structuralFindings(scoped, verse) : [];
   const uniqueBad = [...new Set(bad.map((b) => b.quote))];
+  const unverifiable = new Map(bad.filter((b) => b.unverifiable).map((b) => [b.quote, b.unverifiable!]));
   const problems = [
-    ...uniqueBad.slice(0, 30).map((q) => `Nem hiteles idézet (a mű szövegében nincs): „${q.slice(0, 160)}”`),
+    ...uniqueBad.slice(0, 30).map((q) => (unverifiable.has(q)
+      ? `Ellenőrizhetetlen idézet (${unverifiable.get(q)} szövege nem volt beszerezhető): „${q.slice(0, 160)}”`
+      : `Nem hiteles idézet (a mű szövegében nincs): „${q.slice(0, 160)}”`)),
     ...structural.slice(0, 20).map((s) => `Hibás szerkezeti állítás: „${s.claim}” — helyesen: ${s.expected}`),
   ];
   return { gate: "quote", ok: !bad.length && !structural.length, problems, badQuotes: bad, structural, verse: verse ? { stanzas: verse.stanzas, lines: verse.lines } : null,
-    metrics: { verified, bad: bad.length, badUnique: uniqueBad.length, unattributed, structural: structural.length, authenticTexts: input.authentic.length } };
+    metrics: { verified, bad: bad.length, badUnique: uniqueBad.length, unattributed, structural: structural.length, authenticTexts: input.authentic.length,
+      ...(unverifiable.size ? { unverifiable: unverifiable.size } : {}) } };
 }
 
 /** Célzott javító forduló foltja: pontos szövegcserék a lecke megjelenő mezőiben (`from` szó szerint előfordul). */
@@ -361,7 +416,7 @@ export function quoteRepairRequest(verdict: QuoteVerdict, authentic: ReadonlyArr
   const external = authentic.some((t) => t.origin === "fetched");
   return [
     "A PROGRAM ELLENŐRZÉSE (irodalmi idézet-kapu): a lecke alábbi idézetei NEM szerepelnek a mű hiteles szövegében, ill. a szerkezeti állítások hibásak.",
-    ...quotes.map((q) => `- idézet: „${q}”`),
+    ...quotes.map((q) => (verdict.badQuotes.some((b) => b.quote === q && b.unverifiable) ? `- idézet (a megnevezett mű szövege nem érhető el — töröld az idézőjelet): „${q}”` : `- idézet: „${q}”`)),
     ...verdict.structural.slice(0, 20).map((s) => `- szerkezet: „${s.claim}” → helyesen: ${s.expected}`),
     external
       ? "Javítsd KIZÁRÓLAG ezeket: minden hibás idézetet cserélj a hiteles szöveg szó szerinti részletére (ugyanarra a gondolatra), vagy töröld az idézőjelet a szöveg változtatása nélkül; a szerkezeti számot javítsd. Más csere nem fogadható el."
@@ -393,9 +448,12 @@ export function distinctAuthenticTexts(texts: ReadonlyArray<AuthenticText>): Aut
 
 /** Az admin felé (minőségi jelzés) rövid, olvasható összegzés a hibás idézetekről. */
 export function quoteGateNote(verdict: QuoteVerdict): string {
-  const quotes = [...new Set(verdict.badQuotes.map((b) => b.quote))];
+  const unverifiable = new Map(verdict.badQuotes.filter((b) => b.unverifiable).map((b) => [b.quote, b.unverifiable!]));
+  const quotes = [...new Set(verdict.badQuotes.map((b) => b.quote))].filter((q) => !unverifiable.has(q));
+  const list = (qs: string[]) => `${qs.slice(0, 8).map((q) => `„${q.slice(0, 90)}”`).join("; ")}${qs.length > 8 ? " …" : ""}`;
   const parts = [
-    quotes.length ? `${quotes.length} idézet nem szerepel a mű hiteles szövegében: ${quotes.slice(0, 8).map((q) => `„${q.slice(0, 90)}”`).join("; ")}${quotes.length > 8 ? " …" : ""}` : "",
+    quotes.length ? `${quotes.length} idézet nem szerepel a mű hiteles szövegében: ${list(quotes)}` : "",
+    unverifiable.size ? `${unverifiable.size} idézet ellenőrizhetetlen, mert a megnevezett mű szövege nem volt beszerezhető (${[...new Set(unverifiable.values())].join("; ")}): ${list([...unverifiable.keys()])}` : "",
     verdict.structural.length ? `${verdict.structural.length} hibás szerkezeti állítás (${verdict.structural.slice(0, 3).map((s) => `„${s.claim}” → ${s.expected}`).join("; ")})` : "",
   ].filter(Boolean);
   return `Irodalmi idézet-kapu: ${parts.join("; ")}.`;

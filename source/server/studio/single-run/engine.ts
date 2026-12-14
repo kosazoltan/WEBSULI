@@ -1711,6 +1711,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
       let authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor([...titles, ...refs.map((r) => r.title)]), ...stored]);
       let fetchNote = "";
+      // IDEZET-KAPU-TOBB-MU: works whose fetch failed transiently stay known to the gate — a quote attributed to them is blocking.
+      let unavailable: WorkRef[] = [];
       const wanted = deps.authenticFetcher ? missingWorks(refs, authentic) : [];
       if (wanted.length) {
         phase("gate", "Irodalmi műszöveg beszerzése közkincs-forrásból…");
@@ -1722,6 +1724,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           outcome = { texts: [], skipped: wanted.map((work) => ({ work, reason: "network" as const, detail: error instanceof Error ? error.message.slice(0, 200) : String(error) })) };
         }
         fetchNote = authenticFetchNote(outcome);
+        unavailable = outcome.skipped.filter((s) => s.reason === "network").map((s) => s.work);
         if (outcome.texts.length) {
           output = { ...output, fetchedAuthenticTexts: [...stored, ...outcome.texts] };
           authentic = distinctAuthenticTexts([...authentic, ...outcome.texts]);
@@ -1736,14 +1739,18 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
       if (!authentic.length) {
         const missing = fetchNote ? `${AUTHENTIC_TEXT_MISSING_NOTE} ${fetchNote}` : AUTHENTIC_TEXT_MISSING_NOTE;
-        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing], metrics: { noAuthentic: 1 } });
+        // A quote attributed to a work whose fetch failed is reported as a quote-specific unverifiable finding as well.
+        const unv = unavailable.length ? quoteGate({ lesson: publishable, authentic, titles, unavailable }) : null;
+        const extra = unv && !unv.ok ? unv.problems : [];
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing, ...extra], metrics: { noAuthentic: 1, ...(unv?.metrics.unverifiable ? { unverifiable: unv.metrics.unverifiable } : {}) } });
         log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
         noteOut("authentic_text_missing", missing);
-        return mode === "enforce" ? [missing] : null;
+        if (unv && !unv.ok) noteOut("quote_gate", quoteGateNote(unv));
+        return mode === "enforce" ? [missing, ...extra] : null;
       }
       // Texts only for works MENTIONED in the lesson (none is the lesson's own work) → strict attribution (genre lessons' examples).
       const attribution = attached || corpusTextsFor(titles, authentic).length ? "default" as const : "strict" as const;
-      let verdict = quoteGate({ lesson: publishable, authentic, attribution });
+      let verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
       const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
@@ -1761,7 +1768,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
           log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
         }
-        verdict = quoteGate({ lesson: publishable, authentic, attribution });
+        verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       }
       telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
       output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),
