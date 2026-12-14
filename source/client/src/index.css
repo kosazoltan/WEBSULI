@@ -2124,3 +2124,9 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
   .home-toolbar-search input { min-width: 240px; }
   .home-toolbar-views { flex: 0 0 auto; flex-wrap: nowrap; }
 }
+
+/* MOBIL-ERINTESI-CEL (docs/specs/2026-12-06-mobil-erintesi-cel.md): below 640 px the primary controls are at least 44×44 px
+   touch targets. min-* wins over a smaller h-* utility, so the dense desktop layout (≥ 640 px) is untouched. */
+@media (max-width: 639px) {
+  .touch-target { min-height: 44px; min-width: 44px; justify-content: center; }
+}
