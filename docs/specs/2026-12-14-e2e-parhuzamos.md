@@ -36,6 +36,9 @@ külön FLAKE-feladatot kapnak; tartós romlásnál `E2E_NEHEZ_KIZAR=1` / `E2E_R
 - **FLAKE-HANDOFF-T0** (`tests/lesson-result-handoff-db.integration.ts`, mobilpdf 12-14 04:47, 1/272 futás): fix 400 ms-os
   alvás után oldotta fel a „provider down” hibát; terhelés alatt A 50 ms-ra késleltetett első küldése csak utána futott →
   sikerült → 2 részleges levél. Javítás: a feloldás előtt megvárja a ténylegesen elbukott küldést.
+- **FLAKE-JOY-TORNADO** (`tests/joystick-response.spec.ts`, e2eparhuzamos 12-14 18:01, 2/2; 06:56 flaky): a mérési ablakban
+  megnyílt kérdés megválaszolásig a képernyőn marad, így minden további próba látta. Javítás: újrapróba előtt a nyitva maradt
+  kérdés megválaszolása / bezárása. (A Szökőár-féle darabolás 3/5 időtúllépést hozott — elvetve.)
 
 ## Elfogadás
 
