@@ -113,9 +113,10 @@ test("BE: a tárolt leltár a promptokba és a kapuhoz jut (ellenpróba), a kapu
 
 /* S2a (a lánc 4. ága) — vak ellenőr B1: a séma OLVASÁSRA ismeri a `table` / `ruleBox` / `compareCards` fajtát, de a GYÁRTÁS a modell
    kimenetének határán (szerzői lecke, ábrafolt) csak BE állapotban fogadja el. A főág értékei ugyanabból a parancsból, mint fent. */
+// Zod 4 changes the validation messages in correction prompts and logs. The lesson digest stays unchanged.
 const MAIN_NEW_KINDS = {
-  prompts: "aaf7032b60d3fc76c66a731e0096709e26e196d618d33d0e416e23d4e21a2acd",
-  logs: "7c6d3b4133b733d4ea13bbf13ef773a59834068d5f16ced7b97c35619340670a",
+  prompts: "4399f52e75b60e5745c9d7bc887629af691e770fb420cf72ea586d0f8118e487",
+  logs: "8016c2bc182045f28481e4dd023e557629c3870cd7c76c2e66c3398e8674b590",
   lesson: "d8f980d44317f520f6ae4bc5bc04b61fcac30ac64ad1215841bd78846d822b21",
 } as const;
 const animKindsOf = (lesson: unknown) => (lesson as { sections: Array<{ blocks: Array<{ kind: string; animKind?: string }> }> }).sections.flatMap((s) => s.blocks.filter((b) => b.kind === "animate").map((b) => b.animKind));
@@ -124,7 +125,7 @@ const fixRequests = (r: { prompts: string[] }) => r.prompts.filter((p) => p.incl
 test("KI: a modell kéretlen új fajtájú ábrája (szerzői blokk + ábrafolt) pontosan úgy bukik, mint a főágon — kérések, napló, kész lecke", async () => {
   const off = await withEnv(undefined, () => run("newKinds"));
   assert.ok(off.stations.includes("tananyag"), "a szerzői válasz javító fordulót kap (mint a főágon)");
-  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.3\.animKind: Invalid enum value\. Expected 'numberLine' \| .* \| 'scene3d', received 'table'/, "a javító üzenet a régi felsorolással nevezi meg a hibát");
+  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.3\.animKind: Invalid option: expected one of \\"numberLine\\"\|.*\|\\"scene3d\\"/, "a javító üzenet a régi felsorolással nevezi meg a hibát");
   assert.deepEqual([off.fingerprint, off.logsHash, off.lessonHash], [MAIN_NEW_KINDS.prompts, MAIN_NEW_KINDS.logs, MAIN_NEW_KINDS.lesson]);
   assert.ok(!animKindsOf(off.lesson).includes("table"), "sem a blokk, sem a folt táblázata nem jut a leckébe");
   assert.deepEqual(Object.keys(off.gates).filter((k) => k.startsWith("undrawable")), []);
@@ -160,7 +161,7 @@ test("BE: a hibás paraméterű új fajtájú blokk kiesik, és ha emiatt kapu b
   assert.ok(!animKindsOf(on.lesson).includes("ruleBox"));
   // KI állapotban ugyanez a kimenet a régi sémahibával bukik — kiesés, számláló és „KIVETTE” sor nélkül.
   const off = await withEnv(undefined, () => run("source", {}, { reply: brokenOnlyVisual }));
-  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.0\.animKind: Invalid enum value/);
+  assert.match(fixRequests(off)[0], /sections\.0\.blocks\.0\.animKind: Invalid option: expected one of/);
   assert.ok(!fixRequests(off)[0].includes("KIVETTE"));
   assert.deepEqual(Object.keys(off.gates).filter((k) => k.startsWith("undrawable")), []);
 });
@@ -174,7 +175,7 @@ test("az ábrafolt határa a motoron KÍVÜLI hívóknál is a kapcsolót követ
   const table = visual("table", FINGERPRINT_TABLE);
   const off = await withEnv(undefined, () => applyVisualPatch(lesson, table)!);
   assert.deepEqual([off.added, off.rejected.length], [0, 1]);
-  assert.match(off.rejected[0], /^1\. fejezet 1\. ábra: animKind Invalid enum value\. Expected 'numberLine' \| .* \| 'scene3d', received 'table'$/, "a bővítés előtti hibaüzenet, betűre");
+  assert.match(off.rejected[0], /^1\. fejezet 1\. ábra: animKind Invalid option: expected one of "numberLine"\|.*\|"scene3d"$/, "a bővítés előtti hibaüzenet, betűre");
   assert.equal(off.lesson.sections[0].blocks.length, lesson.sections[0].blocks.length, "a lecke változatlan");
   assert.equal((await withEnv("on", () => applyVisualPatch(lesson, table)!)).added, 1, "BE környezetben elfogadott");
   assert.equal((await withEnv("on", () => applyVisualPatch(lesson, table, [], { sourceVisualKinds: false })!)).added, 0, "a befecskendezett érték a környezet előtt áll");
@@ -190,8 +191,8 @@ test("az ábrafolt határa a motoron KÍVÜLI hívóknál is a kapcsolót követ
 const MAIN_STRAY = {
   strayId: { prompts: "0d13aba157f82b0897b5daebc5e25b6bcdcc40c26e5dd6d6e4e5f402784e5d15", logs: "de3f3fb7340b96b769099006443c1d4387450136888e6b2848ba56144dc6e009", lesson: "1ccf5f6f1d73e0342395eb44da5362810f90cdd48232614fbd217ef43453af89" },
   strayIdMap: { prompts: "b14ba048f5cca1c519f72dacb6365b919e4c537c9bf4f2d894dbd69169022b17", logs: "8255249f175e6fb3a69e98ff5577900c55c4f4c00158ed7822b596373569ffc2", lesson: "2ad364015189c28eb65746db4eda6d1042f0e8f14bc6ea08ce842a506b5b0853" },
-  mixed: { prompts: "a8c35795af92b4336f663ddeda9048a573b9a282820727910e81d64ad9d36090", logs: "f1e599bbd99ce80359c6cc38e54d993ebc9d0aeecb7200119747221ac66ebe8b", lesson: "d8f980d44317f520f6ae4bc5bc04b61fcac30ac64ad1215841bd78846d822b21" },
-  schema: { stray: "9d6a4544e9f399b5aa82a85744ef3402cd8e99f57520723d0f5340660780e22f", mixed: "323283f910e7e7c81c7f0ba29a3d8f6111efde5d622ac73cf42a6e1c03efd78e" },
+  mixed: { prompts: "90a5d36800f18bce5b95ca3f87f54d8e0848b77613f9fb98e0b0a2b1df506db9", logs: "bcf81610f87ba26419588c0b14e8044a9831ea82e5a22097be97b4925bf23bda", lesson: "d8f980d44317f520f6ae4bc5bc04b61fcac30ac64ad1215841bd78846d822b21" },
+  schema: { stray: "9d6a4544e9f399b5aa82a85744ef3402cd8e99f57520723d0f5340660780e22f", mixed: "9c506041cda0c4255dfb4a63c02dbbcccbfb1b2446accd4076de2e873ca34b2d" },
 } as const;
 
 test("KI (B1): a modell kéretlen `sourceVisualId` mezője (szerzői blokkon ÉS ábrafolton) levágódik — kérések, napló, bank-azonosítók, kész lecke a főágéval azonos", async () => {
@@ -214,7 +215,7 @@ test("KI (J1): új fajtájú blokk ÉS más sémahiba együtt — a javító üz
   assert.deepEqual({ prompts: off.fingerprint, logs: off.logsHash, lesson: off.lessonHash }, MAIN_STRAY.mixed);
   const body = JSON.parse(fixRequests(off)[0])[1][0] as string;
   const lines = body.split("\n").filter((l) => l.startsWith("- "));
-  assert.match(lines[0], /^- sections\.0\.blocks\.0\.animKind: Invalid enum value/, "az új fajta hibája a blokk HELYÉN áll (elöl), nem a lista végén");
+  assert.match(lines[0], /^- sections\.0\.blocks\.0\.animKind: Invalid option: expected one of/, "az új fajta hibája a blokk HELYÉN áll (elöl), nem a lista végén");
   assert.match(lines[1], /^- sections\.0\.blocks\.2\.answer: /, body);
   assert.equal(lines.length, 2);
 });

@@ -58,6 +58,11 @@ import { thumbUrlFor } from "./design-assets";
 
 // PostgreSQL native arrays and jsonb - no JSON parsing helpers needed
 
+// Egy fájlhoz több lecke is tartozhat. A piszkozat nem takarhatja el a kiadott változatot.
+export const publicMaterial = sql`(${htmlFiles.contentType} <> 'lesson' OR EXISTS (
+  SELECT 1 FROM ${lessons} WHERE ${lessons.htmlFileId} = ${htmlFiles.id} AND ${lessons.publishedAt} IS NOT NULL
+))`;
+
 export interface IStorage {
   // User operations - Required for Google OAuth and Email/Password Auth
   getUser(id: string): Promise<User | undefined>;
@@ -74,7 +79,7 @@ export interface IStorage {
   toggleUserAdmin(userId: string, isAdmin: boolean): Promise<boolean>;
 
   // HTML file operations
-  getAllHtmlFiles(): Promise<HtmlFile[]>;
+  getAllHtmlFiles(options?: { includeUnpublished?: boolean }): Promise<HtmlFile[]>;
   getHtmlFile(id: string): Promise<HtmlFile | undefined>;
   createHtmlFile(file: InsertHtmlFile, userId: string, classroom: number): Promise<HtmlFile>;
   updateHtmlFile(id: string, userId: string, updates: { title?: string; description?: string; classroom?: number; displayOrder?: number }): Promise<HtmlFile | null>;
@@ -402,7 +407,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   // HTML file operations
-  async getAllHtmlFiles(): Promise<HtmlFile[]> {
+  async getAllHtmlFiles(options?: { includeUnpublished?: boolean }): Promise<HtmlFile[]> {
     // Order by displayOrder (if set), then createdAt DESC
     // displayOrder=0 means no manual order (use createdAt)
     // OPTIMIZATION: Do NOT fetch the full 'content' (which can be 100MB+) for the list view
@@ -423,6 +428,7 @@ export class DatabaseStorage implements IStorage {
         subjectOverride: htmlFiles.subjectOverride,
       })
       .from(htmlFiles)
+      .where(options?.includeUnpublished ? undefined : publicMaterial)
       .orderBy(
         sql`CASE WHEN ${htmlFiles.displayOrder} = 0 THEN NULL ELSE ${htmlFiles.displayOrder} END ASC`,
         desc(htmlFiles.createdAt)
@@ -545,7 +551,7 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .select({ count: sql<number>`count(*)` })
       .from(htmlFiles)
-      .where(gt(htmlFiles.createdAt, user.lastSeenAt));
+      .where(and(publicMaterial, gt(htmlFiles.createdAt, user.lastSeenAt)));
 
     return Number(result[0]?.count || 0);
   }
@@ -560,7 +566,7 @@ export class DatabaseStorage implements IStorage {
     return await db
       .select()
       .from(htmlFiles)
-      .where(gt(htmlFiles.createdAt, user.lastSeenAt))
+      .where(and(publicMaterial, gt(htmlFiles.createdAt, user.lastSeenAt)))
       .orderBy(desc(htmlFiles.createdAt));
   }
 
