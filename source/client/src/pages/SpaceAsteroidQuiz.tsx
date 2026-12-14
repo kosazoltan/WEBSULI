@@ -4085,6 +4085,11 @@ export default function SpaceAsteroidQuiz() {
         onRetry={startNewRun}
         retryLabel="Új kör"
         onBack={() => navigate("/games")}
+        extraActions={
+          <button type="button" className="game-btn game-btn-ghost w-full" onClick={backToMenu}>
+            Menü (osztály, pálya)
+          </button>
+        }
         extra={
           <div className="flex flex-col gap-2">
             <p>
@@ -4094,9 +4099,6 @@ export default function SpaceAsteroidQuiz() {
             <p className={syncEligibility?.eligible ? "text-emerald-300" : "text-slate-300"}>
               {syncEligibility?.eligible ? "Eredmény elküldve." : syncBanner}
             </p>
-            <button type="button" className="game-btn game-btn-ghost w-full" onClick={backToMenu}>
-              Menü (osztály, pálya)
-            </button>
           </div>
         }
       />
