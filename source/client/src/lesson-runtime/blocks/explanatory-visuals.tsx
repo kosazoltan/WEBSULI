@@ -3,14 +3,16 @@ import { useMemo, type ReactNode } from "react";
 import {
   moonLitPath,
   parseVisualParams,
-  type BarChartParams,
   type CycleParams,
   type LabeledShapeParams,
   type NumberLineParams,
-  type VennParams,
+  readBarChartParams,
+  readVennParams,
 } from "@shared/lesson-visual-params";
 import { sanitizeIllustration } from "@shared/illustration-svg";
 import { needsExtraZero, numberLineLabelFlags } from "@shared/number-line-labels";
+import { formatBarValue, layoutBarChart } from "./bar-layout";
+import { layoutVenn, type VennRegionKey } from "./venn-layout";
 
 /**
  * Spec 2026-09-24 (docs/specs/2026-09-24-magyarazo-abrak.md, 1. szelet): magyarázó ábrák.
@@ -379,37 +381,46 @@ export function LabeledShapeAnim({ params, caption }: AnimProps) {
 /* ---------------------------------------------------------------- barChart */
 
 export function BarChartAnim({ params, caption }: AnimProps) {
-  const p = parseVisualParams("barChart", params) as BarChartParams | null;
+  const p = readBarChartParams(params);
   if (!p) return null;
-  const W = 340, H = 240, left = 12, right = 12, top = 30, bottom = 56;
+  // HALMAZ-ABRA-FELIRAT-ATFEDES: the category labels are wrapped to their own slot (bar-layout.ts); if one cannot fit, the bars are
+  // numbered and the names (and, if needed, the values) are listed under the chart.
+  const L = layoutBarChart(p.bars);
   const max = Math.max(...p.bars.map((b) => b.value), 1);
   const avg = p.average === true ? p.bars.reduce((s, b) => s + b.value, 0) / p.bars.length : typeof p.average === "number" ? p.average : undefined;
-  const slot = (W - left - right) / p.bars.length, bw = Math.min(56, slot * 0.62);
-  const y = (v: number) => top + (H - top - bottom) * (1 - v / max);
-  const fmt = (v: number) => `${Math.round(v * 100) / 100}`.replace(".", ",");
+  const y = (v: number) => L.top + (L.axisY - L.top) * (1 - v / max);
+  const unit = p.unit ? ` ${p.unit}` : "";
   return (
     <figure className={FRAME} data-anim="barChart">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-w-md mx-auto block" role="img" aria-label={caption}>
-        <line x1={left} y1={H - bottom} x2={W - right} y2={H - bottom} stroke="currentColor" strokeOpacity="0.5" />
+      <svg viewBox={`0 0 ${L.width} ${L.height}`} className="w-full h-auto max-w-md mx-auto block" role="img" aria-label={caption}>
+        <line x1={L.left} y1={L.axisY} x2={L.width - L.left} y2={L.axisY} stroke="currentColor" strokeOpacity="0.5" />
         {p.bars.map((b, i) => {
-          const x = left + slot * i + (slot - bw) / 2;
+          const x = L.left + L.slot * i + (L.slot - L.barWidth) / 2;
+          const lab = L.labels[i];
           return (
             <g key={i}>
-              <rect x={x} y={y(b.value)} width={bw} height={H - bottom - y(b.value)} rx="4" fill={PALETTE[i % PALETTE.length]} />
-              <text x={x + bw / 2} y={y(b.value) - 6} textAnchor="middle" fontSize="15" fontWeight="700" fill="currentColor">{fmt(b.value)}</text>
-              {twoLines(b.label, 10).map((line, k) => (
-                <text key={k} x={x + bw / 2} y={H - bottom + 20 + k * 18} textAnchor="middle" fontSize="15" fill="currentColor">{line}</text>
-              ))}
+              <rect x={x} y={y(b.value)} width={L.barWidth} height={L.axisY - y(b.value)} rx="4" fill={PALETTE[i % PALETTE.length]} />
+              {!L.valuesInLegend && <text x={x + L.barWidth / 2} y={y(b.value) - 6} textAnchor="middle" fontSize={L.valueSize} fontWeight="700" fill="currentColor">{formatBarValue(b.value)}</text>}
+              <text x={x + L.barWidth / 2} y={lab.y} textAnchor="middle" fontSize={lab.size} fontWeight={L.numbered ? 700 : 400} fill="currentColor">
+                {lab.lines.map((line, k) => <tspan key={k} x={x + L.barWidth / 2} y={Math.round((lab.y + k * lab.lineHeight) * 10) / 10}>{line}</tspan>)}
+              </text>
             </g>
           );
         })}
         {avg !== undefined && avg <= max && (
-          <line x1={left} y1={y(avg)} x2={W - right} y2={y(avg)} stroke="#ef4444" strokeWidth="2.5" strokeDasharray="7 5" />
+          <line x1={L.left} y1={y(avg)} x2={L.width - L.left} y2={y(avg)} stroke="#ef4444" strokeWidth="2.5" strokeDasharray="7 5" />
         )}
       </svg>
+      {L.numbered && (
+        <ol className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2" data-bar-legend>
+          {p.bars.map((b, i) => (
+            <li key={i}><span className="font-bold mr-1">{i + 1}.</span>{b.label}{L.valuesInLegend ? `: ${formatBarValue(b.value)}${unit}` : ""}</li>
+          ))}
+        </ol>
+      )}
       {/* Az átlag felirata a rajz alatt: az oszlopok értékcímkéivel így sosem fedik egymást (mérve: „480” × „átlag”). */}
       {avg !== undefined && avg <= max && (
-        <p className="mt-1 text-sm font-semibold text-red-600 dark:text-red-400"><span aria-hidden="true">– – </span>átlag: {fmt(avg)}{p.unit ? ` ${p.unit}` : ""}</p>
+        <p className="mt-1 text-sm font-semibold text-red-600 dark:text-red-400"><span aria-hidden="true">– – </span>átlag: {formatBarValue(avg)}{unit}</p>
       )}
       <Caption caption={caption} />
     </figure>
@@ -419,35 +430,42 @@ export function BarChartAnim({ params, caption }: AnimProps) {
 /* -------------------------------------------------------------------- venn */
 
 export function VennAnim({ params, caption }: AnimProps) {
-  const p = parseVisualParams("venn", params) as VennParams | null;
+  const p = readVennParams(params);
   if (!p) return null;
-  const three = p.sets.length === 3;
-  const circles = three
-    ? [{ x: 140, y: 110 }, { x: 220, y: 110 }, { x: 180, y: 175 }]
-    : [{ x: 135, y: 130 }, { x: 225, y: 130 }];
-  const r = three ? 70 : 85;
-  const spots: Record<string, { x: number; y: number }> = three
-    ? { A: { x: 112, y: 92 }, B: { x: 248, y: 92 }, C: { x: 180, y: 212 }, AB: { x: 180, y: 84 }, AC: { x: 142, y: 160 }, BC: { x: 218, y: 160 }, ABC: { x: 180, y: 132 }, none: { x: 330, y: 238 } }
-    : { A: { x: 100, y: 135 }, B: { x: 260, y: 135 }, AB: { x: 180, y: 135 }, none: { x: 330, y: 238 } };
-  const labelPos = three ? [{ x: 88, y: 34 }, { x: 272, y: 34 }, { x: 180, y: 258 }] : [{ x: 110, y: 34 }, { x: 250, y: 34 }];
+  const L = layoutVenn(p);
+  // HALMAZ-ABRA-FELIRAT-ATFEDES: every text comes from the deterministic layout (venn-layout.ts); one <tspan> per wrapped line.
   return (
     <figure className={FRAME} data-anim="venn">
-      <svg viewBox={`0 0 360 ${three ? 270 : 250}`} className="w-full h-auto max-w-md mx-auto block" role="img" aria-label={caption}>
-        <rect x="4" y="4" width="352" height={three ? 262 : 242} rx="10" fill="none" stroke="currentColor" strokeOpacity="0.35" />
-        {p.universe && <text x="14" y={three ? 256 : 234} fontSize="15" fill="currentColor" fillOpacity="0.85">{p.universe}</text>}
-        {circles.map((ci, i) => (
-          <circle key={i} cx={ci.x} cy={ci.y} r={r} fill={PALETTE[i]} fillOpacity="0.22" stroke={PALETTE[i]} strokeWidth="2.5" />
+      <svg viewBox={`0 0 ${L.width} ${L.height}`} className="w-full h-auto max-w-md mx-auto block" role="img" aria-label={caption}>
+        <rect x="4" y="4" width={L.width - 8} height={L.height - 8} rx="10" fill="none" stroke="currentColor" strokeOpacity="0.35" />
+        {L.circles.map((ci, i) => (
+          <circle key={i} cx={ci.x} cy={ci.y} r={ci.r} fill={PALETTE[i]} fillOpacity="0.22" stroke={PALETTE[i]} strokeWidth="2.5" />
         ))}
-        {p.sets.map((name, i) => (
-          <text key={i} x={labelPos[i].x} y={labelPos[i].y} textAnchor="middle" fontSize="15" fontWeight="700" fill="currentColor">{name}</text>
-        ))}
-        {Object.entries(p.regions ?? {}).filter(([key]) => spots[key]).map(([key, v]) => (
-          <text key={key} x={spots[key].x} y={spots[key].y} textAnchor={key === "none" ? "end" : "middle"} fontSize="16" fontWeight="700" fill="currentColor">{String(v)}</text>
+        {L.texts.map((t) => (
+          <text key={t.key} x={t.x} y={t.y} textAnchor={t.anchor} fontSize={t.size} fontWeight={t.bold ? 700 : 400} fill="currentColor"
+            fillOpacity={t.role === "universe" ? 0.85 : undefined} data-venn-role={t.role} data-venn-region={t.role === "region" || t.role === "none" ? t.key : undefined}>
+            {t.lines.map((line, i) => <tspan key={i} x={t.x} y={round(t.y + i * t.lineHeight)}>{line}</tspan>)}
+          </text>
         ))}
       </svg>
+      {L.legend.length > 0 && (
+        <ul className="mt-2 space-y-1 text-base [overflow-wrap:anywhere]">
+          {L.legend.map((e) => (
+            <li key={e.key} data-venn-legend={e.key}><span className="font-bold mr-1">{e.marker}</span>{regionName(e.key, p.sets)}: {e.value}</li>
+          ))}
+        </ul>
+      )}
       <Caption caption={caption} />
     </figure>
   );
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+/** Plain-language name of a Venn region for the legend under the figure. */
+function regionName(key: VennRegionKey, sets: string[]): string {
+  if (key === "none") return "egyik sem";
+  const names = [...key].map((c) => sets["ABC".indexOf(c)]);
+  return names.length === 1 ? `csak ${names[0]}` : names.join(" és ");
 }
 
 /* -------------------------------------------------------------- numberLine */
