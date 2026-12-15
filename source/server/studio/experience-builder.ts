@@ -352,11 +352,9 @@ export function safeRepairText(value: string, max = 120): string {
   return escaped.length > max ? `${escaped.slice(0, max - 1)}…` : escaped;
 }
 const REPAIR_TEXT_FIELD: Readonly<Record<typeof BANKS[number], string>> = { methods: "prompt", tasks: "q", quiz: "question" };
-function requiredSchemaKeys(schema: z.ZodTypeAny): string[] {
-  let inner: z.ZodTypeAny = schema;
-  while (inner instanceof z.ZodEffects) inner = inner._def.schema;
-  if (!(inner instanceof z.ZodObject)) return [];
-  return Object.entries(inner.shape as Record<string, z.ZodTypeAny>).filter(([, value]) => !value.isOptional()).map(([key]) => key);
+// Zod 4 keeps refinements on the object. A non-object schema must fail at compile time.
+function requiredSchemaKeys(schema: z.ZodObject): string[] {
+  return Object.entries(schema.shape as Record<string, z.ZodType>).filter(([, value]) => !value.isOptional()).map(([key]) => key);
 }
 const REQUIRED_REPAIR_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = {
   methods: requiredSchemaKeys(methodSchema), tasks: requiredSchemaKeys(openTaskSchema), quiz: requiredSchemaKeys(experienceQuizSchema),
@@ -396,7 +394,8 @@ export function describeRepairPatchError(issues: readonly z.ZodIssue[], response
     const items = response && typeof response === "object" ? (response as Record<string, unknown>)[String(bank)] : undefined;
     const id = typeof index === "number" && Array.isArray(items) ? (items[index] as { id?: unknown } | undefined)?.id : undefined;
     const where = typeof index === "number" ? `${String(bank)}[${index}]${typeof id === "string" ? ` (${id})` : ""}` : String(bank ?? "a javítólista");
-    const missing = issue.code === "invalid_type" && (issue as { received?: unknown }).received === "undefined";
+    const missing = issue.code === "invalid_type" && issue.path.reduce<unknown>((node, key) =>
+      node && typeof node === "object" && Object.hasOwn(node, key) ? (node as Record<PropertyKey, unknown>)[key] : undefined, response) === undefined;
     // Review #868: the ID, path keys and Zod message can carry raw model text (e.g. a received enum value) — escaped as a whole.
     return safeRepairText(`${where}${rest.length ? ` — mező: ${rest.join(".")}` : ""}: ${missing ? "hiányzik" : issue.message}`, 400);
   });
@@ -541,8 +540,7 @@ export function experienceSourcePrompt(lesson: Lesson, concepts: MapConcept[]): 
 export function salvagePacket<P extends { methods: Array<{ id: string }>; tasks: Array<{ id: string }>; quiz: Array<{ id: string }> }>(
   packet: P, validate: (packet: P) => string[], maxRounds = 3,
 ): { packet: P; removed: string[] } | null {
-  const total = packet.methods.length + packet.tasks.length + packet.quiz.length;
-  const budget = Math.max(2, Math.floor(total * 0.2));
+  const budget = salvageBudget(packet);
   let current: P = structuredClone(packet);
   const removed: string[] = [];
   for (let round = 0; round <= maxRounds; round++) {
@@ -562,6 +560,10 @@ export function salvagePacket<P extends { methods: Array<{ id: string }>; tasks:
   return null;
 }
 
+/** The rescue budget of `salvagePacket`: at most 20% of the packet's items, at least 2 (shared with the answer-key removal). */
+export function salvageBudget(packet: { methods: readonly unknown[]; tasks: readonly unknown[]; quiz: readonly unknown[] }): number {
+  return Math.max(2, Math.floor((packet.methods.length + packet.tasks.length + packet.quiz.length) * 0.2));
+}
 
 /**
  * Tételgyár T4′: a fejezet TANÍTÁSÁNAK szövege — csak az `explain` (text) és az `example` (problem, steps, answer) blokkokból.
@@ -977,6 +979,20 @@ export async function buildLessonExperience(lesson: Lesson, concepts: MapConcept
       for (const t of fresh) keyCache.set(t.id, { sig: JSON.stringify(t), cases: freshKeys.get(t.id) ?? null });
       return pool.flatMap(t => answerKeyProblems(t, keyCache.get(t.id)?.cases ?? null).filter(problem => problem.includes("válaszkulcs-teszt: a hibás")));
     };
+    // Spec 2026-12-09-studio-salvage-valaszkulcs: BOTH rescue paths (the regular `salvagePacket` and the #868 repair-base rescue) run
+    // this same gate on the rescued packet. A task with a blocking finding is removed like any named bad item — within the same rescue
+    // budget, counted with the earlier removals — and the rest must pass the full re-check again; otherwise the rescue is refused and
+    // the findings are returned (no wrong answer key reaches the child, and one bad key does not stop the production).
+    const keyCheckedRescue = async (rescued: { packet: Packet; removed: string[] }, base: Packet): Promise<{ rescued: { packet: Packet; removed: string[]; keyRemoved: string[] } | null; blockers: string[] }> => {
+      const blockers = await answerKeyBlockers(rescued.packet);
+      if (!blockers.length) return { rescued: { ...rescued, keyRemoved: [] }, blockers };
+      const keyRemoved = rescued.packet.tasks.map(t => t.id).filter(id => blockers.some(b => b.startsWith(`${id}: `)));
+      const trimmed: Packet = { ...rescued.packet, tasks: rescued.packet.tasks.filter(t => !keyRemoved.includes(t.id)) };
+      const fits = keyRemoved.length > 0 && rescued.removed.length + keyRemoved.length <= salvageBudget(base);
+      if (!fits || quotaAndValidate(trimmed).length) return { rescued: null, blockers };
+      return { rescued: { packet: trimmed, removed: [...rescued.removed, ...keyRemoved], keyRemoved }, blockers: [] };
+    };
+    const keyRemovedNote = (keyRemoved: readonly string[]) => keyRemoved.length ? `; ebből ${keyRemoved.length} válaszkulcs-teszten bukott feladat (${keyRemoved.join(", ")})` : "";
     for (let attempt = 0; !packet && attempt < PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS; attempt++) {
       const prompt = `${repairBase ? "Kimenet: a lent leírt JAVÍTÁSI MÓD szerinti JSON tételcserék." : "Kimenet: TELJES JSON-csomag methods, tasks, quiz és glossary tömbökkel; a három bank nem lehet üres."}
 A fejezet több külön csomagból állhat. MOST KIZÁRÓLAG sectionIndex=${unit.sectionIndex}, allowedConceptIds=${JSON.stringify(unit.conceptIds)} a megengedett csomag. A fejezet többi fogalma itt nem hivatkozható és nem kérdezhető. Bankterven kívüli tételnél az azonosított kérdés tartalmát, mintáját és rubrikáját is ehhez a csomaghoz igazítsd, eredeti ID-val; puszta fogalomcímke-törlés nem tartalmi javítás.
@@ -1030,11 +1046,12 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
           // repair base still carries only named item findings. The unchanged salvage runs on it (named items, 20% budget, full re-check);
           // a clean base (e.g. a reviewer round) yields null, so no gate is bypassed.
           const rescued = repairBase && attempt === PACKET_ATTEMPTS + PACKET_RESCUE_ATTEMPTS - 1 ? salvagePacket(repairBase, quotaAndValidate) : null;
-          const keyBlockers = rescued ? await answerKeyBlockers(rescued.packet) : [];
-          if (keyBlockers.length) errors = `${errors}; a mentett csomag válaszkulcs-tesztje bukott: ${keyBlockers.join("; ")}`;
-          else if (rescued) {
-            packet = rescued.packet;
-            deps.onToolFix?.("bank-salvage", [`${unit.sectionIndex + 1}. fejezet: a mentő kísérlet javítólistája nem illeszthető — a javítási alapból ${rescued.removed.length} hibás tétel kivéve (${rescued.removed.join(", ")}), a csomag többi része átvéve`]);
+          const checked = rescued && repairBase ? await keyCheckedRescue(rescued, repairBase) : null;
+          if (checked?.blockers.length) errors = `${errors}; a mentett csomag válaszkulcs-tesztje bukott: ${checked.blockers.join("; ")}`;
+          else if (checked?.rescued) {
+            const kept = checked.rescued;
+            packet = kept.packet;
+            deps.onToolFix?.("bank-salvage", [`${unit.sectionIndex + 1}. fejezet: a mentő kísérlet javítólistája nem illeszthető — a javítási alapból ${kept.removed.length} hibás tétel kivéve (${kept.removed.join(", ")})${keyRemovedNote(kept.keyRemoved)}, a csomag többi része átvéve`]);
           }
           continue;
         }
@@ -1117,8 +1134,14 @@ Előző JSON-adat: ${JSON.stringify(previous)}` : ""}`;
       const legacyPass = !!deps.keepLegacy && previousRepair && issues.length > 0 && issues.every(i => isPracticeQuotaProblem(i) || legacyIssues.has(i));
       if (parsed?.success && quotaPass) deps.onToolFix?.("practice-quota", issues.filter(isPracticeQuotaProblem).map(i => `${unit.sectionIndex + 1}. fejezet — nyitott lelet (átengedve): ${i}`));
       if (parsed?.success && lastAttempt && arithmeticOnly) { openIssues = issues; deps.onToolFix?.("arithmetic-claims", issues.map(i => `nyitott lelet (átengedve, a kapunál kivehető tétel): ${i}`)); }
-      const salvaged = parsed?.success && removalAttempt && issues.length && !arithmeticOnly && !answerKeyOnly ? salvagePacket(parsed!.data, quotaAndValidate) : null;
-      if (salvaged) deps.onToolFix?.(stuck && !lastAttempt ? "bank-stuck" : "bank-salvage", [`${unit.sectionIndex + 1}. fejezet: ${stuck && !lastAttempt ? "ismétlődő hiba — korai kivétel" : "a mentő kísérlet után"} ${salvaged.removed.length} hibás tétel kivéve (${salvaged.removed.join(", ")}), a csomag többi része átvéve`]);
+      const salvageBase = parsed?.success && removalAttempt && issues.length && !arithmeticOnly && !answerKeyOnly ? parsed.data : undefined;
+      const salvageCandidate = salvageBase ? salvagePacket(salvageBase, quotaAndValidate) : null;
+      // Spec 2026-12-09-studio-salvage-valaszkulcs: the deterministic findings kept the answer-key tests from running on this packet —
+      // the rescued rest gets them now; a refused rescue carries the findings into the next round / the final error.
+      const salvageCheck = salvageBase && salvageCandidate ? await keyCheckedRescue(salvageCandidate, salvageBase) : null;
+      const salvaged = salvageCheck?.rescued ?? null;
+      if (salvageCheck?.blockers.length) issues = [...issues, ...salvageCheck.blockers];
+      if (salvaged) deps.onToolFix?.(stuck && !lastAttempt ? "bank-stuck" : "bank-salvage", [`${unit.sectionIndex + 1}. fejezet: ${stuck && !lastAttempt ? "ismétlődő hiba — korai kivétel" : "a mentő kísérlet után"} ${salvaged.removed.length} hibás tétel kivéve (${salvaged.removed.join(", ")})${keyRemovedNote(salvaged.keyRemoved)}, a csomag többi része átvéve`]);
       // Tételgyár T2.1: a T2 soha nem ront a korábbi állapoton — az utolsó kísérletnél a tesztbukott feladat csak a tartalék terhére
       // kerül ki (a csomag a padlón marad); ami ezen felül bukik, figyelmeztetéssel bent marad (a lektor a tanítás alapján úgyis ítél).
       let keyTrimmed = parsed?.success && removalAttempt && answerKeyOnly ? trimAnswerKeyFailures(parsed!.data, issues, taskCount) : null;

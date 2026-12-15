@@ -309,6 +309,11 @@
     scroll-behavior: smooth;
   }
 
+  /* scrollIntoView({ behavior: "auto" }) follows the viewport's computed style. */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+
   body {
     @apply font-sans antialiased;
     font-family: "Source Sans 3", sans-serif;
@@ -2119,6 +2124,9 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
 }
 .home-toolbar { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-bottom: 14px; }
 .home-toolbar-search { width: 100%; max-width: 28rem; margin: 0 auto; }
+/* MOBIL-P3-APROSAGOK (docs/specs/2026-12-09-mobil-p3-aprosagok.md): iOS Safari zooms into a focused input below 16 px and the
+   page stays zoomed — on a phone the home search is 16 px; the dense 12 px (`text-xs`) stays from 640 px up. */
+@media (max-width: 639px) { .home-toolbar-search input { font-size: 16px; } }
 @media (min-width: 1024px) {
   .home-toolbar { flex-direction: row; align-items: center; gap: 16px; }
   /* review #579: a szűrő zsugorodhat (a csipek belül tördelnek), a 240 px-es minimum a keresőmezőt védi, nem a közös konténert. */

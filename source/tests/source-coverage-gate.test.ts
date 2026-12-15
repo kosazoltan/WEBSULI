@@ -112,7 +112,7 @@ test("a 6 adminisztratív / kulcs-tétel érvényes okkal kihagyva, a többi meg
 test("F1 — kijátszás: a forrás szövege a blokk BÁRMELY szövegében (felirat, rejtett paraméter, más cella) nem megjelenés", () => {
   const numTable = V({ id: "n1", kind: "table", data: { headers: ["x", "y"], rows: [["1", "2"], ["3", "4"], ["5", "6"], ["7", "8"]] } });
   // 1a: számtábla ↔ ÜRES tábla, a számok a feliratban.
-  assert.deepEqual(probe(numTable, [A("table", { headers: [], rows: [] }, "n1", "Az 1234 és az 5678 xy")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (table.headers: Array must contain at least 1 element(s))" }, "P-028 SK1c: fejléc nélküli tábla nem rajzolható");
+  assert.deepEqual(probe(numTable, [A("table", { headers: [], rows: [] }, "n1", "Az 1234 és az 5678 xy")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (table.headers: Too small: expected array to have >=1 items)" }, "P-028 SK1c: fejléc nélküli tábla nem rajzolható");
   // 1b: névelő-tábla ↔ egyetlen mondat a feliratban.
   const wordTable = V({ id: "w1", kind: "table", data: { headers: ["a", "an"], rows: [["apple", "an"], ["a", "is"], ["egg", "an"], ["a", "on"]] } });
   assert.equal(probe(wordTable, [A("table", { rows: [] }, "w1", "An apple is on an egg.")]).shown, false);
@@ -181,7 +181,7 @@ test("F2 — az U1 szerint csonkolt cella nem buktat: a csonkolt forrás a megje
   const [wide] = sanitizeSourceVisuals([{ id: "c2", kind: "table", page: 1, role: "r", data: { headers: ["Szabály", "Példa"], rows: [["A".repeat(130), "B".repeat(130)], ["C".repeat(130), "D".repeat(130)]] } }], ctx).visuals as Array<Extract<SourceVisual, { kind: "table" }>>;
   assert.equal(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: wide.data.rows.map((r) => r.map((c) => c.replace("…", ""))) }, "c2")]).shown, true);
   // Mutáció: a csonkolt cella helyén MÁS szöveg (más kezdet) továbbra is hiány; a rövid, nem csonkolt cellánál nincs előtag-egyezés.
-  assert.match(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: [["X".repeat(130), "Y".repeat(130)], ["Z".repeat(130), "W".repeat(130)]] }, "c2")]).why, /a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki \(table\.rows\.0\.0: String must contain at most 120/);
+  assert.match(probe(wide, [A("table", { headers: ["Szabály", "Példa"], rows: [["X".repeat(130), "Y".repeat(130)], ["Z".repeat(130), "W".repeat(130)]] }, "c2")]).why, /a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki \(table\.rows\.0\.0: Too big: expected string to have <=120/);
   const short = V({ id: "s1", kind: "table", data: { headers: ["a"], rows: [["alma…"]] } });
   assert.equal(probe(short, [A("table", { headers: ["a"], rows: [["almafa"]] }, "s1")]).shown, false);
 });
@@ -334,7 +334,7 @@ test("F5 / F6 — a megjelenítők szerződése: összehasonlító kártya, üre
   assert.match(probe(pictured, [textOnly, A("pictureCards", { cards: [{ label: "alma", svg: OK_SVG }] }, "x0")]).why, /a feladat 3 képéből 1 jelenik meg/);
   // 2g: képes kártya kép (svg) nélkül, csak felirattal — nem képes kártya.
   const card = V({ id: "k1", kind: "pictureCard", data: { cards: [{ label: "apple", depicts: "piros alma" }, { label: "milk", depicts: "pohár tej" }] } });
-  assert.deepEqual(probe(card, [A("pictureCards", { cards: [{ label: "apple" }, { label: "milk" }] }, "k1")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (pictureCards.cards.0.svg: Required)" });
+  assert.deepEqual(probe(card, [A("pictureCards", { cards: [{ label: "apple" }, { label: "milk" }] }, "k1")]), { shown: false, why: "a hivatkozó ábra paraméterei hibásak — a lecke nem rajzolja ki (pictureCards.cards.0.svg: Invalid input: expected string, received undefined)" });
   assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "Apple", svg: OK_SVG }, { label: "milk", svg: OK_SVG }] }, "k1")]).shown, true);
   assert.equal(probe(card, [A("pictureCards", { cards: [{ label: "apple milk", svg: OK_SVG }] }, "k1")]).shown, false, "kártyánként egy felirat, nem ömlesztve");
 });
