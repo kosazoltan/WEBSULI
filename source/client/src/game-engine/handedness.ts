@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useState } from "react";
 
 /**
  * JK (docs/specs/2026-11-26-jatek-kezesseg.md): közös kezesség-preferencia minden joystickos játéknak. Jobbkezes (alap): a joystick
@@ -7,6 +7,8 @@ import { useCallback, useState } from "react";
  */
 export const GAME_HAND_KEY = "websuli.game.hand";
 export type Hand = "left" | "right";
+// A dokumentum törzsébe portálozott kérdés is a saját játékának beállítását kapja.
+export const JoystickSideContext = createContext<Hand | undefined>(undefined);
 type ReadStore = { getItem: (key: string) => string | null };
 type WriteStore = ReadStore & { setItem: (key: string, value: string) => void };
 

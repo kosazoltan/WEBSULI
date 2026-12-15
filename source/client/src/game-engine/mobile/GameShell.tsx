@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
+import { JoystickSideContext } from "../handedness";
 import { useAutoPause } from "./autoPause";
 import { useOrientation } from "./orientation";
 import RotateHint from "./RotateHint";
@@ -69,7 +70,7 @@ export default function GameShell({
       className={`game-shell-fixed min-h-screen relative overflow-hidden text-white ${className}`}
       style={{ background: "var(--game-surface)", ...style }}
     >
-      {children}
+      <JoystickSideContext.Provider value={joystickSide}>{children}</JoystickSideContext.Provider>
       {wantRotate && <RotateHint want={wantRotate} onContinue={() => setRotateDismissed(true)} />}
     </div>
   );

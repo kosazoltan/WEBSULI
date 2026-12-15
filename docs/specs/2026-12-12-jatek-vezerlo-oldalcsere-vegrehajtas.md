@@ -11,3 +11,4 @@ Terv: docs/specs/2026-12-12-jatek-vezerlo-oldalcsere.md
 
 4. A GameShell a joystick oldalát kapja meg. A HUD és a kérdés fejléce csak a joystickos játékokban tükröződik. A két oldali biztonsági sávot külön számoljuk.
 5. Mindkét kézzel mérjük a szünet helyét, az újratöltést, a másik játékban tárolt kézválasztást és a kétujjas kamerakezelést. Zöld kapuk után az éles felületet is ellenőrizzük. Visszaállási pont az előző main.
+6. A kérdésfejléc a React-portálban is kövesse a keretben beállított kezet. Külön mérjük az Aszteroida és a Cunami kérdés közbeni szünetét mindkét kézzel.

@@ -259,3 +259,20 @@ for (const v of VIEWS.filter((x) => x.width < x.height).concat([{ name: "kis ál
     });
   });
 }
+
+for (const hand of ["right", "left"] as const) {
+  for (const [game, pauseId] of [[spaceAsteroid, "sa-quiz-pause"], [tsunami, "ts-quiz-pause"]] as const) {
+    test(`kérdésfejléc szünete – ${game.id} – ${hand}`, async ({ page }) => {
+      await page.addInitScript(side => localStorage.setItem("websuli.game.hand", side), hand);
+      await startGame(page, game);
+      await page.evaluate(patch => (window as unknown as GameTestWindow).__websuliGame!.forceState(patch), game.quizForce!);
+      const pause = page.getByTestId(pauseId);
+      await expect(pause).toBeVisible();
+      const x = await pause.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return (r.left + r.width / 2) / window.innerWidth;
+      });
+      expect(hand === "right" ? x < 0.5 : x > 0.5, `${pauseId} x=${x}`).toBe(true);
+    });
+  }
+}
