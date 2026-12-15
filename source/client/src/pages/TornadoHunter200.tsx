@@ -433,6 +433,7 @@ export default function TornadoHunter200() {
       state={shellState}
       fixedScreen={screen === "play" || screen === "levels" || garageLandscape}
       orientation="landscape"
+      joystickSide={progress.settings.leftHanded ? "left" : "right"}
       onAutoPause={() => autoPauseRef.current()}
       style={{
         background:
@@ -2754,9 +2755,13 @@ function PlayScreen(props: {
     for (let i = 0; i < sc.signs.length; i++) if (Number.isFinite(signX[i]!)) signOrder.push(i);
     signOrder.sort((a, b) => signX[a]! - signX[b]!);
     // R4: fekvőn a bal oldali válaszlista mellett (a lista ≤ min(28vw, 236) széles) kezdődnek a táblák.
-    // Alacsony fekvőn a tárcsa (bal alsó sarok, ≤ ~140 px széles) mellett kezdődnek — a magas kártya alá tolt tábla se lógjon rá (A3).
-    const left = (sideList && compact ? Math.min(w * 0.28, 236) + 16 : sideList ? 150 : 4) + labelW / 2;
-    const right = w - labelW / 2 - 4;
+    // A kérdés alá tolt táblák a tárcsa sávját a választott kéz oldalán hagyják szabadon.
+    const listEdge = sideList && compact ? Math.min(w * 0.28, 236) + 16 : 4;
+    const signsWidth = signOrder.length * (labelW + 6) - 6;
+    const stickEdge = sideList ? Math.max(4, Math.min(150, w - listEdge - signsWidth)) : 4;
+    const stickLeft = settingsRef.current.leftHanded;
+    const left = (stickLeft ? Math.max(listEdge, stickEdge) : listEdge) + labelW / 2;
+    const right = w - labelW / 2 - (stickLeft ? 4 : stickEdge);
     const spread = () => {
       for (let k = 1; k < signOrder.length; k++) {
         const prev = signX[signOrder[k - 1]!]!;
@@ -3741,8 +3746,10 @@ function TouchControlsImpl(props: {
       }}
     />
   );
+  // JATEK-VEZERLO-OLDALCSERE (owner #380): right-handed = steering disc RIGHT, camera / anchor buttons left.
+  const stickRight = !props.leftHanded;
   const pedals = (
-    <div className={`flex gap-3 items-end ${props.leftHanded ? "flex-row-reverse" : ""}`}>
+    <div className={`flex gap-3 items-end ${stickRight ? "flex-row-reverse" : ""}`}>
       <TouchBtn onDown={() => props.onCamera()} onUp={() => {}} label="Kamera" small />
       <TouchBtn onDown={() => props.onAnchor()} onUp={() => {}} label="⚓" accent glow={props.anchorReady} disabled={!props.anchorEnabled} />
     </div>
@@ -3754,7 +3761,7 @@ function TouchControlsImpl(props: {
       data-game-controls
       className="game-touch-layer absolute z-30 flex items-end justify-between gap-2 pointer-events-none"
     >
-      {props.leftHanded ? (
+      {stickRight ? (
         <>
           <div className="pointer-events-auto">{pedals}</div>
           <div className="pointer-events-auto">{steer}</div>
