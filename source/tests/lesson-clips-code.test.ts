@@ -10,7 +10,7 @@ import { clipBandFor } from "../shared/clip-style";
 import { CLIP_PROMPT_VERSION } from "../shared/clip-style";
 import { clipRssGrowthExceeded, CLIP_RSS_LIMIT_BYTES } from "../server/lesson-clips";
 import { CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
-import { chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
+import { teachingVisualProblems, chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipWordTimings } from "../server/lesson-clips-providers";
 import { mediaId } from "../server/lesson-clip-media";
 
@@ -218,4 +218,34 @@ test("K4 pótló memóriaőr: a nyugalmi memória fölötti NÖVEKMÉNY a határ
   assert.equal(clipRssGrowthExceeded(605 * MB, 610 * MB), false);
   assert.equal(clipRssGrowthExceeded(605 * MB, 605 * MB + CLIP_RSS_LIMIT_BYTES), false);
   assert.equal(clipRssGrowthExceeded(605 * MB, 606 * MB + CLIP_RSS_LIMIT_BYTES), true);
+});
+
+test("Az ismételt szövegkártyák javítás után sem mehetnek hanggyártásra", async () => {
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  for (const step of draft.steps) {
+    if (!["hook", "mistake", "recap"].includes(step.role)) step.visual = { kind: "statement", text: "Törtek bővítése" };
+  }
+  const deps = fakeDeps({ answers: [JSON.stringify(draft)] });
+  const l = lesson6();
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), deps, async (_k, _m, b) => mediaId(b));
+  assert.ok("problems" in r);
+  assert.match(r.problems.join(" "), /ábratípus/);
+  assert.equal(deps.calls.chat, 3);
+  assert.equal(deps.calls.speech.length, 0);
+});
+
+test("A számítást látni kell, puszta közlés nem kidolgozott példa", () => {
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  assert.deepEqual(teachingVisualProblems(draft, "35 : 5 = 7"), []);
+  const example = draft.steps.find(s => s.role === "example")!;
+  example.visual = { kind: "statement", text: "Tizennégy harmincötöd" };
+  assert.match(teachingVisualProblems(draft, "Szöveges feladat").join(" "), /example/);
+  for (const step of draft.steps) {
+    if (step.visual.kind === "equation" || step.visual.kind === "formula") {
+      step.visual = { kind: "formula", parts: [{ t: "összeg" }] };
+    }
+  }
+  const errors = teachingVisualProblems(draft, "3 × 4 = 12");
+  assert.match(errors.join(" "), /számítás/);
+  assert.ok(!teachingVisualProblems(draft, "1848–1849").some(e => e.includes("számítás")));
 });
