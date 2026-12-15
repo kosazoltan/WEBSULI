@@ -602,6 +602,9 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
       let data: unknown = [];
       if (p === "/api/auth/user") data = null;
       if (p.includes("sync-eligibility")) data = { eligible: false };
+      // Új kuponazonosítónál a kliens a már elindított kupon idejét is a /start válaszából veszi.
+      if (p === "/api/csrf-token") data = { csrfToken: "fixture-token" };
+      if (p === "/api/lessons/coupons/coupon-e2e/start") data = { remainingSeconds: 600 };
       if (p.endsWith("/coupons/active")) {
         data = { coupon: { id: "coupon-e2e", lessonId: "lecke-e2e", sectionIdx: -1, minutes: 10, remainingSeconds: 600, started: true } };
       }
@@ -612,6 +615,7 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
     await page.getByRole("button", { name: /vadászat indítása/i }).tap();
     await expect(page.getByTestId("br-board")).toBeVisible();
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("coupon-hud")).toContainText(/\d+:[0-5]\d/);
     type P = { questionId: number | null; questionKey: string | null; questionSource: string | null; direct: number; questionOpen: number };
     const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: { probe: () => unknown } }).__websuliGame.probe() as P);
     const keys: string[] = [];
