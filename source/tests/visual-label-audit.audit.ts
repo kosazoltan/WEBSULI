@@ -1,6 +1,6 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { measureFigureLabels, type FigureLabelReport } from "./helpers/figure-label-geometry";
+import { figureLabelAuditStatus, measureFigureLabels, type FigureLabelReport } from "./helpers/figure-label-geometry";
 
 /**
  * HALMAZ-ABRA-FELIRAT-ATFEDES (docs/specs/2026-12-07-halmaz-abra-felirat.md): the live figure-label audit (config:
@@ -35,6 +35,7 @@ for (const width of WIDTHS) {
     if (!IN) throw new Error("VISUAL_AUDIT_IN: az élő ábra-export útvonala kötelező (a felmérő csak kézi futtatásra való).");
     mkdirSync(`${OUT}/kepek`, { recursive: true });
     const outFile = `${OUT}/audit-${width}.jsonl`;
+    const missing: string[] = [];
     writeFileSync(outFile, "");
     await page.setViewportSize({ width, height: 2400 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -47,14 +48,20 @@ for (const width of WIDTHS) {
       const reports: FigureLabelReport[] = await page.evaluate(measureFigureLabels, { minPx: 11, minContrast: 3 });
       for (const r of reports) {
         const item = chunk[r.section];
-        const defect = r.overlaps.length + r.clipped.length + r.small.length + r.lowContrast.length + r.htmlOverflow.length > 0;
+        const id = idOf(item);
+        const status = figureLabelAuditStatus(r);
+        const defect = status !== "ok";
+        if (status === "missing") missing.push(id);
         let shot: string | null = null;
-        if ((defect && SHOTS) || SHOT_IDS.has(idOf(item))) {
-          shot = `kepek/${idOf(item)}-${width}.png`;
-          await page.locator(`[data-testid="lesson-section-${r.section}"] [data-block="animate"]`).screenshot({ path: `${OUT}/${shot}`, animations: "disabled" }).catch(() => { shot = null; });
+        if ((defect && SHOTS) || SHOT_IDS.has(id)) {
+          shot = `kepek/${id}-${width}.png`;
+          const section = page.getByTestId(`lesson-section-${r.section}`);
+          const target = r.rendered ? section.locator('[data-block="animate"]') : section;
+          await target.screenshot({ path: `${OUT}/${shot}`, animations: "disabled" }).catch(() => { shot = null; });
         }
-        appendFileSync(outFile, JSON.stringify({ id: idOf(item), lesson_id: item.lesson_id, title: item.title, classroom: item.classroom, section_idx: item.section_idx, block_idx: item.block_idx, heading: item.heading, anim_kind: item.anim_kind, viewport: width, defect, shot, ...r }) + "\n");
+        appendFileSync(outFile, JSON.stringify({ id, lesson_id: item.lesson_id, title: item.title, classroom: item.classroom, section_idx: item.section_idx, block_idx: item.block_idx, heading: item.heading, anim_kind: item.anim_kind, viewport: width, defect, shot, ...r }) + "\n");
       }
     }
+    expect(missing, `Nem rajzolódott ki minden ábra (${width} px)`).toEqual([]);
   });
 }

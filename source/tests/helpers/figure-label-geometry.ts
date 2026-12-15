@@ -25,6 +25,12 @@ export type FigureLabelReport = {
   width: number;
 };
 
+export function figureLabelAuditStatus(report: FigureLabelReport): "missing" | "defect" | "ok" {
+  if (!report.rendered) return "missing";
+  const problems = [report.overlaps, report.clipped, report.small, report.lowContrast, report.htmlOverflow];
+  return problems.some((labels) => labels.length > 0) ? "defect" : "ok";
+}
+
 export function measureFigureLabels(options: FigureLabelOptions): FigureLabelReport[] {
   type Run = { owner: number; text: string; l: number; t: number; r: number; b: number; cx: number; cy: number };
   const parseColor = (value: string | null): [number, number, number, number] | null => {

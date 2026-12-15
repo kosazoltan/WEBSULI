@@ -249,3 +249,17 @@ test("A számítást látni kell, puszta közlés nem kidolgozott példa", () =>
   assert.match(errors.join(" "), /számítás/);
   assert.ok(!teachingVisualProblems(draft, "1848–1849").some(e => e.includes("számítás")));
 });
+
+test("A felcserélt szerepek rendezése után csak a narráció hosszát kell javítani", async () => {
+  const draft = structuredClone(FIXTURE_DRAFT_STUDIO);
+  draft.steps[1].say += " " + draft.steps[1].say;
+  [draft.steps[1], draft.steps[2]] = [draft.steps[2], draft.steps[1]];
+  const raw = JSON.stringify(draft);
+  const shortened = JSON.stringify({ say: FIXTURE_DRAFT_STUDIO.steps.map(s => s.say) });
+  const deps = fakeDeps({ answers: [raw, raw, raw, shortened] });
+  const l = lesson6();
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), deps, async (_k, _m, b) => mediaId(b));
+  assert.equal(deps.calls.chat, 4);
+  assert.ok("clip" in r);
+  assert.deepEqual(r.clip.steps.map(s => s.say), FIXTURE_DRAFT_STUDIO.steps.map(s => s.say));
+});

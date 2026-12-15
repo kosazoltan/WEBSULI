@@ -231,7 +231,10 @@ A terms és a mistake között (a terms lépést is beleértve) legalább három
   // KISFILM-POTLAS-BUKASOK (measured: a "7. lépés 135 > 130" stayed 135 after being named): when ONLY say lengths are left, one
   // targeted round asks for exactly those texts within a per-step budget; the validator re-checks the merged script.
   const draft = result.draft;
-  if (draft && result.problems.every((p) => codeClipSayLengthProblems(draft.steps, family).includes(p))) {
+  // A javítóprompt az eredeti lépésszámokat kapja, a rövidítő már a rendezett forgatókönyvet.
+  const lengthErrors = draft ? codeClipSayLengthProblems(draft.steps, family) : [];
+  if (draft && lengthErrors.length && (stored || !teachingVisualProblems(draft, input.source).length) &&
+      codeClipProblems(draft, family, input.source, input.heading).every(p => lengthErrors.includes(p))) {
     const sayMax = CODE_CLIP_LIMITS.say[family], total = draft.steps.reduce((n, s) => n + s.say.length, 0);
     const ratio = Math.min(1, (CODE_CLIP_LIMITS.total[family] - 20) / total);
     const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.min(sayMax, Math.floor(s.say.length * ratio))), family, input, deps);

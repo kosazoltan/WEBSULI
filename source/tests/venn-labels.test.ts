@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { BarChartAnim, VennAnim } from "../client/src/lesson-runtime/blocks/explanatory-visuals";
 import { BAR_LONG_FIXTURES, VENN_LONG_FIXTURES } from "../shared/fixtures/venn-labels";
+import { figureLabelAuditStatus, type FigureLabelReport } from "./helpers/figure-label-geometry";
 
 // `jsx: "preserve"` in tsconfig.json (Vite transforms): .tsx components need the global `React` in node tests.
 (globalThis as { React?: typeof React }).React = React;
@@ -178,4 +179,34 @@ test("hosszú egyik sem felirat külön soron, hosszú alaphalmaz és részleges
   const rendered = renderToStaticMarkup(React.createElement(VennAnim, { params, caption: "Kérdőív" }));
   assert.match(rendered, /data-venn-region="none"/);
   checkVenn(params, "Kérdőív");
+});
+
+test("a háromhalmazos jelmagyarázat megnevezi a páronkénti tartományból kizárt halmazt", () => {
+  const value = "nagyon hosszú tartományfelirat";
+  const params = { sets: ["Piros", "Kék", "Zöld"], regions: { AB: value, AC: value, BC: value, ABC: value } };
+  const markup = renderToStaticMarkup(React.createElement(VennAnim, { params, caption: "Halmazok" }));
+  assert.match(markup, /data-venn-legend="AB"><span[^>]*>[^<]+<\/span><span>Piros és Kék, de nem Zöld: nagyon hosszú tartományfelirat<\/span>/);
+  assert.match(markup, /data-venn-legend="AC"><span[^>]*>[^<]+<\/span><span>Piros és Zöld, de nem Kék: nagyon hosszú tartományfelirat<\/span>/);
+  assert.match(markup, /data-venn-legend="BC"><span[^>]*>[^<]+<\/span><span>Kék és Zöld, de nem Piros: nagyon hosszú tartományfelirat<\/span>/);
+  assert.match(markup, /data-venn-legend="ABC"><span[^>]*>[^<]+<\/span><span>Piros és Kék és Zöld: nagyon hosszú tartományfelirat<\/span>/);
+
+  const twoSets = { sets: ["Piros", "Kék"], regions: { AB: value } };
+  const twoSetMarkup = renderToStaticMarkup(React.createElement(VennAnim, { params: twoSets, caption: "Két halmaz" }));
+  assert.match(twoSetMarkup, /data-venn-legend="AB"><span[^>]*>[^<]+<\/span><span>Piros és Kék: nagyon hosszú tartományfelirat<\/span>/);
+});
+
+test("az oszlopdiagram jelmagyarázatában a kategória szövege külön mérhető", () => {
+  const params = { bars: [{ label: "a".repeat(60), value: 1 }, { label: "Második", value: 2 }] };
+  const markup = renderToStaticMarkup(React.createElement(BarChartAnim, { params, caption: "Kategóriák" }));
+  assert.match(markup, /data-bar-legend="true"><li><span[^>]*>1\.<\/span><span>a{60}<\/span><\/li>/);
+});
+
+test("az audit megkülönbözteti a hiányzó rajzot, a felirathibát és a felirat nélküli rajzot", () => {
+  const report: FigureLabelReport = {
+    section: 0, kind: null, rendered: false, svgTexts: 0,
+    overlaps: [], clipped: [], small: [], lowContrast: [], htmlOverflow: [], minPx: null, width: 360,
+  };
+  assert.equal(figureLabelAuditStatus(report), "missing");
+  assert.equal(figureLabelAuditStatus({ ...report, rendered: true, htmlOverflow: ["kilógó jelmagyarázat"] }), "defect");
+  assert.equal(figureLabelAuditStatus({ ...report, rendered: true }), "ok");
 });

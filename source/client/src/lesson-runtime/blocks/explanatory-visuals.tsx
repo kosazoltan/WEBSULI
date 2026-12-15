@@ -412,9 +412,12 @@ export function BarChartAnim({ params, caption }: AnimProps) {
         )}
       </svg>
       {L.numbered && (
-        <ol className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2" data-bar-legend>
+        <ol className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2 [overflow-wrap:anywhere]" data-bar-legend>
           {p.bars.map((b, i) => (
-            <li key={i}><span className="font-bold mr-1">{i + 1}.</span>{b.label}{L.valuesInLegend ? `: ${formatBarValue(b.value)}${unit}` : ""}</li>
+            <li key={i}>
+              <span className="font-bold mr-1">{i + 1}.</span>
+              <span>{b.label}{L.valuesInLegend ? `: ${formatBarValue(b.value)}${unit}` : ""}</span>
+            </li>
           ))}
         </ol>
       )}
@@ -451,7 +454,10 @@ export function VennAnim({ params, caption }: AnimProps) {
       {L.legend.length > 0 && (
         <ul className="mt-2 space-y-1 text-base [overflow-wrap:anywhere]">
           {L.legend.map((e) => (
-            <li key={e.key} data-venn-legend={e.key}><span className="font-bold mr-1">{e.marker}</span>{regionName(e.key, p.sets)}: {e.value}</li>
+            <li key={e.key} data-venn-legend={e.key}>
+              <span className="font-bold mr-1">{e.marker}</span>
+              <span>{regionName(e.key, p.sets)}: {e.value}</span>
+            </li>
           ))}
         </ul>
       )}
@@ -465,7 +471,13 @@ const round = (n: number) => Math.round(n * 10) / 10;
 function regionName(key: VennRegionKey, sets: string[]): string {
   if (key === "none") return "egyik sem";
   const names = [...key].map((c) => sets["ABC".indexOf(c)]);
-  return names.length === 1 ? `csak ${names[0]}` : names.join(" és ");
+  if (names.length === 1) return `csak ${names[0]}`;
+  const included = names.join(" és ");
+  if (sets.length === 3 && names.length === 2) {
+    const excluded = [..."ABC"].findIndex((c) => !key.includes(c));
+    return `${included}, de nem ${sets[excluded]}`;
+  }
+  return included;
 }
 
 /* -------------------------------------------------------------- numberLine */
