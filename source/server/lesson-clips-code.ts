@@ -1,4 +1,4 @@
-import { codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
+import { visualItems, codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
@@ -185,22 +185,56 @@ function lengthHint(answer: string, family: ClipFamily): string {
   return `\nA "say" hossza most: ${lengths.map((n, i) => `${i + 1}.: ${n}`).join(", ")}; összesen ${total}${total > max ? ` — rövidíts legalább ${total - max + 30} karakterrel` : ""}. A szerepek sorrendje: ${CODE_CLIP_ROLES.join(" → ")}.`;
 }
 
-export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps: Pick<ClipDeps, "chat">): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
+/** Csak új forgatókönyvhöz. Az eltárolt jelenetek újrahangosítását nem érinti. */
+export function teachingVisualProblems(draft: CodeClipDraft, source: string): string[] {
+  const core = draft.steps.filter(s => !["hook", "mistake", "recap"].includes(s.role));
+  const kinds = core.map(s => s.visual.kind);
+  const errors: string[] = [];
+  if (new Set(kinds).size < 3) errors.push("Legalább három ábratípus kell a magyarázatban és a példában együtt.");
+  if (kinds.some((k, i) => k === kinds[i - 1] && k === kinds[i - 2])) errors.push("Három azonos ábratípus követi egymást.");
+  const keys = core.map(({ visual }) => JSON.stringify(visual, (key, value) =>
+    key === "highlight" ? undefined : typeof value === "string" ? value.trim().replace(/\s+/g, " ").toLowerCase() : value));
+  if (new Set(keys).size < keys.length) errors.push("Ismétlődő ábra helyett mutasd meg a következő lépést.");
+  if (!core.some(({ role, visual: v }) => role === "example" &&
+    (v.kind === "fraction" || v.kind === "numberLine" || (v.kind === "groups" && v.groups.some(g => g.count > 1)) ||
+      (v.kind !== "statement" && v.kind !== "title" && new Set(visualItems(v)).size >= 2)))) {
+    errors.push("Az example ábrája mutasson összefüggést vagy több lépést.");
+  }
+  const calculation = /\d\s*[+·⋅×*/:÷−-]\s*\d+(?:[.,]\d+)?\s*=/;
+  if (calculation.test(source) && !core.some(({ visual: v }) =>
+    (v.kind === "formula" || v.kind === "equation") && calculation.test(visualItems(v).join(" ")))) {
+    errors.push("A fejezet számítását a számokkal és művelettel együtt mutasd meg equation vagy formula ábrán.");
+  }
+  return errors;
+}
+
+export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps: Pick<ClipDeps, "chat">, stored = false): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
   const lang = clipForeignLang(input.subject);
   const system = codeClipSystemPrompt(family, lang);
-  const brief = `Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
+  const visuals = stored ? "" : `- "example": kidolgozott példa a fejezet SAJÁT adataival, legalább két külön elemet összekapcsoló ábrával.
+A terms és a mistake között (a terms lépést is beleértve) legalább három ábratípus legyen. Ne ismételd az ábrát, egymás után legfeljebb két azonos típust használj. Az időrendet timeline, az eltérést compare, a folyamatot steps mutassa. A forrásban szereplő számszerű műveletet egyenlőségjellel vezesd le equation vagy formula ábrán.
+`;
+  const brief = `${visuals}Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
   let answer = await deps.chat(system, brief);
-  let result = checkDraft(answer, family, input, lang);
+  const validate = (raw: string) => {
+    const checked = checkDraft(raw, family, input, lang);
+    if (!stored && checked.draft) checked.problems.push(...teachingVisualProblems(checked.draft, input.source));
+    return checked;
+  };
+  let result = validate(answer);
   for (let round = 2; round <= CODE_DRAFT_ROUNDS && result.problems.length; round++) {
     logger.info(`[lesson-clips] kódos forgatókönyv javító kör (${round}.): ${result.problems.join(" | ").slice(0, 300)}`);
     answer = await deps.chat(system, `${brief}\n\nAz előző válaszod:\n${answer.slice(0, 6000)}\n\nEz nem felelt meg, javítsd ki, és add vissza a TELJES JSON-t:\n- ${result.problems.join("\n- ")}${lengthHint(answer, family)}`);
-    result = checkDraft(answer, family, input, lang);
+    result = validate(answer);
   }
   if (!result.problems.length) return { draft: result.draft! };
   // KISFILM-POTLAS-BUKASOK (measured: a "7. lépés 135 > 130" stayed 135 after being named): when ONLY say lengths are left, one
   // targeted round asks for exactly those texts within a per-step budget; the validator re-checks the merged script.
   const draft = result.draft;
-  if (draft && codeClipProblems(draft, family, input.source, input.heading).every((p) => codeClipSayLengthProblems(draft.steps, family).includes(p))) {
+  // A javítóprompt az eredeti lépésszámokat kapja, a rövidítő már a rendezett forgatókönyvet.
+  const lengthErrors = draft ? codeClipSayLengthProblems(draft.steps, family) : [];
+  if (draft && lengthErrors.length && (stored || !teachingVisualProblems(draft, input.source).length) &&
+      codeClipProblems(draft, family, input.source, input.heading).every(p => lengthErrors.includes(p))) {
     const sayMax = CODE_CLIP_LIMITS.say[family], total = draft.steps.reduce((n, s) => n + s.say.length, 0);
     const ratio = Math.min(1, (CODE_CLIP_LIMITS.total[family] - 20) / total);
     const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.min(sayMax, Math.floor(s.say.length * ratio))), family, input, deps);
@@ -338,7 +372,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   // KISFILM-KLIP-HANG-TAROLAS: provider → voice name of this chapter; the finished (unified) steps give the stored voice label.
   const voices = recordChapterVoice(deps);
   deps = voices.deps;
-  const written = await writeCodeDraft(input, family, chat);
+  const written = await writeCodeDraft(input, family, chat, opts.fitNarration === false);
   if ("problems" in written) return { problems: [...written.problems, `(${stats.chats} szöveghívás)`], stats };
   let draft = written.draft;
   // KISFILM-POTLAS-BUKASOK: a narration the ×1.18 tempo cannot bring under 75 s is shortened BEFORE the paid voice (the re-voice of a
