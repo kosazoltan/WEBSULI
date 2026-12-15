@@ -611,7 +611,7 @@ export default function BrainRotSteal() {
   const [cageZoneVersion, setCageZoneVersion] = useState(0);
   const [legendTop, setLegendTop] = useState<{ top: number; left: number; width: number } | null>(null);
   const legendRef = useRef<HTMLDivElement>(null);
-  /** K.4/16: balkezes tükrözés — a joystick a jobb hüvelykujjhoz kerül (helyben tárolva, tárolóhiba esetén alapérték). */
+  /** K.4/16: balkezes tükrözés — a joystick a bal hüvelykujjhoz kerül (helyben tárolva, tárolóhiba esetén alapérték). */
   // JK (docs/specs/2026-11-26-jatek-kezesseg.md): a közös kezesség-preferencia; a régi játékkulcs tartalék, és tovább íródik.
   const [hand, setHand] = useHandedness(HAND_KEY);
   const leftHanded = hand === "left";
@@ -1284,6 +1284,7 @@ export default function BrainRotSteal() {
   return (
     <GameShell
       gameId="BrainRotSteal"
+      joystickSide={hand}
       state={screenState}
       onAutoPause={pause}
       style={{
@@ -1343,10 +1344,10 @@ export default function BrainRotSteal() {
                   <p className="mb-2 text-sm font-bold uppercase tracking-wide text-fuchsia-100/85">Joystick</p>
                   <div className="grid grid-cols-2 gap-2" role="group" aria-label="Melyik kézzel irányítasz?">
                     <button type="button" className="br-hand-btn" aria-pressed={!leftHanded} data-testid="br-hand-right" onClick={() => chooseHand(false)}>
-                      Jobbkezes (bal oldalt)
+                      Jobbkezes (joystick jobbra)
                     </button>
                     <button type="button" className="br-hand-btn" aria-pressed={leftHanded} data-testid="br-hand-left" onClick={() => chooseHand(true)}>
-                      Balkezes (jobb oldalt)
+                      Balkezes (joystick balra)
                     </button>
                   </div>
                 </div>
@@ -1489,7 +1490,7 @@ export default function BrainRotSteal() {
               )}
             </div>
 
-            {/* Érintővezérlő CSAK érintős eszközön (M5): joystick bal hüvelykujjra; kérdés alatt saját szünetgomb. */}
+            {/* Érintővezérlő CSAK érintős eszközön (M5): joystick a választott kéz oldalára (jobbkezes: jobbra); kérdés alatt saját szünetgomb. */}
             {touchCapable && (
               <div className="br-controls" data-testid="br-touch-controls" data-game-controls data-hand={leftHanded ? "left" : "right"}>
                 <VirtualJoystick
@@ -1750,22 +1751,22 @@ const BRAIN_ROT_CSS = `
   [data-collectible-world][data-testid="br-board"] { background: radial-gradient(ellipse at 50% 15%, #8d60cc55, transparent 65%), linear-gradient(160deg, #191944, #241046) !important; }
   .br-controls { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
   .br-controls-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; flex: 1 1 auto; }
-  .br-controls[data-hand="left"] { flex-direction: row-reverse; }
-  .br-controls[data-hand="left"] .br-controls-side { align-items: flex-start; }
+  .br-controls[data-hand="right"] { flex-direction: row-reverse; }
+  .br-controls[data-hand="right"] .br-controls-side { align-items: flex-start; }
   .br-hand-btn { min-height: 52px; padding: 6px 10px; border-radius: 12px; font-size: 15px; font-weight: 800; line-height: 1.2; color: #fff; background: #0f172acc; border: 1px solid #ffffff33; }
   .br-hand-btn[aria-pressed="true"] { background: linear-gradient(180deg, #c026d3, #7c3aed); border-color: #f5d0fe99; }
   @media (orientation: landscape) and (max-height: 520px) {
     /* A közös .game-shell-fixed[data-playing] > main (0,2,1) oszlopot ad — a játék gyökerével erősebb (C-53). */
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] { flex-direction: row-reverse; }
-    [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"][data-hand="left"] { flex-direction: row; }
-    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] { flex-direction: column-reverse; }
+    [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"][data-hand="right"] { flex-direction: row; }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="right"] { flex-direction: column-reverse; }
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] .br-board { width: auto; flex: 1 1 auto; }
     .br-controls { flex-direction: column-reverse; justify-content: space-between; padding: 4px 0; width: auto; max-width: 30vw; }
     .br-controls-side { align-items: center; flex: 0 1 auto; }
     /* JK (review #745): in the narrow landscape side column the quiz pause would sit on the joystick side — pin it to the
        opposite bottom corner of the screen (mirrored for left-handed). */
     [data-game="BrainRotSteal"] .br-controls .br-quiz-pause { position: fixed; z-index: 6; bottom: max(10px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
-    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="right"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
   }
 
   .brainrot-creature { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; }

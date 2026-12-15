@@ -443,7 +443,8 @@
 }
 .game-touch-layer > * { pointer-events: auto; }
 /* JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél tükrözve — a joystick jobbra, az akciógombok balra. */
-.game-touch-layer[data-hand="left"] { flex-direction: row-reverse; }
+/* JATEK-VEZERLO-OLDALCSERE (owner #380): right-handed = joystick right, buttons left; left-handed is the source order. */
+.game-touch-layer[data-hand="right"] { flex-direction: row-reverse; }
 /* S13 / B7: a components rétegben áll, így a Tailwind text-* / leading-* / min-h-* segédosztálya (utilities
    réteg) felülírja — a játékoknak nem kell !text-… kerülőút. Rétegen kívül a később álló szabály nyerne. */
 @layer components {
@@ -705,6 +706,9 @@
   pointer-events: none;
 }
 .game-hud > * { pointer-events: auto; }
+/* A joystickot tartó kézzel ne kelljen elengedni az irányítást a szünethez. */
+[data-joystick-side="right"] .game-hud-row,
+[data-joystick-side="right"] .play-question-head { flex-direction: row-reverse; }
 .game-hud-row { display: flex; align-items: stretch; gap: 6px; }
 .game-hud-stats {
   flex: 1 1 auto; min-width: 0;
@@ -946,7 +950,7 @@ html[data-game-paused="true"] canvas { filter: blur(6px); }
 /* Game surfaces own their colours: the site's light glass cards and orange
    buttons must not overwrite a game's world or obscure its HUD. */
 .game-shell-fixed > main {
-  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom));
+  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom)) max(8px, var(--game-safe-left));
   max-width: 1200px;
 }
 .game-shell-fixed > main > header { margin-bottom: 4px; flex-shrink: 0; background: #0b172de8; border-radius: 12px; padding: 0 8px; }

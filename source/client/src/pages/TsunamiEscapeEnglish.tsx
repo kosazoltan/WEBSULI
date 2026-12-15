@@ -632,7 +632,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
   jumpStart,
   jumpEnd,
 }: {
-  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a tárcsa jobbra, az Ugrás balra (`.game-touch-layer[data-hand]`). */
+  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): JATEK-VEZERLO-OLDALCSERE: jobbkezesnél a tárcsa jobbra, az Ugrás balra; balkezesnél tükrözve (`.game-touch-layer[data-hand]`). */
   hand: Hand;
   joyReset: number;
   onJoystick: (v: JoystickVector) => void;
@@ -642,7 +642,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
   return (
     /* G-8: touch-action:none — hosszú nyomásra a böngésző eddig kijelölt és görgetett, a futás megállt.
        S9: csak érintős eszközön; a sáv a biztonsági sávon belül, a hüvelykujjak alatt. D-J1a-1: a tárcsa
-       analóg oldalirányú kormányzás a húzás mellett; az Ugrás akciógomb a jobb hüvelykujjnak. */
+       analóg oldalirányú kormányzás a húzás mellett; az Ugrás gomb a másik kézhez kerül. */
     <div
       className="tsunami-controls game-touch-layer"
       data-game-controls
@@ -1782,6 +1782,7 @@ export default function TsunamiEscapeEnglish() {
   return (
     <GameShell
       gameId="TsunamiEscapeEnglish"
+      joystickSide={hand}
       state={shellState}
       onAutoPause={pauseGame}
       style={{

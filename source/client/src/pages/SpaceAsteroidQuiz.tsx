@@ -950,7 +950,7 @@ export default function SpaceAsteroidQuiz() {
   // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
   useAudioPrewarm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a joystick jobbra, a bomba és a tűz balra (közös preferencia).
+  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): JATEK-VEZERLO-OLDALCSERE: jobbkezesnél a joystick jobbra, a bomba és a tűz balra; balkezesnél tükrözve (közös preferencia).
   const [hand, setHand] = useHandedness();
   const sceneBoxRef = useRef<HTMLDivElement>(null);
   // S10 / terv 4.5: közös érintés-észlelés (any-pointer: coarse + valódi érintés) — érintős laptop is kap vezérlőt.
@@ -3641,6 +3641,7 @@ export default function SpaceAsteroidQuiz() {
   return (
     <GameShell
       gameId="SpaceAsteroidQuiz"
+      joystickSide={hand}
       state={screen}
       onAutoPause={pauseGame}
       style={{
@@ -3747,7 +3748,9 @@ export default function SpaceAsteroidQuiz() {
                 </div>
                 <p className="text-sm text-white/75">
                   {touchCapable
-                    ? "Bal hüvelykujj: joystick · jobb: tűz (célzássegéddel) · középen a bomba."
+                    ? hand === "right"
+                      ? "Jobbra a joystick, balra a Tűz és a Bomba. A célzássegéd segít célozni."
+                      : "Balra a joystick, jobbra a Tűz és a Bomba. A célzássegéd segít célozni."
                     : "Nyilak / WASD: mozgás · Space: tűz · B: bomba · P: szünet."}
                 </p>
               </div>
@@ -3977,7 +3980,7 @@ export default function SpaceAsteroidQuiz() {
                       stickRef.current.y = s.y;
                     }}
                   />
-                  {/* A jobb hüvelykujj klasztere: bomba + tűz (álló és fekvő nézetben is a jobb szélen). */}
+                  {/* A bomba és a tűz mindig a joystickkal szemben van. */}
                   <div className="sa-actions">
                   <button
                     type="button"
@@ -4120,8 +4123,8 @@ export default function SpaceAsteroidQuiz() {
         }
         .sa-controls > * { flex: 0 0 auto; }
         .sa-actions { display: flex; align-items: flex-end; gap: 14px; }
-        /* JK: balkezesnél tükrözve — a joystick jobbra, az akciócsoport balra, a tűz a képernyő szélén. */
-        .sa-controls[data-hand="left"], .sa-controls[data-hand="left"] .sa-actions { flex-direction: row-reverse; }
+        /* JATEK-VEZERLO-OLDALCSERE: jobbkezesnél tükrözve — a joystick jobbra, az akciócsoport balra, a tűz a képernyő szélén. */
+        .sa-controls[data-hand="right"], .sa-controls[data-hand="right"] .sa-actions { flex-direction: row-reverse; }
         .sa-actions .sa-bomb { margin-bottom: calc(var(--game-action-size) * 0.55); flex-direction: column; }
         .sa-fire-wrap { --game-action-size: clamp(64px, 21vmin, 104px); }
         .sa-fire-wrap .sa-fire { display: inline-flex; }
@@ -4200,7 +4203,7 @@ export default function SpaceAsteroidQuiz() {
         /* Review #486 (#679yp8): tömör mód (álló, helyhiány) — a kártya alatt nincs lista; a „Válaszok” gomb a vezérlők közti alsó
            sávban, a teljes lista a gombbal nyílik (ott a kristályok rejtettek): semmi nem fedi a kristályokat. */
         .sa-legend[data-compact="true"] .sa-legend-list { display: none; }
-        .sa-legend[data-compact="true"] .sa-answers-open { position: fixed; left: 50%; bottom: calc(clamp(64px, 21vmin, 104px) + 30px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; min-width: 112px; }
+        .sa-legend[data-compact="true"] .sa-answers-open { position: fixed; left: var(--answers-x); bottom: calc(clamp(64px, 21vmin, 104px) + 30px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; min-width: 112px; }
         .sa-legend-item { display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; }
         .sa-legend-key { flex: 0 0 auto; min-width: 18px; height: 18px; border-radius: 9999px; background: #ffd86b; color: #1b1203; font-weight: 900; text-align: center; line-height: 18px; font-size: 11px; }
         .sa-legend-text { min-width: 0; overflow-wrap: break-word; hyphens: manual; white-space: normal; }
@@ -4209,10 +4212,13 @@ export default function SpaceAsteroidQuiz() {
         .sa-answers-close, .sa-answers-open {
           min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid #a5b4fc99; background: #312e81; color: #fff; font-size: 14px; font-weight: 800; cursor: pointer; pointer-events: auto;
         }
+        [data-joystick-side="right"] .sa-answers-open { align-self: flex-start; }
+        [data-joystick-side="right"] .sa-legend { --answers-x: 42%; }
+        [data-joystick-side="left"] .sa-legend { --answers-x: 58%; }
         .sa-answers-open { align-self: flex-end; min-height: 44px; min-width: 140px; background: #facc15; border-color: #fde68a; color: #1b1203; box-shadow: 0 6px 16px #0000008c; }
         @media (orientation: landscape) and (max-height: 520px) {
           /* Fekvőn a jelmagyarázat a kérdéskártya MELLETT áll (bal: 1–2., jobb: 3–4. válasz), a kártya magasságában, a kristály-sorok fölött;
-             a kártya a nézet közepén van, a kristályok a kártya alatt: a szöveg és a kristály sosem kerül egy helyre. A gomb alul középen. */
+             a kártya a nézet közepén van, a kristályok a kártya alatt: a szöveg és a kristály sosem kerül egy helyre. A gomb alul, az akciók felé tolva. */
           .sa-legend { position: fixed; top: var(--sa-legend-top-abs, 62px); display: block; }
           .sa-legend-list {
             display: grid; grid-template-columns: 27vw 1fr 27vw; grid-auto-flow: row dense; align-content: start; gap: 4px 0;
@@ -4221,7 +4227,7 @@ export default function SpaceAsteroidQuiz() {
           .sa-legend-item { padding: 4px 6px; border-radius: 10px; background: #0b1033e6; box-shadow: inset 0 0 0 1px #a5b4fc66; }
           .sa-legend-item:nth-of-type(-n+2) { grid-column: 1; }
           .sa-legend-item:nth-of-type(n+3) { grid-column: 3; }
-          .sa-answers-open { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 3; }
+          .sa-answers-open { position: fixed; bottom: 8px; left: var(--answers-x); transform: translateX(-50%); z-index: 3; }
         }
         .sa-crystal[data-state="correct"] { filter: drop-shadow(0 0 14px rgba(74, 222, 128, 0.95)); }
         .sa-crystal[data-state="correct"] .sa-crystal-gem { background: linear-gradient(160deg, #eafff1 0%, #86efac 40%, #22c55e 100%); }

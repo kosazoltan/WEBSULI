@@ -324,7 +324,7 @@ test.describe("kampóval mért szabályok", () => {
       .toBeLessThan(2);
   });
 
-  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a jobb oldalra teszi (és megmarad)", async ({ page }) => {
+  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a bal oldalra teszi (és megmarad)", async ({ page }) => {
     await page.goto("/games/brain-rot-steal");
     const left = page.getByTestId("br-hand-left");
     // A beállítás a kezdőképernyő (összecsukható) beállításai között van.
@@ -335,7 +335,7 @@ test.describe("kampóval mért szabályok", () => {
     const stick = page.getByTestId("virtual-joystick");
     await expect(stick).toBeVisible();
     const box = (await stick.boundingBox())!;
-    expect(box.x + box.width / 2, "a joystick a jobb hüvelykujjnál").toBeGreaterThan(390 / 2);
+    expect(box.x + box.width / 2, "a joystick a bal hüvelykujjnál").toBeLessThan(390 / 2);
     expect(await page.evaluate(() => localStorage.getItem("websuli.brainrot.hand"))).toBe("left");
   });
 

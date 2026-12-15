@@ -15,6 +15,7 @@ import type { GameOrientationPreference, GameScreenState } from "./types";
 export type GameShellProps = {
   /** A gyökér `data-game` értéke: a játék MEGLÉVŐ értékét kell átadni (pl. "TornadoHunter200"). */
   gameId: string;
+  joystickSide?: "left" | "right";
   state: GameScreenState;
   /** `data-fixed-screen`; alap: `state !== "start"`. */
   fixedScreen?: boolean;
@@ -32,6 +33,7 @@ const noop = () => {};
 
 export default function GameShell({
   gameId,
+  joystickSide,
   state,
   fixedScreen,
   orientation = "any",
@@ -59,6 +61,7 @@ export default function GameShell({
   return (
     <div
       data-game={gameId}
+      data-joystick-side={joystickSide}
       data-playing={playing || state === "paused" ? "true" : "false"}
       data-fixed-screen={fixed ? "true" : "false"}
       data-game-state={state}
