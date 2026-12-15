@@ -411,6 +411,8 @@ test("L7 (review #484, viselkedés): az utolsó rúnazár az időkeret utolsó m
   await openLock(page);
   await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame!.forceState({ runesLeft: 1, timeLeft: 1 }));
   await ciLag();
+  await page.waitForTimeout(2000);
+  expect((await probe(page)).questionOpen).toBe(1);
   await expect.poll(async () => (await probe(page)).phase, { timeout: 20_000 }).toBe("over");
 });
 

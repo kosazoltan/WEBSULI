@@ -10,7 +10,7 @@ import {
   createQuestionUi,
   type QuestionUiView,
 } from "../client/src/game-engine/play/useQuestionDirector";
-import { createQuestionDirector, type DirectorConfig, type QuestionProvider } from "../client/src/game-engine/play/questionDirector";
+import { createPlayerQuestionDirector, createQuestionDirector, type DirectorConfig, type QuestionProvider } from "../client/src/game-engine/play/questionDirector";
 import { createReviewQueue } from "../client/src/game-engine/play/reviewQueue";
 import { bankPlayQuestion } from "../client/src/game-engine/play/questionDirector";
 import type { QuestionOutcome } from "../client/src/game-engine/play/types";
@@ -25,7 +25,7 @@ const CONFIG: DirectorConfig = {
   gameId: "speed-quiz-math", optionCount: 4, minGapMs: 1500, maxGapMs: 6000, targetPerMin: 9, baseWindowMs: 4000, slowMo: 0.5, grade: 6, warmupMs: 1000,
 };
 
-function setup() {
+function setup(make = createQuestionDirector, couponSeconds?: () => number | undefined) {
   let n = 0;
   const provider: QuestionProvider = {
     couponOnly: false,
@@ -36,10 +36,10 @@ function setup() {
     },
     restore: () => null,
   };
-  const director = createQuestionDirector({ config: CONFIG, provider, review: createReviewQueue(null), rng: createRng(7), startBand: 0.5, now: () => 0 });
+  const director = make({ config: CONFIG, provider, review: createReviewQueue(null), rng: createRng(7), startBand: 0.5, now: () => 0 });
   const views: QuestionUiView[] = [];
   const outcomes: QuestionOutcome[] = [];
-  const ui = createQuestionUi({ director: () => director, onView: (v) => views.push(v), onOutcome: (o) => outcomes.push(o) });
+  const ui = createQuestionUi({ couponSeconds, director: () => director, onView: (v) => views.push(v), onOutcome: (o) => outcomes.push(o) });
   return { ui, director, views, outcomes };
 }
 
@@ -426,4 +426,32 @@ test("közös utójavítás (b): a kérdés-sáv állapotgépe React-mentes fáj
   const pure = await import("../client/src/game-engine/play/questionUi");
   assert.equal(pure.createQuestionUi, createQuestionUi, "a useQuestionDirector.ts ugyanazt re-exportálja");
   assert.equal(pure.REVEAL_WRONG_MS, REVEAL_WRONG_MS);
+});
+
+test("a játékos 600 ms élesítés után még legalább 15 másodpercig válaszolhat", () => {
+  for (const ms of [601, 15_599, 15_600]) {
+    const s = setup(createPlayerQuestionDirector);
+    const p = s.ui.request("trigger", 0)!;
+    assert.equal(p.windowMs, 15_600);
+    s.ui.frame(ms, { tick: false });
+    if (ms < p.windowMs) {
+      assert.equal(s.ui.active()?.id, p.id);
+      assert.equal(s.ui.pick(p.options.findIndex(x => x.correct), ms)?.result, "correct");
+    } else assert.equal(s.outcomes.at(-1)?.result, "timeout");
+  }
+});
+
+test("kuponos játékban csak teljes válaszidővel indul új kérdés, a nyitott végig megválaszolható", () => {
+  let remaining = 16;
+  const s = setup(createPlayerQuestionDirector, () => remaining);
+  assert.equal(s.ui.canAsk(), false);
+  assert.equal(s.ui.request("trigger", 0), null);
+  s.ui.frame(10_000, { calm: true });
+  assert.equal(s.ui.active(), null);
+  remaining = 17;
+  assert.equal(s.ui.canAsk(), true);
+  const correct = openFirst(s, 10_000);
+  remaining = 1;
+  s.ui.frame(25_599, { calm: true });
+  assert.equal(s.ui.pick(correct, 25_599)?.result, "correct");
 });

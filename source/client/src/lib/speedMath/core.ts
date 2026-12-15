@@ -358,6 +358,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
   let bombMs = 0;
   let bombReady = false;
   let questionOpen = false;
+  let defeatPending = false;
   let interMs = 0;
   let turretMs = 0;
   let spawnedInWave = 0;
@@ -482,7 +483,10 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       st.breaches += 1;
       setShield(st.shield - 1);
       emit("breach", TOWER.x, TOWER.y, st.shield, r.kind);
-      if (st.shield <= 0) lose();
+      if (st.shield <= 0) {
+        if (questionOpen) defeatPending = true;
+        else lose();
+      }
     }
   }
 
@@ -593,6 +597,10 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
     running: () => st.phase === "play" || st.phase === "intermission" || st.phase === "boss",
     step(dtMs, intensity, ctx) {
       if (!api.running() || !(dtMs > 0)) return;
+      if (defeatPending) {
+        if (!ctx?.questionOpen) lose();
+        return;
+      }
       st.worldMs += dtMs;
       questionOpen = !!ctx?.questionOpen;
       if (st.phase === "boss") {
@@ -621,7 +629,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       }
       for (const r of raiders) {
         if (r.alive) updateRaider(r, dtMs);
-        if (st.phase === "lost") return;
+        if (st.phase === "lost" || defeatPending) return;
       }
       // Automata ágyú (3. erő-szinttől).
       const every = turretIntervalMs(st.power);

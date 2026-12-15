@@ -47,7 +47,7 @@ import type { StorageLike } from "@/game-engine/vocab";
 import { safeLocalStorage } from "@/game-engine/vocab";
 import { useHaptics } from "@/game-engine/mobile/haptics";
 
-import { createQuestionDirector, type DirectorConfig, type QuestionDirector, type QuestionProvider } from "./questionDirector";
+import { createPlayerQuestionDirector, type DirectorConfig, type QuestionDirector, type QuestionProvider } from "./questionDirector";
 import { createReviewQueue, type ReviewQueue } from "./reviewQueue";
 import type { GameSpeech } from "./speech";
 import type { QuestionOutcome, QuestionPresentation } from "./types";
@@ -67,7 +67,7 @@ export type UseQuestionDirectorOptions = {
 };
 
 function makeDirector(o: UseQuestionDirectorOptions, review: ReviewQueue, seed: number | string, startBand: number): QuestionDirector {
-  return createQuestionDirector({
+  return createPlayerQuestionDirector({
     config: o.config,
     provider: o.provider,
     review,
@@ -128,6 +128,7 @@ import { EMPTY_VIEW, createQuestionUi, speechAfterOutcome, speechOnShow, type Qu
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export type UsePlayQuestionOptions = {
+  coupon?: { active: boolean; expired: boolean; remaining: number };
   /** A lap saját directora (pl. a sim-mag hozza létre). Ha nincs, a `setup` alapján a horog hozza létre. */
   director?: QuestionDirector | null;
   setup?: UseQuestionDirectorOptions | null;
@@ -193,6 +194,10 @@ export function usePlayQuestion(opts: UsePlayQuestionOptions): PlayQuestionApi {
     () =>
       createQuestionUi({
         director: () => directorRef.current,
+        couponSeconds: () => {
+          const coupon = optsRef.current.coupon;
+          return coupon?.expired ? 0 : coupon?.active ? coupon.remaining : undefined;
+        },
         onView: store.set,
         revealWrongMs: optsRef.current.revealWrongMs,
         onShow: (p) => {

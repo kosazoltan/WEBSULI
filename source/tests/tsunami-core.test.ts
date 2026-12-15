@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
+import { createRng } from "../shared/game-rng";
+import { bankPlayQuestion, createPlayerQuestionDirector } from "../client/src/game-engine/play/questionDirector";
+import { createQuestionUi } from "../client/src/game-engine/play/questionUi";
+import { createReviewQueue } from "../client/src/game-engine/play/reviewQueue";
 
 import {
   COLLIDE_GAP_LOSS,
@@ -183,6 +188,17 @@ test("kapu: a lassított futás az ablak vége előtt 300 ms-mal ér oda; a kapu
     const r = core.step(STEP, 0.4);
     if (r.gateReached) break;
   }
+});
+
+test("hosszú kérdésnél a kaputól távoli akadály a pályán marad", () => {
+  const core = freshCore();
+  clearTrack(core);
+  const approach = placeObstacle(core, "log", 1, 10);
+  const gate = core.tuning().speed * TSUNAMI_SLOW_MO * ((24_000 - GATE_LEAD_MS) / 1000);
+  const atGate = placeObstacle(core, "log", 1, gate - 2);
+  core.placeGate({ id: 1, windowMs: 24_000, slowMo: TSUNAMI_SLOW_MO, optionCount: 3 });
+  assert.equal(approach.alive, true);
+  assert.equal(atGate.alive, false);
 });
 
 test("kapu-feloldás: átlépéskor a futó sávja a válasz; jó = 1,5 mp turbó + 12 m rés; rossz = botlás; megszakítás = a kapu eltűnik", () => {
@@ -527,4 +543,103 @@ test("átmeneti kapu 3e: győzelem és vereség ugyanabban a lépésben — a gy
   (c2.state() as Mutable<TsunamiState>).distance = c2.tuning().levelDistance + 5;
   stepFor(c2, 500);
   assert.equal(c2.state().phase, "lost", "a vereség után sem fordul győzelemre");
+});
+
+
+test("15 mp: korai kapu, cél vagy hullám mellett is megmarad a tényleges válaszidő", () => {
+  for (const [terminal, move, windowMs] of [
+    ["none", false, MIN_GAME_ANSWER_MS + 600],
+    ["none", true, 24_000],
+    ["won", false, MIN_GAME_ANSWER_MS + 600],
+    ["lost", false, 24_000],
+  ] as const) {
+    const tuning = tuningFor("normal");
+    if (terminal === "won") tuning.levelDistance = 1;
+    const director = createPlayerQuestionDirector({
+      config: tsunamiDirectorConfig(7),
+      provider: {
+        couponOnly: false,
+        material: () => null,
+        fresh: () => bankPlayQuestion("tsunami-english", { id: "time", prompt: "Mennyi 2 + 3?", options: ["5", "6", "7"], correctIndex: 0 }),
+        restore: () => null,
+      },
+      review: createReviewQueue(null),
+      rng: createRng(7),
+      startBand: 0.5,
+    });
+    let outcome: string | null = null;
+    let idleGood = false;
+    const ui = createQuestionUi({
+      director: () => director,
+      onView: () => {},
+      onOutcome: (o, p) => {
+        outcome = o.result;
+        idleGood = driver.onOutcome(o, p);
+      },
+    });
+    const driver = createTsunamiDriver({ seed: 7, tuning, questions: ui, intensity: () => 0.4 });
+    const p = ui.request("rescue", 0);
+    assert.ok(p);
+    assert.ok(p.windowMs >= MIN_GAME_ANSWER_MS + 600);
+    p.windowMs = Math.max(p.windowMs, windowMs);
+    driver.frame(0, false);
+    const st = driver.core.state() as Mutable<TsunamiState>;
+    const gate = st.gates!;
+    if (terminal === "none") gate.atDistance = 0.05; // lassítva is az első lépésben átlépné
+    if (move) driver.core.input.laneDelta = -1;
+    else if (terminal === "none") {
+      const lane = gate.laneOptions.indexOf(p.options.findIndex((o) => o.correct)) as TsunamiState["lane"];
+      st.lane = st.targetLane = lane;
+      st.x = lane - 1;
+    }
+    if (terminal === "lost") {
+      st.timeMs = 31_000;
+      st.waveGap = 0;
+    }
+    let visibleAt = 0;
+    if (terminal === "none" && !move) {
+      // Lassú render: a 400 ms-os névleges előjelzésnél később kerülnek a vászonra az éles gombok.
+      driver.frame(250, false);
+      driver.frame(250, false);
+      driver.frame(250, false);
+      visibleAt = driver.clockMs();
+      assert.equal(driver.armedPresentationId(), p.id);
+      driver.markAnswersVisible(p.id);
+    }
+    const at = (timeMs: number) => {
+      while (driver.clockMs() < timeMs) {
+        clearTrack(driver.core);
+        driver.frame(Math.min(20, timeMs - driver.clockMs()), false);
+      }
+    };
+    at(MIN_GAME_ANSWER_MS + 399);
+    assert.equal(ui.active()?.id, p.id, terminal);
+    assert.equal(driver.armedPresentationId(), p.id, terminal);
+    assert.equal(st.phase, "run", terminal);
+    assert.equal(outcome, null, terminal);
+    if (terminal === "none" && !move) {
+      at(visibleAt + MIN_GAME_ANSWER_MS - 1);
+      assert.equal(ui.active()?.id, p.id);
+      assert.equal(outcome, null, "tétlen átfutásnál nincs szimulált időugrás");
+      // A hosszú képkockán előbb jár le a kérdésóra, mint hogy a fizika átlépné a már elért kapuvonalat.
+      driver.frame(p.startedAtSimMs + p.windowMs - driver.clockMs(), false);
+      assert.equal(outcome, "timeout");
+      assert.equal(idleGood, true, "az elért jó kapu státusza megmarad a tényleges lejáratkor");
+    } else if (terminal === "none") {
+      at(windowMs - GATE_LEAD_MS - 1);
+      assert.equal(outcome, null, "gyorsítás a hosszabb ablakot sem rövidíti");
+      at(windowMs - 1);
+      assert.match(outcome ?? "", /^(correct|wrong)$/, "a szándékosan választott sáv az átlépéskor küld be");
+    } else if (terminal === "lost") {
+      at(windowMs - 1);
+      assert.equal(outcome, null, "a hosszabb ablakot is ki lehet tölteni");
+      const correct = p.options.findIndex((o) => o.correct);
+      assert.equal(driver.tapOption(correct)?.result, "correct");
+      assert.equal(st.phase, "lost", "a már bekövetkezett vereség a válasz után megjelenik");
+    } else if (terminal === "won") {
+      const correct = p.options.findIndex((o) => o.correct);
+      assert.equal(driver.tapOption(correct)?.result, "correct");
+      assert.equal(st.phase, "won", "a már elért cél a válasz után megjelenik");
+    }
+  }
 });

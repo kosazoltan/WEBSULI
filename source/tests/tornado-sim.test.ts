@@ -430,3 +430,25 @@ test("25. / 26.: a mindig jót választó bot — koppintással és fék + korm�
     }
   }
 });
+
+
+test("a tölcsér eltűnése megvárja a nyitott kérdés lezárását", () => {
+  const grade = 7;
+  const g = createSimGame({ seed: 8, grade, questions: true, passive: true, botSpeed: 0 });
+  const spec = levelSpec(levelForGrade(grade));
+  const endMs = Math.min(spec.timeLimit, spec.tornadoLifetime) * 1000;
+  const step = 1000 / 60;
+  const advance = (ms: number) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += step) g.step(step, { skillRoll: 1 });
+  };
+  advance(endMs - 100);
+  const p = g.question();
+  assert.ok(p, "a tölcsér eltűnése előtt nyitva van egy elágazás");
+  advance(150);
+  assert.equal(g.done(), false);
+  assert.equal(g.question()?.id, p.id);
+  advance(p.windowMs + 100);
+  assert.equal(g.question(), null);
+  assert.equal(g.done(), true);
+  assert.equal(g.won(), false);
+});

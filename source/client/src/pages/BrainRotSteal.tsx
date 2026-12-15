@@ -529,6 +529,7 @@ export default function BrainRotSteal() {
   const ownDirector = useQuestionDirector({ config: directorConfig, provider, startBand: difficultyRef.current, seed: runSeedRef.current });
   const pacedDirector = useMemo(() => paceBrainRotDirector(ownDirector.director, { grade: () => gradeForGame(gradeRef.current) ?? null }), [ownDirector.director]);
   const q = usePlayQuestion({
+    coupon,
     director: pacedDirector,
     // A rezgést a lap adja (a játékbeli következménnyel együtt), hogy egy kimenet = egy visszajelzés.
     haptics: false,

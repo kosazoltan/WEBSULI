@@ -53,6 +53,7 @@ import type { GradeQuizItem } from "@/data/gradeQuizBank/types";
 import type { VocabQuiz, VocabSource } from "@/game-engine/vocab";
 import { normalizePrompt } from "../gradeQuiz";
 import { wallClockMs } from "./clock";
+import { MIN_GAME_ANSWER_MS } from "../../../../shared/game-answer-time";
 import { READING_WINDOW_CAP_MS, readingMsFor } from "./reading";
 import { createFlowController, type FlowController } from "./flow";
 import { RETURN_MAX, reviewFitsGrade, type ReviewItem, type ReviewQueue } from "./reviewQueue";
@@ -103,7 +104,7 @@ export type DirectorConfig = {
   warmupMs?: number;       // alap 10000 — ennyi ideig nincs ütemezett kérdés (trigger lehet)
   /** J0c-b (additív): befér-e / elolvasható-e a tétel a sávban (pl. `fitsAllViewports(q, { grade }).ok`); a forrás `accept`-je. */
   promptFits?: (quiz: FourChoiceQuiz) => boolean;
-  /** J0c-b (additív): az ablak = min(9000, max(windowMsFor, a gyerek becsült olvasási ideje)) — `reading.ts`. */
+  /** Az olvasási idő a minimumnál hosszabb ablakot is adhat. */
   readingAware?: boolean;
 };
 export type QuestionDirector = {
@@ -189,7 +190,14 @@ function validQuiz(q: FourChoiceQuiz | undefined | null): q is FourChoiceQuiz {
     && Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < q.options.length;
 }
 
+/** A játékosnak megjelenő kérdések órája. A tempómodell nyers ideje külön használható
+ * a botokhoz és a korábbi determinisztikus visszajátszásokhoz. */
+export function createPlayerQuestionDirector(opts: Parameters<typeof createQuestionDirector>[0]): QuestionDirector {
+  return createQuestionDirector({ ...opts, minimumWindowMs: MIN_GAME_ANSWER_MS + 600 });
+}
+
 export function createQuestionDirector(opts: {
+  minimumWindowMs?: number;
   config: DirectorConfig; provider: QuestionProvider; review: ReviewQueue; rng: RandomSource;
   startBand: number; now?: () => number;
 }): QuestionDirector {
@@ -203,9 +211,13 @@ export function createQuestionDirector(opts: {
   const acceptCtx: QuestionAcceptCtx = config.promptFits ? { accept: config.promptFits } : {};
   const windowFor = (prompt: string, options: readonly PresentedOption[]): number => {
     const base = windowMsFor(prompt, config.grade, config.baseWindowMs);
-    if (!config.readingAware) return base;
-    const read = readingMsFor(prompt, options.map((o) => o.label), config.grade);
-    return Math.min(READING_WINDOW_CAP_MS, Math.max(base, read));
+    // Az első 600 ms alatt még élesedhetnek a fizikai válaszcélok. Az alapidő
+    // a tempóbecslés része marad, a tényleges határidő külön minimumot kap.
+    const read = config.readingAware ? readingMsFor(prompt, options.map((o) => o.label), config.grade) : 0;
+    const estimated = Math.max(base, read);
+    return opts.minimumWindowMs === undefined
+      ? Math.min(READING_WINDOW_CAP_MS, estimated)
+      : Math.max(opts.minimumWindowMs, estimated);
   };
   const runStats = createRunStats({ warmupSec: warmupMs / 1000 });
   review.startRun();

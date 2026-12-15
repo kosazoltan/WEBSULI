@@ -1452,12 +1452,15 @@ export default function BlockCraftQuiz() {
       // pálya nem járhat le (`levelClockTick`, szabály a magban). L3: a fázis és az óra ugyanabban a pillanatban olvasva.
       const minePhase = mineRef.current?.state().phase ?? "play";
       if (minePhase !== "play") return;
+      // A pálya órája elérheti a nullát, a befejezés megvárja a nyitott rúnazárat.
       const s = timeLeftRef.current;
+      const active = qRef.current?.active();
+      if (s === 0 && active) return;
       const next = levelClockTick(s, minePhase);
       timeLeftRef.current = next.timeLeft;
       setRunSeconds((r) => r + 1);
       setTimeLeft(next.timeLeft);
-      if (next.expired) setPhase("over");
+      if (next.expired && !active) setPhase("over");
     }, 1000);
     return () => clearInterval(id);
   }, [phase, paused, coupon.expired, why, expanded, glLost]);
@@ -1634,6 +1637,7 @@ export default function BlockCraftQuiz() {
   const levelWonRef = useRef<() => void>(() => {});
 
   const q = usePlayQuestion({
+    coupon,
     director: directorApi.director,
     speech,
     // A hang és a rezgés a lapon (rúna-hangok, `haptics("success" | "error")`), hogy a játék saját visszajelzése menjen.
@@ -1644,6 +1648,12 @@ export default function BlockCraftQuiz() {
       sfxWhoosh();
     },
     onOutcome: (o: QuestionOutcome, p: QuestionPresentation) => {
+      // A pálya lejárta után még elfogadjuk az utolsó választ. A puszta
+      // időtúllépés viszont ne nyissa ki automatikusan a győztes rúnát.
+      if (timeLeftRef.current === 0 && o.result === "timeout") {
+        setPhase("over");
+        return;
+      }
       mineRef.current?.applyOutcome(o, p);
       if (o.result === "aborted") return;
       const correct = o.result === "correct";

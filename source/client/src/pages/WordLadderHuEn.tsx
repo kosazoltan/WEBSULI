@@ -280,7 +280,7 @@ function RaceFallback({ rung, rival, total }: { rung: number; rival: number; tot
 const TEMPO_HINT: Record<LadderTempo, string> = {
   calm: "Sok idő olvasni, Villám lassan mászik.",
   normal: "Közepes idő, gyorsabb verseny.",
-  fast: "Kevés idő — gyakorlott olvasóknak.",
+  fast: "Gyors rivális, legalább 15 másodperc a válaszra.",
 };
 
 /** Tempó-választó (olvashatósági javítás C): a kezdőképernyő beállításaiban és a szünet menüben. */
@@ -730,7 +730,7 @@ export default function WordLadderHuEn() {
     () =>
       createFixedLoop((dt) => {
         const st = coreRef.current;
-        stepLadder(st, dt, qRef.current?.director?.intensity() ?? 0.5, worldRngRef.current);
+        stepLadder(st, dt, qRef.current?.director?.intensity() ?? 0.5, worldRngRef.current, qRef.current?.active() ? runRef.current.tempo : null);
       }),
     [],
   );
@@ -1444,7 +1444,7 @@ export default function WordLadderHuEn() {
                       <strong className="text-amber-100/90">Fejleszt:</strong> szókincs, gyors felismerés, kitartás a hiba után is.
                       <br />
                       <span className="text-white/70">
-                        Minden fogás egy kérdés; a Tempó választható (Nyugodt: bőven van idő minden kapaszkodót elolvasni, Villám lassan mászik; Gyors: percenként 10+ kérdés). A rivális tempója a gyerek szintjéhez igazodik: szoros, de legyőzhető verseny. A „Miért?” gomb megállítja a játékot és elmagyarázza a hibát.
+                        Minden fogás egy kérdés; a Tempó választható (Nyugodt: bőven van idő minden kapaszkodót elolvasni, Villám lassan mászik; Gyors: Villám gyorsabban mászik). A rivális tempója a gyerek szintjéhez igazodik: szoros, de legyőzhető verseny. A „Miért?” gomb megállítja a játékot és elmagyarázza a hibát.
                       </span>
                     </>
                   }
