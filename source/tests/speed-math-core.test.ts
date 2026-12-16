@@ -383,3 +383,29 @@ test("az utolsó pajzs elfogyásakor a nyitott feladat még megválaszolható", 
   core.step(STEP, 0.5, { questionOpen: false });
   assert.equal(core.state().phase, "lost");
 });
+
+for (const kind of ["zero", "factory"] as const) {
+  test(`az utolsó pajzs után a helyes válasz sem írja felül a vereséget (${kind})`, () => {
+    const core = createTowerCore({ seed: 3 });
+    core.forceBoss(kind);
+    for (let hp = core.state().boss!.hp; hp > 1; hp--) {
+      core.applyOutcome("correct", 0.5, "boss");
+      core.applyOutcome("wrong", 0, "boss"); // Ne épüljön automata ágyú a próba előtt.
+    }
+    assert.equal(core.state().boss!.hp, 1);
+    for (let t = 0; t < 180_000 && core.state().shield > 0; t += STEP) {
+      core.step(STEP, 0.5, { questionOpen: true });
+      core.drainEvents(() => {});
+    }
+    assert.equal(core.state().shield, 0);
+    assert.ok(core.running());
+    core.applyOutcome("correct", 0.5, "boss");
+    core.step(STEP, 0.5, { questionOpen: false });
+    assert.equal(core.state().phase, "lost");
+    assert.equal(core.state().shield, 0);
+    assert.equal(core.state().bossesDefeated, 0);
+    const events: string[] = [];
+    core.drainEvents((e) => events.push(e.type));
+    assert.deepEqual(events.filter((e) => ["won", "lost", "bossDefeat", "shieldUp"].includes(e)), ["lost"]);
+  });
+}

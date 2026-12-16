@@ -14,7 +14,7 @@
  */
 import { MIN_GAME_ANSWER_MS } from "../../../../shared/game-answer-time";
 import { READING_WINDOW_CAP_MS, readingMsFor, readingWpm, wordsOf } from "../../game-engine/play/reading";
-import { windowMsFor, type QuestionDirector } from "../../game-engine/play/questionDirector";
+import { windowMsFor, type AdmitQuestion, type QuestionDirector } from "../../game-engine/play/questionDirector";
 import type { QuestionPresentation } from "../../game-engine/play/types";
 
 export type LadderTempo = "calm" | "normal" | "fast";
@@ -197,14 +197,19 @@ export function paceDirector(base: QuestionDirector, opts: { grade: () => number
     if (last && last.src === p) return last.paced;
     const windowMs = Math.max(p.windowMs, ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: opts.grade(), tempo: opts.tempo() }));
     const paced: QuestionPresentation = { ...p, startedAtSimMs: p.startedAtSimMs + LEAD_IN_MS, windowMs };
-    base.pace?.(p.id, paced.startedAtSimMs, windowMs);
     last = { src: p, paced };
     return paced;
   };
+  const check = (admit?: AdmitQuestion) => admit && ((p: QuestionPresentation) => admit(pace(p)!));
+  const accept = (p: QuestionPresentation | null) => {
+    const result = pace(p);
+    if (result) base.pace?.(result.id, result.startedAtSimMs, result.windowMs);
+    return result;
+  };
   return {
     ...base,
-    tick: (now, ctx) => pace(base.tick(now, ctx)),
-    request: (reason, now) => pace(base.request(reason, now)),
+    tick: (now, ctx, admit) => accept(base.tick(now, ctx, check(admit))),
+    request: (reason, now, admit) => accept(base.request(reason, now, check(admit))),
     active: () => pace(base.active()),
   };
 }

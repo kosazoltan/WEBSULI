@@ -669,7 +669,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       }
     },
     shoot(id) {
-      if (!api.running()) return false;
+      if (defeatPending || !api.running()) return false;
       const r = raiders[id];
       if (!r || !r.alive) return false;
       const x = r.x;
@@ -700,7 +700,8 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       return best;
     },
     applyOutcome(result, speed, kind = "normal") {
-      if (!api.running() || result === "aborted") return;
+      // A sáv még kiértékeli a választ. A már elvesztett pályán nem jár pajzs vagy főellenfél-találat.
+      if (!api.running() || defeatPending || result === "aborted") return;
       if (kind === "bomb") {
         // Becslő-bomba: bónusz — a jó becslés minden fosztogatót eltüntet; a rossz nem büntet (a kombó sem törik).
         if (result === "correct") {
@@ -786,6 +787,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       return ex * ex + ey * ey <= 1;
     },
     hitBossCore() {
+      if (defeatPending) return false;
       const b = st.boss;
       if (!b || b.defeated || b.t < BOSS_ENTER_MS) return false;
       if (b.kind === "zero") {

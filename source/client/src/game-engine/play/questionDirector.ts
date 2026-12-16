@@ -107,11 +107,13 @@ export type DirectorConfig = {
   /** Az olvasási idő a minimumnál hosszabb ablakot is adhat. */
   readingAware?: boolean;
 };
+/** A kiválasztott, végleges tempójú kérdés még a megnyitás és a statisztika előtt elutasítható. */
+export type AdmitQuestion = (p: QuestionPresentation) => boolean;
 export type QuestionDirector = {
   /** Játékidőben hívja a játék; ha az ütemezés szerint kérdés jár ÉS ctx.calm (nincs épp kritikus játékhelyzet vagy maxGap közel), új presentationt ad. */
-  tick(simNowMs: number, ctx: { calm: boolean }): QuestionPresentation | null;
+  tick(simNowMs: number, ctx: { calm: boolean }, admit?: AdmitQuestion): QuestionPresentation | null;
   /** A játék kér kérdést (érc elérve, boss-fázis, mentőöv). minGap-et tart (boss: bossMinGapMs), kivéve reason="rescue". */
-  request(reason: "trigger" | "boss" | "rescue", simNowMs: number): QuestionPresentation | null;
+  request(reason: "trigger" | "boss" | "rescue", simNowMs: number, admit?: AdmitQuestion): QuestionPresentation | null;
   active(): QuestionPresentation | null;
   /** Idempotens: második hívás ugyanarra az id-re null. optionIndex a PresentedOption tömb indexe. */
   answer(id: number, optionIndex: number, simNowMs: number): QuestionOutcome | null;
@@ -383,14 +385,15 @@ export function createQuestionDirector(opts: {
     return picked.map((idx) => ({ label: quiz.options[idx]!, originalIndex: idx, correct: idx === quiz.correctIndex }));
   }
 
-  function present(reason: QuestionPresentation["reason"], simNowMs: number): QuestionPresentation | null {
-    const pick = choose();
+  // A forrás a sorsolástól már látottnak tekintheti a tételt. Időbónusz után ugyanazt ajánljuk fel.
+  let prepared: { pick: Pick; options: PresentedOption[] } | null = null;
+  function present(reason: QuestionPresentation["reason"], simNowMs: number, admit?: AdmitQuestion): QuestionPresentation | null {
+    const pick = prepared?.pick ?? choose();
     if (!pick) return null;
     const { q, isReview } = pick;
-    nextId += 1;
-    const options = buildOptions(q.quiz);
+    const options = prepared?.options ?? buildOptions(q.quiz);
     const p: QuestionPresentation = {
-      id: nextId,
+      id: nextId + 1,
       question: q,
       isReview,
       options,
@@ -399,6 +402,12 @@ export function createQuestionDirector(opts: {
       startedAtSimMs: simNowMs,
       reason,
     };
+    if (admit && !admit(p)) {
+      prepared = { pick, options };
+      return null;
+    }
+    prepared = null;
+    nextId = p.id;
     active = { p, position, inRunReturn: isReview && pick.inRun };
     runStats.onAsk(p, simNowMs);
     askedKeys.add(q.key);
@@ -452,23 +461,23 @@ export function createQuestionDirector(opts: {
   }
 
   return {
-    tick(simNowMs, ctx) {
+    tick(simNowMs, ctx, admit) {
       if (active || simNowMs < warmupMs || simNowMs < retryAfterMs) return null;
       const sinceStart = lastStartMs === null ? Number.POSITIVE_INFINITY : simNowMs - lastStartMs;
       const forced = simNowMs - lastEndMs >= config.maxGapMs - 1000 && sinceStart >= config.minGapMs;
       const due = sinceStart >= targetGapMs(config, flow.intensity());
       if (!forced && !(due && ctx.calm)) return null;
-      const p = present("scheduled", simNowMs);
+      const p = present("scheduled", simNowMs, admit);
       if (!p) retryAfterMs = simNowMs + EMPTY_BACKOFF_MS;
       return p;
     },
-    request(reason, simNowMs) {
+    request(reason, simNowMs, admit) {
       if (active) return null;
       if (reason !== "rescue" && lastStartMs !== null) {
         const gap = reason === "boss" ? bossMinGapMs : config.minGapMs;
         if (simNowMs - lastStartMs < gap) return null;
       }
-      return present(reason, simNowMs);
+      return present(reason, simNowMs, admit);
     },
     active: () => active?.p ?? null,
     pace(id, startedAtSimMs, windowMs) {

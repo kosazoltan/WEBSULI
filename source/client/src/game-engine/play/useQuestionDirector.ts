@@ -138,6 +138,7 @@ export type UsePlayQuestionOptions = {
   sound?: boolean;
   haptics?: boolean;
   revealWrongMs?: number;
+  couponExtraMs?: (p: QuestionPresentation) => number;
   onShow?: (p: QuestionPresentation) => void;
   /** A játékbeli következmény (fegyver, horgony, sáv …) helye — ≤ 2 s-on belül (K.4/23). */
   onOutcome?: (o: QuestionOutcome, p: QuestionPresentation) => void;
@@ -198,6 +199,7 @@ export function usePlayQuestion(opts: UsePlayQuestionOptions): PlayQuestionApi {
           const coupon = optsRef.current.coupon;
           return coupon?.expired ? 0 : coupon?.active ? coupon.remaining : undefined;
         },
+        couponExtraMs: (p) => optsRef.current.couponExtraMs?.(p) ?? 0,
         onView: store.set,
         revealWrongMs: optsRef.current.revealWrongMs,
         onShow: (p) => {

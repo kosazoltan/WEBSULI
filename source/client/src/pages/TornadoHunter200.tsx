@@ -176,7 +176,7 @@ import {
 } from "@/lib/tornado/controls";
 import { shouldDisposeGeometry } from "@/tornado/meshLifetime";
 import { applyRunResult } from "@/lib/tornado/runResult";
-import { advanceTornado, couponRepeat, createChaseDriver, detourWithGrace, tornadoDirectorConfig, winReward, type ChaseDriver, type ChaseEvent, type QuestionKind } from "@/lib/tornado/sim";
+import { advanceTornado, FREEZE_EXTEND_CAP_MS, couponRepeat, createChaseDriver, detourWithGrace, tornadoDirectorConfig, winReward, type ChaseDriver, type ChaseEvent, type QuestionKind } from "@/lib/tornado/sim";
 import type { QuestionOutcome, QuestionPresentation } from "@/game-engine/play";
 import { NITRO_ACCEL_FACTOR, NITRO_SPEED_FACTOR, TURBO_PAD_RADIUS, gatePoint, type Junction, type TurboPad } from "@/lib/tornado/junctions";
 import { newScoreRunId, postGameScore } from "@/lib/gameScoreRunId";
@@ -3699,6 +3699,7 @@ const TornadoQuestionLayer = memo(function TornadoQuestionLayer(props: {
   countRender("tornado-question-layer");
   const q = usePlayQuestion({
     coupon: props.coupon,
+    couponExtraMs: (p) => p.reason === "scheduled" ? FREEZE_EXTEND_CAP_MS : 0,
     setup: props.setup,
     // A rezgést a lap adja a játékbeli következménnyel együtt (egy kimenet = egy visszajelzés).
     haptics: false,

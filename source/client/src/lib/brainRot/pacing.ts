@@ -12,7 +12,7 @@
  */
 import { MIN_GAME_ANSWER_MS } from "../../../../shared/game-answer-time";
 import { CAGE_ARM_MS, CAGE_WINDOW_MS } from "./core";
-import { windowMsFor, type QuestionDirector } from "../../game-engine/play/questionDirector";
+import { windowMsFor, type AdmitQuestion, type QuestionDirector } from "../../game-engine/play/questionDirector";
 import { READING_WINDOW_CAP_MS, readingMsFor, wordsOf } from "../../game-engine/play/reading";
 import type { QuestionPresentation } from "../../game-engine/play/types";
 
@@ -79,15 +79,20 @@ export function paceBrainRotDirector(base: QuestionDirector, opts: { grade: () =
     const grade = opts.grade();
     const windowMs = Math.max(p.windowMs, brainRotWindowMs({ prompt, options, grade }));
     const paced: QuestionPresentation = { ...p, startedAtSimMs: p.startedAtSimMs + BR_LEAD_IN_MS, windowMs };
-    base.pace?.(p.id, paced.startedAtSimMs, windowMs);
     baseWindows.set(paced, sharedBrainRotWindowMs(prompt, options, grade));
     last = { src: p, paced };
     return paced;
   };
+  const check = (admit?: AdmitQuestion) => admit && ((p: QuestionPresentation) => admit(pace(p)!));
+  const accept = (p: QuestionPresentation | null) => {
+    const result = pace(p);
+    if (result) base.pace?.(result.id, result.startedAtSimMs, result.windowMs);
+    return result;
+  };
   return {
     ...base,
-    tick: (now, ctx) => pace(base.tick(now, ctx)),
-    request: (reason, now) => pace(base.request(reason, now)),
+    tick: (now, ctx, admit) => accept(base.tick(now, ctx, check(admit))),
+    request: (reason, now, admit) => accept(base.request(reason, now, check(admit))),
     active: () => pace(base.active()),
   };
 }

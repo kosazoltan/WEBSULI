@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { paceBrainRotDirector } from "../client/src/lib/brainRot/pacing";
 import { createRng } from "../shared/game-rng";
 import {
   REVEAL_CORRECT_MS,
@@ -25,14 +26,14 @@ const CONFIG: DirectorConfig = {
   gameId: "speed-quiz-math", optionCount: 4, minGapMs: 1500, maxGapMs: 6000, targetPerMin: 9, baseWindowMs: 4000, slowMo: 0.5, grade: 6, warmupMs: 1000,
 };
 
-function setup(make = createQuestionDirector, couponSeconds?: () => number | undefined) {
+function setup(make = createQuestionDirector, couponSeconds?: () => number | undefined, prompt?: string) {
   let n = 0;
   const provider: QuestionProvider = {
     couponOnly: false,
     material: () => null,
     fresh: () => {
       n += 1;
-      return bankPlayQuestion("speed-quiz-math", { id: `t${n}`, prompt: `Mennyi ${n} + ${n}?`, options: [`${2 * n}`, `${2 * n + 1}`, `${2 * n + 2}`, `${2 * n + 3}`], correctIndex: 0 });
+      return bankPlayQuestion("speed-quiz-math", { id: `t${n}`, prompt: prompt ?? `Mennyi ${n} + ${n}?`, options: [`${2 * n}`, `${2 * n + 1}`, `${2 * n + 2}`, `${2 * n + 3}`], correctIndex: 0 });
     },
     restore: () => null,
   };
@@ -454,4 +455,70 @@ test("kuponos játékban csak teljes válaszidővel indul új kérdés, a nyitot
   remaining = 1;
   s.ui.frame(25_599, { calm: true });
   assert.equal(s.ui.pick(correct, 25_599)?.result, "correct");
+});
+
+for (const mode of ["trigger", "scheduled", "boss"] as const) {
+  test(`hosszú kérdés csak teljes kuponidővel nyílik meg, statisztika és láthatatlan kérdés nélkül (${mode})`, () => {
+    let remaining = 17;
+    const s = setup((opts) => createPlayerQuestionDirector({ ...opts, config: { ...opts.config, readingAware: true, grade: 4 } }),
+      () => remaining, "szó ".repeat(31) + "mennyi?");
+    if (mode === "scheduled") s.ui.frame(10_000, { calm: true });
+    else assert.equal(s.ui.request(mode, 10_000), null);
+    assert.equal(s.ui.active(), null);
+    assert.equal(s.director.stats(10_000).asked, 0);
+    assert.equal(s.ui.canAsk(), false);
+    assert.equal(s.outcomes.length, 0);
+    remaining = 26;
+    const p = s.ui.request("trigger", 20_000);
+    assert.ok(p);
+    assert.equal(p.windowMs, 24_167);
+    assert.equal(p.question.quiz.id, "t1");
+    assert.equal(s.director.stats(20_000).asked, 1);
+  });
+}
+
+test("a Lény-aréna előjelzése is belefér a kuponba", () => {
+  let remaining = 17;
+  const s = setup((opts) => paceBrainRotDirector(createPlayerQuestionDirector(opts), { grade: () => 6 }), () => remaining);
+  assert.equal(s.ui.request("trigger", 0), null);
+  assert.equal(s.ui.active(), null);
+  assert.equal(s.director.stats(0).asked, 0);
+  remaining = 18;
+  const p = s.ui.request("trigger", 1000);
+  assert.ok(p);
+  assert.equal(p.startedAtSimMs + p.windowMs - 1000, 16_200);
+});
+
+test("kuponos függő kérésnél a megoldás kijelzése után még egyszer mérjük az időt", () => {
+  let remaining = 30;
+  const s = setup((opts) => paceBrainRotDirector(createPlayerQuestionDirector(opts), { grade: () => 6 }), () => remaining);
+  const correct = openFirst(s);
+  s.ui.pick((correct + 1) % 4, 2000);
+  s.ui.frame(2000, { tick: false });
+  s.ui.request("rescue", 2100);
+  assert.equal(s.ui.view().pending, "rescue");
+  remaining = 17;
+  s.ui.frame(2000 + REVEAL_WRONG_MS, { calm: true });
+  assert.equal(s.ui.view().pending, null);
+  assert.equal(s.ui.active(), null);
+  assert.equal(s.director.stats(6000).asked, 1);
+  assert.equal(s.outcomes.length, 1);
+});
+
+test("az ütemezett útelágazás hosszabbításának is be kell férnie", () => {
+  let remaining = 21;
+  const { director } = setup(createPlayerQuestionDirector);
+  const ui = createQuestionUi({
+    director: () => director,
+    couponSeconds: () => remaining,
+    couponExtraMs: (p) => p.reason === "scheduled" ? 5000 : 0,
+    onView: () => {},
+  });
+  ui.frame(10_000, { calm: true });
+  assert.equal(ui.active(), null);
+  assert.equal(director.stats(10_000).asked, 0);
+  remaining = 22;
+  ui.frame(20_000, { calm: true });
+  assert.equal(ui.active()?.reason, "scheduled");
+  assert.equal(director.stats(20_000).asked, 1);
 });

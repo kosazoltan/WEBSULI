@@ -668,6 +668,7 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     const p = q.request("trigger", clock); // siker esetén a noteShow (onShow) köti a zárhoz, szinkron
     st.pendingOre = null;
     if (p) return true;
+    if (!q.canAsk()) return reject(); // A kérdés időkerete nem fért bele. Ez nem üres bank.
     const gapOk = st.lastStartMs === null || clock - st.lastStartMs >= opts.minGapMs;
     if (gapOk) {
       breakRune(ore, "free");

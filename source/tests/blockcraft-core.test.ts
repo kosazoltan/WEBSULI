@@ -752,3 +752,17 @@ test("review #484 (BlockCraftQuiz.tsx:632): a lite (low/medium) anyag is átvesz
   assert.ok(lite.includes("new THREE.MeshLambertMaterial"), "a lite ág megtalálva");
   assert.match(lite, /options\.emissiveMap[\s\S]*?m\.emissiveMap\s*=\s*options\.emissiveMap/, "a lite ág az emissiveMap-et is beállítja");
 });
+
+test("ha a kiválasztott kérdés már nem fér bele a kuponba, a rúna zárva marad", () => {
+  const r = rig();
+  const st = r.mine.state();
+  r.ui!.request = () => {
+    r.ui!.canAsk = () => false;
+    return null;
+  };
+  r.mine.hit(st.ores[0]!);
+  r.tick(50);
+  assert.equal(st.opened, 0);
+  assert.equal(st.lock, null);
+  assert.equal(st.mining.pressing, false);
+});
