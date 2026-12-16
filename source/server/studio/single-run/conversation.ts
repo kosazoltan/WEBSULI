@@ -34,7 +34,7 @@ const isBinarySource = (file: ExtractorFile) => /^data:[^;,]+;base64,/.test(file
 const sourceAsText = (file: ExtractorFile) => `FORRÁS (${file.name}):
 ${file.extractedText ?? file.content}`;
 
-export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number; cacheWrite?: number } };
+export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number; cacheWrite?: number; cacheWrite12h?: number } };
 
 /** Egy szolgáltató egy modellje: a teljes beszélgetésből a következő asszisztens-válasz. */
 export interface ModelClient {
@@ -99,7 +99,7 @@ export function anthropicClient(opts: { apiKey?: string; model?: string; client?
   };
 }
 
-type OpenAILike = { responses: { create(params: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ output_text?: string; status?: string; incomplete_details?: { reason?: string } | null; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number } } }> } };
+type OpenAILike = { responses: { create(params: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ output_text?: string; status?: string; incomplete_details?: { reason?: string } | null; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_12h_tokens?: number } } } }> } };
 
 /** GPT-6.3 Astra (elsődleges): Responses API, medium effort, a teljes beszélgetés (szöveg + forrás) minden fordulóban. */
 export function openAIClient(opts: { apiKey?: string; model?: string; client?: OpenAILike; effort?: SingleRunEffort } = {}): ModelClient {
@@ -122,7 +122,9 @@ export function openAIClient(opts: { apiKey?: string; model?: string; client?: O
       }
       // Review #345: csak a kimeneti korlát miatti `incomplete` levágás (a tartalomszűrés nem — az a telemetriát torzítaná); ismeretlen ok: levágás.
       return { text: response.output_text ?? "", model, truncated: response.status === "incomplete" && (!response.incomplete_details?.reason || response.incomplete_details.reason === "max_output_tokens"),
-        ...(response.usage ? { usage: { input: response.usage.input_tokens, output: response.usage.output_tokens, cachedInput: response.usage.input_tokens_details?.cached_tokens ?? 0 } } : {}) };
+        ...(response.usage ? { usage: { input: response.usage.input_tokens, output: response.usage.output_tokens, cachedInput: response.usage.input_tokens_details?.cached_tokens ?? 0,
+          cacheWrite: response.usage.input_tokens_details?.cache_write_tokens ?? 0,
+          cacheWrite12h: response.usage.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0 } } : {}) };
     },
   };
 }

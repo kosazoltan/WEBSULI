@@ -103,3 +103,19 @@ test("S4b review #737: a közvetlen javító forduló (timed reason) oka a fixRe
   await timed(rec, "tananyag", async () => reply, { fix: true });
   assert.deepEqual(rec.snapshot("m").fixReasons, [{ station: "szókeret", reason: "a Tananyag lap 3000 látható szó" }]);
 });
+
+test("A futási keret hívásonként árazza az Astrát, az Opust és a folytatott futást", async () => {
+  const { runCostUsd, runCostUsdUpper, trialBudgetVerdict } = await import("../shared/run-budget");
+  const rec = new TelemetryRecorder();
+  rec.record("terv", { model: "gpt-6.3-astra", usage: { input: 4000, output: 2000 } }, 1);
+  const first = rec.snapshot("gpt-6.3-astra");
+  assert.equal(runCostUsd(first), 0.112);
+  assert.equal(trialBudgetVerdict(first, 0.10).state, "stop");
+  const resumed = new TelemetryRecorder(first);
+  resumed.record("terv", { model: "claude-opus-5-5", usage: { input: 4000, output: 2000 } }, 1);
+  resumed.record("terv", { model: "gpt-6.3-astra", usage: { input: 270_000, output: 1000 } }, 1);
+  const mixed = resumed.snapshot("claude-opus-5-5");
+  assert.equal(runCostUsd(mixed).toFixed(3), "2.368");
+  assert.equal(runCostUsdUpper(mixed).toFixed(3), "2.384");
+  assert.equal(runCostUsd(first), 0.112);
+});

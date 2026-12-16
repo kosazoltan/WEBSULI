@@ -444,17 +444,21 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
-    const choice = providerJson<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text).choices?.[0];
+    const reply = providerJson<{ usage?: { cost?: unknown }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text);
+    // A hibás vagy üres forgatókönyv is lehet fizetős. A nulla érvényes díj.
+    const cost = reply?.usage?.cost;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) reportCost?.(cost);
+    const choice = reply?.choices?.[0];
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
-    return choice?.message?.content ?? "";
+    return typeof choice?.message?.content === "string" ? choice.message.content : "";
   };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
     // A forgatókönyv és a képkapu ugyanazt az effortot kapja, külön kimeneti kerettel.
-    chat: (system, user) => orChat(system, user, CLIP_CHAT_MAX_TOKENS),
+    chat: (system, user, reportCost?: (usd: number) => void) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, reportCost),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -470,8 +474,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       if (!img?.b64_json || !/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error("kép: üres vagy nem képtípusú válasz");
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
-    check: (image, scene) =>
-      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
+    check: (image, scene, reportCost) =>
+      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900, reportCost)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {

@@ -2,6 +2,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
+import { astraCostUsd } from "../../shared/astra-price";
 import { LESSON_MODELS } from "../../server/ai/models";
 
 export const CATEGORIES = ["fact", "math", "answer-key", "spelling", "grammar"] as const;
@@ -161,15 +162,9 @@ export function applyLessonPatches<T>(json: T, patches: Finding[]): { json: T; a
 /** https://developers.openai.com/api/docs/models/gpt-6.3-astra — Standard, USD / 1M token. */
 export function costUsd(model: string, usage: Usage): number {
   if (model === "gpt-6.3-astra") {
-    const long = usage.input_tokens > 272_000;
     const details = usage.input_tokens_details;
-    const read = details?.cached_tokens ?? 0;
-    const writes = details?.cache_write_tokens ?? 0;
-    const extended = details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0;
-    // OpenAI already includes both cache reads and writes in input_tokens.
-    return ((usage.input_tokens - read - writes) * (long ? 16 : 8) + read * (long ? 0.8 : 0.4)
-      + (writes - extended) * (long ? 20 : 10) + extended * (long ? 40 : 20)
-      + usage.output_tokens * (long ? 60 : 40)) / 1_000_000;
+    return astraCostUsd(usage.input_tokens, details?.cached_tokens ?? 0, usage.output_tokens,
+      details?.cache_write_tokens, details?.cache_write_tokens_details?.ttl_12h_tokens);
   }
   // A korábbi naplók költsége továbbra is visszaszámolható.
   const cacheRead = usage.cache_read_input_tokens ?? 0;

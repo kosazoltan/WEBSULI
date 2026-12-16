@@ -158,3 +158,12 @@ test("A korábbi Sol tartalék átirata csak OpenAI kulccsal is folytatható az 
     { OPENAI_API_KEY: "test", AI_INTEGRATIONS_ANTHROPIC_API_KEY: "test" });
   assert.equal(retained.model, "claude-opus-5-5");
 });
+
+test("Astra cache-íráskor a 12 órás rész a bemeneti darabszámon belül marad", async () => {
+  const usage = { input_tokens: 5000, output_tokens: 50, input_tokens_details: {
+    cached_tokens: 100, cache_write_tokens: 200, cache_write_tokens_details: { ttl_12h_tokens: 80 },
+  } };
+  const client = openAIClient({ client: { responses: { create: async () => ({ output_text: "ok", usage }) } } });
+  assert.deepEqual((await client.complete("R", [])).usage,
+    { input: 5000, output: 50, cachedInput: 100, cacheWrite: 200, cacheWrite12h: 80 });
+});

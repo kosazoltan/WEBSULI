@@ -30,8 +30,10 @@ test("A kisfilm forgatókönyve és a képkapu ugyanazt a modellpárt kapja, kü
   assert.equal(CLIP_TEXT_MODEL, models[0]);
   assert.equal(CLIP_CHAT_MAX_TOKENS, 8000);
   const deps = clipProviders({ openRouter: "teszt" });
-  assert.equal(await deps.chat("rendszer", "kérés"), content);
-  assert.ok((await deps.check({ bytes: Buffer.from([0xff, 0xd8, 0xff]), mime: "image/jpeg" }, "jelenet")).ok);
+  const costs: number[] = [];
+  assert.equal(await deps.chat("rendszer", "kérés", usd => costs.push(usd)), content);
+  assert.ok((await deps.check({ bytes: Buffer.from([0xff, 0xd8, 0xff]), mime: "image/jpeg" }, "jelenet", usd => costs.push(usd))).ok);
+  assert.deepEqual(costs, [0.01, 0.01]);
   verify([8000, 900]);
 });
 
