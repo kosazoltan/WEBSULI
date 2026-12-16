@@ -8,10 +8,10 @@ import { codeClipSchema } from "../shared/clip-scene";
 import { codeClipVariantFor } from "../shared/clip-variants";
 import { clipBandFor } from "../shared/clip-style";
 import { CLIP_PROMPT_VERSION } from "../shared/clip-style";
-import { clipRssGrowthExceeded, CLIP_RSS_LIMIT_BYTES } from "../server/lesson-clips";
+import { makeAndStoreCodeClip, clipRssGrowthExceeded, CLIP_RSS_LIMIT_BYTES } from "../server/lesson-clips";
 import { CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
-import { teachingVisualProblems, chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
-import { clipWordTimings } from "../server/lesson-clips-providers";
+import { codeChatReserveUsd, teachingVisualProblems, chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
+import { clipProviders, clipWordTimings } from "../server/lesson-clips-providers";
 import { mediaId } from "../server/lesson-clip-media";
 
 // KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): szerveres kódos gyártás hamis szolgáltatókkal (hálózat, DB nélkül).
@@ -86,7 +86,7 @@ test("a kódos fejezet: tanító JSON → v3 kisfilm, lépésenként hang + mér
   // A hangmodell a számot kiolvasva kapja (spokenHu), a felirat számjegyes marad.
   assert.ok(!/\d/.test(deps.calls.speech[0]) && /\d/.test(clip.steps[0].say));
   assert.equal(r.stats.chats, 1);
-  assert.ok(codeClipCostUsd(r.stats) > 0 && codeClipCostUsd(r.stats) < 0.1, String(codeClipCostUsd(r.stats)));
+  assert.equal(codeClipCostUsd(r.stats), (480 + clip.steps.length * 3) / 1000);
 });
 
 test("javító kör: hibás (bővebb mezős / hiányos ívű) válasz után a javított elfogadva; a futtatható mező soha nem megy át", async () => {
@@ -262,4 +262,55 @@ test("A felcserélt szerepek rendezése után csak a narráció hosszát kell ja
   assert.equal(deps.calls.chat, 4);
   assert.ok("clip" in r);
   assert.deepEqual(r.clip.steps.map(s => s.say), FIXTURE_DRAFT_STUDIO.steps.map(s => s.say));
+});
+
+test("A hibás, üres és javított válaszok díja hívásonként egyszer kerül a fejezethez", async (t) => {
+  const calls = [
+    { choices: [], usage: { cost: 0.112 } },
+    { choices: [{ message: { content: "nem JSON" } }], usage: { cost: -1 } },
+    { choices: [{ message: { content: answer } }], usage: { cost: 0 } },
+  ];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)).usage, { include: true });
+    return Response.json(calls.shift());
+  });
+  const deps = fakeDeps({ chat: clipProviders({ openRouter: "teszt" }).chat });
+  const l = lesson6();
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "lecke-1", sectionIndex: 0 }, clipBandFor(6), deps, async (_k, _m, b) => mediaId(b));
+  assert.ok("clip" in r);
+  assert.equal(r.stats.chats, 3);
+  assert.equal(r.stats.chatUsd, 0.592);
+  assert.equal(codeClipCostUsd(r.stats), Math.round((0.592 + r.clip.steps.length * 0.003) * 10000) / 10000);
+});
+
+test("A pótlás a javító kérés előtt leáll, ha már nincs rá fedezet, megtartva a kifizetett díjat", async (t) => {
+  let n = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    n++;
+    return Response.json({ choices: [], usage: { cost: 0.112 } });
+  });
+  const deps = { ...fakeDeps({ chat: clipProviders({ openRouter: "teszt" }).chat }), chatBudgetUsd: 0.5 };
+  const lesson = lesson6();
+  const result = await makeAndStoreCodeClip(memoryStore([]).store, deps, { lessonId: "lecke-1", lesson, section: eligibleSections(lesson)[0], attempts: 1, band: clipBandFor(6), producer: "backfill" });
+  assert.equal(n, 1);
+  assert.equal(result.status, "abort");
+  assert.equal(result.usd, 0.112);
+});
+
+test("A végleg hibás fejezet minden válasza elszámolt, csak a hiányzó díj becslés", async (t) => {
+  const replies = [{ usage: { cost: 0.03 } }, {}, { usage: { cost: 0.04 } }];
+  t.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  const lesson = lesson6();
+  const result = await makeAndStoreCodeClip(memoryStore([]).store, fakeDeps({ chat: clipProviders({ openRouter: "teszt" }).chat }), {
+    lessonId: "lecke-1", lesson, section: eligibleSections(lesson)[0], attempts: 1, band: clipBandFor(6), producer: "backfill",
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.usd, 0.55);
+  assert.equal(replies.length, 0);
+});
+
+test("A hosszú javításra a díjtartalék a tényleges UTF-8 méret szerint nő", () => {
+  assert.equal(codeChatReserveUsd(), 0.48);
+  assert.equal(codeChatReserveUsd("a".repeat(280_000 - 256)), 6.08);
+  assert.equal(codeChatReserveUsd("a".repeat(1000), "á".repeat(10_000)), 0.53256);
 });
