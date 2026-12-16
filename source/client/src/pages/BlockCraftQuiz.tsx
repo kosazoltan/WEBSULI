@@ -1219,6 +1219,7 @@ export default function BlockCraftQuiz() {
   const fxRngRef = useRef<Rng>(createRng(seedFrom(BLOCK_CRAFT_GAME_ID, "init", "fx")));
   /** A Rúnabánya magja (menetenként új). */
   const mineRef = useRef<RuneMine | null>(null);
+  const visibleRuneId = useRef<number | null>(null);
   const fpsRef = useRef(60);
 
   const [phase, setPhase] = useState<Phase>("menu");
@@ -1638,6 +1639,8 @@ export default function BlockCraftQuiz() {
 
   const q = usePlayQuestion({
     coupon,
+    // A kérdésidő mellett a HUD következő frissítésére is maradjon kuponidő.
+    couponExtraMs: () => 1000,
     director: directorApi.director,
     speech,
     // A hang és a rezgés a lapon (rúna-hangok, `haptics("success" | "error")`), hogy a játék saját visszajelzése menjen.
@@ -1722,6 +1725,7 @@ export default function BlockCraftQuiz() {
       createRuneMine({
         seed,
         questions: () => qRef.current,
+        armedVisible: id => visibleRuneId.current === id,
         minGapMs: directorConfig.minGapMs,
         player: () => playerRef.current,
         movePlayer,
@@ -3937,6 +3941,10 @@ export default function BlockCraftQuiz() {
   const reveal = q.bind.reveal;
   /** B1: a zár élesítve (a gombok addig halványak; a bemenetet a mag szűri, ez csak a kép). */
   const armed = hud.armed;
+  const activeRuneId = inRun && armed && !reveal && presentation ? presentation.id : null;
+  useLayoutEffect(() => {
+    visibleRuneId.current = activeRuneId;
+  }, [activeRuneId]);
   /**
    * Látszik a Rúna-zár (nyitott kérdés vagy a megoldás-kijelzése): a Lerak / Bányász gomb ilyenkor a rúnakövek helyét
    * adja át (keskeny telefonon a rúnasor és az akciógombok különben fednék egymást).
