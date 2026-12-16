@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261212-0ba698a3"
+    status: rule
+    date: "2026-12-12"
+    observed: "reboot után a régi session átvétele unknown_execution-nel bukott, a sor-démonok és a helyi LLM nem indultak újra"
+    fix: "átvétel kihagyja a halott pendinget; démonok kézi újraindítása; Qwen4 5 perces trigger"
+    rule: "gép-újraindítás után első lépés: démonok (ps), Qwen4 /health, lanc-sor.fut halott sorainak újrasorolása"

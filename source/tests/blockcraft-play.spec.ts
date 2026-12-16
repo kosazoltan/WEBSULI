@@ -408,12 +408,26 @@ test("L7 (review #484, viselkedés): az utolsó rúnazár az időkeret utolsó m
   // Fordítva: a zár nyitva, válasz nincs → a pálya lejár.
   await page.reload();
   await startGame(page);
+  // A lap saját óráján mérünk, hogy a tesztvezérlő késése ne növelje az eredményt.
+  await page.evaluate(() => {
+    let start: number | undefined;
+    const watch = new MutationObserver(() => {
+      const active = document.querySelector('.bc-rune[data-armed="true"]') && document.querySelector('.play-question[data-state="open"]');
+      if (active) start ??= performance.now();
+      else if (start !== undefined) {
+        document.documentElement.dataset.runeAnswerMs = String(performance.now() - start);
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-armed", "data-state"] });
+  });
   await openLock(page);
   await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame!.forceState({ runesLeft: 1, timeLeft: 1 }));
   await ciLag();
   await page.waitForTimeout(2000);
   expect((await probe(page)).questionOpen).toBe(1);
   await expect.poll(async () => (await probe(page)).phase, { timeout: 20_000 }).toBe("over");
+  expect(await page.evaluate(() => Number(document.documentElement.dataset.runeAnswerMs))).toBeGreaterThanOrEqual(15_000);
 });
 
 test.describe("844x390 fekvő", () => {
