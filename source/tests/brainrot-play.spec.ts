@@ -130,9 +130,15 @@ test.describe("valódi érintés", () => {
     await shot(page, "touch-question.jpg");
     const caughtBefore = Number(await page.locator('[data-hud-stat="caught"]').innerText().then((t) => t.replace(/\D/g, "")));
     const good = page.locator('[data-testid="br-cages"] [data-correct="true"]');
+    await expect(good).toHaveAttribute("data-armed", "true");
     const gb = (await good.boundingBox())!;
     await page.touchscreen.tap(gb.x + gb.width / 2, gb.y + gb.height / 2);
-    await expect(good).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
+    // A helyes jelzés 900 ms-os. A Playwright attribútumpróba két mintája
+    // között 1000 ms is eltelhet, ezért azonos határidővel képkockánként mérünk.
+    await page.waitForFunction(() => {
+      const targets = document.querySelectorAll('[data-testid="br-cages"] [data-correct="true"]');
+      return targets.length === 1 && targets[0]!.getAttribute("data-state") === "correct";
+    }, undefined, { polling: "raf", timeout: 8_000 });
     await expect
       .poll(async () => Number((await page.locator('[data-hud-stat="caught"]').innerText()).replace(/\D/g, "")), { timeout: 5_000 })
       .toBeGreaterThan(caughtBefore);
@@ -141,6 +147,7 @@ test.describe("valódi érintés", () => {
     await expect(cages(page)).toHaveCount(0, { timeout: 6_000 });
     await chaseUntilCaught(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await expect(bad).toHaveAttribute("data-armed", "true");
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await expect(page.locator('[data-testid="br-cages"] [data-correct="true"]')).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
@@ -602,6 +609,9 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
       let data: unknown = [];
       if (p === "/api/auth/user") data = null;
       if (p.includes("sync-eligibility")) data = { eligible: false };
+      // Új kuponazonosítónál a kliens a már elindított kupon idejét is a /start válaszából veszi.
+      if (p === "/api/csrf-token") data = { csrfToken: "fixture-token" };
+      if (p === "/api/lessons/coupons/coupon-e2e/start") data = { remainingSeconds: 600 };
       if (p.endsWith("/coupons/active")) {
         data = { coupon: { id: "coupon-e2e", lessonId: "lecke-e2e", sectionIdx: -1, minutes: 10, remainingSeconds: 600, started: true } };
       }
@@ -612,6 +622,7 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
     await page.getByRole("button", { name: /vadászat indítása/i }).tap();
     await expect(page.getByTestId("br-board")).toBeVisible();
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("coupon-hud")).toContainText(/\d+:[0-5]\d/);
     type P = { questionId: number | null; questionKey: string | null; questionSource: string | null; direct: number; questionOpen: number };
     const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: { probe: () => unknown } }).__websuliGame.probe() as P);
     const keys: string[] = [];

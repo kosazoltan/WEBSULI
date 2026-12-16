@@ -1052,6 +1052,7 @@ export default function SpaceAsteroidQuiz() {
   const runOverRef = useRef(false);
   /** Review #486 (#679pgR): az eredmény rögzült (`endRun` lefutott) — a kijelzés alatti további harc nem írhatja át (győzelemre sem). */
   const runEndedRef = useRef(false);
+  const pendingResultRef = useRef<boolean | null>(null);
   /** A menet valós kérdés-számai és ideje az eredményhez / jelvényhez / pontszám-szinkronhoz (a menet végén rögzül). */
   const runTotalsRef = useRef({ correct: 0, wrong: 0, timeouts: 0, total: 0, seconds: 0 });
   /** A válaszsorozat (egymás utáni helyes válaszok): a tanulási jelvény (`maxStreak`) ebből jön, nem a harci kombóból (L4). */
@@ -1370,7 +1371,7 @@ export default function SpaceAsteroidQuiz() {
       },
       // A világ egy fix lépése; a tick maga őrzi, hogy csak `play` fázisban és nem szünetben fut.
       step: (dtMs) => tickRef.current(dtMs / 1000),
-      over: () => runOverRef.current,
+      over: () => runOverRef.current && !qRef.current?.active(),
       reducedMotion,
     });
 
@@ -1414,6 +1415,7 @@ export default function SpaceAsteroidQuiz() {
   };
 
   const q = usePlayQuestion({
+    coupon,
     setup: { config: directorConfig, provider, startBand: adaptiveRef.current.band, seed: runSeedRef.current },
     // Hang és rezgés a lapé (alább, a játékbeli következménnyel együtt): egy kimenet = egy visszajelzés.
     sound: false,
@@ -1568,6 +1570,7 @@ export default function SpaceAsteroidQuiz() {
     crystalsRef.current = [];
     runOverRef.current = false;
     runEndedRef.current = false;
+    pendingResultRef.current = null;
     runTotalsRef.current = { correct: 0, wrong: 0, timeouts: 0, total: 0, seconds: 0 };
     answerStreakRef.current = { current: 0, best: 0 };
     enemiesRef.current = [];
@@ -1620,7 +1623,16 @@ export default function SpaceAsteroidQuiz() {
       if (!afterReveal && phaseRef.current === "play") setPhase("over");
       return;
     }
+    // A kérdésre várva már rögzített eredmény megelőzi a későbbi eseményeket.
+    wonIn = pendingResultRef.current ?? wonIn;
     const won = wonIn || bossDefeatedRef.current;
+    if (afterReveal && qRef.current.active()) {
+      // A végeredmény már eldőlt, de a tanuló még válaszolhat az utolsó kérdésre.
+      pendingResultRef.current = won;
+      runOverRef.current = true;
+      return;
+    }
+    pendingResultRef.current = null;
     runEndedRef.current = true;
     runOverRef.current = true;
     // A kör végén nyomva tartott tűzgomb (a közös `HoldButton` lecsatoláskor nem hív `onHoldEnd`-et, kanban #98) ne tüzeljen a
@@ -1628,7 +1640,7 @@ export default function SpaceAsteroidQuiz() {
     releaseControls();
     const ctl = qRef.current;
     // Vak 3. kör L6: az utolsó élet elvesztésekor a már megválaszolt kérdés megoldás-kijelzése (≥ 1,8 mp) végigmegy: az eredmény
-    // azonnal rögzül, az eredményképernyő a kijelzés vége után nyílik. A megválaszolatlan kérdés megszakad (nincs kijelzés).
+    // azonnal rögzül, az eredményképernyő a kijelzés vége után nyílik. A nyitott kérdést a fenti ág előbb kivárja.
     const revealLive = afterReveal && !!ctl.view().reveal;
     if (!ctl.finished()) ctl.finish();
     const clock = driverRef.current?.clockMs() ?? 0;
@@ -2155,6 +2167,9 @@ export default function SpaceAsteroidQuiz() {
       if (realDt > 0) fpsRef.current = fpsRef.current * 0.9 + (1000 / realDt) * 0.1;
       const driver = driverRef.current;
       if (driver && phaseRef.current === "play") {
+        if (pendingResultRef.current !== null && !pausedRef.current && !qRef.current.active()) {
+          endRun(pendingResultRef.current, undefined, true);
+        }
         const a = driver.frame(realDt, pausedRef.current);
         alphaRef.current = pausedRef.current ? 1 : a;
       } else alphaRef.current = 1;
@@ -2849,9 +2864,9 @@ export default function SpaceAsteroidQuiz() {
       // PÁRHUZAMOSAN (azonnal) over-re váltson — így a 1.5s robbanás-pause
       // ténylegesen lejátszódik a phase-átmenet előtt.
       // Review #486 (#679pgR): a már rögzült (elvesztett) menetben a főellenfél eleste nem győzelem.
-      if (runEndedRef.current) return;
+      if (runEndedRef.current || pendingResultRef.current !== null) return;
       bossDefeatedRef.current = true;
-      // A menet vége: új kérdés nem indul; a nyitott kérdés „aborted” (nem hiba, nem ismétlés).
+      // Új kérdés nem indul, a már nyitottat még meg lehet válaszolni.
       runOverRef.current = true;
       setGameWon(true);
       finishRunAfter(1500); // robbanás-effekt ideje

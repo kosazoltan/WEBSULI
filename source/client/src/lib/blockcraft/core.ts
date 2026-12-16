@@ -650,14 +650,14 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     if (vGet(st.world, at.x, at.y, at.z) !== RUNE_ORE) return false;
     // Review #484 (core.ts:645, L2): az elutasított érintés elfogyasztja a tartást — a fix lépésű hurok később NEM nyit
     // kérdést új lenyomás nélkül (a gyerek szándékosan, újra érinti meg az ércet).
-    const reject = () => {
+    const cancelMiningPress = () => {
       st.mining.pressing = false;
       st.mining.pressMs = 0;
       return false;
     };
-    if (st.lock && !st.lock.resolved) return reject(); // egyszerre egy zár
+    if (st.lock && !st.lock.resolved) return cancelMiningPress(); // egyszerre egy zár
     const q = opts.questions();
-    if (q && (q.finished() || !q.canAsk())) return reject();
+    if (q && (q.finished() || !q.canAsk())) return cancelMiningPress();
     // Saját másolat csak tényleges érintéskor (a tartás minden lépésben hívja — a hurokban nincs foglalás, review #484 L4).
     const ore = { x: at.x, y: at.y, z: at.z };
     if (!q) {
@@ -668,12 +668,13 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     const p = q.request("trigger", clock); // siker esetén a noteShow (onShow) köti a zárhoz, szinkron
     st.pendingOre = null;
     if (p) return true;
+    if (!q.canAsk()) return cancelMiningPress(); // A kérdés időkerete nem fért bele. Ez nem üres bank.
     const gapOk = st.lastStartMs === null || clock - st.lastStartMs >= opts.minGapMs;
     if (gapOk) {
       breakRune(ore, "free");
       return true;
     }
-    return reject();
+    return cancelMiningPress();
   }
 
   function clearResolvedLock(): void {

@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
+import { SIM_STEP_MS } from "../client/src/game-engine/play/loop";
+
 /**
  * J7b — Tornado Hunter 200: útelágazás (Q1), turbó-kérdés (Q3) és a horgony-kérdés a NEM BLOKKOLÓ kérdés-sávon
  * (terv 5.7, 9.; végrehajtás J7b; J7 elfogadás: „a vezetés a kérdés alatt nem áll”). Valódi böngészőben, a három
@@ -300,7 +302,11 @@ for (const viewport of VIEWPORTS) {
     test("B1 / 25.: kormányzás és az első 1 s-ban lenyomott fék mellett a táblák várnak, nincs válasz — a kérdés lejár", async ({ page }) => {
       await startPlaying(page);
       await waitJunction(page);
-      const id = (await probe(page)).questionId;
+      const first = await probe(page);
+      const id = first.questionId;
+      const windowMs = Number(first.questionWindowMs);
+      expect(first.questionOpen).toBe(1);
+      expect(windowMs).toBeGreaterThanOrEqual(15_000);
       // Akadály miatti fék a kérdés első másodpercében (tovább tartva), közben 1,5 s kanyar: egyik sem szándék.
       await page.keyboard.down(" ");
       await page.keyboard.down("a");
@@ -308,11 +314,21 @@ for (const viewport of VIEWPORTS) {
       await page.keyboard.up("a");
       await page.keyboard.up(" ");
       const mid = await probe(page);
-      if (mid.questionId === id) {
-        expect(mid.intent, "a kormány / a korai fék szándéknak számított").toBe(0);
-        expect(mid.junctionFrozen).toBe(0);
-      }
-      await page.waitForFunction((qid) => (window as unknown as GameWindow).__websuliGame?.probe?.().questionId !== qid, id, { timeout: 15_000 });
+      expect(mid.questionId).toBe(id);
+      expect(mid.questionOpen).toBe(1);
+      expect(mid.intent, "a kormány / a korai fék szándéknak számított").toBe(0);
+      expect(mid.junctionFrozen).toBe(0);
+      // A megoldás kijelzése alatt megmarad az azonosító. A lejáratot a játék óráján mérjük.
+      const expired = await page.waitForFunction((qid) => {
+        const state = (window as unknown as GameWindow).__websuliGame?.probe?.();
+        return state && state.questionId === qid && state.reveal === 1 ? state : null;
+      }, id, { timeout: windowMs + 10_000 });
+      const result = (await expired.jsonValue())!;
+      expect(result.questionOpen).toBe(0);
+      expect(result.lastResult).toBe("timeout");
+      expect(Number(result.lastResponseMs)).toBeGreaterThanOrEqual(windowMs);
+      expect(Number(result.lastResponseMs)).toBeLessThanOrEqual(windowMs + SIM_STEP_MS + 1e-6); // legfeljebb egy 60 Hz-es lépés
+      await page.waitForFunction((qid) => (window as unknown as GameWindow).__websuliGame?.probe?.().questionId !== qid, id, { timeout: 6_000 });
       const p = await probe(page);
       expect(p.questionsAnswered, "szándék nélkül nyilvántartott válasz").toBe(0);
       expect(p.junctionFrozen).toBe(0);

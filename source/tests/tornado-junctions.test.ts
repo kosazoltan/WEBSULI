@@ -374,15 +374,24 @@ test("horgonyzott / mérési sávbeli tartásnál nem nyílik elágazás és nem
   assert.equal(h.core.kindOf(h.ui.active()!.id), "anchor");
 });
 
-test("a horgony-kérés a nyitott elágazást megszakítja (nem hiba, nem kerülő), és horgony-kérdést nyit", () => {
+test("a horgony-kérés megvárja a nyitott elágazás válaszát és a visszajelzést", () => {
   const h = harness();
-  h.core.step(1000 / 60, { x: 0, z: 0, heading: 0, speed: 15 }, { hold: false });
+  const v = { x: 0, z: 0, heading: 0, speed: 0 };
+  h.core.step(1000 / 60, v, { hold: false });
+  const active = h.ui.active()!;
+  assert.ok(active);
   assert.ok(h.core.junction());
-  for (let i = 0; i < 120; i++) h.core.step(1000 / 60, { x: 0, z: 0, heading: 0, speed: 0 }, { hold: true });
-  assert.equal(h.core.requestAnchor(), true);
-  assert.equal(h.outcomes[0]!.result, "aborted");
+  assert.equal(h.core.requestAnchor(), false);
+  assert.equal(h.outcomes.length, 0);
+  assert.equal(h.ui.active(), active);
+  const correct = active.options.findIndex((o) => o.correct);
+  h.ui.pick(correct, h.core.clockMs());
+  assert.equal(h.outcomes[0]?.result, "correct");
   assert.equal(h.core.detourTotalSec(), 0);
   assert.equal(h.core.junction(), null);
+  assert.equal(h.core.requestAnchor(), false, "a megoldás-kijelzés alatt sem cserél kérdést");
+  for (let i = 0; i < 120; i++) h.core.step(1000 / 60, v, { hold: true });
+  assert.equal(h.core.requestAnchor(), true);
   assert.equal(h.core.kindOf(h.ui.active()!.id), "anchor");
 });
 

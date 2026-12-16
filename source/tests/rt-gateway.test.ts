@@ -704,7 +704,12 @@ describe("JM2 gateway — csalás-próbák és korlátok", () => {
     const st = host.events("room:state").at(-1);
     assert.equal(JSON.stringify(st.you).includes("correctIndex"), false);
     assert.deepEqual(await guest.request("round:answer", { round: open.round, optionIndex: 0, playerId: host.playerId } as never), { ok: false, code: "BAD_MESSAGE" });
-    await host.waitFor("round:reveal");
+    // A rövid tesztkérdés is teljes játékosablakot kap. Az eseményvárás korábbi
+    // 8 másodperce a szabályos időtúllépést sem érte el.
+    assert.ok(open.windowMs >= 15_000);
+    assert.equal(open.deadlineTs, open.openedAtServerTs + open.windowMs);
+    await host.waitFor("round:reveal", () => true, open.windowMs + 8_000);
+    assert.ok(Date.now() >= open.deadlineTs, "válasz nélkül a szerver is kivárta a teljes határidőt");
     assert.deepEqual(await host.request("round:answer", { round: open.round, optionIndex: 0, clientRtMs: 100 }), { ok: false, code: "ROUND_CLOSED" });
   });
 

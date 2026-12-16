@@ -99,7 +99,6 @@ import {
   gateHeightPx,
   gateLabelFits,
   gatesFitVertically,
-  idleCrossingWasGood,
   laneForOption,
   tsunamiDirectorConfig,
   tuningFor,
@@ -1087,13 +1086,11 @@ export default function TsunamiEscapeEnglish() {
   const directorConfig = useMemo(() => tsunamiDirectorConfig(userGrade ?? null), [userGrade]);
 
   const q = usePlayQuestion({
+    coupon,
     setup: { config: directorConfig, provider, startBand: adaptiveRef.current.band, seed: runSeedRef.current },
     onOutcome: (o, p) => {
-      // D-J1a-17 (ÚK2): a tétlen átfutás a JÓ kapun — a kimenet alkalmazása ELŐTT kérdezzük (utána a kapu jelzése törlődik).
-      const core = driverRef.current?.core;
-      const idleGood = !!core && o.result === "timeout" && idleCrossingWasGood(core.state(), p.options.findIndex((opt) => opt.correct));
+      const idleGood = driverRef.current?.onOutcome(o, p) ?? false;
       setIdleGoodId(idleGood ? p.id : null);
-      driverRef.current?.onOutcome(o, p);
       if (o.result === "aborted") return;
       adaptiveRef.current.answer(o.result === "correct");
       // A kupon-bónusz a VALÓS választással (az eredeti opció-index — terv 8.7).
@@ -1552,6 +1549,9 @@ export default function TsunamiEscapeEnglish() {
   const revealNow = q.state.reveal;
   const idleGoodNow = presId !== null && !!revealNow && revealNow.pickedOptionIndex === null && idleGoodId === presId;
   const [idleGoodFoot, setIdleGoodFoot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (armedId !== null) driverRef.current?.markAnswersVisible(armedId);
+  }, [armedId]);
   useLayoutEffect(() => {
     setIdleGoodFoot(idleGoodNow ? gatesRef.current?.querySelector<HTMLElement>(".play-question-foot") ?? null : null);
   }, [idleGoodNow]);
