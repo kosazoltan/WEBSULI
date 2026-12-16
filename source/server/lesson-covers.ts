@@ -1,3 +1,4 @@
+import { LESSON_ROUTER_MODELS } from "./ai/models";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
@@ -12,11 +13,11 @@ import { logger } from "./lib/logger";
 
 /**
  * Új leckék automatikus borítója (docs/specs/2026-11-03-leckeborito-auto.md; tulajdonosi jóváhagyás 2026-11-03): a publikált, saját
- * borító nélküli lecke kivonatából Haiku-képterv → Seedream 5.0 Pro kép → Haiku-minőségkapu → `design_assets` sor → CSAK az
+ * borító nélküli lecke kivonatából képterv → Seedream 5.0 Pro kép → minőségkapu → `design_assets` sor → CSAK az
  * `art.picture` írása, tranzakcióban, az `art` nélküli hash-ellenőrzéssel. Napi plafon, `LESSON_COVERS=0` vészfék.
  */
 export const COVER_IMAGE_MODEL = "bytedance-seed/seedream-5-0-pro";
-export const COVER_TEXT_MODEL = "anthropic/claude-haiku-5.5";
+export const COVER_TEXT_MODEL = LESSON_ROUTER_MODELS[0];
 /** Spec 2026-11-08-borito-blokkcimkek: a képterv / minőségkapu válaszkerete (a korábbi 400 csonkolhatta a JSON-t). */
 export const COVER_PLAN_MAX_TOKENS = 1200;
 /** OpenRouter-ár (2026-10-17, /endpoints): 1K kép 0,045 USD. */
@@ -122,7 +123,7 @@ export function openRouterDeps(key: string): CoverDeps {
   const fail = (what: string, status: number, body: string) => new Error(`${what}: HTTP ${status} ${body.split(key).join("[kulcs]").slice(0, 200)}`);
   return {
     async chat(system, user) {
-      const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers, body: JSON.stringify({ model: COVER_TEXT_MODEL, max_tokens: COVER_PLAN_MAX_TOKENS, temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
+      const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers, body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: COVER_PLAN_MAX_TOKENS, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
       const text = await res.text();
       if (!res.ok) throw fail("képterv", res.status, text);
       const choice = (JSON.parse(text) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }).choices?.[0];

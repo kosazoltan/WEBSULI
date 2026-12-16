@@ -54,7 +54,7 @@ import { roleSkillBlock } from "../role-skills";
 import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, workflowSkillPrompt } from "../../workflows/engine";
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
-import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
+import { SINGLE_RUN_EFFORT, wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
 import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
@@ -229,12 +229,9 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
 
-/**
- * Spec 2026-11-02-ellenorzes-effort-ab: az ellenőrzés-állomás (válaszkulcs-teszt, kvíz vak előszűrő) efforja a
- * STUDIO_CHECK_EFFORT env-ből: "low" → low, minden más (hiányzó, üres, elgépelt) → a mai "medium" (biztonságos default).
- */
-export function checkEffort(env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
-  return env.STUDIO_CHECK_EFFORT?.trim().toLowerCase() === "low" ? "low" : "medium";
+/** Az ellenőrző fordulók azonos effortot kapnak a gyártással, a régi A/B kapcsolótól függetlenül. */
+export function checkEffort(_env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
+  return SINGLE_RUN_EFFORT;
 }
 
 /** Az állomás-futtató függősége: a beszélgetés, a napló és (ha van) a telemetria gyűjtője. */

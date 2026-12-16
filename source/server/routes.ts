@@ -882,10 +882,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // Continue anyway but log warning
   }
 
-  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (Opus 5.5, tartalék GPT-6.1 Sol) — a régi szerző/lektor családőr megszűnt.
+  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (GPT-6.3 Astra, tartalék Opus 5.5) — a régi szerző/lektor családőr megszűnt.
   if (!isOpenRouterConfigured()) {
     logger.warn(
-      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.1 Solhoz.',
+      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.3 Astrához.',
     );
   }
 

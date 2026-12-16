@@ -1,41 +1,53 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clipProviders, CLIP_CHAT_MAX_TOKENS, CLIP_CHAT_REASONING_MAX_TOKENS } from "../server/lesson-clips-providers";
+import { clipProviders, CLIP_CHAT_MAX_TOKENS, CLIP_TEXT_MODEL } from "../server/lesson-clips-providers";
+import { openRouterDeps, COVER_TEXT_MODEL } from "../server/lesson-covers";
+import { auditChat } from "../scripts/kisfilm-nyelvi-audit.mts";
 
-// K5b (mért): a claude-haiku-5.5 gondolkodási tokenjei kifogyasztották az 5000-es keretet (finish_reason=length) — a forgatókönyv
-// JSON-ja csonka lett. A kérésnek korlátozott gondolkodási kerettel és nagyobb kimeneti kerettel kell mennie.
-test("K5b: a kisfilm-forgatókönyv hívása korlátozott gondolkodási kerettel megy, a kimenetnek marad hely", async () => {
-  assert.equal(CLIP_CHAT_REASONING_MAX_TOKENS, 1500);
-  assert.ok(CLIP_CHAT_MAX_TOKENS - CLIP_CHAT_REASONING_MAX_TOKENS >= 6000);
-  const original = globalThis.fetch;
-  let body: Record<string, unknown> = {};
-  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
-    body = JSON.parse(String(init?.body ?? "{}"));
-    return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "{}" } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
-  }) as typeof fetch;
-  try {
-    const deps = clipProviders({ openRouter: "teszt" });
-    assert.equal(await deps.chat("rendszer", "kérés"), "{}");
-  } finally {
-    globalThis.fetch = original;
-  }
-  assert.equal(body.max_tokens, CLIP_CHAT_MAX_TOKENS);
-  assert.deepEqual(body.reasoning, { max_tokens: CLIP_CHAT_REASONING_MAX_TOKENS });
+const models = ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"];
+const content = JSON.stringify({ text: false, unsafe: false, matches: true });
+
+function captureChat(t: import("node:test").TestContext, replyModel: string) {
+  const bodies: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://openrouter.ai/api/v1/chat/completions");
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ model: replyModel, choices: [{ finish_reason: "stop", message: { content } }], usage: { cost: 0.01 } });
+  });
+  return (limits: number[]) => {
+    assert.deepEqual(bodies.map((body) => body.max_tokens), limits);
+    for (const body of bodies) {
+      assert.equal(body.model, undefined);
+      assert.deepEqual(body.models, models);
+      assert.deepEqual(body.reasoning, { effort: "medium" });
+      assert.equal("temperature" in body, false);
+    }
+  };
+}
+
+test("A kisfilm forgatókönyve és a képkapu ugyanazt a modellpárt kapja, külön kimeneti kerettel", async (t) => {
+  const verify = captureChat(t, models[0]);
+  assert.equal(CLIP_TEXT_MODEL, models[0]);
+  assert.equal(CLIP_CHAT_MAX_TOKENS, 8000);
+  const deps = clipProviders({ openRouter: "teszt" });
+  assert.equal(await deps.chat("rendszer", "kérés"), content);
+  assert.ok((await deps.check({ bytes: Buffer.from([0xff, 0xd8, 0xff]), mime: "image/jpeg" }, "jelenet")).ok);
+  verify([8000, 900]);
 });
 
-test("K5b review #728: a képkapu (check) kérése NEM kap gondolkodási keretet (900 < 1500 érvénytelen lenne)", async () => {
-  const original = globalThis.fetch;
-  const bodies: Array<Record<string, unknown>> = [];
-  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
-    bodies.push(JSON.parse(String(init?.body ?? "{}")));
-    return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "{\"ok\":true,\"problems\":[]}" } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
-  }) as typeof fetch;
-  try {
-    const deps = clipProviders({ openRouter: "teszt" });
-    await deps.check({ bytes: Buffer.from([0xff, 0xd8, 0xff]), mime: "image/jpeg" }, "jelenet").catch(() => undefined);
-  } finally {
-    globalThis.fetch = original;
-  }
-  assert.ok(bodies.length >= 1);
-  for (const b of bodies) assert.equal(b.reasoning, undefined);
+test("A borítótervezés és minőségellenőrzés az Astrával indul, csak Opus a tartalék", async (t) => {
+  const verify = captureChat(t, models[1]);
+  assert.equal(COVER_TEXT_MODEL, models[0]);
+  const deps = openRouterDeps("teszt");
+  assert.equal(await deps.chat("terv", [{ type: "text", text: "téma" }]), content);
+  assert.equal(await deps.chat("ellenőrzés", [{ type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/" } }]), content);
+  verify([1200, 1200]);
+});
+
+test("A kisfilm nyelvi auditja és javítása megőrzi a kimeneti keretet, a választ adó modellt és a költséget", async (t) => {
+  const verify = captureChat(t, models[1]);
+  const expected = { model: models[1], text: content, usd: 0.01 };
+  assert.deepEqual(await auditChat("teszt", "kérés"), expected);
+  assert.deepEqual(await auditChat("teszt", "kérés", "javítás"), expected);
+  verify([3000, 3000]);
 });

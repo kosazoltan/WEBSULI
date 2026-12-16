@@ -129,12 +129,12 @@ test("#876/Sourcery: a felhasználó kérése nem csonkul a gyártási megjegyz�
 });
 
 test("#876/Sourcery: a forrás-checkpointok kulcsa a tanítható-szűrő verziójához kötött (régi meta-forrás nem jön vissza)", () => {
-  assert.equal(gptGatherCheckpointInput({ message: "ionos kötés", classroom: 9 } as never, "gpt-6.1-sol").sourceFilter, TEACHING_SOURCE_FILTER);
+  assert.equal(gptGatherCheckpointInput({ message: "ionos kötés", classroom: 9 } as never, "gpt-6.3-astra").sourceFilter, TEACHING_SOURCE_FILTER);
   const handoff = readFileSync(new URL("../server/studio/web-studio-handoff.ts", import.meta.url), "utf8");
   assert.match(handoff, /workflowCheckpoint\("web-sources", \{ input, method: LESSON_METHOD_VERSION, sourceFilter: TEACHING_SOURCE_FILTER \}/);
 });
 
-test("#876/Sourcery: a GPT-tartalék csak-meta találatnál célzottan újrakeres, utána érthető hibával áll meg", async () => {
+test("#876/Sourcery: a GPT-keresés csak-meta találatnál célzottan újrakeres, utána érthető hibával áll meg", async () => {
   const users: string[] = [];
   const pages: Record<string, string> = { "https://kat.hu/": CATALOG, "https://kt.hu/": LINK_LIST, "https://nkp.hu/ion": CHAPTER };
   let round = 0;
@@ -143,12 +143,12 @@ test("#876/Sourcery: a GPT-tartalék csak-meta találatnál célzottan újrakere
     const urls = round === 1 ? ["https://kat.hu/", "https://kt.hu/"] : ["https://nkp.hu/ion"];
     return { output: [{ action: { sources: urls.map((url) => ({ url })) } }] };
   };
-  const got = await gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.1-sol", search, download: async (url) => ({ url, title: url, text: pages[url] }) });
+  const got = await gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.3-astra", search, download: async (url) => ({ url, title: url, text: pages[url] }) });
   assert.deepEqual(got.map((s) => s.url), ["https://nkp.hu/ion"]);
   assert.equal(users.length, 2);
   assert.match(users[1], /tanterv|katalógus|linklista/);
   const metaOnly = async () => ({ output: [{ action: { sources: [{ url: "https://kat.hu/" }] } }] });
-  await assert.rejects(gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.1-sol", search: metaOnly, download: async (url) => ({ url, title: url, text: pages[url] }) }), /tanítható szöveg/);
+  await assert.rejects(gatherWebSourcesGpt({ message: "ionos kötés", classroom: 9 } as never, { model: "gpt-6.3-astra", search: metaOnly, download: async (url) => ({ url, title: url, text: pages[url] }) }), /tanítható szöveg/);
 });
 
 test("#876/Sourcery: a kevés-forrás újrakérés is a téma tananyagát kéri, nem tantervi oldalt", () => {

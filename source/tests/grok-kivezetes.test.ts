@@ -47,7 +47,7 @@ test("Grok LEGACY_MODEL_* env-felülírás nem kerül a választóba (a kódbeli
     console.error = original;
   }
   assert.ok(logged.some(line => /Grok/.test(line)), "a tiltott felülírás hibanaplót ír");
-  assert.equal(resolveLegacyModel("improve", { LEGACY_MODEL_IMPROVE: "gpt-6.2-sol" }), "gpt-6.2-sol");
+  assert.equal(resolveLegacyModel("improve", { LEGACY_MODEL_IMPROVE: "gpt-6.2-sol" }), "gpt-6.3-astra");
 });
 
 test("egyetlen kódbeli nyelvimodell-alapérték és tartaléklánc sem Grok", async () => {
