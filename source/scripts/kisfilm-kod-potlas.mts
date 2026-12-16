@@ -60,6 +60,7 @@ async function main(): Promise<void> {
   try { maxAttempts = clipBackfillMaxAttempts(opt.maxAttempts); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exit(2); }
   // A médiakeret (LESSON_CLIP_MEDIA_MAX_MB, élesben 3072) a pótlásra is érvényes — ugyanaz a tár, mint a szerveré.
   const budget = clipMediaBudgetBytes();
+  const { CODE_CLIP_UNIT_USD } = await import("../server/lesson-clips-code");
   const { clipKeys, clipProviders, CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   mkdirSync(opt.out, { recursive: true });
   // One backfill per output directory: the shared summary (spend total) must not be read / overwritten by two runs at once.
@@ -138,7 +139,9 @@ async function main(): Promise<void> {
     const logFile = path.join(opt.out, `${id}.json`);
     const log = existsSync(logFile) ? JSON.parse(readFileSync(logFile, "utf8")) as { chapters: unknown[] } : { title: lesson.title, classroom: lesson.classroom, subject: lesson.subject, chapters: [] as unknown[] };
     for (const section of todo) {
-      if (summary.totalUsd + 0.08 + EL_CHAPTER_CREDITS * elUnit > opt.cap) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break outer; }
+      // A hangra félretett kereten felül minden új szöveghívás előtt legyen fedezet.
+      const chatBudgetUsd = opt.cap - summary.totalUsd - 0.08 - EL_CHAPTER_CREDITS * elUnit;
+      if (chatBudgetUsd < CODE_CLIP_UNIT_USD.chat) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break outer; }
       if (elPlan && elevenLabsQuotaStop(elPlan, runCredits + EL_CHAPTER_CREDITS)) { summary.stoppedBy = `ElevenLabs-keret 90% (${elPlan.character_count}+${runCredits}/${elPlan.character_limit} kredit)`; break outer; }
       if (elFirst && !elPlan && opt.elCreditBudget && runCredits + EL_CHAPTER_CREDITS > opt.elCreditBudget) { summary.stoppedBy = `ElevenLabs-kreditkeret (${runCredits}/${opt.elCreditBudget} kredit)`; break outer; }
       if (chapters >= opt.maxChapters) { summary.stoppedBy = `--max-chapters ${opt.maxChapters}`; break outer; }
@@ -152,7 +155,8 @@ async function main(): Promise<void> {
         outcome = await dbClipStore.exclusive(async () => {
           const fresh = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts).find((s) => s.sectionIndex === section.sectionIndex);
           if (!fresh) return "kesz" as const;
-          return makeAndStoreCodeClip(dbClipStore, deps!, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL, producer: "backfill" });
+          const chapterDeps = { ...deps!, chatBudgetUsd };
+          return makeAndStoreCodeClip(dbClipStore, chapterDeps, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL, producer: "backfill" });
         });
         if (!outcome) await new Promise((r) => setTimeout(r, 30_000));
       }

@@ -129,7 +129,7 @@ export async function generateWebStudioLesson(input: WebResearchChatRequest, obs
   const runId = observer.jobId;
   if (!runId) throw new WebResearchFailure("A Studio-gyártáshoz a webes futás azonosítója szükséges.");
   // WEB-GYARTAS-MELLEKLET (R2): the search starts from the request AND the attachments (links, file names, text excerpt); the
-  // primary (Claude) search also sees the images / PDFs (`input.attachments`). Without attachments the message is unchanged.
+  // search on both Astra and Opus also sees the images / PDFs (`input.attachments`). Without attachments the message is unchanged.
   const searchInput = searchInputOf(input);
   const links = input.attachments?.links ?? [];
   let searched: FetchedTeachingSource[] = [];

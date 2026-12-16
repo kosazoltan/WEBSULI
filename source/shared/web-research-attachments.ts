@@ -3,10 +3,10 @@ import { SOURCE_KINDS } from "./knowledge-map-schema";
 
 /**
  * WEB-GYARTAS-MELLEKLET (docs/specs/2026-12-11-web-gyartas-melleklet.md, tulajdonos #382): photo / document / link attachments of
- * the web-sourced manufacture. They steer the search (search message, Claude image / document blocks) and become primary sources
+ * the web-sourced manufacture. They steer the search (search message, image / document blocks) and become primary sources
  * of the Studio run (files first, link pages before the search results). Pure — no I/O here.
  */
-export const ATTACHMENT_LIMITS = { links: 10, files: 6, linkChars: 2000, excerptChars: 1500, claudeBlocks: 4, totalChars: 25_000_000 } as const;
+export const ATTACHMENT_LIMITS = { links: 10, files: 6, linkChars: 2000, excerptChars: 1500, visualBlocks: 4, totalChars: 25_000_000 } as const;
 export const SEARCH_MESSAGE_MAX = 8000;
 
 const httpUrl = z.string().trim().max(ATTACHMENT_LIMITS.linkChars).refine((value) => {
@@ -35,7 +35,7 @@ function textOf(file: AttachmentFile): string {
   try { return m[1] ? new TextDecoder().decode(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))) : decodeURIComponent(m[2]); } catch { return ""; }
 }
 
-/** Marks the start of the attachment block inside the search message (the GPT fallback keeps the block whole). */
+/** Marks the start of the attachment block inside the search message (the GPT search keeps the block whole). */
 export const ATTACHMENT_BLOCK_MARKER = "\n\nCSATOLT ANYAGOK (a tanár adta";
 const SENSITIVE_PARAM = /token|sig|key|auth|secret|pass|pwd|credential|session|expires|x-amz|x-goog|sas|jwt|code/i;
 /** The model prompt never carries a bearer secret of a signed link: userinfo and sensitive query values are masked (the fetch uses the original). */
@@ -70,21 +70,26 @@ export function searchInputOf<T extends { message: string; attachments?: WebRese
   return input.attachments ? { ...input, message: searchMessageOf(input.message, input.attachments) } : input;
 }
 
-/** Anthropic content blocks of the images / PDFs (≤ 4) — the primary search model sees them directly. */
+/** Anthropic content blocks of the images / PDFs (≤ 4). */
 export type AttachmentBlock =
   | { type: "image"; source: { type: "base64"; media_type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"; data: string } }
   | { type: "document"; source: { type: "base64"; media_type: "application/pdf"; data: string } };
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
-export function attachmentImageBlocks(attachments: WebResearchAttachments | undefined): AttachmentBlock[] {
-  const out: AttachmentBlock[] = [];
+/** Both search providers receive the same bounded selection, in upload order. */
+export function visualAttachments(attachments: WebResearchAttachments | undefined) {
+  const out: Array<{ file: AttachmentFile; block: AttachmentBlock }> = [];
   for (const f of attachments?.files ?? []) {
-    if (out.length >= ATTACHMENT_LIMITS.claudeBlocks) break;
+    if (out.length >= ATTACHMENT_LIMITS.visualBlocks) break;
     const m = /^data:([^;,]+);base64,(.+)$/s.exec(f.content);
     if (!m) continue;
-    if (f.kind === "image" && IMAGE_TYPES.has(m[1])) out.push({ type: "image", source: { type: "base64", media_type: m[1] as "image/png", data: m[2] } });
-    else if (f.kind === "pdf" && m[1] === "application/pdf") out.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: m[2] } });
+    if (f.kind === "image" && IMAGE_TYPES.has(m[1])) out.push({ file: f, block: { type: "image", source: { type: "base64", media_type: m[1] as "image/png", data: m[2] } } });
+    else if (f.kind === "pdf" && m[1] === "application/pdf") out.push({ file: f, block: { type: "document", source: { type: "base64", media_type: "application/pdf", data: m[2] } } });
   }
   return out;
+}
+
+export function attachmentImageBlocks(attachments: WebResearchAttachments | undefined): AttachmentBlock[] {
+  return visualAttachments(attachments).map(({ block }) => block);
 }
 
 /** R4: the attached files for the Studio run — a name clashing with a downloaded page's file is renamed, unique against every taken and attached name. */

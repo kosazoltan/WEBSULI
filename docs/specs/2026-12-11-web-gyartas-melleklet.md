@@ -14,8 +14,8 @@ most csatolhat:
   docx, szöveg, mht): a fájlok a Stúdió-gyártás forrásai lesznek a letöltött oldalak MELLETT (a gyártás OCR-rel / kivonattal
   olvassa őket, mint a feltöltött anyagos útnál), és a keresés kiindulópontjai:
   - a szöveges fájlok rövid részlete és minden csatolmány neve a keresési kérés része;
-  - az elsődleges (Claude) keresés a képeket és PDF-eket közvetlenül is látja (képblokk / dokumentumblokk, legfeljebb 4);
-  - a tartalék (GPT) keresés a szöveges összefoglalót kapja.
+  - a #907 szerinti Astra és az egyetlen tartalék Opus egyaránt medium szinten keres, mindkettő megkapja a szöveges összefoglalót és közvetlenül legfeljebb négy képet vagy PDF-et;
+  - a folytatás azonos nevű, eltérő tartalmú melléklethez nem használhatja a korábbi keresés eredményét. Melléklet nélkül a korábbi kulcs érvényes marad.
 
 ## Szabályok
 

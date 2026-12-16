@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  attachmentFilesForStudio, attachmentImageBlocks, searchMessageOf, webResearchAttachmentsSchema, SEARCH_MESSAGE_MAX, type WebResearchAttachments,
+  attachmentFilesForStudio, attachmentImageBlocks, searchInputOf, searchMessageOf, webResearchAttachmentsSchema, SEARCH_MESSAGE_MAX, type WebResearchAttachments,
 } from "../shared/web-research-attachments";
 import { webResearchChatSchema } from "../server/studio/web-research-agent";
 import { generateWebStudioLesson, type StudioRunView, type WebStudioDeps } from "../server/studio/web-studio-handoff";
@@ -66,7 +66,7 @@ test("Review #892: renamed attachments stay unique against downloaded and attach
   assert.ok(files.every((f) => f.name !== "a-page"));
 });
 
-test("Review #892: the primary-source instruction survives a very long request; the GPT fallback keeps the attachment block", async () => {
+test("Review #892: the primary-source instruction survives a very long request; Astra keeps the attachment block", async () => {
   const { webStudioInstructions } = await import("../server/studio/web-studio-handoff");
   const out = webStudioInstructions("Q".repeat(5000), true);
   assert.ok(out.length <= 4000 && out.includes("elsődleges forrásai"));
@@ -197,4 +197,24 @@ test("R3: the panel blocks sending while a file pick is still being read", () =>
   const src = readFileSync(new URL("../client/src/components/studio/WebResearchAgentPanel.tsx", import.meta.url), "utf8");
   assert.match(src, /readingCount > 0\) return;/);
   assert.match(src, /isLoading=\{isLoading \|\| isSaving \|\| readingCount > 0\}/);
+});
+
+test("#892 + #907: Astra és Opus ugyanazt a képet és PDF-et látja, a kulcs a fájl tartalmát is megkülönbözteti", async () => {
+  const { gptGatherCheckpointInput, gptSearchInput } = await import("../server/studio/web-gather-gpt");
+  const input = searchInputOf({ message: "Törtek", classroom: 5, attachments: att });
+  const blocks = attachmentImageBlocks(att);
+  assert.deepEqual(blocks.map((b) => b.type), ["image", "document"]);
+  assert.deepEqual(gptSearchInput(input.message, att), [{ role: "user", content: [
+    { type: "input_image", image_url: PNG },
+    { type: "input_file", filename: "feladatlap.pdf", file_data: PDF },
+    { type: "input_text", text: input.message },
+  ] }]);
+  assert.equal(gptSearchInput("Törtek"), "Törtek");
+  const key = gptGatherCheckpointInput(input, "gpt-6.3-astra");
+  const changed = structuredClone(input);
+  changed.attachments.files![1].content = PNG.replace("iVB", "jVB");
+  assert.notDeepEqual(gptGatherCheckpointInput(changed, "gpt-6.3-astra"), key);
+  assert.deepEqual(gptGatherCheckpointInput(structuredClone(input), "gpt-6.3-astra"), key);
+  assert.ok(!JSON.stringify(key).includes(PNG));
+  assert.ok(!("attachmentHash" in gptGatherCheckpointInput({ message: "Törtek", classroom: 5 }, "gpt-6.3-astra")));
 });

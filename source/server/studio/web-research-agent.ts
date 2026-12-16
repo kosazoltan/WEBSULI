@@ -4,7 +4,7 @@ import { webResearchAttachmentsSchema } from "../../shared/web-research-attachme
 
 /**
  * Internetes tananyag-ügynök — tiszta séma, prompt és HTML-kivonat (nincs SDK-hívás).
- * A route (web-research-routes.ts) köti hozzá a Claude Opus 5 + web_search tool-t.
+ * A web-research-runner.ts indítja az Astra keresést, tartaléka az Opus.
  */
 
 export const webResearchChatSchema = z.object({

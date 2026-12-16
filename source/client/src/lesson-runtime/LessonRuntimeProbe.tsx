@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { fusionFixture } from "@shared/fixtures/lesson-fusion";
 import { EXPERIENCE_THEMES } from "@shared/lesson-experience";
 import { sourceVisualsFixture } from "@shared/fixtures/lesson-source-visuals";
+import { BAR_LONG_FIXTURES, VENN_LONG_FIXTURES } from "@shared/fixtures/venn-labels";
 import { TableAnim } from "./blocks/source-visuals";
 import { LESSON_VARIETY_VERSION } from "@shared/lesson-feedback-openers";
 
@@ -243,6 +244,36 @@ const CYCLE_LONG_LESSON: Lesson = {
   ],
 };
 
+/**
+ * HALMAZ-ABRA-FELIRAT-ATFEDES (docs/specs/2026-12-07-halmaz-abra-felirat.md): `?venn-long=1` — the worst published set figures and
+ * bar charts of the live audit (tests/venn-labels.spec.ts measures them at 360 and 1366 px).
+ */
+const VENN_LONG_LESSON: Lesson = {
+  ...PROBE_LESSON,
+  title: "Hosszú halmazfeliratok próbája",
+  misconceptions: [],
+  sections: [
+    ...VENN_LONG_FIXTURES.map((fx) => visualSection(fx.heading, "Halmazábra.", "venn", fx.params, fx.caption)),
+    ...BAR_LONG_FIXTURES.map((fx) => visualSection(fx.heading, "Oszlopdiagram.", "barChart", fx.params, fx.caption)),
+  ],
+};
+
+/**
+ * HALMAZ-ABRA-FELIRAT-ATFEDES (docs/specs/2026-12-07-halmaz-abra-felirat.md): `?visual-audit=1` — the label-geometry audit
+ * (tests/visual-label-audit.audit.ts) serves real published visuals at `/tmp/visual-audit.json` and renders them through the
+ * real lesson runtime, one section per visual, so the measured geometry is exactly what a learner sees.
+ */
+type VisualAuditItem = { heading?: string; animKind: AnimKind; params: Record<string, unknown>; caption?: string };
+function visualAuditLesson(value: { classroom?: number; items: VisualAuditItem[] }): Lesson {
+  return {
+    ...PROBE_LESSON,
+    title: "Ábra-felmérés",
+    classroom: Number.isInteger(value.classroom) ? value.classroom! : PROBE_LESSON.classroom,
+    misconceptions: [],
+    sections: value.items.map((item, i) => visualSection(item.heading || `Ábra ${i + 1}`, "Ábra.", item.animKind, item.params, item.caption ?? "")),
+  };
+}
+
 function probeLesson(search: string): Lesson {
   const q = new URLSearchParams(search);
   // Spec 2026-11-18 (S2a): `?source-visuals=1|max&classroom=N` — a forrás-ábrák megjelenítői (táblázat, szabálydoboz, összehasonlító kártyák).
@@ -256,6 +287,7 @@ function probeLesson(search: string): Lesson {
   if (q.has("kinds")) return kindsLesson(q.get("kinds") === "max");
   if (q.has("flow")) return flowLesson(q.get("flow") === "max");
   if (q.has("cycle-long")) return CYCLE_LONG_LESSON;
+  if (q.has("venn-long")) return VENN_LONG_LESSON;
   if (q.has("fusion")) {
     const lesson = fusionFixture();
     const theme = EXPERIENCE_THEMES.find(t => t === q.get("theme"));
@@ -346,6 +378,13 @@ function LessonProbe() {
     void fetch("/tmp/lesson-clips2.json", { signal: abort.signal }).then(r => r.json()).then(value => setClips2(value as LessonClipsResponse)).catch(() => undefined);
     return () => abort.abort();
   }, [wantClips2]);
+  const audit = new URLSearchParams(window.location.search).has("visual-audit");
+  useEffect(() => {
+    if (!audit) return;
+    const abort = new AbortController();
+    void fetch("/tmp/visual-audit.json", { signal: abort.signal }).then(r => r.json()).then(value => setCandidate(visualAuditLesson(value as { classroom?: number; items: VisualAuditItem[] }))).catch(e => { if (!abort.signal.aborted) setError(String(e)); });
+    return () => abort.abort();
+  }, [audit]);
   const live = new URLSearchParams(window.location.search).get("candidate") === "1";
   useEffect(() => {
     if (!live) return;
@@ -353,6 +392,7 @@ function LessonProbe() {
     void fetch("/tmp/lesson-fusion.json", { signal: abort.signal }).then(r => { if (!r.ok) throw new Error("Hiányzó helyi jelölt."); return r.json(); }).then(value => setCandidate(lessonSchema.parse(value))).catch(e => { if (!abort.signal.aborted) setError(String(e)); });
     return () => abort.abort();
   }, [live]);
+  if (audit && !candidate) return <p>{error || "Ábra-felmérés betöltése…"}</p>;
   if (live && !candidate) return <p>{error || "Helyi jelölt betöltése…"}</p>;
   // Stable persistId so B7 localStorage round-trips work; no lessonId → no Próba API.
   const practice = new URLSearchParams(window.location.search).get("practice") === "1";

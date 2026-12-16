@@ -13,3 +13,5 @@ Terv: docs/specs/2026-12-11-web-gyartas-melleklet.md
    - `server/studio/web-research-routes.ts`: `fetchLinks` bekötése.
    - `client/src/components/studio/WebResearchAgentPanel.tsx`: fájl- és linkmező, a kérés `attachments` mezője.
 3. Ellenőrzés: célzott tesztek + a webes út meglévő tesztjei (`web-studio-handoff`, `web-research-*`), typecheck, lint, lánc.
+
+A #907 átvételekor a közös fájlkiválasztást a Responses és az Anthropic kéréshez is használjuk. Az Astra mentési kulcsába a mellékletek SHA-256 lenyomata kerül. Helyi teszttel ellenőrizzük mindkét kérésalakot, a megváltozott fájl felismerését és a letöltések kötegenkénti összkeretét.

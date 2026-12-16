@@ -1,3 +1,5 @@
+import { LESSON_MODELS } from "../ai/models";
+import { studioModelReady } from "../ai/studio-provider";
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { isAuthenticatedAdmin } from "../auth";
@@ -17,7 +19,7 @@ webResearchRouter.use(isAuthenticatedAdmin);
 // Spec 2026-09-25 (webes Studio-átadás, tulajdonosi döntés): the downloaded pages go to the one-step Studio manufacture.
 // Spec 2026-10-06-s7 (C egy futásban): the manufacture runs inside the web job's own `webStudio` workflow.
 // docs/specs/2026-10-16-egy-futas.md (S4b): the standalone multi-model HTML path (WEB_RESEARCH_PIPELINE=html) is removed — the
-// manufacture is the single-run engine (Opus 5.5, fallback GPT-6.1 Sol).
+// manufacture is the single-run engine.
 const generate = (input: WebResearchChatRequest, observer: ResearchObserver) =>
   generateWebStudioLesson(input, observer, { gather: gatherWebSources, manufacture: runOneStepInWorkflow, read: oneStepRunView, fetchLinks: fetchAttachmentLinks });
 const jobs = createResearchJobs(researchJobStore, generate, workflowStore, { mode: "webStudio" });
@@ -29,7 +31,7 @@ const routeError = (res: Response, error: unknown) => res.status(error instanceo
 webResearchRouter.post("/web-research/jobs", async (req, res) => {
   const parsed = startSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Hibás készítési kérés." });
-  if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY?.trim()) return res.status(503).json({ message: "Az Anthropic API kulcs nincs beállítva." });
+  if (!Object.values(LESSON_MODELS).some(model => studioModelReady(model))) return res.status(503).json({ message: "AI API kulcs nincs beállítva." });
   const { id, ...input } = parsed.data;
   try { return res.status(202).json(publicResearchJob(await jobs.start(id, req.user!.id, input))); }
   catch (error) { return routeError(res, error); }
@@ -61,7 +63,7 @@ webResearchRouter.post("/web-research/jobs/:id/publish", async (req, res) => {
 webResearchRouter.post("/web-research/chat", async (req: Request, res: Response) => {
   const parsed = webResearchChatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Hibás készítési kérés." });
-  if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY?.trim()) return res.status(503).json({ message: "Az Anthropic API kulcs nincs beállítva." });
+  if (!Object.values(LESSON_MODELS).some(model => studioModelReady(model))) return res.status(503).json({ message: "AI API kulcs nincs beállítva." });
   const { randomUUID } = await import("node:crypto");
   const id = randomUUID();
   await jobs.start(id, req.user!.id, parsed.data);

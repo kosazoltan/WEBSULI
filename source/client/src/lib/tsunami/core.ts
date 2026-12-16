@@ -22,6 +22,7 @@
  * IDŐ: a `step(dtMs)` a VILÁG ideje — a lap és a node-szimuláció UGYANAZZAL a meghajtóval lépteti (`createTsunamiDriver`: fix
  * 1/60 s-os hurok, a kérdés alatti lassítás a hurok szorzója, hitstop) — C-52 / review #451 tanulsága.
  */
+import { MIN_GAME_ANSWER_MS } from "@shared/game-answer-time";
 import { createRng, seedFrom } from "@shared/game-rng";
 import { comboBreak, comboCorrect, createCombo, type ComboState } from "@/game-engine/play/combo";
 import { createIntensityDirector, type IntensityDirector } from "@/game-engine/play/director";
@@ -217,6 +218,8 @@ export type Gate = {
   presentationId: number;
   /** A kapu helye a pályán (m). */
   atDistance: number;
+  /** A futó odaért, akkor is, ha az átfutást még az időablak tartja. */
+  reached: boolean;
   /** Sávonként a `presentation.options` indexe (−1: abban a sávban nincs válasz). */
   laneOptions: [number, number, number];
   /** Eldőlt-e már (érintés / billentyű / lejárat): ilyenkor a futó csak átfut rajta. */
@@ -302,7 +305,8 @@ export type TsunamiCore = {
   state(): Readonly<TsunamiState>;
   tuning(): Readonly<TsunamiTuning>;
   input: TsunamiInput;
-  step(dtMs: number, intensity: number): StepResult;
+  step(dtMs: number, intensity: number, holdAtGate?: boolean): StepResult;
+  waitingToFinish(): boolean;
   /** A kapu lerakása a nyitott kérdéshez (D-J1a-3); a kapu-pillanat kitakarítása. */
   placeGate(p: Pick<QuestionPresentation, "id" | "windowMs" | "slowMo"> & { optionCount: number }): Gate;
   /** A kapu átlépésekor a futó sávjához tartozó opció (−1: nincs). */
@@ -370,8 +374,8 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
     shellRows: 0,
     jumps: 0,
   };
-  const gate: Gate = { presentationId: -1, atDistance: 0, laneOptions: [0, 1, 2], resolved: false, correctLane: -1, pickedLane: -1, inputSeqAtPlace: 0, idle: false };
-  /** Szándékos bemenetek számlálója (D-J1a-13): sávváltás, ugrás, koppintás, tárcsa-elmozdulás. */
+  const gate: Gate = { presentationId: -1, atDistance: 0, reached: false, laneOptions: [0, 1, 2], resolved: false, correctLane: -1, pickedLane: -1, inputSeqAtPlace: 0, idle: false };
+  /** Szándékos bemenetek számlálója (D-J1a-13): sávváltás, koppintás, tárcsa-elmozdulás. */
   let inputSeq = 0;
   let steerCounted = false;
   /** Kegyelmi rés (D-J1a-14): rossz / lejárt kapu után ennyi ideig a rés nem eshet GRACE_GAP_M alá. */
@@ -403,10 +407,27 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
     st.score = shellPoints + gatePoints + Math.floor(st.distance / 10);
   }
 
+  let pendingEnd: boolean | null = null;
+
   function end(won: boolean): void {
     if (st.phase !== "run") return;
     st.phase = won ? "won" : "lost";
     emit(won ? "won" : "lost", st.lane, st.distance);
+  }
+
+  function reachEnd(won: boolean): void {
+    if (st.gates && !st.gates.resolved) {
+      pendingEnd = won;
+      // A pálya már eldőlt, a látható kapugombok és a kérdésórája még működnek.
+      st.speed = 0;
+      st.prevDistance = st.distance;
+    } else end(won);
+  }
+
+  function finishPending(): void {
+    if (pendingEnd === null) return;
+    end(pendingEnd);
+    pendingEnd = null;
   }
 
   const result: StepResult = { gateReached: false };
@@ -415,9 +436,9 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
     state: () => st,
     tuning: () => tuning,
     input,
-    step(dtMs, intensity) {
+    step(dtMs, intensity, holdAtGate = false) {
       result.gateReached = false;
-      if (st.phase !== "run") return result;
+      if (st.phase !== "run" || pendingEnd !== null) return result;
       const dt = dtMs / 1000;
       st.timeMs += dtMs;
       st.prevDistance = st.distance;
@@ -427,11 +448,13 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
 
       // --- oldalirány: húzás (sávváltás) vagy analóg tárcsa (sávsegéddel) ---
       if (input.laneDelta !== 0) {
-        inputSeq += 1;
         const before = st.targetLane;
         st.targetLane = clamp(0, st.targetLane + clamp(-2, Math.round(input.laneDelta), 2), 2) as Lane;
         input.laneDelta = 0;
-        if (st.targetLane !== before) emit("laneChange", st.targetLane, st.distance);
+        if (st.targetLane !== before) {
+          inputSeq += 1;
+          emit("laneChange", st.targetLane, st.distance);
+        }
       }
       const steer = Number.isFinite(input.steer) ? clamp(-1, input.steer, 1) : 0;
       if (Math.abs(steer) > STEER_INPUT_MIN) {
@@ -451,7 +474,6 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
 
       // --- ugrás (puffer a földet érésig) ---
       if (input.jump) {
-        inputSeq += 1;
         input.jump = false;
         if (st.y <= 0 && st.vy <= 0) {
           st.vy = JUMP_V;
@@ -488,6 +510,11 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
       st.speed = tuning.speed * (st.stumbleMs > 0 ? STUMBLE_FACTOR : 1) * boost;
       const prevDistance = st.distance;
       st.distance += st.speed * dt;
+      const gateAhead = st.gates;
+      if (holdAtGate && gateAhead && !gateAhead.resolved && prevDistance < gateAhead.atDistance && st.distance >= gateAhead.atDistance) {
+        gateAhead.reached = true;
+        st.distance = Math.max(prevDistance, gateAhead.atDistance - 0.001);
+      }
       const i = Number.isFinite(intensity) ? clamp(0, intensity, 1) : 0;
       const tempo = tuning.waveBase * tuning.wavePace * (0.8 + 0.4 * i);
       // A tanító szakaszban a botlás nem viszi a rést (csak a tempó), és a rés a padló alá sem eshet (D-J1a-6).
@@ -558,13 +585,14 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
           st.gates = null;
           emit("gatePassed", st.lane, g.atDistance, g.correctLane);
         } else {
+          g.reached = true;
           result.gateReached = true;
         }
       }
 
       // --- pálya-generálás, kitakarítás ---
       despawnBehind(pools, st.distance);
-      if (st.gates && st.gates.atDistance < st.distance - 2) st.gates = null;
+      if (st.gates?.resolved && st.gates.atDistance < st.distance - 2) st.gates = null;
       if (!st.gates) {
         blocked.from = 1;
         blocked.to = 0;
@@ -572,10 +600,10 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
       fillTrack(pools, gen, st.distance, st.timeMs / 1000, tuning.speed, blocked, random);
 
       recomputeScore();
-      if (st.distance >= tuning.levelDistance) end(true);
+      if (st.distance >= tuning.levelDistance) reachEnd(true);
       else if (st.waveGap <= 0) {
         st.waveGap = 0;
-        end(false);
+        reachEnd(false);
       }
       return result;
     },
@@ -588,6 +616,7 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
       const worldSec = slow * arriveSec;
       const stumbleSec = Math.min(worldSec, st.stumbleMs / 1000);
       gate.atDistance = st.distance + tuning.speed * (stumbleSec * STUMBLE_FACTOR + (worldSec - stumbleSec));
+      gate.reached = false;
       gate.inputSeqAtPlace = inputSeq;
       gate.idle = false;
       const n = clamp(1, Math.floor(p.optionCount), 3);
@@ -596,8 +625,8 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
       gate.correctLane = -1;
       gate.pickedLane = -1;
       st.gates = gate;
-      // A kapu-pillanat a futótól (legfeljebb a kapu előtti 4 mp-től) a kapuig tart: hosszú ablaknál sem marad akadály előtte.
-      blocked.from = Math.min(st.distance - 1, gate.atDistance - tuning.speed * GATE_CLEAR_SEC);
+      // A hosszabb olvasási idő mellett is csak a kapu előtti négy másodperces pályaszakasz legyen akadálymentes.
+      blocked.from = gate.atDistance - tuning.speed * GATE_CLEAR_SEC;
       blocked.to = gate.atDistance + GATE_CLEAR_AFTER_M;
       clearRange(pools, blocked, onCleared);
       emit("gatePlaced", 1, gate.atDistance, n);
@@ -620,7 +649,10 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
       const g = st.gates;
       const own = !!g && g.presentationId === o.id;
       if (o.result === "aborted") {
-        if (own) st.gates = null;
+        if (own) {
+          st.gates = null;
+          finishPending();
+        }
         return;
       }
       if (own && g) {
@@ -634,6 +666,7 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
         // D-J1a-13: a tétlen átfutás játékbeli hatása már megtörtént (`applyIdleCrossing`); itt csak a kapu dőlt el.
         g.idle = false;
         recomputeScore();
+        finishPending();
         return;
       }
       if (o.result === "correct") {
@@ -653,8 +686,10 @@ export function createTsunamiCore(opts: { seed: number | string; tuning: Tsunami
         emit("gateWrong", own && g ? g.correctLane : -1, st.distance, own && g ? g.pickedLane : -1, o.result);
       }
       recomputeScore();
+      if (own) finishPending();
     },
     running: () => st.phase === "run",
+    waitingToFinish: () => pendingEnd !== null,
     forceEnd(won) {
       end(won);
     },
@@ -727,8 +762,10 @@ export type TsunamiDriver = {
   tapOption(optionIndex: number): QuestionOutcome | null;
   /** A nyitott kérdés azonosítója, ha a válaszcélok már élesek (`tapOption` elfogadná); különben null. */
   armedPresentationId(): number | null;
-  /** A kérdés-sáv kimenete → a világ (a lap / sim `onOutcome`-ja hívja). */
-  onOutcome(o: QuestionOutcome, p: QuestionPresentation): void;
+  /** A nézet ekkor tette láthatóvá a már használható válaszokat. */
+  markAnswersVisible(presentationId: number): void;
+  /** A kérdés-sáv kimenete → a világ. Igaz, ha a lejárt kérdésnél a futó tétlenül a jó kapun futott át. */
+  onOutcome(o: QuestionOutcome, p: QuestionPresentation): boolean;
   drain(onEvent?: (e: TsunamiEvent) => void): void;
   /** A lassítatlan kérdés-óra (ms; szünetben áll). */
   clockMs(): number;
@@ -746,22 +783,20 @@ export function createTsunamiDriver(opts: {
   const pace = createIntensityDirector();
   let clock = 0;
   let real = 0;
+  let visibleQuestionId: number | null = null;
   const q = opts.questions;
   const loop = createFixedLoop((dt) => {
     const before = core.state().collisions;
-    const r = core.step(dt, opts.intensity());
-    if (r.gateReached && q) {
-      // A kapu átlépése: a futó sávja a válasz (D-J1a-2). Az opció nélküli sáv (2 opciónál a közép) a lejáratra vár.
-      const g = core.state().gates;
-      const act = q.active();
+    const act = q?.active();
+    // A gyorsítás nem hozhatja előre az átfutást a használható 15 mp vagy a hosszabb ablak tervezett kapupillanata elé.
+    const minGateAgeMs = ANSWER_ARM_MS + MIN_GAME_ANSWER_MS;
+    const holdAtGate = !!act && act.windowMs >= minGateAgeMs &&
+      clock - act.startedAtSimMs < Math.max(minGateAgeMs, act.windowMs - GATE_LEAD_MS);
+    const r = core.step(dt, opts.intensity(), holdAtGate);
+    if (r.gateReached && q && act && core.state().gates?.presentationId === act.id && core.hadInputSinceGate()) {
+      // A szándékosan választott sáv válasz. A tétlen futás kivárja a kérdésóra valódi lejáratát.
       const { optionIndex } = core.resolveGate();
-      if (g && act && act.id === g.presentationId) {
-        if (!core.hadInputSinceGate()) {
-          // D-J1a-13: tétlen átfutás — a játékban hat, a nyilvántartásba lejártként kerül (a határidőre igazított `pick`).
-          core.applyIdleCrossing(act.options.findIndex((o) => o.correct));
-          q.pick(0, act.startedAtSimMs + act.windowMs);
-        } else if (optionIndex >= 0) q.pick(optionIndex, clock);
-      }
+      if (optionIndex >= 0) q.pick(optionIndex, clock);
     }
     if (core.state().collisions > before) pace.signal("damage");
     if (core.threatAhead(NEAR_THREAT_M)) pace.signal("nearThreat", dt / 1000);
@@ -787,7 +822,7 @@ export function createTsunamiDriver(opts: {
       feel.update(paused ? 0 : dt);
       if (q && !core.running() && !q.finished()) q.finish();
       if (q && !paused) {
-        q.frame(clock, { calm: pace.calm() });
+        q.frame(clock, { calm: pace.calm(), hold: core.waitingToFinish() });
         const act = q.active();
         const g = core.state().gates;
         if (act && core.running() && (!g || g.presentationId !== act.id)) {
@@ -806,6 +841,13 @@ export function createTsunamiDriver(opts: {
       if (!act || !g || g.presentationId !== act.id || g.resolved) return null;
       return clock - act.startedAtSimMs >= ANSWER_ARM_MS ? act.id : null;
     },
+    markAnswersVisible(presentationId) {
+      const act = q?.active();
+      if (!act || act.id !== presentationId || visibleQuestionId === presentationId) return;
+      visibleQuestionId = presentationId;
+      // A DOM csak a következő renderben élesedik. Utána is legyen 15 mp és idő magára az átfutásra.
+      act.windowMs = Math.max(act.windowMs, clock - act.startedAtSimMs + MIN_GAME_ANSWER_MS + GATE_LEAD_MS);
+    },
     tapOption(optionIndex) {
       if (!q) return null;
       const act = q.active();
@@ -822,7 +864,14 @@ export function createTsunamiDriver(opts: {
     onOutcome(o, p) {
       const correctOption = p.options.findIndex((opt) => opt.correct);
       const pickedOption = o.pickedOriginalIndex === null ? null : p.options.findIndex((opt) => opt.originalIndex === o.pickedOriginalIndex);
+      const st = core.state();
+      const gate = st.gates;
+      if (o.result === "timeout" && gate?.presentationId === p.id && gate.reached && !core.hadInputSinceGate()) {
+        core.applyIdleCrossing(correctOption);
+      }
+      const idleGood = o.result === "timeout" && idleCrossingWasGood(st, correctOption);
       core.applyOutcome({ id: o.id, result: o.result as QuestionResult, pickedOption: pickedOption === -1 ? null : pickedOption, correctOption });
+      return idleGood;
     },
     drain,
     clockMs: () => clock,
