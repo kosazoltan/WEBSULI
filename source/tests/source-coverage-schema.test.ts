@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sourceCoverageGate } from "../server/studio/gates/source-coverage-gate";
 import { sourceVisualSchema, type SourceVisual } from "../shared/source-visuals";
-import { sourceVisualProblems } from "../shared/lesson-visual-params";
+import { decisionTreeParamsSchema, sourceVisualProblems } from "../shared/lesson-visual-params";
 
 /* P-028 SK1c (docs/specs/2026-12-02-p028-sk1c-kapu-semahelyes.md): a fedettségi kapu ugyanazt tekinti kirajzolhatónak, mint a
    lecke lejátszója (`sourceVisualProblems`) — a ki nem rajzolható forrásábra nem „megjelent”. */
@@ -29,6 +29,22 @@ test("C1: ismeretlen kulcs a táblán (rejtett sor) — nem megjelent; ugyanaz k
   const params = { headers: ["név", "érték"], rows: rows(3) };
   assert.equal(judge(table(3), [A("table", { ...params, hidden: true }, "t1")]).shown, false);
   assert.equal(judge(table(3), [A("table", params, "t1")]).shown, true, "kontroll: érvényes tábla");
+});
+
+test("A levél ismeretlen mezője mezőhiba, csak a további elágazás mélységi hiba", () => {
+  const branch = (node: object) => ({ text: "kérdés", branches: [
+    { label: "igen", node }, { label: "nem", node: { text: "más" } },
+  ] });
+  const parseLeaf = (leaf: object) => decisionTreeParamsSchema.safeParse({ root: branch(branch(leaf)) });
+  assert.ok(parseLeaf({ text: "levél" }).success);
+  const extra = parseLeaf({ text: "levél", hidden: true });
+  assert.ok(!extra.success);
+  assert.equal(extra.error.issues[0].code, "unrecognized_keys");
+  assert.match(extra.error.issues[0].message, /hidden/);
+  assert.doesNotMatch(extra.error.issues[0].message, /legfeljebb 3 szint/);
+  const tooDeep = parseLeaf(branch({ text: "mély" }));
+  assert.ok(!tooDeep.success);
+  assert.match(tooDeep.error.issues[0].message, /legfeljebb 3 szint/);
 });
 
 test("C1: 4 szintű döntési fa — a megjelenítő legfeljebb 3 szintet rajzol", () => {

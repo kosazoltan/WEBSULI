@@ -176,7 +176,7 @@ import {
 } from "@/lib/tornado/controls";
 import { shouldDisposeGeometry } from "@/tornado/meshLifetime";
 import { applyRunResult } from "@/lib/tornado/runResult";
-import { advanceTornado, couponRepeat, createChaseDriver, detourWithGrace, tornadoDirectorConfig, winReward, type ChaseDriver, type ChaseEvent, type QuestionKind } from "@/lib/tornado/sim";
+import { advanceTornado, FREEZE_EXTEND_CAP_MS, couponRepeat, createChaseDriver, detourWithGrace, tornadoDirectorConfig, winReward, type ChaseDriver, type ChaseEvent, type QuestionKind } from "@/lib/tornado/sim";
 import type { QuestionOutcome, QuestionPresentation } from "@/game-engine/play";
 import { NITRO_ACCEL_FACTOR, NITRO_SPEED_FACTOR, TURBO_PAD_RADIUS, gatePoint, type Junction, type TurboPad } from "@/lib/tornado/junctions";
 import { newScoreRunId, postGameScore } from "@/lib/gameScoreRunId";
@@ -433,6 +433,7 @@ export default function TornadoHunter200() {
       state={shellState}
       fixedScreen={screen === "play" || screen === "levels" || garageLandscape}
       orientation="landscape"
+      joystickSide={progress.settings.leftHanded ? "left" : "right"}
       onAutoPause={() => autoPauseRef.current()}
       style={{
         background:
@@ -1437,6 +1438,7 @@ function PlayScreen(props: {
   /** A kérdés-sáv „Mutasd” (kinyitott hosszú kérdés) — amíg nyitva, áll a játék (terv 8.9). */
   const expandedRef = useRef(false);
   /** Review #610: a menet vége a futó megoldás-kijelzés lefutásáig halasztva (a győzelem / vereség jelzője). */
+  const finishAfterAnswerRef = useRef<boolean | null>(null);
   const deferredFinishRef = useRef<boolean | null>(null);
   /** Review #610 (Vercel P1): az elhalasztott menetvég kezdete — a mag áll, a megoldás-kijelzés órája innen a valós idővel halad. */
   const deferredRevealRef = useRef<{ clockMs: number; frameMs: number } | null>(null);
@@ -2103,6 +2105,9 @@ function PlayScreen(props: {
         intensity: ctl.director?.intensity() ?? null,
         questionKind: shown ? d?.core.kindOf(shown.id) ?? null : null,
         questionId: shown?.id ?? null,
+        questionWindowMs: shown?.windowMs ?? null,
+        lastResult: ctl.view().lastOutcome?.result ?? null,
+        lastResponseMs: ctl.view().lastOutcome?.responseMs ?? null,
         reveal: ctl.view().reveal ? 1 : 0,
         nitroMs: d?.core.nitroLeftMs() ?? 0,
         junctionFrozen: d?.core.junction()?.frozen ? 1 : 0,
@@ -2185,7 +2190,7 @@ function PlayScreen(props: {
   /* ------- anchoring ------- */
   const tryAnchorRef = useRef<() => void>(() => {});
   tryAnchorRef.current = () => {
-    if (pausedRef.current) return;
+    if (pausedRef.current || finishAfterAnswerRef.current !== null || anchorQuestionOpen()) return;
     // S13 / C9: sikeres horgonyzás után a győzelem már ütemezve van (2,6 s, játékóra) — új horgony-kvíz ne nyíljon,
     // különben az ütemezett eredmény a nyitott kvíz alatt futna le.
     if (playerRef.current.anchored) return;
@@ -2215,8 +2220,7 @@ function PlayScreen(props: {
 
   const pendingAnchorRef = useRef<{ distanceKm: number } | null>(null);
   /**
-   * J7b: a horgony-kérdés a közös kérdés-sávon jön (gomb-mód), a megállító overlay megszűnt; a nyitott elágazás / turbó
-   * kérdést a mag megszakítja (nem hiba, nem ismétlés). Ha épp megoldás-kijelzés fut, a kérés a kijelzés végén indul.
+   * A horgony-kérdés megvárja a nyitott elágazás / turbó kérdését és a megoldás-kijelzést.
    */
   const raiseQuiz = (_reason: "anchor") => {
     if (driverRef.current?.core.requestAnchor()) return;
@@ -2230,6 +2234,11 @@ function PlayScreen(props: {
   const finishRun = useCallback(
     (won: boolean) => {
       if (finishedRef.current) return;
+      if (qRef.current.active()) {
+        finishAfterAnswerRef.current ??= won;
+        return;
+      }
+      finishAfterAnswerRef.current = null;
       finishedRef.current = true;
       // Review #610: a futó megoldás-kijelzés (≥ 1,8 s) kifut — a mag áll (finishedRef → 0-s időskála), a kérdés-sáv lezárul,
       // és az eredmény csak a `settled()` után jelenik meg (a képkocka hívja újra a befejezést).
@@ -2260,8 +2269,7 @@ function PlayScreen(props: {
       pausedRef.current = false;
       setPaused(false);
       setFeedback(null);
-      // S13 / C9 → J7b: a menet vége lezárja a kérdés-sávot — a nyitott kérdés „megszakítva” (nem hiba, nem ismétlés), és
-      // a sáv nem marad az eredményképernyő alatt.
+      // A kérdés-sáv lezárul, mielőtt megjelenik az eredményképernyő.
       const stats = qRef.current.director?.stats(driverRef.current?.core.clockMs() ?? 0) ?? null;
       qRef.current.finish();
       qRef.current.abort();
@@ -2439,6 +2447,7 @@ function PlayScreen(props: {
   restartRef.current = () => {
     // Az előző futás minden függő időzítője és félbehagyott kvíze érvénytelen (review-lelet #426).
     runIdRef.current += 1;
+    finishAfterAnswerRef.current = null;
     deferredFinishRef.current = null;
     deferredRevealRef.current = null;
     clearPendingTimers();
@@ -2555,7 +2564,9 @@ function PlayScreen(props: {
     const dt = dtSec;
     const ph = phaseRef.current;
     const out = simOutRef.current;
-    if (finishedRef.current || !(ph === "seeking" || ph === "approach")) {
+    const finishAfterAnswer = finishAfterAnswerRef.current;
+    if (finishAfterAnswer !== null && !qRef.current.active()) finishRun(finishAfterAnswer);
+    if (finishedRef.current || finishAfterAnswer !== null || !(ph === "seeking" || ph === "approach")) {
       const p0 = playerRef.current;
       out.x = p0.x;
       out.z = p0.z;
@@ -2573,7 +2584,8 @@ function PlayScreen(props: {
     const want = anchorWantRef.current;
     if (want !== null && pendingAnchorRef.current) {
       if (d.core.requestAnchor()) anchorWantRef.current = null;
-      else if (d.core.clockMs() - want >= 2000 && qRef.current.canAsk() && qRef.current.view().pending === null) {
+      else if (!qRef.current.canAsk()) anchorWantRef.current = d.core.clockMs();
+      else if (d.core.clockMs() - want >= 2000 && qRef.current.view().pending === null) {
         anchorWantRef.current = null;
         resolveAnchor(true);
       }
@@ -2684,7 +2696,7 @@ function PlayScreen(props: {
     out.speed = p.speed;
     out.brake = brake;
     out.reverse = rawThrottle < -0.2;
-    out.hold = anchorAsking || p.anchored || anchorBandState(distKm, bandSpecRef.current.anchorBand) === "in_band";
+    out.hold = finishAfterAnswerRef.current !== null || anchorWantRef.current !== null || anchorAsking || p.anchored || anchorBandState(distKm, bandSpecRef.current.anchorBand) === "in_band";
     return out;
   };
 
@@ -2746,17 +2758,23 @@ function PlayScreen(props: {
         !reveal ? SIGN_COLORS.marks[i] ?? SIGN_COLORS.idle : i === reveal.correctOptionIndex ? SIGN_COLORS.correct : i === reveal.pickedOptionIndex ? SIGN_COLORS.wrong : SIGN_COLORS.dim,
       );
       signTmp.set(g.x, gy + 8.2, g.z).project(sc.camera);
-      signX[i] = signTmp.z < 1 ? ((signTmp.x + 1) / 2) * w : Number.NaN;
-      signY[i] = ((1 - signTmp.y) / 2) * h;
+      // A jármű mögé került kapu ugyanúgy megválaszolható koppintással a hátralévő időben.
+      const inFront = signTmp.z >= -1 && signTmp.z < 1;
+      signX[i] = inFront ? ((signTmp.x + 1) / 2) * w : ((i + 1) / (j.gates + 1)) * w;
+      signY[i] = inFront ? ((1 - signTmp.y) / 2) * h : h * 0.36;
     }
     // A feliratok nem fedhetik egymást: képernyő-x szerint rendezve legalább egy címke-szélességnyi távolság.
     signOrder.length = 0;
     for (let i = 0; i < sc.signs.length; i++) if (Number.isFinite(signX[i]!)) signOrder.push(i);
     signOrder.sort((a, b) => signX[a]! - signX[b]!);
     // R4: fekvőn a bal oldali válaszlista mellett (a lista ≤ min(28vw, 236) széles) kezdődnek a táblák.
-    // Alacsony fekvőn a tárcsa (bal alsó sarok, ≤ ~140 px széles) mellett kezdődnek — a magas kártya alá tolt tábla se lógjon rá (A3).
-    const left = (sideList && compact ? Math.min(w * 0.28, 236) + 16 : sideList ? 150 : 4) + labelW / 2;
-    const right = w - labelW / 2 - 4;
+    // A kérdés alá tolt táblák a tárcsa sávját a választott kéz oldalán hagyják szabadon.
+    const listEdge = sideList && compact ? Math.min(w * 0.28, 236) + 16 : 4;
+    const signsWidth = signOrder.length * (labelW + 6) - 6;
+    const stickEdge = sideList ? Math.max(4, Math.min(150, w - listEdge - signsWidth)) : 4;
+    const stickLeft = settingsRef.current.leftHanded;
+    const left = (stickLeft ? Math.max(listEdge, stickEdge) : listEdge) + labelW / 2;
+    const right = w - labelW / 2 - (stickLeft ? 4 : stickEdge);
     const spread = () => {
       for (let k = 1; k < signOrder.length; k++) {
         const prev = signX[signOrder[k - 1]!]!;
@@ -3312,6 +3330,7 @@ function PlayScreen(props: {
       {/* J7b (terv 5.7, 9.): a megállító overlay megszűnt — nem blokkoló kérdés-sáv; a vezetés közben megy tovább.
           Elágazás: sáv (a válasz az áthajtott tábla), turbó / horgony: nagy gombok. A régi `tornado-quiz` azonosító marad. */}
       <TornadoQuestionLayer
+        coupon={props.coupon}
         setup={questionSetup}
         onShow={onQuestionShow}
         onOutcome={onQuestionOutcome}
@@ -3663,6 +3682,7 @@ const EMPTY_QUESTION_VIEW: TornadoQuestionView = { presentation: null, reveal: n
  * J7b döntések 27.: rögzülés után a csík a rögzüléskori helyéről simán a meghosszabbított határidőn fogy el (`barWindowFor`).
  */
 const TornadoQuestionLayer = memo(function TornadoQuestionLayer(props: {
+  coupon: CouponSession;
   setup: Parameters<typeof usePlayQuestion>[0]["setup"];
   onShow: (p: QuestionPresentation) => void;
   onOutcome: (o: QuestionOutcome, p: QuestionPresentation) => void;
@@ -3678,6 +3698,8 @@ const TornadoQuestionLayer = memo(function TornadoQuestionLayer(props: {
   // nem rajzolja újra a kérdés-sávot (vak ellenőrzés KICSI 6).
   countRender("tornado-question-layer");
   const q = usePlayQuestion({
+    coupon: props.coupon,
+    couponExtraMs: (p) => p.reason === "scheduled" ? FREEZE_EXTEND_CAP_MS : 0,
     setup: props.setup,
     // A rezgést a lap adja a játékbeli következménnyel együtt (egy kimenet = egy visszajelzés).
     haptics: false,
@@ -3741,8 +3763,10 @@ function TouchControlsImpl(props: {
       }}
     />
   );
+  // JATEK-VEZERLO-OLDALCSERE (owner #380): right-handed = steering disc RIGHT, camera / anchor buttons left.
+  const stickRight = !props.leftHanded;
   const pedals = (
-    <div className={`flex gap-3 items-end ${props.leftHanded ? "flex-row-reverse" : ""}`}>
+    <div className={`flex gap-3 items-end ${stickRight ? "flex-row-reverse" : ""}`}>
       <TouchBtn onDown={() => props.onCamera()} onUp={() => {}} label="Kamera" small />
       <TouchBtn onDown={() => props.onAnchor()} onUp={() => {}} label="⚓" accent glow={props.anchorReady} disabled={!props.anchorEnabled} />
     </div>
@@ -3754,7 +3778,7 @@ function TouchControlsImpl(props: {
       data-game-controls
       className="game-touch-layer absolute z-30 flex items-end justify-between gap-2 pointer-events-none"
     >
-      {props.leftHanded ? (
+      {stickRight ? (
         <>
           <div className="pointer-events-auto">{pedals}</div>
           <div className="pointer-events-auto">{steer}</div>

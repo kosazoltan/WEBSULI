@@ -7,21 +7,15 @@ import { apiRequest } from "@/lib/queryClient";
 import type { PracticeView } from "@shared/lesson-attempt";
 import { scoreSummary } from "@shared/lesson-experience-score";
 import { FinishPracticeButton } from "./FinishPracticeButton";
+import { useRevealWhenShown } from "./revealInViewport";
 import { VerdictFeedback } from "./VerdictFeedback";
 import { displayOrder } from "@shared/option-order";
+import { learnerAuthQuery } from "./learnerAuth";
 
 export function PracticeAccess({ lessonId, enabled, formats, onFinished, onReview, children }: {
   lessonId?: string; enabled: boolean; formats?: QuizFormatLookup; onFinished: (finished: boolean | null) => void; onReview: (questionId: string) => void; children: ReactNode;
 }) {
-  const auth = useQuery<{ id: string } | null>({
-    queryKey: ["/api/auth/user"], enabled: !!lessonId, retry: false,
-    queryFn: async () => {
-      const response = await fetch("/api/auth/user", { credentials: "include" });
-      if (response.status === 401) return null;
-      if (!response.ok) throw new Error("Az azonosítás nem sikerült.");
-      return response.json();
-    },
-  });
+  const auth = useQuery(learnerAuthQuery(!!lessonId));
   if (!lessonId || (!auth.isPending && !auth.isError && !auth.data)) return <>{children}</>;
   if (auth.isPending) return <p role="status">Gyakorlás betöltése…</p>;
   if (auth.isError) return <div role="alert">Az azonosítás nem sikerült. <button className="lesson-outline-btn" onClick={() => void auth.refetch()}>Újra</button></div>;
@@ -39,6 +33,7 @@ function SavedLessonQuiz({ userId, lessonId, enabled, formats, onFinished, onRev
   const retry = useRef<(() => Promise<PracticeView>) | null>(null);
   const loading = useRef(false);
   const mounted = useRef(true);
+  const resultReveal = useRevealWhenShown<HTMLHeadingElement>(!!round?.result);
   const save = (data: PracticeView & { resultAwaiting?: unknown }) => {
     setRound(data); onFinished(!!data.finishedAt);
     // U4d (review #591): a kör lezárása (teljes megválaszolás vagy kihagyásos zárás) / betöltése után a szerver állapotát kérdezzük újra —
@@ -74,7 +69,7 @@ function SavedLessonQuiz({ userId, lessonId, enabled, formats, onFinished, onRev
   const answered = round.questions.filter(q => q.answer).length;
   return <>
     <div className="fusion-round-head"><div><span className="fusion-eyebrow">Mentett gyakorlás</span><h2>Kvíz</h2><p>{answered} / {round.questions.length} válasz · {round.questions.filter(q => q.answer?.correct).length} pont</p></div><div className="practice-save-status">{status}</div></div>
-    {result ? <section className="fusion-result" aria-label="Mentett kvízeredmény"><span className="fusion-eyebrow">Ellenőrzött válaszok · gyakorló eredmény</span><h3>{result.score}% · {result.correctCount} / {result.total} pont</h3><p>{result.independentCorrect} önálló helyes válasz. Ez önellenőrzés, nem hivatalos osztályzat.</p><progress value={result.correctCount} max={result.total} aria-label="Mentett pontok" />
+    {result ? <section className="fusion-result" aria-label="Mentett kvízeredmény"><span className="fusion-eyebrow">Ellenőrzött válaszok · gyakorló eredmény</span><h3 ref={resultReveal.ref} tabIndex={-1}>{result.score}% · {result.correctCount} / {result.total} pont</h3><p>{result.independentCorrect} önálló helyes válasz. Ez önellenőrzés, nem hivatalos osztályzat.</p><progress value={result.correctCount} max={result.total} aria-label="Mentett pontok" />
       {result.coupon ? <div className="practice-reward"><h3>{result.coupon.minutes} perc játékidőt szereztél</h3><p>Ha szeretnéd, válassz játékot, vagy folytasd a tanulást.</p><Link href="/games" className="fusion-primary">Játékot választok</Link></div>
         : <p>{result.alreadyRewarded ? "Ehhez a leckéhez ma már kaptál játékidőt. A mostani eredményt is megőriztük." : `Játékidőhöz legalább ${result.minCorrectForCoupon} önálló helyes válasz és a beállított eredményküszöb kell.`}</p>}
       <p>Gyakorló osztályzat: {summary!.label} ({summary!.grade}) · {Math.floor(seconds / 60)} perc {seconds % 60} másodperc a kezdéstől a lezárásig. Ez nem az aktív tanulással töltött idő mérése.</p>
@@ -98,7 +93,7 @@ function SavedLessonQuiz({ userId, lessonId, enabled, formats, onFinished, onRev
         const question = round.questions.find(question => !question.answer);
         const element = question && questionElements.current.get(question.id);
         element?.scrollIntoView({ block: "center" }); element?.focus({ preventScroll: true });
-      }} onFinish={() => void run(() => apiRequest("POST", `/api/lessons/practice/${round.id}/finish`, {}))}>Kvíz kiértékelése</FinishPracticeButton>
+      }} onFinish={() => { resultReveal.request(); void run(() => apiRequest("POST", `/api/lessons/practice/${round.id}/finish`, {})); }}>Kvíz kiértékelése</FinishPracticeButton>
     </>}
   </>;
 }

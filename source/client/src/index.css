@@ -309,6 +309,11 @@
     scroll-behavior: smooth;
   }
 
+  /* scrollIntoView({ behavior: "auto" }) follows the viewport's computed style. */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+
   body {
     @apply font-sans antialiased;
     font-family: "Source Sans 3", sans-serif;
@@ -438,7 +443,8 @@
 }
 .game-touch-layer > * { pointer-events: auto; }
 /* JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél tükrözve — a joystick jobbra, az akciógombok balra. */
-.game-touch-layer[data-hand="left"] { flex-direction: row-reverse; }
+/* JATEK-VEZERLO-OLDALCSERE (owner #380): right-handed = joystick right, buttons left; left-handed is the source order. */
+.game-touch-layer[data-hand="right"] { flex-direction: row-reverse; }
 /* S13 / B7: a components rétegben áll, így a Tailwind text-* / leading-* / min-h-* segédosztálya (utilities
    réteg) felülírja — a játékoknak nem kell !text-… kerülőút. Rétegen kívül a később álló szabály nyerne. */
 @layer components {
@@ -700,6 +706,9 @@
   pointer-events: none;
 }
 .game-hud > * { pointer-events: auto; }
+/* A joystickot tartó kézzel ne kelljen elengedni az irányítást a szünethez. */
+[data-joystick-side="right"] .game-hud-row,
+[data-joystick-side="right"] .play-question-head { flex-direction: row-reverse; }
 .game-hud-row { display: flex; align-items: stretch; gap: 6px; }
 .game-hud-stats {
   flex: 1 1 auto; min-width: 0;
@@ -941,7 +950,7 @@ html[data-game-paused="true"] canvas { filter: blur(6px); }
 /* Game surfaces own their colours: the site's light glass cards and orange
    buttons must not overwrite a game's world or obscure its HUD. */
 .game-shell-fixed > main {
-  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom));
+  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom)) max(8px, var(--game-safe-left));
   max-width: 1200px;
 }
 .game-shell-fixed > main > header { margin-bottom: 4px; flex-shrink: 0; background: #0b172de8; border-radius: 12px; padding: 0 8px; }
@@ -2119,6 +2128,9 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
 }
 .home-toolbar { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-bottom: 14px; }
 .home-toolbar-search { width: 100%; max-width: 28rem; margin: 0 auto; }
+/* MOBIL-P3-APROSAGOK (docs/specs/2026-12-09-mobil-p3-aprosagok.md): iOS Safari zooms into a focused input below 16 px and the
+   page stays zoomed — on a phone the home search is 16 px; the dense 12 px (`text-xs`) stays from 640 px up. */
+@media (max-width: 639px) { .home-toolbar-search input { font-size: 16px; } }
 @media (min-width: 1024px) {
   .home-toolbar { flex-direction: row; align-items: center; gap: 16px; }
   /* review #579: a szűrő zsugorodhat (a csipek belül tördelnek), a 240 px-es minimum a keresőmezőt védi, nem a közös konténert. */

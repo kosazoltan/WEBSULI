@@ -12,6 +12,7 @@
  */
 import { createRng, seedFrom } from "../../shared/game-rng";
 import { readingWpm, wordsOf } from "../../client/src/game-engine/play/reading";
+import { sharedWindowMs } from "../../client/src/lib/wordLadder/pacing";
 import { createSimGame, type WordLadderSimOptions } from "../../client/src/lib/wordLadder/sim";
 import type { RunStatsSnapshot } from "../../client/src/game-engine/play/runStats";
 import type { FourChoiceQuiz } from "../../client/src/types/gameQuiz";
@@ -62,6 +63,7 @@ export type ReaderRun = {
   stats: RunStatsSnapshot;
   /** Hány kérdésnél végzett a bot az ablakon belül (a válaszra szánt idejével) / összes kérdés. */
   inWindow: number;
+  inOldFastWindow: number;
   questions: number;
   earlyTaps: number;
 };
@@ -77,6 +79,7 @@ export function runReader(
   let planned: { id: number; at: number; option: number } | null = null;
   let seenId = -1;
   let inWindow = 0;
+  let inOldFastWindow = 0;
   let questions = 0;
   const maxSteps = Math.ceil(limitMs / dtMs) + 1;
   for (let i = 0; i < maxSteps && !game.done() && game.simTimeMs() < limitMs; i++) {
@@ -91,6 +94,7 @@ export function runReader(
         const k = Math.min(q.optionCount - 2, Math.floor(rng() * (q.optionCount - 1)));
         option = k >= q.correctOption ? k + 1 : k;
       }
+      if (reaction <= sharedWindowMs(q.prompt, q.options, opts.grade)) inOldFastWindow += 1;
       if (reaction <= q.windowMs) inWindow += 1;
       planned = reaction > q.windowMs ? null : { id: q.id, at: q.armedAtMs + reaction, option };
     }
@@ -100,7 +104,7 @@ export function runReader(
     }
     game.step(dtMs, { skillRoll: rng() / profile.skill });
   }
-  return { won: game.won(), durationSec: game.simTimeMs() / 1000, stats: game.stats(), inWindow, questions, earlyTaps: game.earlyTaps() };
+  return { won: game.won(), durationSec: game.simTimeMs() / 1000, stats: game.stats(), inWindow, inOldFastWindow, questions, earlyTaps: game.earlyTaps() };
 }
 
 /**

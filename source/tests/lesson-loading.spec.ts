@@ -147,3 +147,17 @@ test("11.: a /preview/ első festésekor sem a kezdőlap sötétkékje látszik;
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(10, 14, 39)");
 });
 
+test("visszavont lecke régi linkjén a tanuló visszaléphet a listához", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.route("**/api/lessons/by-file/load-fixture", route =>
+    route.fulfill({ status: 404, json: { message: "Ez a lecke még nincs publikálva." } }));
+  await page.goto("/preview/load-fixture");
+  const link = page.getByRole("link", { name: "Vissza a tananyagokhoz" });
+  await expect(link).toBeInViewport();
+  await expect(page.getByText("Ez a lecke jelenleg nem érhető el.")).toBeVisible();
+  await expect(page.getByTestId("lesson-retry")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await link.click();
+  await expect(page).toHaveURL("/");
+});

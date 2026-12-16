@@ -1,5 +1,5 @@
-import { studioModelReady } from "./ai/studio-provider";
-import { LESSON_MODELS } from "./ai/models";
+import { createStudioProvider, studioModelReady } from "./ai/studio-provider";
+import { effortFor, LEGACY_MODELS, LESSON_MODELS } from "./ai/models";
 /**
  * Async Material Improvement Module
  * 
@@ -48,16 +48,15 @@ async function processImprovementJob(
   originalFile: HtmlFile,
   customPrompt: string | undefined,
   userId: string,
-  anthropicKey: string,
   mode?: ImproveMode,
 ) {
   return executeWorkflow(workflowStore, { id: dbRecordId, owner: userId, mode: originalFile.contentType === 'lesson' ? 'repair' : 'html', request: { original: originalFile, customPrompt, ...(mode ? { mode } : {}) } }, async () => {
     try {
-      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { retryOnOutputFailure: true, mode });
+      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, { retryOnOutputFailure: true, mode });
     } catch (error) {
       if (!(error instanceof ImproveOutputError) || !error.canFallback) throw error;
       logger.warn(`[IMPROVE] Record ${dbRecordId}: a kimenet érvénytelen (${error.message.slice(0, 200)}) — újragenerálás a tartalék modellen.`);
-      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, anthropicKey, { startModelIndex: error.modelIndex + 1, isOutputRetry: true, previousProblems: error.problems, mode });
+      await processImprovementCore(dbRecordId, originalFile, customPrompt, userId, { startModelIndex: error.modelIndex + 1, isOutputRetry: true, previousProblems: error.problems, mode });
     }
     await workflowPhase("readback");
     const saved = await storage.getImprovedHtmlFile(dbRecordId);
@@ -66,7 +65,7 @@ async function processImprovementJob(
   });
 }
 
-async function processImprovementCore(dbRecordId: string, originalFile: HtmlFile, customPrompt: string | undefined, userId: string, anthropicKey: string,
+async function processImprovementCore(dbRecordId: string, originalFile: HtmlFile, customPrompt: string | undefined, userId: string,
   opts: { startModelIndex?: number; isOutputRetry?: boolean; retryOnOutputFailure?: boolean; previousProblems?: string[]; mode?: ImproveMode } = {}) {
   const contentSizeKB = Buffer.byteLength(originalFile.content, 'utf8') / 1024;
   // AUDIT 2026-09-01: a 15 perces abort-timer azonosítója a catch-ágban is elérhető legyen
@@ -182,37 +181,12 @@ ${originalFile.content}
 ---
 ⚠️ EMLÉKEZTETŐ: A válaszod CSAK a teljes, javított HTML kód legyen - semmi szöveg előtte vagy utána!`;
 
-    const { ClaudeProvider } = await import('./ai/ClaudeProvider');
-    const { createStudioProvider, crossFamilyFallbackOptions } = await import('./ai/studio-provider');
-    const { LEGACY_MODELS, providerForModel } = await import('./ai/models');
-
-    // Model priority comes from models.ts, not from a literal here: the primary is
-    // regularly overloaded, so the runner walks down the list — but WHICH models those
-    // are must be tunable in one place (LS-0d).
-    const MODEL_CHAIN = LEGACY_MODELS.improve;
+    const MODEL_CHAIN = LEGACY_MODELS.improve.filter(model => studioModelReady(model));
+    if (!MODEL_CHAIN.length) throw new Error("AI API kulcs nincs beállítva.");
     let currentModelIndex = Math.min(opts.startModelIndex ?? 0, MODEL_CHAIN.length - 1);
-
-    /**
-     * Build the provider that serves this rung of the chain.
-     *
-     * The chain crosses vendors on purpose (Claude → OpenAI/Terra): the reason we fall
-     * back at all is that Anthropic is overloaded, and a second Anthropic model would
-     * hit the same wall. So the provider is chosen from the model id, not fixed.
-     */
-    const createProvider = (modelIndex: number) => {
-      const model = MODEL_CHAIN[modelIndex];
-      if (providerForModel(model) !== 'anthropic') {
-        // Spec 2026-10-14-tartalek-b-szelet (B3): a lánc tartalék-foka az ellentétes családú modell medium efforttal.
-        return createStudioProvider(model, 900000, 64000, crossFamilyFallbackOptions(model, modelIndex > 0));
-      }
-      return new ClaudeProvider({
-        apiKey: anthropicKey,
-        model,
-        timeout: 900000, // 15 min HTTP timeout (safety net)
-        maxTokens: 64000, // Full v7.4 HTML and both exercise banks.
-      });
-    };
-
+    const createProvider = (modelIndex: number) => createStudioProvider(MODEL_CHAIN[modelIndex], 900000, 64000, {
+      reasoningEffort: effortFor("improve"), chatReasoningEffort: true,
+    });
     let improveProvider = createProvider(currentModelIndex);
 
     const controller = new AbortController();
@@ -645,9 +619,7 @@ export function registerImprovementRoutes(adminRouter: Router) {
         });
       }
 
-      const anthropicKey = process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY;
-      // docs/specs/2026-10-16-egy-futas.md (S4b): a lecke-javítás egy beszélgetésben fut (Opus 5.5, tartalék GPT-6.1 Sol) — elég, ha a pár egyikének van kulcsa.
-      if (originalFile.contentType === 'lesson' ? !Object.values(LESSON_MODELS).some((model) => studioModelReady(model)) : !anthropicKey) {
+      if (!Object.values(LESSON_MODELS).some((model) => studioModelReady(model))) {
         return res.status(500).json({ 
           message: 'AI API kulcs nincs beállítva.' 
         });
@@ -684,7 +656,7 @@ export function registerImprovementRoutes(adminRouter: Router) {
       });
 
       // Process in background (fire-and-forget with catch to prevent unhandled rejection)
-      processImprovementJob(dbRecord.id, originalFile, customPrompt, userId, anthropicKey ?? '', mode)
+      processImprovementJob(dbRecord.id, originalFile, customPrompt, userId, mode)
         .catch(err => logger.error(`[IMPROVE] FATAL unhandled error in background job ${dbRecord.id}:`, err));
 
     } catch (error: unknown) {

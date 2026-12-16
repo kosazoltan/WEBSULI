@@ -1,13 +1,13 @@
 import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
-import { workflowCheckpoint, workflowUsage } from "../workflows/engine";
+import { withSupportSkill } from "./support-skills";
+import { workflowCheckpoint, workflowSkillPrompt, workflowUsage } from "../workflows/engine";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
 import { isTeachingContent, sourceIsErrorPage, TEACHING_SOURCE_FILTER, type FetchedTeachingSource } from "./web-teaching-review";
 import { webResearchGatherParts, type WebResearchChatRequest, type WebResearchEvent } from "./web-research-agent";
 
 /**
- * Spec 2026-10-15-tartalek-b4-webgyujtes (C2, tulajdonosi döntés): a webes forrásgyűjtés ellentétes családú tartaléka. A GPT-6.1
- * Sol a Responses API `web_search` eszközével keres (az OpenAI keresője NEM ad oldalszöveget), a WEBSULI szerver a talált oldalakat
+ * Az elsődleges modell a Responses API `web_search` eszközével keres (az OpenAI keresője NEM ad oldalszöveget), a WEBSULI szerver a talált oldalakat
  * védetten tölti le (`safe-fetch`), és ugyanazt a szűrőt alkalmazza, mint a Claude-út: hibaoldal kiszűrve, és csak tanítható szöveg
  * (`classifyTeachingSource`: ≥ 600 karakter folyó szöveg, nem tanterv / katalógus / linklista) — kivétel a valódi képi / szkennelt
  * forrás (kép, képes dokumentum, szövegréteg nélküli PDF), amelyet a látó út olvas. Csak-meta találatnál egy célzott újrakeresés.
@@ -159,6 +159,18 @@ export function gptGatherCheckpointInput(input: WebResearchChatRequest, model: s
   return { model, request, contract: "web-gather-gpt-3", sourceFilter: TEACHING_SOURCE_FILTER };
 }
 
+/**
+ * Az Astra csak URL-eket keres. A letöltés és az ellenőrzés a szerver dolga, ezért a
+ * rögzített skillből csak a keresési lépéseket és a tilalmakat adjuk át. A régi
+ * csomag a kivonatolást is itt írta elő, így csak a keresésre vonatkozó sorok kerülhetnek át.
+ */
+function searchInstructions(): string {
+  return withSupportSkill("web-research", "").split("\n")
+    .filter(line => line.startsWith("===") || line === "## Tilalmak" || line.startsWith("- ")
+      || line.startsWith("1. Olyan magyar") || line.startsWith("3. Újrakérésnél"))
+    .join("\n");
+}
+
 export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
   model: string;
   signal?: AbortSignal;
@@ -168,13 +180,14 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
 }): Promise<FetchedTeachingSource[]> {
   const gather = gptGatherRequest(input);
   const system = [
+    searchInstructions(),
     "Te a WEBSULI forrásgyűjtő ügynöke vagy. A feladatod KERESÉS: magyar nyelvű oldalakat keresel, amelyek a kért témakört TANÍTJÁK (magyarázat, definíció, kidolgozott példa, feladat — pl. nkp.hu digitális tankönyv fejezete, tankönyv- vagy jegyzet-PDF, oktatási oldal, Wikipédia).",
     "A tanterv / NAT / tanrend csak a témakör azonosítására szolgál — tanterv, tankönyvkatalógus, webáruház, linklista nem forrás.",
     `Keress legalább ${GPT_GATHER_MAX_SOURCES} különböző, a témához tartozó, nyilvánosan olvasható oldalt, és a válaszban sorold fel a legjobbakat (cím + URL).`,
     "Tananyagot, HTML-t, összefoglalót NE írj — az oldalak szövegét a program tölti le.",
-  ].join("\n");
+  ].join("\n") + workflowSkillPrompt("web-research");
   return workflowCheckpoint("web-gather-gpt", gptGatherCheckpointInput(input, opts.model), async () => {
-    opts.onEvent?.({ type: "status", message: "Tartalék forrásgyűjtés (GPT-6.1 Sol): keresés az interneten…" });
+    opts.onEvent?.({ type: "status", message: `Forrásgyűjtés (${opts.model}): keresés az interneten…` });
     const search = async (user: string) => {
       const response = await (opts.search ?? openAiWebSearch)({ model: opts.model, system, user, signal: opts.signal });
       await workflowUsage({ input_tokens: response.usage?.input_tokens, output_tokens: response.usage?.output_tokens });
@@ -185,7 +198,7 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
     const sources: FetchedTeachingSource[] = [];
     let metaCount = 0;
     const collect = async (urls: string[]) => {
-      opts.onEvent?.({ type: "status", message: `Tartalék forrásgyűjtés: ${urls.length} találat letöltése…` });
+      opts.onEvent?.({ type: "status", message: `Forrásgyűjtés: ${urls.length} találat letöltése…` });
       for (let i = 0; i < urls.length && sources.length < GPT_GATHER_MAX_SOURCES; i += GPT_GATHER_CONCURRENCY) {
         opts.signal?.throwIfAborted();
         const batch = await Promise.allSettled(urls.slice(i, i + GPT_GATHER_CONCURRENCY).map((url) => download(url, opts.signal)));
@@ -207,7 +220,7 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
       await collect(more);
       if (!sources.length) throw new Error(`Nem találtam tanítható szöveget a témához: a ${metaCount} letöltött oldal tanterv, katalógus vagy linklista. Pontosítsd a témát (pl. a témakör nevével).`);
     }
-    if (!sources.length) throw new Error(`A tartalék forrásgyűjtés ${candidates.length} találatából egy oldal sem volt letölthető forrás.`);
+    if (!sources.length) throw new Error(`A forrásgyűjtés ${candidates.length} találatából egy oldal sem volt letölthető forrás.`);
     opts.onEvent?.({ type: "sources", sources: sources.map(({ url, title }) => ({ url, title })) });
     return sources;
   });

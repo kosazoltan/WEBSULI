@@ -9,7 +9,7 @@
 //       7 another takeover holds the lock (aktiv-session.lock; nothing changed).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,19 +25,20 @@ const base = join(hermesHome, 'projekt-tudas', 'websuli');
 const aktivFile = join(base, 'aktiv-session.txt');
 const readOld = () => (existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '');
 let old = readOld();
-if (!old || old === to) {
-  if (!dry) writeFileSync(aktivFile, `${to}\n`);
-  out(0, { ok: true, action: 'already-owner', session_id: to });
+if (dry) {
+  if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });
+  out(0, { ok: true, action: 'would-take-over', from: old, to });
 }
-if (dry) out(0, { ok: true, action: 'would-take-over', from: old, to });
 
-// Serialize takeovers: exclusive-create lock, so only one process cancels, retargets and writes aktiv-session.txt.
-// A lock older than the gateway guard (60 s) + margin is stale (crashed process) and is replaced once.
+// Serialize every write, including the first owner after startup.
 const lockFile = join(base, 'aktiv-session.lock');
 const reclaimFile = `${lockFile}.reclaim`;
 const token = `${process.pid} ${randomUUID()}`;
-const ownerAlive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+const deadOwner = (contents) => {
+  // Accept only our complete PID + randomUUID record, not a numeric prefix or a truncated write.
+  const match = /^([1-9]\d{0,9}) [\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\n$/.exec(contents);
+  if (!match || Number(match[1]) > 0x7fffffff) return false;
+  try { process.kill(Number(match[1]), 0); return false; } catch (err) { return err.code === 'ESRCH'; }
 };
 const takeLock = () => { writeFileSync(lockFile, `${token}\n`, { flag: 'wx' }); };
 const lockBusy = () => out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
@@ -50,22 +51,19 @@ try { takeLock(); } catch (err) {
   // `out` exits the process (a `finally` would not run): decide inside the guard, remove the guard, only then report busy.
   let taken = false;
   try {
-    let stale = false;
-    try { stale = Date.now() - statSync(lockFile).mtimeMs > 120000; } catch { stale = true; }
-    // Age alone never proves a crash (a slow archive / cron step can outlive 120 s): a lock whose owner process is still
-    // alive is never taken over (fail closed, exit 7). Only a dead (or unparseable-owner) lock is stale.
-    if (stale) {
-      try {
-        const ownerPid = Number.parseInt(readFileSync(lockFile, 'utf8').trim().split(' ')[0], 10);
-        if (Number.isInteger(ownerPid) && ownerPid > 0 && ownerAlive(ownerPid)) stale = false;
-      } catch { /* unreadable / gone: treat as stale */ }
+    const stat = lstatSync(lockFile);
+    if (stat.isFile() && Date.now() - stat.mtimeMs > 120000) {
+      const record = readFileSync(lockFile, 'utf8');
+      if (deadOwner(record) && readFileSync(lockFile, 'utf8') === record) {
+        unlinkSync(lockFile);
+        takeLock();
+        taken = true;
+      }
     }
-    if (stale) {
-      try { unlinkSync(lockFile); } catch { /* already gone */ }
-      try { takeLock(); taken = true; } catch { /* a successor won the race */ }
-    }
+  } catch {
+    // Missing, unreadable or concurrently replaced lock: do not infer a dead owner.
   } finally {
-    try { unlinkSync(reclaimFile); } catch { /* already gone */ }
+    try { if (readFileSync(reclaimFile, 'utf8').trim() === token) unlinkSync(reclaimFile); } catch { /* leave uncertain guard alone */ }
   }
   if (!taken) lockBusy();
 }
@@ -75,6 +73,7 @@ process.on('exit', () => {
 });
 // the winner of an earlier takeover may have changed the owner while we waited
 old = readOld();
+if (!old) writeFileSync(aktivFile, `${to}\n`);
 if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });
 
 const attach = JSON.parse(execFileSync('hermes gateway attach --json --start', { encoding: 'utf8', shell: true }));

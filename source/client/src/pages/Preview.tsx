@@ -15,6 +15,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { LessonRepairPanel } from "@/components/LessonRepairPanel";
 import { getLearnerToken, useRecordLearnerView } from "@/lib/learnerProfile";
 import { useSpeechBridgeHost } from "@/lib/speech-bridge-host";
+import { materialHref, pickNextLesson } from "@/lib/next-lesson";
+import { LessonNextContext, type LessonNext } from "@/lesson-runtime/lessonNext";
+import { pdfPreviewRedirect } from "@/lib/preview-redirect";
 
 export default function Preview() {
   const [, params] = useRoute("/preview/:id");
@@ -38,7 +41,7 @@ export default function Preview() {
   const fullUrl = `${baseUrl}/preview/${params?.id}`;
   
   // Spec 2026-09-20: előző/következő tananyag a lista sorrendje szerint — könnyű váltás mobilon is.
-  const { data: allFiles = [] } = useQuery<Array<{ id: string; contentType?: string; title?: string; classroom?: number | null; createdAt?: string; curriculum?: CurriculumHint }>>(homeFilesQueryOptions());
+  const { data: allFiles = [] } = useQuery<Array<{ id: string; contentType?: string; title?: string; classroom?: number | null; subject?: string | null; createdAt?: string; curriculum?: CurriculumHint }>>(homeFilesQueryOptions());
   // Lecke megnyitása (docs/specs/2026-10-17-lecke-betoltes.md): a lista már tudja a típust és az évfolyamot.
   const listed = params?.id ? allFiles.find((f) => f.id === params.id) : undefined;
 
@@ -50,6 +53,12 @@ export default function Preview() {
   // Review #275 (P1): hideg, közvetlen megnyitáskor a típus még ismeretlen — ilyenkor is a közös (semleges) lecke-töltő látszik,
   // nem a régi „Betöltés…”; csak az ismerten nem lecke anyag (HTML/PDF) kapja a régi töltőt.
   const showLessonLoader = isLesson || (!material && (!listed?.contentType || listed.contentType === 'lesson'));
+  // MOBIL-PDF-PREVIEW: a PDF never renders in the sandboxed iframe (mobile browsers block the PDF plugin there → blank page);
+  // a direct /preview/<pdf-id> link switches to the PDF.js viewer route, replacing the history entry.
+  const pdfRedirect = pdfPreviewRedirect(params?.id, material?.contentType, listed?.contentType);
+  useEffect(() => {
+    if (pdfRedirect) setLocation(pdfRedirect, { replace: true });
+  }, [pdfRedirect, setLocation]);
 
   // A lecke kérése az anyag-metaadattal PÁRHUZAMOSAN indul (nem utána); ismeretlen típusnál is, mert a lecke a gyakori eset.
   // Nem lecke anyagnál a 404 csendes: a lejátszó nem jelenik meg, az eredményt senki sem olvassa.
@@ -68,6 +77,11 @@ export default function Preview() {
     return curriculumSort(sameGrade, today);
   }, [allFiles, listed?.classroom, today]);
   const neighbours = params?.id ? lessonNeighbours(ordered, params.id) : { prev: null, next: null };
+  // MOBIL-EREDMENY-UTJA: the result card's "Következő lecke" — same grade AND subject, same curriculum order as the home list.
+  const nextLesson = useMemo<LessonNext>(() => {
+    const next = params?.id ? pickNextLesson(allFiles, params.id, today) : null;
+    return { next: next ? { href: materialHref(next), title: next.title } : null };
+  }, [allFiles, params?.id, today]);
   const openFile = (file: { id: string; contentType?: string }) => setLocation(file.contentType === "pdf" ? `/materials/pdf/${file.id}` : `/preview/${file.id}`);
   
   // BACKLOG T4 (2026-09-02): a tananyag a saját, elszigetelt originjéről töltődik
@@ -77,7 +91,7 @@ export default function Preview() {
   // Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S2): a párosított eszköz tokenje a keretnek (más eredetű, nem látja a localStorage-ot).
   const learnerToken = getLearnerToken();
   // Review #302: a megnyitás jelzése (a Stúdió-lecke nem a /dev/:id-n át nyílik); a szerver tanuló + anyag szerint óránként egyszer ír.
-  useRecordLearnerView(material ? params?.id : null);
+  useRecordLearnerView(material && !pdfRedirect ? params?.id : null);
   const renderUrl = `${materialOrigin}/dev/${params?.id}${learnerToken ? `?lt=${encodeURIComponent(learnerToken)}` : ""}`;
   // Spec 2026-10-21-diktalas-hid: a kereszt-domaines tananyag-keret diktálását (beszédfelismerés) a főoldal futtatja.
   useSpeechBridgeHost(iframeRef, materialOrigin);
@@ -168,6 +182,9 @@ export default function Preview() {
       </div>
     );
   }
+
+  // MOBIL-PDF-PREVIEW: neutral loader until the redirect lands — never the blank PDF iframe.
+  if (pdfRedirect) return <LessonLoading fullScreen />;
 
   return (
     <div className={isLesson ? "min-h-screen bg-background" : "h-screen supports-[height:100dvh]:h-dvh flex flex-col overflow-hidden bg-background"}>
@@ -273,7 +290,7 @@ export default function Preview() {
             {/* Spec 2026-09-23: a kész lecke alatt az admin javítási utasítást adhat a készítő ügynöknek. Lecke megnyitása (2026-10-17):
                 a LessonView láblécében, csak a lezárult betöltés után (hibás leckénél is), csukott gombként — betöltés közben ne
                 látsszon „javításnak”. */}
-            <LessonView material={material} footer={isAdmin && material?.id ? <LessonRepairPanel fileId={material.id} isLesson collapsed /> : null} />
+            <LessonNextContext.Provider value={nextLesson}><LessonView material={material} footer={isAdmin && material?.id ? <LessonRepairPanel fileId={material.id} isLesson collapsed /> : null} /></LessonNextContext.Provider>
           </>
         ) : (
           // Unified iframe rendering for both HTML and PDF

@@ -29,7 +29,7 @@ function scriptedClient(overrides: { outline?: Array<unknown>; lektor?: Array<un
   const lektors = [...(overrides.lektor ?? [])];
   const { experience: _bank, ...teaching } = fixture;
   return {
-    model: "claude-opus-5-5", calls,
+    model: "gpt-6.3-astra", calls,
     async complete(_system, turns) {
       const t = lastUserText(turns);
       const station = /(\d)\. ÁLLOMÁS/.exec(t)?.[1] ?? (/A PROGRAM ELLENŐRZÉSE \((.+?)\)/.exec(t)?.[1] ?? "?");
@@ -43,7 +43,7 @@ function scriptedClient(overrides: { outline?: Array<unknown>; lektor?: Array<un
       else if (station === "5") json = structuredClone(fixture.experience);
       else if (station === "6" || station === "lektorálás") json = lektors.length ? lektors.shift() : { solutions: [], notes: [], reviewedAll: true };
       else json = {};
-      return { text: JSON.stringify(json), model: "claude-opus-5-5", truncated: false, usage: { input: 1000, cachedInput: 600, output: 100 } };
+      return { text: JSON.stringify(json), model: "gpt-6.3-astra", truncated: false, usage: { input: 1000, cachedInput: 600, output: 100 } };
     },
   };
 }
@@ -88,7 +88,7 @@ test("teljes futás egy beszélgetésben: forrás → … → közzététel, egy
   const result = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem, maps));
   assert.equal(result.htmlFileId, "html1");
   assert.equal(mem.published(), 1, "egyszer publikál");
-  assert.equal(result.model, "claude-opus-5-5");
+  assert.equal(result.model, "gpt-6.3-astra");
   assert.equal(maps[0].concepts[0].verbatimOk, true, "az idézet az átiraton mérve");
   // A pipeline sorrendje: 1 → 2 → 3 → 4 → 5 (fejezetenként) → 6 (a „?” a kulcsmentes ellenőrzések friss hívása).
   const order = client.calls.filter((c) => c !== "?").filter((c, i, a) => i === 0 || c !== a[i - 1]);
@@ -238,7 +238,7 @@ test("review #262: a válaszkulcs-teszt és a kvíz vak előszűrője FRISS, el�
   const logs: string[] = [];
   const historyLengths: number[] = [];
   const main = scriptedClient();
-  const checker: ModelClient = { model: "claude-opus-5-5", async complete(_system, turns) {
+  const checker: ModelClient = { model: "gpt-6.3-astra", async complete(_system, turns) {
     historyLengths.push(turns.length);
     const t = lastUserText(turns);
     const json = ((): unknown => {
@@ -253,7 +253,7 @@ test("review #262: a válaszkulcs-teszt és a kvíz vak előszűrője FRISS, el�
     }
     return "{}";
     })();
-    return { text: typeof json === "string" ? json : JSON.stringify(json), model: "claude-opus-5-5", truncated: false };
+    return { text: typeof json === "string" ? json : JSON.stringify(json), model: "gpt-6.3-astra", truncated: false };
   } };
   const result = await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" },
     { ...deps(main, memoryStore()), log: (m) => logs.push(m), fresh: (system) => new LessonConversation(system, system === freshSystemPrompt("check") ? checker : main, null) });
@@ -363,7 +363,7 @@ test("J3: a job telemetriája állomásonként fordulót, javító fordulót, to
   await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem));
   const t = (mem.steps.at(-1)!.output as { telemetry: RunTelemetry }).telemetry;
   assert.equal(t.version, 1);
-  assert.equal(t.model, "claude-opus-5-5");
+  assert.equal(t.model, "gpt-6.3-astra");
   assert.equal(t.fallback, false);
   assert.deepEqual(t.stations["tananyagterv"], { turns: 2, fixTurns: 1, input: 2000, cached: 1200, output: 200, ms: t.stations["tananyagterv"].ms });
   for (const name of ["forrás és tudásbank", "tananyag", "ábrák", "gyakorlóbank", "lektorálás", "ellenőrzés"]) assert.ok(t.stations[name]?.turns >= 1, `${name}: ${JSON.stringify(t.stations)}`);

@@ -234,3 +234,45 @@ test("session-relay.sh hands node.exe a native prompt path even when TMPDIR is a
   if (hasCygpath) assert.match(r.stdout, /^[A-Za-z]:\/.*\/x\.md$/);
   else assert.equal(r.stdout, "/tmp/x.md");
 });
+
+test("#891: an initial owner must respect the lock and only ESRCH permits stale recovery", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-first-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    const owner = join(dir, "aktiv-session.txt");
+    const lock = join(dir, "aktiv-session.lock");
+    const dead = spawnSync(process.execPath, ["-e", ""]);
+    assert.equal(dead.status, 0);
+    const suffix = " 6a9c8143-3161-48fe-bd44-77c7af31cf51\n";
+    const run = (token: string, age: number, error?: string) => {
+      writeFileSync(lock, token);
+      const time = new Date(Date.now() - age);
+      utimesSync(lock, time, time);
+      const stub = error ? ["--import", "data:text/javascript," + encodeURIComponent(
+        "process.kill=()=>{throw Object.assign(new Error(),{code:" + JSON.stringify(error) + "})}"
+      )] : [];
+      return spawnSync(process.execPath, [...stub, join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "first"], {
+        encoding: "utf8", env: { ...process.env, HERMES_HOME: home, PATH: "" },
+      });
+    };
+    const stale = dead.pid + suffix;
+    const cases: [string, number, string?][] = [
+      [stale, 0], [process.pid + suffix, 180000], ["", 180000], [dead.pid + "x" + suffix, 180000],
+      [dead.pid + " bad\n", 180000], ["2147483648" + suffix, 180000],
+      [stale, 180000, "EPERM"], [stale, 180000, "EINVAL"], [stale, 180000, "EACCES"],
+    ];
+    for (const [token, age, error] of cases) {
+      const r = run(token, age, error);
+      assert.equal(r.status, 7, r.stderr || r.stdout);
+      assert.equal(existsSync(owner), false);
+      assert.equal(readFileSync(lock, "utf8"), token);
+      assert.equal(existsSync(lock + ".reclaim"), false);
+    }
+    const r = run(stale, 180000);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(readFileSync(owner, "utf8"), "first\n");
+    assert.equal(existsSync(lock), false);
+    assert.equal(existsSync(lock + ".reclaim"), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
