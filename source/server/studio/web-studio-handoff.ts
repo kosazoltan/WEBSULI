@@ -5,7 +5,7 @@ import { fetchedSourcesToExtractorFiles } from "./web-knowledge";
 import { WebResearchFailure, type ResearchObserver } from "./web-research-runner";
 import { workflowCheckpoint, WorkflowConflict } from "../workflows/engine";
 import { LESSON_METHOD_VERSION } from "../../shared/lesson-experience";
-import { attachmentFilesForStudio, searchInputOf } from "../../shared/web-research-attachments";
+import { attachmentFilesForStudio, redactLink, searchInputOf } from "../../shared/web-research-attachments";
 
 /**
  * Spec 2026-09-25 (docs/specs/2026-09-25-webes-studio-atadas.md, tulajdonosi döntés): the internet path
@@ -148,7 +148,7 @@ export async function generateWebStudioLesson(input: WebResearchChatRequest, obs
   if (searchError && !linked.sources.length) throw searchError;
   // The note rides on every later status (the job keeps one `stage` field), so the panel keeps showing it.
   const note = [
-    linked.failed.length ? `Nem olvasható csatolt link (kimarad): ${linked.failed.join(", ").slice(0, 300)}` : "",
+    linked.failed.length ? `Nem olvasható csatolt link (kimarad): ${linked.failed.map(redactLink).join(", ").slice(0, 300)}` : "",
     searchError ? "A webes keresés nem sikerült; a csatolt linkekből készül." : "",
   ].filter(Boolean).join(" · ");
   if (note) observer.onEvent({ type: "status", message: note });

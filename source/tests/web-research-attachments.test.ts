@@ -142,6 +142,16 @@ test("A1: without attachments the search and the Studio data are the old ones", 
   assert.ok(h.manufactured[0].files.every((f) => f.kind === "text" && f.content.startsWith("Forrás: https://")));
 });
 
+test("Review #892: failed links are masked before the status limit, including repeated handoff notices", async () => {
+  const links = ["https://cdn.example.hu/a?token=" + "PLACEHOLDER".repeat(40), "https://cdn.example.hu/b?page=2&sig=EXAMPLE#PRIVATE"];
+  const h = harness({ fetchLinks: async () => ({ sources: [], failed: links }) });
+  await generateWebStudioLesson({ message: "Törtek", classroom: 5, attachments: { links } }, h.observer, h.deps);
+  const notices = h.events.flatMap((e) => e.type === "status" && e.message.includes("cdn.example.hu") ? [e.message] : []);
+  assert.ok(notices.length >= 2);
+  for (const notice of notices) assert.ok(notice.includes("a?token=REDACTED, https://cdn.example.hu/b?page=2&sig=REDACTED"));
+  assert.doesNotMatch(JSON.stringify(h.events), /PLACEHOLDER|EXAMPLE|PRIVATE/);
+});
+
 test("A2 + A4: attached files first, then the downloaded link, then the search pages (the link once); a bad link is named", async () => {
   const fetched: string[][] = [];
   const h = harness({
@@ -191,6 +201,8 @@ test("R3: a signed link's token never reaches the downloaded source (url / fallb
   const out = await fetchAttachmentLinks([signed], undefined, async (url) => ({ url, title: "", text: long }) as never);
   assert.equal(out.sources.length, 1);
   assert.doesNotMatch(JSON.stringify(out.sources), /SECRETVALUE/);
+  const fallback = await fetchAttachmentLinks([signed], undefined, async (url) => ({ url, title: url, text: long }));
+  assert.equal(fallback.sources[0].title, "https://cdn.example.hu/a.pdf?token=REDACTED&page=2");
 });
 
 test("R3: the panel blocks sending while a file pick is still being read", () => {
