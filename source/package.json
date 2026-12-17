@@ -28,7 +28,6 @@
   },
   "overrides": {
     "axios": "1.20.0",
-    "tar": "^7.5.22",
     "underscore": "^1.13.8",
     "uuid": "^11.1.1",
     "@xmldom/xmldom": "^0.9.8",
@@ -174,11 +173,13 @@
     "madge": "^8.0.0",
     "pngjs": "^7.0.0",
     "postcss": "^8.5.26",
+    "semver": "^6.3.2",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.20.6",
     "typescript": "5.6.3",
     "typescript-eslint": "^8.57.0",
-    "vite": "^5.4.20"
+    "vite": "^5.4.20",
+    "yaml": "^2.9.1"
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.8"
