@@ -1232,7 +1232,11 @@ export function createBrainRotDriver(opts: {
     if (duel && q && st.phase === "play" && duel.questionId < 0) {
       // A megoldást végigmutatjuk. A kuponba már nem férő párbaj viszont ne tartsa fogva a vadászt.
       if (q.active() || q.view?.().reveal) return;
-      if (q.request("trigger", clock)) return; // onShow → openDuel
+      if (q.request("trigger", clock)) {
+        // onShow opens the duel after the frame step. Publish its speed together with the question.
+        loop.setTimeScale(timeScaleFor(q));
+        return;
+      }
       if (q.canAsk()) {
         // A kérdések közötti szünet vagy üres forrás esetén még várhatunk.
         if (duelAskSince < 0) duelAskSince = clock;

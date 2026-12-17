@@ -223,6 +223,7 @@ test("R9: a párbaj a szünet után is elfogadja a választ 14 999 ms-nál, a te
     const p = ui.active();
     assert.ok(p);
     assert.equal(driver.core.state().duel?.questionId, p.id);
+    assert.equal(driver.loop.timeScale(), STEAL_BACK_SLOW_MO, "duel slow motion starts before the next frame");
     driver.frame(p.startedAtSimMs, false);
     driver.frame(3000, true);
     driver.frame(14_999, false);
