@@ -114,6 +114,16 @@ ellenőrzés helyett ezt használd. Opcionális PR-onkénti próba: `docs/specs/
 `URL|várt részszöveg` (a `/`-rel kezdődő az API-hoszthoz) vagy `LOG|regex|N` (N percen belül megjelenik a naplóban).
 Részletek: `docs/specs/2026-11-29-elo-proba.md`.
 
+### Böngészős (E2E) teszt-skillek (tulajdonosi utasítás 2026-12-03)
+
+E2E-teszt írásakor, flaky-teszt diagnózisakor és helyi `gate:e2e`-hiba kivizsgálásakor töltsd be a repóba másolt
+skilleket: `.hermes/skills/e2e-testing-patterns/SKILL.md` (+ `references/details.md`) és `.hermes/skills/playwright/SKILL.md`.
+A repó E2E-futtatása mindig a harnessen át megy (`cd source && npm run test:e2e -- <spec>`; zár, teszt-DB, konfig). A
+hivatalos `mcr.microsoft.com/playwright:v1.57.0-noble` Docker-kép CSAK önálló böngészős diagnózisra való (playwright-cli,
+egyedi spec a képen belül) — a harness a teszt-DB-hez Docker-démont kér, ezért a képen belül nem fut. A playwright skill
+„CLI, nem tesztspec” alapelve az ad-hoc böngészőzésre vonatkozik: helyi `gate:e2e`-hiba diagnózisánál a meglévő spec
+futtatása (harnessen át) megengedett és elvárt. A tesztgyengítés tilalma (E2E-spec S7.3) változatlan.
+
 ### E2E-karantén (tulajdonosi döntés 2026-12-01)
 
 A PR-hoz nem kapcsolódó, mérten instabil e2e-teszt a `source/tests/e2e-karanten.json` listára kerülhet: a CI hat szelete

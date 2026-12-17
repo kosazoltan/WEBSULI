@@ -285,6 +285,23 @@ function eachTest(report, fn) {
 /** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
 /** E2E-ZAR-STALE-HIBA (measured 12-04, #849): the --extra hard limit starts when the repo lock is held — the lock wait
  * (another chain's full E2E, up to hours) must not eat the 30 min budget of the run itself. */
+/**
+ * GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): the `--extra` plan. A docs-only head (the main E2E
+ * wrote `scope=nincs` for THIS head) skips the supplement; a missing invert list is built by the listing instead of handing a
+ * non-existent file to the harness (ENOENT -> FAIL on revteljes / secaudit, 12-11).
+ */
+export function extraPlan({ gate: dir, head }) {
+  const summary = join(dir, 'e2e-summary.txt');
+  const text = existsSync(summary) ? readFileSync(summary, 'utf8') : '';
+  // Stable per-head marker: another E2E run may replace or delete the shared summary; the marker is only written / removed by the scope decision.
+  const marker = join(dir, 'e2e-docs-only-head.txt');
+  const marked = Boolean(head) && existsSync(marker) && readFileSync(marker, 'utf8').trim() === head;
+  if (head && (marked || (text.includes(`head=${head} `) && /\bscope=nincs\b/.test(text)))) return { skip: true, needList: false, invert: null };
+  const qInv = join(dir, 'e2e-quarantine-invert.txt');
+  const pInv = join(dir, 'e2e-local-invert.txt');
+  const invert = existsSync(qInv) ? qInv : existsSync(pInv) ? pInv : null;
+  return { skip: false, needList: !invert, invert };
+}
 export function extraDeadline(lockedAt, limit = HARD_LIMIT_MS) {
   return lockedAt + limit;
 }
@@ -336,6 +353,8 @@ async function main(argv) {
   if (argv.includes('--erintett') && !argv.includes('--extra')) {
     try { sel = selectFromGit({ base: process.env.E2E_ERINTETT_BASE || 'origin/main' }); } catch (e) { sel = { scope: 'teljes', reason: `kiválasztási hiba (${String(e.message).slice(0, 160)}) → teljes készlet` }; }
     writeFileSync(join(gate, 'e2e-scope.json'), `${JSON.stringify(sel, null, 2)}\n`);
+    if (sel.scope === 'nincs') writeFileSync(join(gate, 'e2e-docs-only-head.txt'), `${head}\n`);
+    else rmSync(join(gate, 'e2e-docs-only-head.txt'), { force: true });
     console.log(`gate:e2e --erintett: scope=${sel.scope} — ${sel.reason}`);
     for (const u of sel.uncovered || []) console.log(`gate:e2e --erintett: LEFEDETLEN (csak smoke): ${u}`);
     if (sel.scope === 'nincs') {
@@ -343,6 +362,19 @@ async function main(argv) {
       writeFileSync(join(gate, 'e2e-summary.txt'), `gate:e2e PASS head=${head} passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — ${sel.reason}\n`);
       writeFileSync(join(gate, 'e2e-stats.json'), JSON.stringify({ passed: 0, failed: 0, flaky: 0, skipped: 0, block: false, exit: 0, duration_s: 0, scope: 'nincs' }));
       console.log('gate:e2e exit 0 (scope nincs: documentation only, no E2E)');
+      return 0;
+    }
+  }
+  // A default full main run supersedes an earlier docs-only scoped run: drop its marker so the supplement is not skipped.
+  if (!argv.includes('--erintett') && !argv.includes('--extra')) rmSync(join(gate, 'e2e-docs-only-head.txt'), { force: true });
+  if (argv.includes('--extra')) {
+    // Docs-only head: skip BEFORE the locks / GPU release / exemption check (nothing to run, nothing to wait for). Own log file: the
+    // active run's e2e-extra.log must not be truncated without the lock (#858).
+    const early = extraPlan({ gate, head });
+    if (early.skip) {
+      const msg = 'gate:e2e --extra: SKIPPED — the main E2E found a documentation-only change for this head (scope nincs)';
+      writeFileSync(join(gate, 'e2e-extra-skip.log'), `${msg}\n`);
+      console.log(msg);
       return 0;
     }
   }
@@ -375,12 +407,26 @@ async function main(argv) {
     const pInv = join(gate, 'e2e-local-invert.txt');
     const harness = ['--import', 'tsx', 'scripts/run-e2e-tests.ts'];
     if (argv.includes('--extra')) {
+      const plan = extraPlan({ gate, head });
+      if (plan.skip) { console.log('gate:e2e --extra: SKIPPED — documentation-only head (scope nincs)'); return 0; }
+      if (plan.needList) {
+        try {
+          writeFileSync(list, node(['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'], { env }));
+          node(['../scripts/qa/e2e-shards.mjs', 'quarantine-list', '--list', list, '--quarantine', 'tests/e2e-karanten.json', '--out', qList, '--invert-out', qInv], { env });
+          writeFileSync(pInv, readFileSync(qInv, 'utf8') + knownLines.map((l) => `${l}\n`).join(''));
+          writeFileSync(pKnown, knownLines.map((l) => `${l}\n`).join(''));
+          console.log('gate:e2e --extra: invert list was missing — built by the listing');
+        } catch (e) {
+          console.log(`gate:e2e ENV: --extra test listing failed: ${String(e.message).slice(0, 300)}`);
+          return 2;
+        }
+      }
       // Own list (the CI no longer runs E2E, so ci.yml is not a source for it — audit 2026-12-02).
       const configs = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
       let fail = 0;
       const deadline = extraDeadline(lockedAt);
       for (const c of configs) {
-        const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(qInv) ? qInv : pInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
+        const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(pInv) ? pInv : qInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
         console.log(`gate:e2e --extra ${c}: exit ${r.code}${r.timedOut ? ' (30 min limit)' : ''}`);
         if (r.timedOut) return 1;
         if (r.code !== 0) fail = ENV_PATTERNS.some((re) => re.test(r.out)) ? Math.max(fail, 2) : 1;

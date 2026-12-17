@@ -85,6 +85,8 @@ export type RunTelemetry = {
   models: string[];
   totalMs: number;
   stations: Record<string, StationTelemetry>;
+  /** Per-request prices, including mixed-model runs. Old records use station totals. */
+  usageCost?: { usd: number; upperUsd: number };
   fresh: { calls: number; input: number; cached: number; output: number };
   gates: RunGates;
   /** A determinisztikus gyártási kapuk eredményei futási sorrendben (SK1: forrás-fedettség). Régi telemetriában hiányzik. */

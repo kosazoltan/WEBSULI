@@ -133,6 +133,9 @@ export function buildPlan(o) {
     // the heavy unit and E2E jobs start only `after` it finished (ordering, not success).
     { id: 'g1-full-tree', ci: 'G2.1: G1 checks on the PR range', needs: [], steps: [n(['scripts/qa/gate-commit.mjs', '--range', `${base}..HEAD`, '--no-tsc', '--no-lint'])] },
     { id: 'audit', ci: 'G2.6: npm audit --omit=dev high/critical (named, expiring exceptions only)', needs: [], steps: [n(['scripts/qa/audit-gate.mjs'])] },
+    // Dependency guide 5 (docs/security/README.md): fixable HIGH/CRITICAL in any lockfile block the push; trivy missing = exit 2.
+    { id: 'trivy', ci: '(helyi) trivy fs HIGH/CRITICAL --ignore-unfixed (scripts/security/trivy-gate.mjs)', needs: [], steps: [n(['scripts/security/trivy-gate.mjs'])] },
+    { id: 'overrides', ci: '(helyi) npm overrides inventory (scripts/security/overrides-audit.mjs)', needs: [], steps: [n(['--test', 'scripts/security/security.test.mjs']), n(['scripts/security/overrides-audit.mjs'])] },
     { id: 'secrets', ci: 'secret scan (gitleaks) on the PR commits', needs: [], steps: [{ cmd: 'gitleaks', args: ['git', '--log-opts', `${base}..HEAD`, '--redact', '--no-banner'], cwd: 'root' }] },
     { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], heavy: true, steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
     // Owner decision 2026-12-02: 600 s budget; E2E-REPO-ZAR (12-03): under the REPO lock, not the machine-wide nehez.sh lock.

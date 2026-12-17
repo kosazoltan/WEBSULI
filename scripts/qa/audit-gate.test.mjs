@@ -16,8 +16,8 @@ const audit = { vulnerabilities: {
 
 test('only high/critical items, with their advisory IDs', () => {
   assert.deepEqual(highItems(audit), [
-    { package: 'zod', severity: 'high', advisories: ['GHSA-a'] },
-    { package: 'ws', severity: 'high', advisories: ['GHSA-b'] },
+    { package: 'zod', severity: 'high', advisories: ['GHSA-a'], fixable: false },
+    { package: 'ws', severity: 'high', advisories: ['GHSA-b'], fixable: false },
   ]);
 });
 
@@ -40,4 +40,12 @@ test('the committed list: fixable items expire by 2026-12-31 and point to FUGGOS
       assert.equal(e.feladat, 'FUGGOSEG-AUDIT-FRISSITES');
     }
   }
+});
+
+test('guide 0.4: a fixable item cannot sit under an exception, an unfixable one can', () => {
+  const fixable = highItems({ vulnerabilities: { zod: { name: 'zod', severity: 'high', via: [{ url: 'https://github.com/advisories/GHSA-a' }], fixAvailable: { name: 'zod', version: '4.6.7', isSemVerMajor: true } } } });
+  const unfixable = highItems({ vulnerabilities: { x: { name: 'x', severity: 'high', via: [{ url: 'https://github.com/advisories/GHSA-x' }], fixAvailable: false } } });
+  const ex = (pkg, adv) => [{ package: pkg, advisories: [adv], lejarat: '2026-12-31', ok: 'no fixed version upstream' }];
+  assert.match(auditProblems(fixable, ex('zod', 'GHSA-a'), '2026-12-03').join(), /zod: a fix exists .* exception not allowed/);
+  assert.deepEqual(auditProblems(unfixable, ex('x', 'GHSA-x'), '2026-12-03'), []);
 });

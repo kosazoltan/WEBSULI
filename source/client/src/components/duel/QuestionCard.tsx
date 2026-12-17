@@ -62,11 +62,12 @@ export function QuestionCard(props: QuestionCardProps) {
     };
   }, []);
 
-  // Új kör: a félbemaradt lenyomás (a gomb letiltódott, mielőtt az ujj felemelkedett) nem blokkolhatja a következőt.
-  useEffect(() => {
+  const canPick = state === "open" && !!onPick;
+  // Új körben és tiltáskor a félbemaradt lenyomás nem blokkolhatja a következő választ.
+  useMeasureEffect(() => {
     press.current = null;
     for (const el of Array.from(rootRef.current?.querySelectorAll<HTMLElement>(".duel-option[data-pressed]") ?? [])) delete el.dataset.pressed;
-  }, [roundKey]);
+  }, [roundKey, canPick]);
 
   useMeasureEffect(() => {
     const root = rootRef.current;
@@ -82,8 +83,6 @@ export function QuestionCard(props: QuestionCardProps) {
       root.dataset.fit = String(level);
     }
   }, [roundKey, state, chosenIndex, correctIndex, sizeKey, prompt]);
-
-  const canPick = state === "open" && !!onPick;
 
   const onDown = useCallback((i: number, e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!canPick || e.button > 0 || press.current) return;

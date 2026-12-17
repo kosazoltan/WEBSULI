@@ -3,6 +3,8 @@ import test from "node:test";
 
 import { BOT_MIN_REACT_MS, BOT_PROFILES, planBotAnswer, recordBotResult, suggestBotSkill, type BotSkill } from "../shared/duel/bot";
 import { serverEventSchemas } from "../shared/duel/protocol";
+import type { DuelQuestion } from "../shared/duel/questions";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
 import { DUEL_MAX_TIEBREAKS, DUEL_ROUNDS } from "../shared/duel/rules";
 import { createRng, seedFrom } from "../shared/game-rng";
 import { BOT_ID, BOT_ME_ID, createBotSession, type DuelSession } from "../client/src/lib/duel/session";
@@ -54,14 +56,14 @@ function manualClock(start = 1_700_000_000_000) {
 
 const provider = createQuestionProvider();
 
-/** Egy teljes gépi meccs: az „ember” `humanAcc` pontossággal, `humanRatio` ablak-arányban válaszol (seedelt). */
+/** Egy teljes gépi meccs: az „ember” a korábbi alapidő arányában válaszol, hogy a mért gyorsasága ne változzon. */
 function playBotMatch(seed: string, skill: BotSkill, humanAcc: number, humanRatio: [number, number], grade = 5) {
   const clock = manualClock();
   // Az „ember” szimulációjához a teszt a saját szolgáltató-burkán át látja a kör helyes indexét (a felület nem látja).
-  const correctByRound = new Map<number, number>();
+  const questionsByRound = new Map<number, DuelQuestion>();
   const recording: typeof provider = (req) => {
     const q = provider(req);
-    if (q) correctByRound.set(req.round, q.correctIndex);
+    if (q) questionsByRound.set(req.round, q);
     return q;
   };
   const session: DuelSession = createBotSession({ grade, band: 0.55, subjects: [], skill, seed, nickname: "Bátor Róka", provider: recording, now: clock.now, schedule: clock.schedule });
@@ -76,9 +78,9 @@ function playBotMatch(seed: string, skill: BotSkill, humanAcc: number, humanRati
     if (s.phase === "round_open" && q && answered !== q.round) {
       answered = q.round;
       const right = rng.next() < humanAcc;
-      const at = q.openedAtServerTs + Math.round((humanRatio[0] + rng.next() * (humanRatio[1] - humanRatio[0])) * q.windowMs);
       const roundNo = q.round;
-      const correctIndex = correctByRound.get(roundNo)!;
+      const { correctIndex, windowMs: baseWindowMs } = questionsByRound.get(roundNo)!;
+      const at = q.openedAtServerTs + Math.round((humanRatio[0] + rng.next() * (humanRatio[1] - humanRatio[0])) * baseWindowMs);
       clock.advance(Math.max(0, at - clock.now()));
       const cur = session.getSnapshot().state!;
       if (cur.phase === "round_open" && cur.round === roundNo) {
@@ -137,6 +139,34 @@ test("gépi meccs: azonnal indul, 3-2-1 után kör, mindig véget ér ≤ 7 + 2 
   const asked = result!.stats.find((x) => x.playerId === BOT_ME_ID)!.asked;
   assert.ok(asked >= 1 && asked <= DUEL_ROUNDS + DUEL_MAX_TIEBREAKS);
   assert.equal(session.getSnapshot().kind, "bot");
+});
+
+test("a bot a korábbi időben válaszol, de az ember ablaka legalább 15 másodpercig nyitva marad", async () => {
+  const clock = manualClock();
+  let original: DuelQuestion | undefined;
+  const session = createBotSession({
+    grade: 5, band: 0.55, subjects: [], skill: "beginner", seed: "valaszido", nickname: "Bátor Róka",
+    provider(req) {
+      const q = provider(req);
+      if (q) original = q;
+      return q;
+    },
+    now: clock.now, schedule: clock.schedule,
+  });
+  assert.equal(clock.step(), true);
+  const open = session.getSnapshot().state!.you.question!;
+  assert.ok(original);
+  assert.ok(open.windowMs >= MIN_GAME_ANSWER_MS);
+  clock.advance(original.windowMs);
+  const afterBot = session.getSnapshot().state!;
+  assert.equal(afterBot.players.find((p) => p.id === BOT_ID)!.answered, true);
+  assert.equal(afterBot.phase, "round_open");
+  clock.advance(MIN_GAME_ANSWER_MS - 1 - original.windowMs);
+  assert.equal(session.getSnapshot().state!.phase, "round_open");
+  assert.deepEqual(await session.answer(open.round, original.correctIndex, MIN_GAME_ANSWER_MS - 1), { ok: true });
+  assert.equal(session.getSnapshot().state!.phase, "round_reveal");
+  assert.equal(session.getSnapshot().state!.lastReveal!.results.find((r) => r.playerId === BOT_ME_ID)!.correct, true);
+  session.dispose();
 });
 
 test("determinizmus (J19): azonos seed + azonos bemenet → bitre azonos meccs (állapot-sorozat és végeredmény); más seed → más", () => {

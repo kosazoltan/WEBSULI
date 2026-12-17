@@ -6,7 +6,7 @@ import { createServer, type Server } from "http";
 import { gunzipSync } from "node:zlib";
 import express from "express";
 import { csrfSync } from "csrf-sync";
-import { storage } from "./storage";
+import { publicMaterial, storage } from "./storage";
 import { registerAdminUserRoutes } from "./admin-users";
 import { buildDatabaseInfo } from "./admin-db-info";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
@@ -882,10 +882,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // Continue anyway but log warning
   }
 
-  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (Opus 5.5, tartalék GPT-6.1 Sol) — a régi szerző/lektor családőr megszűnt.
+  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (GPT-6.3 Astra, tartalék Opus 5.5) — a régi szerző/lektor családőr megszűnt.
   if (!isOpenRouterConfigured()) {
     logger.warn(
-      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.1 Solhoz.',
+      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.3 Astrához.',
     );
   }
 
@@ -1711,12 +1711,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           createdAt: htmlFiles.createdAt,
         })
         .from(htmlFiles)
-        .where(
-          or(
-            ilike(htmlFiles.title, searchPattern),
-            ilike(htmlFiles.description, searchPattern)
-          )
-        )
+        .where(and(publicMaterial, or(
+          ilike(htmlFiles.title, searchPattern),
+          ilike(htmlFiles.description, searchPattern)
+        )))
         .orderBy(desc(htmlFiles.createdAt))
         .limit(50);
 
@@ -2845,7 +2843,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   adminRouter.get("/backups/export", async (req: Request, res) => {
     try {
       const userEmail = req.user?.email || "admin";
-      const allFiles = await storage.getAllHtmlFiles();
+      const allFiles = await storage.getAllHtmlFiles({ includeUnpublished: true });
 
       const backupData = {
         version: "1.0",
@@ -3820,8 +3818,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Material not found" });
       }
 
-      const archiver = (await import("archiver")).default;
-      const archive = archiver("zip", { zlib: { level: 9 } });
+      const { ZipArchive } = await import("archiver");
+      const archive = new ZipArchive({ zlib: { level: 9 } });
 
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="${file.title.replace(/[^a-z0-9]/gi, '_')}.zip"`);
@@ -3852,7 +3850,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // cache-elt sitemap-be (host-header injection) — konfigurált bázis-URL
       const baseUrl = getBaseUrl();
 
-      // Get all materials (no isDraft field in schema - all are published)
+      // Only link to materials that can be opened.
       const materials = await storage.getAllHtmlFiles();
 
       // Build sitemap XML
@@ -3895,11 +3893,11 @@ ${materials.map((material) => `  <url>
     try {
       logger.info('[ADMIN] Source code download requested');
 
-      const archiver = (await import("archiver")).default;
+      const { ZipArchive } = await import("archiver");
       const fs = await import("fs/promises");
       const path = await import("path");
 
-      const archive = archiver("zip", {
+      const archive = new ZipArchive({
         zlib: { level: 6 } // Good compression but faster than 9
       });
 

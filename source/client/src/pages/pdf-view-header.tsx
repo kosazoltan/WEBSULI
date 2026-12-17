@@ -18,7 +18,7 @@ export function PdfViewHeader({ title, description, onBack, actions }: {
       <div className="max-w-full mx-auto px-2 sm:px-4 tablet:px-6 xl:px-8 py-2 sm:py-3">
         <div className="flex items-center justify-between gap-x-4 gap-y-2 flex-wrap" data-testid="pdf-header-row">
           <div className="flex items-center gap-3 min-w-0 basis-full sm:basis-0 sm:flex-1" data-testid="pdf-header-title-block">
-            <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
+            <Button variant="ghost" size="sm" onClick={onBack} className="touch-target" data-testid="button-back">
               <ArrowLeft className="w-4 h-4 mr-2" />
               Vissza
             </Button>
