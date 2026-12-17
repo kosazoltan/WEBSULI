@@ -112,7 +112,7 @@ G2.5  E2E full suite LOCALLY:
         - UI changed ⇒ full-viewport browser render check (overlap, clipped text, unexpected scrollbar, overflow)
 G2.6  dependency audit: npm audit --omit=dev --audit-level=high | pip-audit → high/critical ⇒ BLOCK
 G2.7  write EVIDENCE (E1) bound to HEAD_SHA; commit not required (gitignored) OR attach to PR body (G3.4)
-G2.8  push rate: ≤10 pushes/day/repo/agent; exceed ⇒ BLOCK, batch locally
+G2.8  push rate: ≤30 pushes/day/repo/agent (owner decision 2026-12-04; was 20); exceed ⇒ BLOCK, batch locally
 G2.9  MUST NOT push to main/master directly (except repo rule allows AND G4 passed)
 G2.10 commits by bot/agent from workflow context ⇒ message contains [skip ci]
 ```
@@ -124,7 +124,7 @@ G3.2  branch rebased on latest origin/main; after rebase ⇒ rerun G2 (new HEAD_
 G3.3  diff scope: only files relevant to task; no unrelated refactor; no FOREIGN paths
 G3.4  PR body MUST contain section "## Helyi kapu eredmény" with: head_sha, each check name, PASS/FAIL, durations, e2e count passed/total
 G3.5  open as draft until G3.1–G3.4 PASS; then ready_for_review
-G3.6  ≤2 open agent PRs per repo; exceed ⇒ BLOCK
+G3.6  ≤6 open agent PRs per repo (WEBSULI, owner 2026-12-06; was 2; override GH_COST_GUARD_MAX_OPEN_PRS); exceed ⇒ BLOCK
 G3.7  one task = one PR
 ```
 
@@ -325,7 +325,7 @@ Order: STOP → REPORT → FIX (minimal diff) → G1..G2 → PR via G3.
 
 ## R7 — AGENT BEHAVIOR LIMITS
 ```yaml
-max_pushes_per_day_per_repo_per_agent: 10
+max_pushes_per_day_per_repo_per_agent: 30   # owner 2026-12-04 (was 10); above it only with a written owner permit (30 + N)
 max_open_agent_prs_per_repo: 2
 max_workflow_dispatch_per_day_per_repo: 5
 max_copilot_agent_sessions_concurrent_per_repo: 1

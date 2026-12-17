@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   BR_LEAD_IN_MS,
   BR_MOVE_MS,
+  baseWindowMs,
   BR_WINDOW_MAX_MS,
   BR_WINDOW_MIN_MS,
   brainRotFullReadMs,
@@ -26,11 +27,11 @@ const LONG = {
   options: ["távolságát a kezdő hosszúsági körtől", "távolságát az Egyenlítőtől", "távolságát a fővárostól", "tengerszint feletti magasságát"],
 };
 
-test("alsó korlát: a legrövidebb kérdésnél is ≥ 9 s és ≥ a régi ablak 1,25-szöröse", () => {
+test("alsó korlát: a legrövidebb kérdésnél is ≥ 15 s és ≥ a régi ablak 1,25-szöröse", () => {
   for (const grade of [4, 5, 7, 11, null]) {
     const w = brainRotWindowMs({ ...SHORT, grade });
     const old = sharedBrainRotWindowMs(SHORT.prompt, SHORT.options, grade);
-    assert.ok(w >= BR_WINDOW_MIN_MS, `${grade}. évf.: ${w}`);
+    assert.ok(w >= 15_000 && w >= BR_WINDOW_MIN_MS, `${grade}. évf.: ${w}`);
     assert.ok(w >= old * 1.25, `${grade}. évf.: ${w} < 1,25 × ${old}`);
   }
 });
@@ -103,4 +104,34 @@ test("a sim ugyanazt a burkolt ablakot kapja, mint a lap", () => {
   }
   assert.ok(seen, "volt kérdés");
   assert.ok(seen!.windowMs >= BR_WINDOW_MIN_MS, `a sim ablaka ${seen!.windowMs}`);
+});
+
+test("A rivális és a menetóra nem zárja le a nyitott ketreceket az élesítéstől számított 15 másodperc előtt", () => {
+  for (const grade of [3, 7, 12]) {
+    const g = createSimGame({ seed: 3, grade, questions: true, rival: true });
+    const step = (ms: number) => g.step(ms, { skillRoll: 0 });
+    for (let i = 0; i < 6000 && !g.question() && !g.done(); i++) step(20);
+    const q = g.question();
+    assert.ok(q);
+    const start = g.simTimeMs();
+    const until = (ms: number) => {
+      while (!g.done() && g.simTimeMs() < ms) step(Math.min(20, ms - g.simTimeMs()));
+    };
+    until(start + CAGE_ARM_MS + 14_999);
+    assert.equal(g.question()?.id, q.id);
+    assert.equal(g.state().cagesOpen, true);
+    until(start + CAGE_ARM_MS + q.windowMs - 1);
+    assert.equal(g.question()?.id, q.id);
+    step(1);
+    assert.equal(g.stats().timeouts, 1);
+  }
+});
+
+test("A menetórát csak az eredeti becslés terheli, a hosszabb egyedi ablak is megmarad", () => {
+  const p = { ...fakePresentation(1, 0), windowMs: 27_000 };
+  const base = { active: () => p } as unknown as QuestionDirector;
+  const paced = paceBrainRotDirector(base, { grade: () => 7 }).active()!;
+  assert.equal(paced.windowMs, 27_000);
+  assert.equal(baseWindowMs(paced), sharedBrainRotWindowMs(LONG.prompt, LONG.options, 7));
+  assert.ok(baseWindowMs(paced) <= 9000);
 });

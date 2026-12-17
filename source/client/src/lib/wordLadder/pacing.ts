@@ -7,15 +7,14 @@
  *
  * - A válaszablak = tájékozódás + a TELJES olvasnivaló (prompt + MINDEN válasz, teljes súllyal — a gyerek minden
  *   kapaszkodót végigolvas) az évfolyam olvasási sebességével + döntési idő. A közös `windowMsFor` / `readingMsFor`
- *   szerződése változatlan (más játékok is használják): a „Gyors” tempó pontosan a mostani (közös) ablak, a többi a
- *   Szólétra saját képlete. A közös director 9 mp-es felső korlátja (`WINDOW_MAX_MS` / `READING_WINDOW_CAP_MS`) ezt
- *   nem engedné — ezért a lap a director presentation-jét a `paceDirector`-ral burkolja (a director maga nem változik).
+ *   becslése adja a tempók viszonyítási alapját. A tényleges ablak az előjelzésen felül legalább 15 másodperc.
  * - Az óra csak az előjelzés (`LEAD_IN_MS`, KSZ-11 ≥ 400 ms) után indul: addig a kérdés és a fogások látszanak, de a
  *   fogás még nem élesített (véletlen válasz ellen, átmeneti kapu 3(a)).
  * - A rivális tempója a tempótól és az évfolyamtól függ, a kérdés alatt lassít (`slowMo`).
  */
+import { MIN_GAME_ANSWER_MS } from "../../../../shared/game-answer-time";
 import { READING_WINDOW_CAP_MS, readingMsFor, readingWpm, wordsOf } from "../../game-engine/play/reading";
-import { windowMsFor, type QuestionDirector } from "../../game-engine/play/questionDirector";
+import { windowMsFor, type AdmitQuestion, type QuestionDirector } from "../../game-engine/play/questionDirector";
 import type { QuestionPresentation } from "../../game-engine/play/types";
 
 export type LadderTempo = "calm" | "normal" | "fast";
@@ -25,7 +24,7 @@ export const DEFAULT_LADDER_TEMPO: LadderTempo = "calm";
 export const LADDER_TEMPO_LABELS: Record<LadderTempo, string> = { calm: "Nyugodt", normal: "Normál", fast: "Gyors" };
 export const LADDER_TEMPO_STORAGE_KEY = "websuli.wordladder.tempo";
 
-/** A közös director rövid tétel alap ablaka (a „Gyors” tempó = a mostani viselkedés). */
+/** Rövid tételek alapideje az olvasási becsléshez. */
 export const LADDER_BASE_WINDOW_MS = 4500;
 /**
  * Hibás / lejárt válasz utáni megoldás-kijelzés (a közös sáv `revealWrongMs`-e; terv B, SZ-8): minden tempón 3 s. A közös
@@ -85,7 +84,7 @@ const TEMPO: Record<LadderTempo, TempoParams> = {
     wallFactor: 0.75,
     freeGripFactor: 1.15,
   },
-  // A mostani (2026-11-17 előtti) tempó: a közös ablak, 6,3 s / fok, 0,1 s / pálya gyorsulás, a kérdés alatt teljes sebesség.
+  // Gyors tempó: közös időminimum, 6,3 s / fok, 0,1 s / pálya gyorsulás, a kérdés alatt teljes sebesség.
   fast: {
     wpmFactor: 1,
     orientMs: 0,
@@ -117,7 +116,7 @@ function gradeBand(grade: number | null): 0 | 1 | 2 | 3 {
   return 3;
 }
 
-/** A mostani (közös) ablak: a director `readingAware` képlete — ez a „Gyors” tempó és a többi padlója. */
+/** A régi Gyors ablak. A tempószorzók a minimum előtti becslésre vonatkoznak. */
 export function sharedWindowMs(prompt: string, options: readonly string[], grade: number | null): number {
   const base = windowMsFor(prompt, grade, LADDER_BASE_WINDOW_MS);
   return Math.min(READING_WINDOW_CAP_MS, Math.max(base, readingMsFor(prompt, options, grade)));
@@ -135,16 +134,16 @@ export function ladderWpm(grade: number | null, tempo: LadderTempo): number {
 }
 
 /**
- * A Szólétra válaszablaka (ms): „Gyors” = a közös ablak; a többi = tájékozódás + teljes olvasás + döntés, legalább a közös
+ * A Szólétra válaszablaka (ms): „Gyors” = legalább 15 s; a többi = tájékozódás + teljes olvasás + döntés, legalább a közös
  * ablak `floorFactor`-szorosa, legfeljebb `capMs`. Monoton a szöveg hosszában és (azonos szövegnél) csökkenő az évfolyammal.
  */
 export function ladderWindowMs(q: { prompt: string; options: readonly string[]; grade: number | null; tempo: LadderTempo }): number {
   const shared = sharedWindowMs(q.prompt, q.options, q.grade);
-  if (q.tempo === "fast") return shared;
+  if (q.tempo === "fast") return Math.max(MIN_GAME_ANSWER_MS, shared);
   const t = tempoParams(q.tempo);
   const young = q.grade !== null && q.grade <= 4;
   const read = t.orientMs + fullReadMs(q.prompt, q.options, ladderWpm(q.grade, q.tempo)) + (young ? t.decideYoungMs : t.decideMs);
-  return Math.round(Math.min(t.capMs, Math.max(read, shared * t.floorFactor)));
+  return Math.round(Math.min(t.capMs, Math.max(MIN_GAME_ANSWER_MS, read, shared * t.floorFactor)));
 }
 
 function safeLevel(level: number): number {
@@ -196,16 +195,21 @@ export function paceDirector(base: QuestionDirector, opts: { grade: () => number
   const pace = (p: QuestionPresentation | null): QuestionPresentation | null => {
     if (!p) return null;
     if (last && last.src === p) return last.paced;
-    const windowMs = ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: opts.grade(), tempo: opts.tempo() });
+    const windowMs = Math.max(p.windowMs, ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: opts.grade(), tempo: opts.tempo() }));
     const paced: QuestionPresentation = { ...p, startedAtSimMs: p.startedAtSimMs + LEAD_IN_MS, windowMs };
-    base.pace?.(p.id, paced.startedAtSimMs, windowMs);
     last = { src: p, paced };
     return paced;
   };
+  const check = (admit?: AdmitQuestion) => admit && ((p: QuestionPresentation) => admit(pace(p)!));
+  const accept = (p: QuestionPresentation | null) => {
+    const result = pace(p);
+    if (result) base.pace?.(result.id, result.startedAtSimMs, result.windowMs);
+    return result;
+  };
   return {
     ...base,
-    tick: (now, ctx) => pace(base.tick(now, ctx)),
-    request: (reason, now) => pace(base.request(reason, now)),
+    tick: (now, ctx, admit) => accept(base.tick(now, ctx, check(admit))),
+    request: (reason, now, admit) => accept(base.request(reason, now, check(admit))),
     active: () => pace(base.active()),
   };
 }

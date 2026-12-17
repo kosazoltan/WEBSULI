@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wellFormed } from "../scripts/content-review/lib";
+import { reviewCall, wellFormed } from "../scripts/content-review/lib";
 import { applyHtmlPatches, applyLessonPatches, brokenScripts, chunkText, contextOf, costUsd, fromReviewLine, lessonParentContext, lessonTextFields, parseJsonReply, stripForReview, toReviewLine, validateFinding, type Finding } from "../scripts/content-review/lib";
 
 // docs/specs/2026-10-18-tartalmi-lektoralas.md
@@ -62,12 +62,79 @@ test("applyLessonPatches: útvonal szerinti cserét végez mély másolaton; hi�
   assert.equal(r.dropped.length, 1);
 });
 
-test("costUsd: Haiku 5.5 sávos ár, Opus 5.5, ismeretlen modell hiba", () => {
-  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 100_000, output_tokens: 0 }), 0.01);
-  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 0, output_tokens: 100_000 }), 0.05);
-  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 200_000, output_tokens: 0 }), 0.1);
+test("costUsd: Astra sávos ár és cache, Opus 5.5, ismeretlen modell hiba", () => {
+  const usage = { input_tokens: 272_000, output_tokens: 1000, input_tokens_details: {
+    cached_tokens: 100_000, cache_write_tokens: 72_000, cache_write_tokens_details: { ttl_12h_tokens: 2000 },
+  } };
+  assert.equal(costUsd("gpt-6.3-astra", usage), 1.62);
+  assert.equal(costUsd("gpt-6.3-astra", { ...usage, input_tokens: 272_001 }), 3.220016);
   assert.equal(costUsd("claude-opus-5-5", { input_tokens: 1_000_000, output_tokens: 1_000_000 }), 24);
   assert.throws(() => costUsd("gpt-x", { input_tokens: 1, output_tokens: 1 }));
+});
+
+test("Lektorálás mindkét lépésben Astra medium, hiba vagy kulcshiány esetén Opus medium, új keretellenőrzéssel", async () => {
+  const requests: unknown[] = [];
+  let checks = 0;
+  const schema = { type: "object" };
+  const args = [() => { checks++; }, "utasítás", "szöveg", schema] as const;
+  const usage = { input_tokens: 1000, output_tokens: 100 };
+  let fail = false;
+  const clients = {
+    primary: async (req: unknown) => {
+      requests.push(req);
+      if (fail) throw new Error("offline");
+      return { usage, output_text: "{}" };
+    },
+    fallback: async (req: unknown) => {
+      requests.push(req);
+      return { usage, content: [{ type: "text", text: "{}" }] };
+    },
+  };
+  assert.deepEqual(await reviewCall(clients, ...args), { text: "{}", cost: 0.012 });
+  fail = true;
+  assert.deepEqual(await reviewCall(clients, ...args), { text: "{}", cost: 0.006 });
+  await reviewCall({ fallback: clients.fallback }, ...args);
+  const astra = { model: "gpt-6.3-astra", instructions: "utasítás", input: "szöveg", store: false,
+    max_output_tokens: 16_000, reasoning: { effort: "medium" },
+    text: { format: { type: "json_schema", name: "review", strict: true, schema } } };
+  const opus = { model: "claude-opus-5-5", system: "utasítás", messages: [{ role: "user", content: "szöveg" }],
+    max_tokens: 16_000, thinking: { type: "adaptive" },
+    output_config: { effort: "medium", format: { type: "json_schema", schema } } };
+  assert.deepEqual(requests, [astra, astra, opus, opus]);
+  assert.equal(checks, 4);
+  await assert.rejects(reviewCall({ primary: clients.primary }, ...args), /offline/);
+  await assert.rejects(reviewCall({}, ...args), /API_KEY/);
+  await assert.rejects(reviewCall(clients, () => { throw new Error("keret"); }, "a", "b", schema), /keret/);
+  assert.equal(requests.length, 5);
+});
+
+test("Astra failed válasznál az elszámolt költség már az Opus keretellenőrzésébe beleszámít", async () => {
+  const usage = { input_tokens: 1000, output_tokens: 100 };
+  let spent = 0;
+  let attempts = 0;
+  const record = (cost: number) => { spent += cost; };
+  const fallback = async () => {
+    attempts++;
+    return { usage, content: [{ type: "text", text: "Opus" }] };
+  };
+  const failed = { status: "failed", output_text: "" };
+  const primary = async () => ({ ...failed, usage });
+  const args = ["a", "b", {}, record] as const;
+  const check = () => { if (spent >= 0.012) throw new Error("keret"); };
+  await assert.rejects(reviewCall({ primary, fallback }, check, ...args), /keret/);
+  assert.equal(spent, 0.012);
+  assert.equal(attempts, 0);
+  spent = 0;
+  const result = await reviewCall({ primary, fallback }, () => {}, ...args);
+  assert.equal(result.text, "Opus");
+  assert.equal(result.cost, 0.012 + 0.006);
+  assert.equal(spent, result.cost);
+  spent = 0;
+  assert.deepEqual(await reviewCall({ primary: async () => failed, fallback }, check, ...args), { text: "Opus", cost: 0.006 });
+  assert.equal(spent, 0.006);
+  await assert.rejects(reviewCall({ primary }, check, ...args), /Astra/);
+  assert.equal(spent, 0.006 + 0.012);
+  assert.equal(attempts, 2);
 });
 
 test("parseJsonReply és contextOf", () => {
@@ -121,4 +188,10 @@ test("wellFormed: a kettévágott emoji fele U+FFFD lesz, az ép emoji és a sz�
   assert.ok(wellFormed(cut).endsWith(String.fromCharCode(0xfffd)));
   assert.equal(wellFormed(String.fromCharCode(0xdc00) + "a"), String.fromCharCode(0xfffd) + "a");
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(wellFormed(cut))));
+});
+
+test("a régi Haiku-lektorálások árát továbbra is ki lehet számítani", () => {
+  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 100_000, output_tokens: 0 }), 0.01);
+  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 0, output_tokens: 100_000 }), 0.05);
+  assert.equal(costUsd("claude-haiku-5-5", { input_tokens: 200_000, output_tokens: 0 }), 0.1);
 });

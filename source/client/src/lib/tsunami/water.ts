@@ -84,7 +84,7 @@ export type WaterEventType = "waterDrop" | "waterSurge" | "zoneMove" | "won" | "
 export type WaterEvent = { type: WaterEventType; amount: number; at: number };
 
 /** `holdWater`: a meghajtó állítja — az olvasási többletidőben a víz nem emelkedik (a mozgás, a sodrás és a zóna fut). */
-export type WaterInput = { move: number; sprint: boolean; holdWater?: boolean };
+export type WaterInput = { move: number; sprint: boolean; holdWater?: boolean; answerOpen?: boolean };
 
 export type WaterCore = {
   state(): Readonly<WaterState>;
@@ -152,8 +152,11 @@ export function createWaterCore(opts: { seed: number | string; difficulty: Tsuna
       if (!input.holdWater) st.water += tuning.risePerSec * (0.62 + s * 1.18) * zoneFactor * pace * dt;
       if (st.water >= WATER_LOSE) {
         st.water = WATER_LOSE;
-        end(false);
-        return;
+        // A válasz még visszanyomhatja a vizet. A figura a határnál is mozoghat.
+        if (!input.answerOpen) {
+          end(false);
+          return;
+        }
       }
       const move = Math.max(-1, Math.min(1, Number.isFinite(input.move) ? input.move : 0));
       st.x = Math.max(xMin, Math.min(xMax, st.x + 38 * (input.sprint ? 1.5 : 1) * move * dt + st.drift * dt));
@@ -244,11 +247,14 @@ export function createTsunamiDriver(opts: {
   difficulty: TsunamiDifficulty;
   pace?: number;
   questions: TsunamiQuestionUi | null;
+  /** A lap jelzi az éles gombok megjelenését. A szimulátorban nincs képernyő. */
+  armedVisible?: (presentationId: number) => boolean;
   reducedMotion?: boolean;
 }): TsunamiDriver {
   const core = createWaterCore({ seed: opts.seed, difficulty: opts.difficulty, pace: opts.pace });
   const pace = createIntensityDirector();
   let clock = 0;
+  let visibleId: number | null = null;
   let real = 0;
   const q = opts.questions;
   const loop = createFixedLoop((dt) => {
@@ -275,7 +281,17 @@ export function createTsunamiDriver(opts: {
     frame(realDtMs, paused, onEvent) {
       const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
       real += dt;
-      if (!paused) clock += dt;
+      if (!paused) {
+        const open = q?.active();
+        if (open && opts.armedVisible && visibleId !== open.id) {
+          // A késői kirajzolás és az első látható képkocka előtti idő nem fogyasztja az ablakot.
+          const armedAt = open.startedAtSimMs + ANSWER_ARM_MS;
+          clock = Math.min(clock + dt, armedAt);
+          if (clock >= armedAt && opts.armedVisible(open.id)) visibleId = open.id;
+        } else {
+          clock += dt;
+        }
+      }
       feel.update(paused ? 0 : dt);
       if (q && !core.running() && !q.finished()) q.finish();
       // After the run ends the question bar is still stepped (finish() blocks new questions): the reveal of the answer that
@@ -285,6 +301,7 @@ export function createTsunamiDriver(opts: {
       // Olvasási többletidő (pacing.ts): a közös ablakon túl CSAK a víz áll, amíg a kérdés nyitva — a figura mozgása, a sodrás
       // és a zóna fut tovább (vak ellenőr K1, 2026-11-19: a régi megoldás a teljes fix lépést megállította, a figura „lefagyott”).
       const act = q && core.running() ? q.active() : null;
+      core.input.answerOpen = act !== null;
       const extraFrom = extraTimeFrom(act);
       core.input.holdWater = extraFrom !== null && clock >= extraFrom;
       loop.setTimeScale(paused ? 0 : q ? q.timeScale() : 1);
@@ -296,14 +313,14 @@ export function createTsunamiDriver(opts: {
       if (!q || !core.running()) return null;
       const act = q.active();
       if (!act) return null;
-      return clock - act.startedAtSimMs >= ANSWER_ARM_MS ? act.id : null;
+      return clock >= act.startedAtSimMs + ANSWER_ARM_MS ? act.id : null;
     },
     tapOption(optionIndex) {
       if (!q || !core.running()) return null;
       const act = q.active();
       if (!act) return null;
       // Élesítés: a megjelenés utáni első 400 ms érintése nem válasz; a lap a gombokat ugyanezzel a feltétellel mutatja.
-      if (clock - act.startedAtSimMs < ANSWER_ARM_MS) return null;
+      if (clock < act.startedAtSimMs + ANSWER_ARM_MS) return null;
       return q.pick(optionIndex, clock);
     },
     onOutcome(o) {

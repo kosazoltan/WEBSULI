@@ -172,3 +172,9 @@ indítási cél a telefonos nézetben egy mérésben (250 ms) még nem teljesül
    d. Teszt: a beállási idő mérése a mérce fölötti értéknél ismételt (`settleBestOf3`, legfeljebb 3, a legjobb számít; a 600 ms
       marad), a 6× CPU-esetben a takarás minden mérésnél külön.
    e. Kapuk: célzott unit + e2e (base ↔ fix összevetés soros futással), `tsc`, `check:test`, eslint, preflight → lánc.
+
+## Egyesítés a #905, #906 és #908 változásaival
+
+1. A kérdésbankot és a szünetgomb helyét a főágból, a vízszintes mozgást, a Sprintet és a gombos kérdést a vízre áttért ágból vesszük át.
+2. A végleges olvasási időt a kupon ellenőrzéséhez is átadjuk. A képernyő a kérdés azonosítójával jelzi az éles gombokat. A víz a válasz vagy a lejárat előtt nem zárhatja le a játékot.
+3. A vízmag próbái ellenőrzik a késői megjelenést, a szünetet, a víz határát, a hosszú ablakot és a kupon elutasítását. A böngészős mérés ugyanazon kérdés aktív gombjaitól a lejáratig tart. A célzott futtatások és a teljes kapu a központi ellenőrzésben következnek.

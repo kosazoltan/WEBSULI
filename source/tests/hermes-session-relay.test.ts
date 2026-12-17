@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,6 +124,84 @@ test("SESSION-EGY-ELO review: no ownership change while the old session still wo
   assert.ok(src.indexOf("cron-atiranyit.py") < src.lastIndexOf("writeFileSync(aktivFile"), "record the new writer only after the crons follow");
 });
 
+test("SESSION-EGY-ELO review: takeovers are serialized by a lock and only the exact unknown_execution error counts as a dead admission", () => {
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  assert.ok(src.includes("aktiv-session.lock") && src.includes("flag: 'wx'"), "exclusive-create lock");
+  assert.ok(src.indexOf("flag: 'wx'") < src.indexOf("'prompt.cancel'"), "lock before any cancel");
+  assert.ok(src.includes("err.gatewayMessage !== 'unknown_execution'"), "exact discriminator");
+  assert.doesNotMatch(src, /\/unknown_execution\/\.test/);
+});
+
+test("SESSION-EGY-ELO review: a held takeover lock stops a second takeover with exit 7 and no change", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-lock-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    writeFileSync(join(dir, "aktiv-session.lock"), "1 now\n");
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+test("#891 review: rejecting a FRESH lock leaves no reclaim guard behind (later stale recovery is not blocked)", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-fresh-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    writeFileSync(join(dir, "aktiv-session.lock"), "1 now\n");
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(existsSync(join(dir, "aktiv-session.lock.reclaim")), false, "the reclaim guard must be removed before exit");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SESSION-EGY-ELO review: stale-lock recovery is exclusive (reclaim guard) and the lock is released only by its owner", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-reclaim-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    const lock = join(dir, "aktiv-session.lock");
+    writeFileSync(lock, "1 old\n");
+    const past = new Date(Date.now() - 600000);
+    utimesSync(lock, past, past); // stale
+    writeFileSync(join(dir, "aktiv-session.lock.reclaim"), "other recoverer\n"); // another recoverer is mid-recovery
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(lock, "utf8"), "1 old\n", "the stale lock is untouched while another recoverer holds the guard");
+    assert.equal(readFileSync(join(dir, "aktiv-session.txt"), "utf8").trim(), "regi-session");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+  const src = read("scripts/hermes/session-atvetel.mjs");
+  assert.ok(src.includes("readFileSync(lockFile, 'utf8').trim() === token"), "exit handler unlinks only our own lock");
+});
+
+test("#891 review: an OLD lock whose owner process is still alive is never taken over (age alone is not a crash)", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-live-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "aktiv-session.txt"), "regi-session\n");
+    const lock = join(dir, "aktiv-session.lock");
+    writeFileSync(lock, `${process.pid} slow-owner\n`); // this test process is alive
+    const past = new Date(Date.now() - 600000);
+    utimesSync(lock, past, past);
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "uj-session"], {
+      encoding: "utf8", env: { ...process.env, HERMES_HOME: home },
+    });
+    assert.equal(r.status, 7, r.stdout + r.stderr);
+    assert.equal(readFileSync(lock, "utf8"), `${process.pid} slow-owner\n`, "a live owner's lock is untouched");
+    assert.equal(existsSync(join(dir, "aktiv-session.lock.reclaim")), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("SESSION-EGY-ELO review: a failed model lookup stops the relay instead of silently using the gateway default", () => {
   const src = read("scripts/hermes/uj-session.mjs");
   const fn = src.slice(src.indexOf("function inheritedModel"), src.indexOf("function openInDesktop"));
@@ -155,4 +233,46 @@ test("session-relay.sh hands node.exe a native prompt path even when TMPDIR is a
   const hasCygpath = spawnSync("bash", ["-c", "command -v cygpath"], { encoding: "utf8" }).status === 0;
   if (hasCygpath) assert.match(r.stdout, /^[A-Za-z]:\/.*\/x\.md$/);
   else assert.equal(r.stdout, "/tmp/x.md");
+});
+
+test("#891: an initial owner must respect the lock and only ESRCH permits stale recovery", () => {
+  const home = mkdtempSync(join(tmpdir(), "atvetel-first-"));
+  try {
+    const dir = join(home, "projekt-tudas", "websuli");
+    mkdirSync(dir, { recursive: true });
+    const owner = join(dir, "aktiv-session.txt");
+    const lock = join(dir, "aktiv-session.lock");
+    const dead = spawnSync(process.execPath, ["-e", ""]);
+    assert.equal(dead.status, 0);
+    const suffix = " 6a9c8143-3161-48fe-bd44-77c7af31cf51\n";
+    const run = (token: string, age: number, error?: string) => {
+      writeFileSync(lock, token);
+      const time = new Date(Date.now() - age);
+      utimesSync(lock, time, time);
+      const stub = error ? ["--import", "data:text/javascript," + encodeURIComponent(
+        "process.kill=()=>{throw Object.assign(new Error(),{code:" + JSON.stringify(error) + "})}"
+      )] : [];
+      return spawnSync(process.execPath, [...stub, join(ROOT, "scripts/hermes/session-atvetel.mjs"), "--to", "first"], {
+        encoding: "utf8", env: { ...process.env, HERMES_HOME: home, PATH: "" },
+      });
+    };
+    const stale = dead.pid + suffix;
+    const cases: [string, number, string?][] = [
+      [stale, 0], [process.pid + suffix, 180000], ["", 180000], [dead.pid + "x" + suffix, 180000],
+      [dead.pid + " bad\n", 180000], ["2147483648" + suffix, 180000],
+      [stale, 180000, "EPERM"], [stale, 180000, "EINVAL"], [stale, 180000, "EACCES"],
+    ];
+    for (const [token, age, error] of cases) {
+      const r = run(token, age, error);
+      assert.equal(r.status, 7, r.stderr || r.stdout);
+      assert.equal(existsSync(owner), false);
+      assert.equal(readFileSync(lock, "utf8"), token);
+      assert.equal(existsSync(lock + ".reclaim"), false);
+    }
+    const r = run(stale, 180000);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(readFileSync(owner, "utf8"), "first\n");
+    assert.equal(existsSync(lock), false);
+    assert.equal(existsSync(lock + ".reclaim"), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

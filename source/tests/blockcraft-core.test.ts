@@ -7,6 +7,7 @@ import { createRng, seedFrom } from "../shared/game-rng";
 import {
   bankPlayQuestion,
   createQuestionDirector,
+  createPlayerQuestionDirector,
   restoreReviewQuestion,
   type QuestionProvider,
 } from "../client/src/game-engine/play/questionDirector";
@@ -69,7 +70,7 @@ function flatWorld(): VoxelWorld {
 
 type Rig = { mine: RuneMine; player: Vec3; events: RuneMineEvent[]; requests: number; ui: ReturnType<typeof createQuestionUi> | null; tick(ms: number): void };
 
-function rig(opts: { questions?: boolean; bankSize?: number; world?: VoxelWorld; seed?: number } = {}): Rig {
+function rig(opts: { armedVisible?: (id: number) => boolean; questions?: boolean; bankSize?: number; world?: VoxelWorld; seed?: number } = {}): Rig {
   const player: Vec3 = { x: 24.5, y: 5, z: 24.5 };
   const bankSize = opts.bankSize ?? 200;
   let n = 0;
@@ -79,7 +80,7 @@ function rig(opts: { questions?: boolean; bankSize?: number; world?: VoxelWorld;
     fresh: () => (n < bankSize ? bankPlayQuestion(BLOCK_CRAFT_GAME_ID, { id: `q${n}`, prompt: `Kérdés ${n++}?`, options: ["a", "b", "c", "d"], correctIndex: 0 }) : null),
     restore: (it) => restoreReviewQuestion(it, {}),
   };
-  const director = createQuestionDirector({
+  const director = (opts.armedVisible ? createPlayerQuestionDirector : createQuestionDirector)({
     config: blockCraftDirectorConfig(7),
     provider,
     review: createReviewQueue(null, { now: () => T0, rng: createRng("r") }),
@@ -102,7 +103,7 @@ function rig(opts: { questions?: boolean; bankSize?: number; world?: VoxelWorld;
     };
   }
   r.ui = ui;
-  r.mine = createRuneMine({ seed: opts.seed ?? 1, questions: () => ui, movePlayer: () => {}, player: () => player, minGapMs: 1500 });
+  r.mine = createRuneMine({ armedVisible: opts.armedVisible, seed: opts.seed ?? 1, questions: () => ui, movePlayer: () => {}, player: () => player, minGapMs: 1500 });
   r.mine.startLevel(opts.world ?? flatWorld(), 0, { x: 0, z: -1 });
   r.tick = (ms: number) => {
     const frames = Math.round(ms / STEP);
@@ -751,4 +752,49 @@ test("review #484 (BlockCraftQuiz.tsx:632): a lite (low/medium) anyag is átvesz
   const lite = src.slice(start, src.indexOf("return new THREE.MeshStandardMaterial", start));
   assert.ok(lite.includes("new THREE.MeshLambertMaterial"), "a lite ág megtalálva");
   assert.match(lite, /options\.emissiveMap[\s\S]*?m\.emissiveMap\s*=\s*options\.emissiveMap/, "a lite ág az emissiveMap-et is beállítja");
+});
+
+test("ha a kiválasztott kérdés már nem fér bele a kuponba, a rúna zárva marad", () => {
+  const r = rig();
+  const st = r.mine.state();
+  r.ui!.request = () => {
+    r.ui!.canAsk = () => false;
+    return null;
+  };
+  r.mine.hit(st.ores[0]!);
+  r.tick(50);
+  assert.equal(st.opened, 0);
+  assert.equal(st.lock, null);
+  assert.equal(st.mining.pressing, false);
+});
+
+test("A későn megjelenő rúnagombok után legalább 15 másodperc marad, utána a kérdés lejár", () => {
+  for (const answer of [true, false]) {
+    let visible = -1;
+    const r = rig({ armedVisible: id => id === visible });
+    const mine = r.mine;
+    mine.hit(mine.state().ores[0]!);
+    const p = r.ui!.active()!;
+    const lock = mine.state().lock!;
+    for (let i = 0; i < 5; i++) mine.frame(250, false);
+    assert.ok(mine.lockArmed());
+    assert.equal(mine.clockMs(), lock.armedAt);
+    visible = p.id;
+    mine.frame(220, false);
+    const remaining = p.windowMs - RUNE_ARM_MS;
+    assert.ok(remaining >= 15_000);
+    assert.equal(mine.clockMs(), lock.armedAt, "a megjelenés előtti képkocka ideje nem vész el");
+    mine.frame(1000, true);
+    mine.frame(14_999, false);
+    assert.equal(lock.resolved, null);
+    if (answer) {
+      assert.equal(mine.pick(p.options.findIndex(o => o.correct)), true);
+      assert.equal(lock.resolved, "correct");
+    } else {
+      mine.frame(remaining - 15_000, false);
+      assert.equal(lock.resolved, null);
+      mine.frame(1, false);
+      assert.equal(lock.resolved, "timeout");
+    }
+  }
 });

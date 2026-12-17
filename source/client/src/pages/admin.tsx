@@ -76,7 +76,7 @@ import LessonStudioPanel from "@/components/studio/LessonStudioPanel";
 import DraftLessons from "@/components/studio/DraftLessons";
 import BackupManager from "@/components/BackupManager";
 import TagManager from "@/components/TagManager";
-import FileEditDialog from "@/components/FileEditDialog";
+import FileEditDialog, { type FileEditUpdates } from "@/components/FileEditDialog";
 import type { HtmlFileApi } from "@/components/AdminFileDashboard";
 import EmailSendDialog from "@/components/EmailSendDialog";
 import { resolveAdminTab } from "@/lib/admin-tabs";
@@ -142,17 +142,19 @@ function AdminFilesTab({ onOpenStudio }: { onOpenStudio?: () => void } = {}) {
   });
 
   const editMutation = useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: { title?: string; description?: string; classroom?: number; tracks?: string[] } }) => {
+    mutationFn: async ({ id, updates }: { id: string; updates: FileEditUpdates }) => {
       // #1986: a csoporttagság külön, admin-végponton (PUT …/tracks); a többi mező a megszokott PATCH-csel. A sorrend a szerver
       // évfolyam-feltételéhez igazodik (review #582): ha az új tagság az új évfolyamot kívánja (csoportba tétel), előbb a PATCH;
       // egyébként (kivétel a csoportból, pl. évfolyamváltás előtt) előbb a PUT. Részleges siker esetén a hiba megnevezi, mi mentődött.
-      const { tracks, ...rest } = updates;
+      const { tracks, subjectOverride, ...rest } = updates;
       const patch = Object.keys(rest).length ? () => apiRequest("PATCH", `/api/html-files/${id}`, rest) : null;
       const put = tracks ? () => apiRequest("PUT", `/api/html-files/${id}/tracks`, { tracks }) : null;
       const patchFirst = (tracks ?? []).some((t) => trackOption(t)?.contentGrade === rest.classroom);
       const steps: Array<[string, () => Promise<unknown>]> = [];
       if (patch) steps.push(["a többi mező", patch]);
       if (put) steps[patchFirst ? "push" : "unshift"](["a csoporttagság", put]);
+      // ADMIN-TARGY-FELULIRAS: the subject override has its own admin route (null = back to automatic); independent of the grade.
+      if (subjectOverride !== undefined) steps.push(["a tantárgy", () => apiRequest("PUT", `/api/html-files/${id}/subject`, { subjectOverride })]);
       for (let i = 0; i < steps.length; i += 1) {
         try { await steps[i][1](); }
         catch (error) {
@@ -277,7 +279,7 @@ function AdminFilesTab({ onOpenStudio }: { onOpenStudio?: () => void } = {}) {
     }
   };
 
-  const handleEdit = (id: string, updates: { title?: string; description?: string; classroom?: number; tracks?: string[] }) => {
+  const handleEdit = (id: string, updates: FileEditUpdates) => {
     editMutation.mutate({ id, updates });
   };
 

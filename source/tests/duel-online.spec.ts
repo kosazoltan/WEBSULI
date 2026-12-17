@@ -22,6 +22,7 @@ import { io as ioClient } from "socket.io-client";
 
 import { connectRt } from "../client/src/lib/rt/rtClient";
 import { RT_PATH } from "../shared/duel/protocol";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
 import { answerNextRound, assertMobileQuality, playToResult, probe, shot } from "./support/duel-e2e";
 import { emulateSafeArea, waitForStable } from "./support/game-mobile-quality";
 import { expectMetaScreenOk, insetsFor, metaShot } from "./support/game-meta-quality";
@@ -327,8 +328,17 @@ test("csak-polling (Vercel-szimuláció): B hálózata kör közben megszakad, m
     await A.page.waitForFunction(() => (window as unknown as { __websuliGame: { probe: () => { round: number; phase: string } } }).__websuliGame.probe().round === 2 && (window as unknown as { __websuliGame: { probe: () => { phase: string } } }).__websuliGame.probe().phase === "round_open", null, { timeout: 30_000 });
     await shot(A.page, "online-question");
     await assertMobileQuality(A.page, "kérdés (844×390)");
+    await expect.poll(async () => (await probe(B.page)).question?.round).toBe(2);
+    const before = (await probe(B.page)).question!;
+    const hostQuestion = (await probe(A.page)).question!;
+    for (const question of [before, hostQuestion]) {
+      expect(question.windowMs).toBeGreaterThanOrEqual(MIN_GAME_ANSWER_MS);
+      expect(question.deadlineTs - question.openedAtServerTs).toBe(question.windowMs);
+    }
     await B.ctx.setOffline(true);
+    expect(hostQuestion.deadlineTs).toBe(before.deadlineTs);
     await expect(B.page.getByTestId("duel-reconnecting")).toBeVisible({ timeout: 15_000 });
+    await expect(B.page.getByTestId("duel-option-0")).toBeDisabled();
     await shot(B.page, "online-reconnecting");
     await B.page.waitForTimeout(5_000);
     await B.ctx.setOffline(false);
@@ -336,7 +346,10 @@ test("csak-polling (Vercel-szimuláció): B hálózata kör közben megszakad, m
     const pb = await probe(B.page);
     expect(pb.code).toBe(code);
     expect(pb.conn).toBe("open");
-    expect(["round_open", "round_reveal", "countdown"]).toContain(pb.phase);
+    expect(pb.phase).toBe("round_open");
+    expect(pb.round).toBe(2);
+    expect(pb.question).toEqual(before);
+    await expect(B.page.getByTestId("duel-option-0")).toBeEnabled();
     // A kilép meccs közben (megerősítéssel) → B győz.
     await A.page.getByTestId("duel-exit").tap();
     await A.page.getByTestId("duel-exit-leave").tap();

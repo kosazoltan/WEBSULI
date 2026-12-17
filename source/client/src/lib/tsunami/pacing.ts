@@ -5,14 +5,13 @@
  * Tiszta modul (nincs DOM, React, óra, `Math.random`): a lap és a szimuláció UGYANEZT hívja.
  *
  * - Az ablak = tájékozódás + a TELJES olvasnivaló (kérdés + mind a négy válasz) az évfolyam olvasási sebességével + döntés;
- *   legalább a közös (director) ablak, legfeljebb 40 s. A közös director 9 mp-es plafonja ezt nem engedné, ezért a lap és a
- *   sim a director presentation-jét burkolja (a director maga nem változik) — a Szólétra `paceDirector`-ának mintájára.
- * - TÖBBLETIDŐ: a közös ablakon túli rész alatt a víz NEM emelkedik (a meghajtó a `extraTimeFrom` után 0-s időskálát ad).
+ *   a saját becslés legfeljebb 40 s. A hosszabb közös ablak megmarad. A kupon a végleges idővel számol.
+ * - TÖBBLETIDŐ: a közös ablakon túli rész alatt a víz NEM emelkedik, a mozgás folytatódik.
  * - Későbbi közösítés: a #497 (Brain Rot) és a Szólétra (`lib/wordLadder/pacing.ts`) hasonló burkolójával egy közös
  *   `game-engine/play` modulba emelhető — a #497 összevonása után (most saját kis burkoló, hogy ne ütközzünk).
  */
 import { readingWpm, wordsOf } from "../../game-engine/play/reading";
-import type { QuestionDirector } from "../../game-engine/play/questionDirector";
+import type { AdmitQuestion, QuestionDirector } from "../../game-engine/play/questionDirector";
 import type { QuestionPresentation } from "../../game-engine/play/types";
 
 /** Tájékozódás (a szem megtalálja a kártyát). */
@@ -30,7 +29,7 @@ export function tsunamiWindowMs(prompt: string, options: readonly string[], grad
   const wpm = Math.max(1, readingWpm(grade) * WPM_FACTOR);
   const young = grade !== null && grade <= 4;
   const ms = ORIENT_MS + (words / wpm) * 60_000 + (young ? DECIDE_YOUNG_MS : DECIDE_MS);
-  return Math.round(Math.min(WINDOW_CAP_MS, Math.max(sharedWindowMs, ms)));
+  return Math.max(sharedWindowMs, Math.min(WINDOW_CAP_MS, Math.round(ms)));
 }
 
 /** A burkolt presentation közös (director) ablaka — ettől kezdve „többletidő” van. */
@@ -62,10 +61,12 @@ export function paceTsunamiDirector(base: QuestionDirector, opts: { grade: () =>
     last = { src: p, paced: p };
     return p;
   };
+  // A kiválasztott kérdés végleges ablakával döntsünk, még a nyilvántartásba vétel előtt.
+  const check = (admit?: AdmitQuestion) => admit && ((p: QuestionPresentation) => admit(pace(p)!));
   return {
     ...base,
-    tick: (now, ctx) => pace(base.tick(now, ctx)),
-    request: (reason, now) => pace(base.request(reason, now)),
+    tick: (now, ctx, admit) => pace(base.tick(now, ctx, check(admit))),
+    request: (reason, now, admit) => pace(base.request(reason, now, check(admit))),
     active: () => pace(base.active()),
   };
 }

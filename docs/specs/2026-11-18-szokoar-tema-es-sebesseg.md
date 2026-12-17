@@ -381,3 +381,12 @@ Mért leletek (a gate:pr és a helyi futások bukásai; képkockánkénti mérő
    párhuzamos kapu-lánc mellett; nyugodt gépen ugyanott 117–533 ms. A 600 ms-os mérce változatlan; a mérés terhelés alatt
    ismételt: a mérce fölötti értéknél ugyanazzal a vízszinttel és kérdéssel újra (legfeljebb 3 mérés, a legjobb számít, mind a
    naplóban). A takarás-feltétel minden mérésre külön érvényes.
+
+## A főág időzítési és kezelési szabályai (2026-12-16)
+
+A víz, a Sprint, a négy válaszgomb, a sodródás és a látható figura marad. A korábbi sávok és kapuk helyét a vízszint és a menedék veszik át. A kapun való tétlen átfutás helyett a lejárat most is válasz nélküli kimenet. A kapus pálya saját magja és tesztje a vízre áttérő ágon megszűnt.
+
+- Ha az éles válaszgombok későn jelennek meg, a tényleges megjelenésüktől még legalább 15 másodperc maradjon. A szünet és a késői képkocka ne fogyassza az időt. A hosszabb közös ablakot az olvasási becslés nem rövidítheti.
+- Nyitott kérdéskor az emelkedés önmagában nem fejezheti be a menetet. A jó válasz visszaszorítja a vizet. A hibás vagy lejárt válasz után továbbra is lehet vereség. A mozgás és a zóna közben működik.
+- Kuponnál a végleges olvasási idővel és egy másodpercnyi megjelenítési tartalékkal számolunk a nyilvántartás előtt. A kupon saját lejárata változatlan.
+- A joystick a választott kéz oldalán, a Sprint és a szünet a másik oldalon marad. A főág évfolyam szerinti kérdésbankja váltja a teljes bank szeletelését.

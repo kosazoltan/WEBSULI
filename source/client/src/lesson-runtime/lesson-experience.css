@@ -51,6 +51,25 @@
 .fusion-result { padding: 28px; border: 2px solid var(--lesson-accent); border-radius: 20px; background: var(--fusion-soft); }
 .fusion-result h3 { font-size: 1.6rem; }
 .fusion-result progress { display: block; width: 100%; height: 18px; margin: 16px 0; accent-color: var(--lesson-accent); }
+/* MOBIL-EREDMENY-UTJA (docs/specs/2026-12-06-mobil-eredmeny-utja.md): readable summary + next steps, every control >= 44 px. */
+.fusion-result-counts { margin: 0 0 8px; }
+.fusion-result-chapters { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 6px; }
+.fusion-result-chapters li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--lesson-line); font-size: .95rem; }
+.fusion-result-chapters li span { min-width: 0; overflow-wrap: anywhere; }
+.fusion-result-chapters li strong { white-space: nowrap; }
+.fusion-result-actions { display: grid; gap: 10px; margin: 8px 0 4px; }
+.fusion-result-next { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; text-align: center; text-decoration: none; }
+.fusion-result-next > span { display: inline-flex; align-items: center; gap: 6px; }
+.fusion-result-next small { font-weight: 500; font-size: .8rem; overflow-wrap: anywhere; }
+.fusion-result-next small:empty { display: none; }
+.fusion-result-review { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
+.fusion-result-login { margin: 6px 0 0; }
+.fusion-result-login a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 700; text-decoration: underline; }
+.fusion-result-details { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: .8rem; text-decoration: underline; }
+.fusion-review-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--fusion-soft); }
+.fusion-review-bar .lesson-outline-btn { min-height: 44px; }
+.fusion-review-answer { margin-top: 8px; font-weight: 700; }
+@media (max-width: 650px) { .fusion-result { padding: 18px; } }
 .fusion-choices { display: grid; gap: 10px; }
 .fusion-choices .lesson-option { display: flex; align-items: center; text-align: left; gap: 12px; }
 .fusion-source-link { display: block; padding: 8px; font-size: .8rem; text-decoration: underline; }
@@ -86,8 +105,13 @@
 .fusion-dialog p { color: #435e79; }
 @media (max-width: 650px) { .fusion-method-grid { grid-template-columns: 1fr; } .fusion-tabs button { flex-direction: column; gap: 2px; } [data-experience] > article { padding: 12px; } .fusion-tabs { gap: 1px; padding: 4px; } .fusion-result { padding: 18px; } }
 @media (max-height: 480px) and (orientation: landscape) { .fusion-tabs button { min-height: 44px; flex-direction: row; } }
-/* Review #360: hat fül (nyelvlecke) keskeny kijelzőn két sorban. */
-@media (max-width: 480px) { .fusion-tabs[data-tabs="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* MOBIL-P3-APROSAGOK (docs/specs/2026-12-09-mobil-p3-aprosagok.md): six tabs (language lesson) on a narrow phone stay one
+   swipeable row — review #360's 3x2 grid measured 100 px of a 640 px screen while scrolling. Every tab stays a 44 px target. */
+@media (max-width: 480px) {
+  .fusion-tabs[data-tabs="6"] { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .fusion-tabs[data-tabs="6"]::-webkit-scrollbar { display: none; }
+  .fusion-tabs[data-tabs="6"] button { flex: 0 0 auto; flex-direction: row; gap: 5px; min-height: 44px; min-width: 44px; padding-inline: 10px; }
+}
 
 /* Switching tabs must not restart an opacity-zero entrance on readable content. */
 [data-experience] .lesson-block, [data-experience] .lesson-hero, [data-experience] figure[data-anim] { animation: none; }
@@ -285,3 +309,10 @@
 .fusion-streak { margin-top: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 .fusion-streak p { margin: 2px 0; }
 .fusion-streak-badge { font-weight: 700; }
+
+/* Even a 0.01ms transition leaves the compact cards at their old height for one frame.
+   The result title must be measured after all 25 cards have their final size. */
+@media (prefers-reduced-motion: reduce) {
+  .fusion-panel-quiz[data-finished="true"] .fusion-quiz,
+  .fusion-panel-quiz[data-finished="true"] .fusion-quiz * { transition-property: none !important; }
+}

@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
 
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
@@ -253,7 +254,7 @@ test.describe("valódi érintés", () => {
     const over = page.getByTestId("ts-over");
     const deadline = Date.now() + 330_000;
     while (Date.now() < deadline && !(await over.isVisible())) {
-      const open = await page.evaluate(() => document.querySelector('[data-testid="ts-quiz"]')?.getAttribute("data-state") === "open");
+      const open = await page.locator('[data-testid="ts-quiz"][data-state="open"][data-armed="true"]').isVisible();
       if (open) {
         const box = await page.locator('[data-testid="ts-quiz"] .play-question-option[data-correct="false"]').first().boundingBox().catch(() => null);
         if (box) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -409,22 +410,52 @@ test.describe("J1 / J5: a játék a kérdés alatt fut (lassítva, ≥ 0,35×), 
   });
 });
 
+type AnswerTiming = { armedAt: number; revealAt: number | null };
+async function watchAnswerTiming(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as Window & { __tsAnswerTiming?: Record<string, AnswerTiming> };
+    const timings: Record<string, AnswerTiming> = {};
+    w.__tsAnswerTiming = timings;
+    new MutationObserver(() => {
+      const quiz = document.querySelector<HTMLElement>('[data-testid="ts-quiz"]');
+      const id = quiz?.querySelector<HTMLElement>("[data-question-id]")?.dataset.questionId;
+      if (!id || !quiz) return;
+      if (quiz.dataset.state === "open" && quiz.dataset.armed === "true") {
+        timings[id] ??= { armedAt: performance.now(), revealAt: null };
+      } else if (quiz.dataset.state === "reveal") {
+        const timing = timings[id];
+        if (timing) timing.revealAt ??= performance.now();
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-armed", "data-question-id"] });
+  });
+}
+
+async function expectFullAnswerWindow(page: Page, id: string) {
+  const timing = await page.evaluate((questionId) =>
+    (window as Window & { __tsAnswerTiming?: Record<string, AnswerTiming> }).__tsAnswerTiming?.[questionId], id);
+  expect(timing?.revealAt, "a mérés éles válaszoktól ugyanannak a kérdésnek a megoldásáig tart").toEqual(expect.any(Number));
+  expect(timing!.revealAt! - timing!.armedAt, "a valóban használható válaszidő legalább 15 másodperc").toBeGreaterThanOrEqual(MIN_GAME_ANSWER_MS);
+}
+
 test.describe("tétlen játékos: a lejárt kérdés nem válasz, „Miért?” → data-outcome=timeout, és a víz megugrik (D4)", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("bemenet nélkül: „Lejárt az idő”, a nyilvántartásban nincs válasz, a magyarázat timeout, a víz nő", async ({ page }) => {
     test.setTimeout(90_000);
+    await watchAnswerTiming(page);
     await page.goto("/games/tsunami-english?seed=23&difficulty=easy");
     await page.getByTestId("button-tsunami-start").click();
     await expect(page.getByTestId("tsunami-key-hint")).toBeVisible();
     await expect(options(page)).toHaveCount(4, { timeout: 30_000 });
+    const questionId = (await page.getByTestId("ts-question").getAttribute("data-question-id"))!;
     // A lejárat előtti szint (a kérdés alatt a víz lassan emelkedik; a lejárat ugrása ennél sokkal nagyobb).
     let before = (await probe(page)).water;
     for (let i = 0; i < 60 && (await probe(page)).reveal === 0; i++) {
       before = (await probe(page)).water;
       await page.waitForTimeout(200);
     }
-    await expect(page.getByTestId("play-question-status")).toContainText("Lejárt az idő", { timeout: 15_000 });
+    await expect(page.getByTestId("play-question-status")).toContainText("Lejárt az idő", { timeout: 45_000 });
+    await expectFullAnswerWindow(page, questionId);
     const p = await probe(page);
     expect(p.questionsAnswered, "a tétlen játékos kérdése nem válasz").toBe(0);
     expect(p.water - before, "a lejárt kérdés után a víz megugrik (D4)").toBeGreaterThanOrEqual(3);

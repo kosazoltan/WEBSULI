@@ -309,6 +309,11 @@
     scroll-behavior: smooth;
   }
 
+  /* scrollIntoView({ behavior: "auto" }) follows the viewport's computed style. */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+
   body {
     @apply font-sans antialiased;
     font-family: "Source Sans 3", sans-serif;
@@ -438,7 +443,8 @@
 }
 .game-touch-layer > * { pointer-events: auto; }
 /* JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél tükrözve — a joystick jobbra, az akciógombok balra. */
-.game-touch-layer[data-hand="left"] { flex-direction: row-reverse; }
+/* JATEK-VEZERLO-OLDALCSERE (owner #380): right-handed = joystick right, buttons left; left-handed is the source order. */
+.game-touch-layer[data-hand="right"] { flex-direction: row-reverse; }
 /* S13 / B7: a components rétegben áll, így a Tailwind text-* / leading-* / min-h-* segédosztálya (utilities
    réteg) felülírja — a játékoknak nem kell !text-… kerülőút. Rétegen kívül a később álló szabály nyerne. */
 @layer components {
@@ -700,6 +706,9 @@
   pointer-events: none;
 }
 .game-hud > * { pointer-events: auto; }
+/* A joystickot tartó kézzel ne kelljen elengedni az irányítást a szünethez. */
+[data-joystick-side="right"] .game-hud-row,
+[data-joystick-side="right"] .play-question-head { flex-direction: row-reverse; }
 .game-hud-row { display: flex; align-items: stretch; gap: 6px; }
 .game-hud-stats {
   flex: 1 1 auto; min-width: 0;
@@ -738,6 +747,8 @@
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 [data-game-hud] .game-hud-pause[data-testid="game-pause"]:active { transform: scale(.94); }
+/* G-7 (#74, D-10 (a)): szünetben a játékok képkocka-hurka áll — az utolsó képkocka álló, elmosott kép marad. */
+html[data-game-paused="true"] canvas { filter: blur(6px); }
 .game-hud-progress { display: flex; align-items: center; gap: 8px; }
 .game-hud-progress-track {
   flex: 1 1 auto; height: 8px; border-radius: 9999px; overflow: hidden;
@@ -848,6 +859,9 @@
 }
 .game-result-actions { display: grid; gap: 10px; }
 .game-result-actions .game-btn { width: 100%; min-height: 52px; }
+/* DOM order is retry, back, extraActions (first Tab → retry); visually extraActions stay above retry. */
+.game-result-actions > [data-game-retry] { order: 1; }
+.game-result-actions > [data-testid="game-result-back"] { order: 2; }
 /* E2E-GWP-ASTEROID: sok új jelvény (pl. első győzelem a napi kihívás napján: 8 db) tömör címkével — ikon + név; a teljes
    név + pont az akadálymentes címkében marad. Mért 390×844: 8 teljes sor + 16 px túlfolyás, a gombok a kártyán kívül. */
 .game-result-badges-compact { gap: 4px; }
@@ -936,7 +950,7 @@
 /* Game surfaces own their colours: the site's light glass cards and orange
    buttons must not overwrite a game's world or obscure its HUD. */
 .game-shell-fixed > main {
-  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom));
+  padding: max(4px, var(--game-safe-top)) max(8px, var(--game-safe-right)) max(8px, var(--game-safe-bottom)) max(8px, var(--game-safe-left));
   max-width: 1200px;
 }
 .game-shell-fixed > main > header { margin-bottom: 4px; flex-shrink: 0; background: #0b172de8; border-radius: 12px; padding: 0 8px; }
@@ -1609,7 +1623,7 @@
 }
 @media (max-width: 480px) {
   .sponsor-bar { padding: 8px 10px; gap: 6px 10px; border-radius: 16px; }
-  .sponsor-bar-label { width: 100%; justify-content: center; font-size: 11px; }
+  .sponsor-bar-label { width: 100%; justify-content: center; font-size: 12px; }
   .sponsor-bar-link img { height: 32px; border-radius: 10px; }
 }
 
@@ -2106,7 +2120,7 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
   .home-top > .hero-bar { display: flex; flex-direction: column; justify-content: center; }
 }
 .sponsor-bar.sponsor-bar--tile { margin: 0 auto; flex-direction: column; flex-wrap: nowrap; gap: 10px; padding: 14px 16px; }
-.sponsor-bar--tile .sponsor-bar-label { flex-direction: column; gap: 6px; font-size: 11px; text-align: center; justify-content: center; }
+.sponsor-bar--tile .sponsor-bar-label { flex-direction: column; gap: 6px; font-size: 12px; text-align: center; justify-content: center; }
 .sponsor-bar--tile .sponsor-bar-divider { display: none; }
 .sponsor-bar--tile .sponsor-bar-logos { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
 @media (min-width: 1024px) {
@@ -2114,6 +2128,9 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
 }
 .home-toolbar { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-bottom: 14px; }
 .home-toolbar-search { width: 100%; max-width: 28rem; margin: 0 auto; }
+/* MOBIL-P3-APROSAGOK (docs/specs/2026-12-09-mobil-p3-aprosagok.md): iOS Safari zooms into a focused input below 16 px and the
+   page stays zoomed — on a phone the home search is 16 px; the dense 12 px (`text-xs`) stays from 640 px up. */
+@media (max-width: 639px) { .home-toolbar-search input { font-size: 16px; } }
 @media (min-width: 1024px) {
   .home-toolbar { flex-direction: row; align-items: center; gap: 16px; }
   /* review #579: a szűrő zsugorodhat (a csipek belül tördelnek), a 240 px-es minimum a keresőmezőt védi, nem a közös konténert. */
@@ -2121,4 +2138,10 @@ a.game-card:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
   .home-toolbar-search { flex: 1 1 0; max-width: none; margin: 0; }
   .home-toolbar-search input { min-width: 240px; }
   .home-toolbar-views { flex: 0 0 auto; flex-wrap: nowrap; }
+}
+
+/* MOBIL-ERINTESI-CEL (docs/specs/2026-12-06-mobil-erintesi-cel.md): below 640 px the primary controls are at least 44×44 px
+   touch targets. min-* wins over a smaller h-* utility, so the dense desktop layout (≥ 640 px) is untouched. */
+@media (max-width: 639px) {
+  .touch-target { min-height: 44px; min-width: 44px; justify-content: center; }
 }

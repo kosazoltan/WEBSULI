@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { loadClassroomGrade, useClassroomGrade } from "@/lib/classroomStore";
+import { fetchQuizBank, quizBankUrl } from "@/lib/quizBankUrl";
 import type { GradeSubject } from "@/data/gradeQuizBank";
 import {
   bandShiftForDifficulty,
@@ -632,7 +633,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
   sprintStart,
   sprintEnd,
 }: {
-  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a tárcsa jobbra, a Sprint balra (`.game-touch-layer[data-hand]`). */
+  /** JK (docs/specs/2026-11-26-jatek-kezesseg.md): jobbkezesnél a tárcsa jobbra, a Sprint balra (`.game-touch-layer[data-hand]`). */
   hand: Hand;
   joyReset: number;
   onJoystick: (v: JoystickVector) => void;
@@ -641,7 +642,7 @@ const TsunamiTouchControls = memo(function TsunamiTouchControls({
 }) {
   return (
     /* G-8: touch-action:none — hosszú nyomásra a böngésző ne jelöljön ki és ne görgessen. A tárcsa a figura vízszintes
-       mozgása (a régi játék), a Sprint akciógomb a jobb hüvelykujjnak. */
+       mozgása (a régi játék), a Sprint akciógomb a másik kézhez kerül. */
     <div
       className="tsunami-controls game-touch-layer"
       data-game-controls
@@ -778,6 +779,7 @@ export default function TsunamiEscapeEnglish() {
    */
   const [armedId, setArmedId] = useState<number | null>(null);
   const armedNowRef = useRef<number | null>(null);
+  const visibleAnswerId = useRef<number | null>(null);
   /** A menet kulcsa: minden indítás növeli, a képkocka-hurok effektje ezen is újraindul (review #483). */
   const [runKey, setRunKey] = useState(0);
 
@@ -792,19 +794,18 @@ export default function TsunamiEscapeEnglish() {
   // D4: unmountkor az összes pending timeout törlése
   useEffect(() => () => { timeoutsRef.current.forEach(clearTimeout); }, []);
 
-  const { data: quizBankResponse } = useQuery<GameQuizBankResponse>({
-    queryKey: ["/api/games/quiz-bank/tsunami-english"],
-    queryFn: async () => {
-      const r = await fetch("/api/games/quiz-bank/tsunami-english", { credentials: "include" });
-      if (!r.ok) return { gameId: "tsunami-english", items: [] };
-      return r.json() as Promise<GameQuizBankResponse>;
-    },
-    staleTime: 10 * 60 * 1000,
-  });
-
   // Játékos osztály-specifikus tananyag-kvíz bank (Claude-generált) — minden material-tétel az `english` subject `med`
   // (medium) tier-jébe kerül, függetlenül a topic-tól, így az alap "english" mode-ban (ami a leggyakoribb) elérhető.
   const { grade: userGrade } = useClassroomGrade();
+  // Kérdésbank S2: az évfolyam-változat (a teljes bank helyett).
+  const bankUrl = quizBankUrl("tsunami-english", userGrade);
+  const { data: quizBankResponse } = useQuery<GameQuizBankResponse>({
+    queryKey: [bankUrl],
+    queryFn: ({ signal }) => fetchQuizBank<GameQuizBankResponse>(bankUrl, signal),
+    staleTime: 10 * 60 * 1000,
+  });
+  // Kérdésbank S2: a bank bontása csak a válasz változásakor fut (a tananyag megérkezése nem bontja újra).
+  const bankTiers = useMemo(() => splitBankItemsByTier(quizBankResponse?.items), [quizBankResponse]);
   const levels = useGradeLevel("tsunami", userGrade);
   const { items: materialItems } = useMaterialQuizzes(userGrade, undefined, coupon.lessonId);
   /**
@@ -821,35 +822,6 @@ export default function TsunamiEscapeEnglish() {
     const fromGrade = difficultyForGrade(userGrade);
     if (fromGrade) setDifficulty(fromGrade);
   }, [userGrade]);
-
-  /*
-   * A kézi bank (~10 MB, több tízezer tétel) ellenőrzése és sávokra bontása szeletekben, képkockák között (koordinátori kötelező
-   * gyorsítás 2026-11-18; mérve 4× lassított CPU-n: egyben 11 s-os fő-szál blokk, amely menet közben érkezve másodperces
-   * megakadást okozott). A kész eredmény egyszerre kerül be; addig a beépített bankok szolgálnak.
-   */
-  const [bankTiers, setBankTiers] = useState<ReturnType<typeof splitBankItemsByTier>>({ easy: [], medium: [], hard: [] });
-  useEffect(() => {
-    const items = quizBankResponse?.items ?? [];
-    let cancelled = false;
-    const acc: ReturnType<typeof splitBankItemsByTier> = { easy: [], medium: [], hard: [] };
-    let i = 0;
-    const SLICE = 60;
-    const step = () => {
-      if (cancelled) return;
-      const part = splitBankItemsByTier(items.slice(i, i + SLICE));
-      acc.easy.push(...part.easy);
-      acc.medium.push(...part.medium);
-      acc.hard.push(...part.hard);
-      i += SLICE;
-      if (i < items.length) timer = window.setTimeout(step, 0);
-      else setBankTiers(acc);
-    };
-    let timer = window.setTimeout(step, 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [quizBankResponse]);
 
   const mergedPools = useMemo<ActiveQuizPools>(() => {
     const { easy, medium, hard } = bankTiers;
@@ -958,6 +930,7 @@ export default function TsunamiEscapeEnglish() {
       seed,
       difficulty: d,
       pace: wavePace,
+      armedVisible: id => visibleAnswerId.current === id,
       questions: {
         frame: (c, ctx) => qRef.current?.frame(c, ctx),
         timeScale: () => qRef.current?.timeScale() ?? 1,
@@ -1163,6 +1136,8 @@ export default function TsunamiEscapeEnglish() {
   resetDirectorRef.current = ownDirector.reset;
   const pacedDirector = useMemo(() => paceTsunamiDirector(ownDirector.director, { grade: () => userGradeRef.current ?? null }), [ownDirector.director]);
   const q = usePlayQuestion({
+    coupon,
+    couponExtraMs: () => 1000, // A gombok megjelenítésének tartaléka.
     director: pacedDirector,
     onOutcome: (o, p) => {
       // A kimenet → a víz (D4: jó válasz = visszahúzódik, rossz / lejárt = ugrik).
@@ -1713,6 +1688,10 @@ export default function TsunamiEscapeEnglish() {
   const gapTone = danger ? "bad" : hud.water >= WATER_LOSE - 28 ? "warn" : "default";
   const pres = q.state.presentation;
   const reveal = q.state.reveal;
+  const visibleId = playingPhase && !reveal && armedId === pres?.id ? armedId : null;
+  useLayoutEffect(() => {
+    visibleAnswerId.current = visibleId;
+  }, [visibleId]);
   const presTopic = pres ? topicByKeyRef.current.get(pres.question.key) ?? null : null;
   const questionChip = pres ? (pres.question.source === "material" || pres.question.source === "coupon" ? `LECKE · ${quizTopicLabelHu(presTopic, "Tananyag")}` : quizTopicLabelHu(null, TSUNAMI_SUBJECT_META[(pres.question.subject as TsunamiCoreSubject | undefined) ?? runSubjectRef.current]?.label ?? runSubjectMeta.label)) : null;
   const nextGoal = result
@@ -2036,6 +2015,7 @@ export default function TsunamiEscapeEnglish() {
   return (
     <GameShell
       gameId="TsunamiEscapeEnglish"
+      joystickSide={hand}
       state={shellState}
       onAutoPause={pauseGame}
       style={{

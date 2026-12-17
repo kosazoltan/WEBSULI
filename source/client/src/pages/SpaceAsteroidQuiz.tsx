@@ -24,12 +24,14 @@ import { ArrowLeft, ShieldAlert, Sparkles, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   cancelGameFrame,
+  cancelWhenFramesFlow,
   GameHud,
   GameShell,
   PauseMenu,
   ResultScreen,
   StartScreen,
   requestGameFrame,
+  runWhenFramesFlow,
   useBestScore,
   useHaptics,
   useTouchCapable,
@@ -38,6 +40,7 @@ import {
 } from "@/game-engine/mobile";
 import { useVocabQuizSource, vocabLevelForGrade } from "@/game-engine/vocab";
 import { aimAssistVx, shotCenterVx } from "@/lib/spaceAsteroid/aimAssist";
+import { warmDrawAllowed } from "@/lib/spaceAsteroid/warmup";
 import { queryClient } from "@/lib/queryClient";
 import GamePedagogyPanel from "@/components/GamePedagogyPanel";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
@@ -516,6 +519,9 @@ function buildPlayerShip(): THREE.Group {
   return group;
 }
 
+/** G-15a CPU: az előmelegítő rajzolás késleltetése a fordítás után (a menü és az indítógomb előbb megjelenik). */
+const WARM_DRAW_DELAY_MS = 1500;
+
 /**
  * Kőszikla aszteroida — sűrűbb icosahedron, többoktávos deformáció és
  * csúcsonkénti színezés: a gerincek világosabbak, a kráterek sötétebbek, így
@@ -944,7 +950,7 @@ export default function SpaceAsteroidQuiz() {
   // A hangkontextus a menü / betöltés alatt, tétlen időben jön létre (terv: docs/specs/2026-11-19-hang-elomelegites.md — lusta létrehozásnál 0,8–2 s menet közben).
   useAudioPrewarm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a joystick jobbra, a bomba és a tűz balra (közös preferencia).
+  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): JATEK-VEZERLO-OLDALCSERE: jobbkezesnél a joystick jobbra, a bomba és a tűz balra; balkezesnél tükrözve (közös preferencia).
   const [hand, setHand] = useHandedness();
   const sceneBoxRef = useRef<HTMLDivElement>(null);
   // S10 / terv 4.5: közös érintés-észlelés (any-pointer: coarse + valódi érintés) — érintős laptop is kap vezérlőt.
@@ -1046,6 +1052,7 @@ export default function SpaceAsteroidQuiz() {
   const runOverRef = useRef(false);
   /** Review #486 (#679pgR): az eredmény rögzült (`endRun` lefutott) — a kijelzés alatti további harc nem írhatja át (győzelemre sem). */
   const runEndedRef = useRef(false);
+  const pendingResultRef = useRef<boolean | null>(null);
   /** A menet valós kérdés-számai és ideje az eredményhez / jelvényhez / pontszám-szinkronhoz (a menet végén rögzül). */
   const runTotalsRef = useRef({ correct: 0, wrong: 0, timeouts: 0, total: 0, seconds: 0 });
   /** A válaszsorozat (egymás utáni helyes válaszok): a tanulási jelvény (`maxStreak`) ebből jön, nem a harci kombóból (L4). */
@@ -1364,7 +1371,7 @@ export default function SpaceAsteroidQuiz() {
       },
       // A világ egy fix lépése; a tick maga őrzi, hogy csak `play` fázisban és nem szünetben fut.
       step: (dtMs) => tickRef.current(dtMs / 1000),
-      over: () => runOverRef.current,
+      over: () => runOverRef.current && !qRef.current?.active(),
       reducedMotion,
     });
 
@@ -1408,6 +1415,7 @@ export default function SpaceAsteroidQuiz() {
   };
 
   const q = usePlayQuestion({
+    coupon,
     setup: { config: directorConfig, provider, startBand: adaptiveRef.current.band, seed: runSeedRef.current },
     // Hang és rezgés a lapé (alább, a játékbeli következménnyel együtt): egy kimenet = egy visszajelzés.
     sound: false,
@@ -1562,6 +1570,7 @@ export default function SpaceAsteroidQuiz() {
     crystalsRef.current = [];
     runOverRef.current = false;
     runEndedRef.current = false;
+    pendingResultRef.current = null;
     runTotalsRef.current = { correct: 0, wrong: 0, timeouts: 0, total: 0, seconds: 0 };
     answerStreakRef.current = { current: 0, best: 0 };
     enemiesRef.current = [];
@@ -1597,6 +1606,7 @@ export default function SpaceAsteroidQuiz() {
     q.reset(seed, adaptiveRef.current.band);
     beginWaveSpawning();
     publishHud(true);
+    phaseRef.current = "play"; // review #834: synchronous, so a pending warm-up draw sees the run as started before the sync effect
     setPhase("play");
   }, [grade, levels.level, clearPendingTimeouts, releaseControls, seedBase, q, beginWaveSpawning]);
 
@@ -1613,7 +1623,16 @@ export default function SpaceAsteroidQuiz() {
       if (!afterReveal && phaseRef.current === "play") setPhase("over");
       return;
     }
+    // A kérdésre várva már rögzített eredmény megelőzi a későbbi eseményeket.
+    wonIn = pendingResultRef.current ?? wonIn;
     const won = wonIn || bossDefeatedRef.current;
+    if (afterReveal && qRef.current.active()) {
+      // A végeredmény már eldőlt, de a tanuló még válaszolhat az utolsó kérdésre.
+      pendingResultRef.current = won;
+      runOverRef.current = true;
+      return;
+    }
+    pendingResultRef.current = null;
     runEndedRef.current = true;
     runOverRef.current = true;
     // A kör végén nyomva tartott tűzgomb (a közös `HoldButton` lecsatoláskor nem hív `onHoldEnd`-et, kanban #98) ne tüzeljen a
@@ -1621,7 +1640,7 @@ export default function SpaceAsteroidQuiz() {
     releaseControls();
     const ctl = qRef.current;
     // Vak 3. kör L6: az utolsó élet elvesztésekor a már megválaszolt kérdés megoldás-kijelzése (≥ 1,8 mp) végigmegy: az eredmény
-    // azonnal rögzül, az eredményképernyő a kijelzés vége után nyílik. A megválaszolatlan kérdés megszakad (nincs kijelzés).
+    // azonnal rögzül, az eredményképernyő a kijelzés vége után nyílik. A nyitott kérdést a fenti ág előbb kivárja.
     const revealLive = afterReveal && !!ctl.view().reveal;
     if (!ctl.finished()) ctl.finish();
     const clock = driverRef.current?.clockMs() ?? 0;
@@ -2029,6 +2048,7 @@ export default function SpaceAsteroidQuiz() {
     // hosszú feladatok voltak. Aszinkron fordítás (`compileAsync`): az előmelegítő elemeket a fordítás VÉGÉN töröljük (a
     // fordítás közbeni törlés `GL_INVALID_VALUE` figyelmeztetést ad). A csoport a kamera mögött áll, a rajzban nem látszik.
     let sceneDisposed = false;
+    let warmTimer: number | undefined;
     {
       const warm = new THREE.Group();
       warm.position.set(0, 0, -400);
@@ -2036,18 +2056,45 @@ export default function SpaceAsteroidQuiz() {
       for (const m of [
         buildRockMesh(3), buildRockMesh(2), buildRockMesh(1), buildCrystalMesh(), buildAlienMesh(), buildFighterMesh(), buildBossMesh(),
         buildLifePickupMesh(), buildShieldPickupMesh(), buildBombPickupMesh(), buildPowerPickupMesh(),
+        // G-15a CPU (mérve: az első kristály-kérdésnél ~90 ms szinkron fordítás): a válasz-kristályok meshei rejtve épülnek,
+        // a `compile` csak a látható elemeket fordítja — egy látható példány ide kerül. A lövedék és a lökéshullám-sprite is.
+        buildAnswerCrystalMesh(),
+        new THREE.Mesh(bulletGlow.body, bulletGlow.bodyPlayer),
+        new THREE.Sprite(bulletGlow.player),
+        new THREE.Sprite(new THREE.SpriteMaterial({ map: shockwaveTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })),
       ]) warm.add(m);
+      // G-15a CPU (K.4/8, mérve): az előmelegítő anyagokat NEM szabadítjuk fel. A three.js a programot az utolsó őt használó
+      // anyag `dispose()`-ánál törli (`releaseProgram`, usedTimes 0) — a régi takarítás így az előmelegítést visszacsinálta,
+      // és a fajta első megjelenése játék közben újra szinkron fordított (4× lassításon ~200 ms-os hosszú feladat).
+      // A csoport a fordítás után rejtett marad: nem rajzolódik, de az anyagai élnek, így a programok a gyorsítótárban
+      // maradnak. A jelenet bontásakor a közös `scene.traverse` takarítás szabadítja fel.
+      //
+      // Fordítás után EGY valódi rajzolás is kell (mérve: a fordított program első rajzolása még ~100–200 ms 4× lassításon — a
+      // WebGL-meghajtó (ANGLE / D3D11) a végleges shader-változatot az első rajzhíváskor készíti). Az előmelegítő csoport a
+      // kamera célpontjában, elhanyagolható méretben kerül a képbe (a frustum-vágás nem dobja el), egy képkocka a teljes
+      // utófeldolgozással rajzolódik, majd a vásznat azonnal töröljük — a menü alatt semmi nem látszik belőle. A rajzolás a
+      // menü olvasási idejében fut (WARM_DRAW_DELAY_MS után, tétlen időben): mérve a fordítás utáni azonnali rajzolás 4×
+      // lassításon ~1 s-mal késleltette az indítógomb megjelenését.
       const cleanup = () => {
         if (sceneDisposed) return;
-        warm.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.geometry.dispose();
-            for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.dispose();
-          } else if (o instanceof THREE.Sprite) {
-            o.material.dispose(); // a közös izzás-textúra marad (a `glowTexture()` gyorsítótárból él)
-          }
-        });
-        scene.remove(warm);
+        warmTimer = window.setTimeout(() => {
+          // Review #834: call it on `window` (an extracted native method throws "Illegal invocation").
+          if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warmDraw, { timeout: 1000 });
+          else warmDraw();
+        }, WARM_DRAW_DELAY_MS);
+      };
+      const warmDraw = () => {
+        // Review #834: a run started during the delay → no draw / clear on the live game canvas; the group just stays hidden.
+        if (!warmDrawAllowed(phaseRef.current, sceneDisposed)) { warm.visible = false; return; }
+        try {
+          warm.position.set(0, 0, 0);
+          warm.scale.setScalar(0.001);
+          postFx.render();
+          renderer.setRenderTarget(null);
+          renderer.clear();
+        } finally {
+          warm.visible = false;
+        }
       };
       // CI-javítás (review #486): a `compileAsync` a `KHR_parallel_shader_compile` kiterjesztés nélküli (szoftveres) WebGL-en
       // konzol-figyelmeztetést ír (M11) — ilyenkor szinkron `compile`, a törlés mindkét ágon a végén, késleltetve (GL-hiba nélkül).
@@ -2057,7 +2104,7 @@ export default function SpaceAsteroidQuiz() {
         try {
           renderer.compile(scene, camera);
         } finally {
-          window.setTimeout(cleanup, 1500);
+          cleanup(); // review #834: `cleanup` already waits WARM_DRAW_DELAY_MS — no second 1.5 s stacked on top
         }
       }
     }
@@ -2098,9 +2145,11 @@ export default function SpaceAsteroidQuiz() {
       rezoneNowRef.current();
     };
     handleResize();
-    const ro = new ResizeObserver(handleResize);
+    // Review G-7: during the pause the resize waits for the next real frame (setSize would clear the frozen frame).
+    const onResize = () => runWhenFramesFlow(handleResize);
+    const ro = new ResizeObserver(onResize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", onResize);
 
     /* ===================== Render loop ===================== */
     // FONTOS: ref-eken keresztül hívjuk a tick/render-t, NEM közvetlen
@@ -2118,6 +2167,9 @@ export default function SpaceAsteroidQuiz() {
       if (realDt > 0) fpsRef.current = fpsRef.current * 0.9 + (1000 / realDt) * 0.1;
       const driver = driverRef.current;
       if (driver && phaseRef.current === "play") {
+        if (pendingResultRef.current !== null && !pausedRef.current && !qRef.current.active()) {
+          endRun(pendingResultRef.current, undefined, true);
+        }
         const a = driver.frame(realDt, pausedRef.current);
         alphaRef.current = pausedRef.current ? 1 : a;
       } else alphaRef.current = 1;
@@ -2131,10 +2183,12 @@ export default function SpaceAsteroidQuiz() {
 
     return () => {
       sceneDisposed = true;
+      window.clearTimeout(warmTimer);
       cancelGameFrame(rafRef.current);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      window.removeEventListener("resize", onResize);
+      cancelWhenFramesFlow(handleResize);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
-      window.removeEventListener("resize", handleResize);
       ro.disconnect();
       // Dispose minden mesh / material / texture (a közös glow-textúra kivételével)
       sparkles.dispose();
@@ -2810,9 +2864,9 @@ export default function SpaceAsteroidQuiz() {
       // PÁRHUZAMOSAN (azonnal) over-re váltson — így a 1.5s robbanás-pause
       // ténylegesen lejátszódik a phase-átmenet előtt.
       // Review #486 (#679pgR): a már rögzült (elvesztett) menetben a főellenfél eleste nem győzelem.
-      if (runEndedRef.current) return;
+      if (runEndedRef.current || pendingResultRef.current !== null) return;
       bossDefeatedRef.current = true;
-      // A menet vége: új kérdés nem indul; a nyitott kérdés „aborted” (nem hiba, nem ismétlés).
+      // Új kérdés nem indul, a már nyitottat még meg lehet válaszolni.
       runOverRef.current = true;
       setGameWon(true);
       finishRunAfter(1500); // robbanás-effekt ideje
@@ -3602,6 +3656,7 @@ export default function SpaceAsteroidQuiz() {
   return (
     <GameShell
       gameId="SpaceAsteroidQuiz"
+      joystickSide={hand}
       state={screen}
       onAutoPause={pauseGame}
       style={{
@@ -3708,7 +3763,9 @@ export default function SpaceAsteroidQuiz() {
                 </div>
                 <p className="text-sm text-white/75">
                   {touchCapable
-                    ? "Bal hüvelykujj: joystick · jobb: tűz (célzássegéddel) · középen a bomba."
+                    ? hand === "right"
+                      ? "Jobbra a joystick, balra a Tűz és a Bomba. A célzássegéd segít célozni."
+                      : "Balra a joystick, jobbra a Tűz és a Bomba. A célzássegéd segít célozni."
                     : "Nyilak / WASD: mozgás · Space: tűz · B: bomba · P: szünet."}
                 </p>
               </div>
@@ -3938,7 +3995,7 @@ export default function SpaceAsteroidQuiz() {
                       stickRef.current.y = s.y;
                     }}
                   />
-                  {/* A jobb hüvelykujj klasztere: bomba + tűz (álló és fekvő nézetben is a jobb szélen). */}
+                  {/* A bomba és a tűz mindig a joystickkal szemben van. */}
                   <div className="sa-actions">
                   <button
                     type="button"
@@ -4046,6 +4103,11 @@ export default function SpaceAsteroidQuiz() {
         onRetry={startNewRun}
         retryLabel="Új kör"
         onBack={() => navigate("/games")}
+        extraActions={
+          <button type="button" className="game-btn game-btn-ghost w-full" onClick={backToMenu}>
+            Menü (osztály, pálya)
+          </button>
+        }
         extra={
           <div className="flex flex-col gap-2">
             <p>
@@ -4055,9 +4117,6 @@ export default function SpaceAsteroidQuiz() {
             <p className={syncEligibility?.eligible ? "text-emerald-300" : "text-slate-300"}>
               {syncEligibility?.eligible ? "Eredmény elküldve." : syncBanner}
             </p>
-            <button type="button" className="game-btn game-btn-ghost w-full" onClick={backToMenu}>
-              Menü (osztály, pálya)
-            </button>
           </div>
         }
       />
@@ -4079,8 +4138,8 @@ export default function SpaceAsteroidQuiz() {
         }
         .sa-controls > * { flex: 0 0 auto; }
         .sa-actions { display: flex; align-items: flex-end; gap: 14px; }
-        /* JK: balkezesnél tükrözve — a joystick jobbra, az akciócsoport balra, a tűz a képernyő szélén. */
-        .sa-controls[data-hand="left"], .sa-controls[data-hand="left"] .sa-actions { flex-direction: row-reverse; }
+        /* JATEK-VEZERLO-OLDALCSERE: jobbkezesnél tükrözve — a joystick jobbra, az akciócsoport balra, a tűz a képernyő szélén. */
+        .sa-controls[data-hand="right"], .sa-controls[data-hand="right"] .sa-actions { flex-direction: row-reverse; }
         .sa-actions .sa-bomb { margin-bottom: calc(var(--game-action-size) * 0.55); flex-direction: column; }
         .sa-fire-wrap { --game-action-size: clamp(64px, 21vmin, 104px); }
         .sa-fire-wrap .sa-fire { display: inline-flex; }
@@ -4159,7 +4218,7 @@ export default function SpaceAsteroidQuiz() {
         /* Review #486 (#679yp8): tömör mód (álló, helyhiány) — a kártya alatt nincs lista; a „Válaszok” gomb a vezérlők közti alsó
            sávban, a teljes lista a gombbal nyílik (ott a kristályok rejtettek): semmi nem fedi a kristályokat. */
         .sa-legend[data-compact="true"] .sa-legend-list { display: none; }
-        .sa-legend[data-compact="true"] .sa-answers-open { position: fixed; left: 50%; bottom: calc(clamp(64px, 21vmin, 104px) + 30px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; min-width: 112px; }
+        .sa-legend[data-compact="true"] .sa-answers-open { position: fixed; left: var(--answers-x); bottom: calc(clamp(64px, 21vmin, 104px) + 30px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; min-width: 112px; }
         .sa-legend-item { display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; }
         .sa-legend-key { flex: 0 0 auto; min-width: 18px; height: 18px; border-radius: 9999px; background: #ffd86b; color: #1b1203; font-weight: 900; text-align: center; line-height: 18px; font-size: 11px; }
         .sa-legend-text { min-width: 0; overflow-wrap: break-word; hyphens: manual; white-space: normal; }
@@ -4168,10 +4227,13 @@ export default function SpaceAsteroidQuiz() {
         .sa-answers-close, .sa-answers-open {
           min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid #a5b4fc99; background: #312e81; color: #fff; font-size: 14px; font-weight: 800; cursor: pointer; pointer-events: auto;
         }
+        [data-joystick-side="right"] .sa-answers-open { align-self: flex-start; }
+        [data-joystick-side="right"] .sa-legend { --answers-x: 42%; }
+        [data-joystick-side="left"] .sa-legend { --answers-x: 58%; }
         .sa-answers-open { align-self: flex-end; min-height: 44px; min-width: 140px; background: #facc15; border-color: #fde68a; color: #1b1203; box-shadow: 0 6px 16px #0000008c; }
         @media (orientation: landscape) and (max-height: 520px) {
           /* Fekvőn a jelmagyarázat a kérdéskártya MELLETT áll (bal: 1–2., jobb: 3–4. válasz), a kártya magasságában, a kristály-sorok fölött;
-             a kártya a nézet közepén van, a kristályok a kártya alatt: a szöveg és a kristály sosem kerül egy helyre. A gomb alul középen. */
+             a kártya a nézet közepén van, a kristályok a kártya alatt: a szöveg és a kristály sosem kerül egy helyre. A gomb alul, az akciók felé tolva. */
           .sa-legend { position: fixed; top: var(--sa-legend-top-abs, 62px); display: block; }
           .sa-legend-list {
             display: grid; grid-template-columns: 27vw 1fr 27vw; grid-auto-flow: row dense; align-content: start; gap: 4px 0;
@@ -4180,7 +4242,7 @@ export default function SpaceAsteroidQuiz() {
           .sa-legend-item { padding: 4px 6px; border-radius: 10px; background: #0b1033e6; box-shadow: inset 0 0 0 1px #a5b4fc66; }
           .sa-legend-item:nth-of-type(-n+2) { grid-column: 1; }
           .sa-legend-item:nth-of-type(n+3) { grid-column: 3; }
-          .sa-answers-open { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 3; }
+          .sa-answers-open { position: fixed; bottom: 8px; left: var(--answers-x); transform: translateX(-50%); z-index: 3; }
         }
         .sa-crystal[data-state="correct"] { filter: drop-shadow(0 0 14px rgba(74, 222, 128, 0.95)); }
         .sa-crystal[data-state="correct"] .sa-crystal-gem { background: linear-gradient(160deg, #eafff1 0%, #86efac 40%, #22c55e 100%); }

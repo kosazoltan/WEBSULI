@@ -15,20 +15,27 @@ export const PRICE_PER_MTOK = { input: 4, cached: 0.4, cacheWrite: 8, output: 20
 
 const finite = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
 
+export function opusCostUsd(input: number, cached: number, output: number, cacheWrite: number): number {
+  return ((input - cached - cacheWrite) * PRICE_PER_MTOK.input + cached * PRICE_PER_MTOK.cached
+    + cacheWrite * PRICE_PER_MTOK.cacheWrite + output * PRICE_PER_MTOK.output) / 1e6;
+}
+
 /** The computed cost of a run from its stations (fresh calls are already inside the stations); missing / old telemetry → 0. */
-export function runCostUsd(telemetry: Pick<RunTelemetry, "stations"> | null | undefined, upper = false): number {
+export function runCostUsd(telemetry: Pick<RunTelemetry, "stations" | "usageCost"> | null | undefined, upper = false): number {
+  const metered = upper ? telemetry?.usageCost?.upperUsd : telemetry?.usageCost?.usd;
+  if (typeof metered === "number" && Number.isFinite(metered) && metered >= 0) return metered;
   const stations = telemetry && typeof telemetry === "object" && telemetry.stations && typeof telemetry.stations === "object" ? Object.values(telemetry.stations) : [];
   let usd = 0;
   for (const s of stations) {
     const input = finite(s?.input), cached = Math.min(finite(s?.cached), input), output = finite(s?.output);
     if (!input && !output) continue;
     const cacheWrite = upper ? input - cached : Math.min(finite(s?.cacheWrite), input - cached);
-    usd += ((input - cached - cacheWrite) * PRICE_PER_MTOK.input + cached * PRICE_PER_MTOK.cached + cacheWrite * PRICE_PER_MTOK.cacheWrite + output * PRICE_PER_MTOK.output) / 1e6;
+    usd += opusCostUsd(input, cached, output, cacheWrite);
   }
   return usd;
 }
 /** The upper bound for old telemetry without `cacheWrite`: every uncached input token priced as a cache write. */
-export const runCostUsdUpper = (telemetry: Pick<RunTelemetry, "stations"> | null | undefined): number => runCostUsd(telemetry, true);
+export const runCostUsdUpper = (telemetry: Pick<RunTelemetry, "stations" | "usageCost"> | null | undefined): number => runCostUsd(telemetry, true);
 
 /** The round limits in one place — today's values, unchanged (station fix rounds, lektor rounds, bank packet attempts + rescue). */
 export const RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAttempts: 3, packetRescue: 1 } as const;
@@ -41,6 +48,8 @@ export const RUN_ROUND_LIMITS = { stationFixRounds: 3, reviewRounds: 2, packetAt
  * cheaper than missed ones. Overridable with `RUN_BUDGET_ALERT_USD` / `RUN_BUDGET_ALERT_DAY_USD`.
  */
 export const RUN_BUDGET_ALERT = { runUsd: 12.07, dayUsd: 177.04 } as const;
+/** GYARTAS-TOBB-LECKE: the same measured live baseline as a per-lesson cost estimate (mean / p95 USD per production run). */
+export const RUN_COST_BASELINE = { meanUsd: 6.58, p95Usd: RUN_BUDGET_ALERT.runUsd } as const;
 export type BudgetThresholds = { runUsd: number; dayUsd: number };
 
 const positive = (raw: string | undefined, fallback: number): number => {
@@ -61,7 +70,7 @@ export function budgetAlerts(input: { runUsd: number; dayUsdBefore: number; alre
 }
 
 /** ONLY for the paid trial run: stop before the next model call once the computed cost has reached the hard budget. */
-export function trialBudgetVerdict(telemetry: Pick<RunTelemetry, "stations"> | null | undefined, hardStopUsd: number): { state: "ok" | "stop"; reason?: string } {
+export function trialBudgetVerdict(telemetry: Pick<RunTelemetry, "stations" | "usageCost"> | null | undefined, hardStopUsd: number): { state: "ok" | "stop"; reason?: string } {
   const usd = runCostUsd(telemetry);
   // Review #757: the unrounded cost is compared (7.498 USD is still under a 7.50 budget); only the message is rounded. The tiny
   // tolerance absorbs float noise of the token sum (e.g. 7.5 computed as 7.499999999).
