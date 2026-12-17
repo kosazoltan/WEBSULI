@@ -246,9 +246,7 @@ const recapBlock = z.object({
 });
 
 /**
- * Cross-field rules live here rather than on the check object itself, because
- * `z.discriminatedUnion` only accepts plain object schemas as members — a refined
- * member arrives as ZodEffects and the discriminator lookup fails at runtime.
+ * Cross-field rules remain on the union so every path uses the same checks.
  */
 const blockUnion = z.discriminatedUnion("kind", [
   explainBlock,

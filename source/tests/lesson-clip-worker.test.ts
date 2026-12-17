@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource, type Clip2 } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
-  CLIP_FRESH_DAYS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
-  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
+  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
+  CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipDbDate, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
   type ClipDeps, type ClipLesson, type ClipRow, type ClipStore,
 } from "../server/lesson-clips";
 import { mediaId } from "../server/lesson-clip-media";
@@ -45,18 +45,25 @@ function memoryStore(lessons: ClipLesson[], initial: ClipRow[] = []) {
   const rows = [...initial];
   const media = new Map<string, { kind: string; mime: string; size: number }>();
   const today = new Set<string>();
+  /** KISFILM-NAPI-KERET-EHEZES: who wrote each row (server / backfill / revoice) — only the server's own writes use the daily cap. */
+  const writes: Array<{ lessonId: string; producer: unknown }> = [];
   const store: ClipStore = {
     lesson: async (id) => lessons.find((l) => l.id === id) ?? null,
     freshLessons: async (days) => lessons.filter((l) => l.publishedAt && NOW.getTime() - l.publishedAt.getTime() <= days * 86_400_000).sort((a, b) => b.publishedAt!.getTime() - a.publishedAt!.getTime()),
     rows: async (lessonId) => rows.filter((r) => r.lessonId === lessonId),
-    upsert: async ({ model: _model, ...row }) => { const i = rows.findIndex((r) => r.lessonId === row.lessonId && r.sectionIndex === row.sectionIndex); if (i >= 0) rows[i] = row; else rows.push(row); today.add(row.lessonId); },
+    upsert: async ({ model: _model, ...written }) => {
+      const { producer, ...row } = written as typeof written & { producer?: unknown };
+      const i = rows.findIndex((r) => r.lessonId === row.lessonId && r.sectionIndex === row.sectionIndex); if (i >= 0) rows[i] = row; else rows.push(row);
+      writes.push({ lessonId: row.lessonId, producer });
+      if (producer === "server") today.add(row.lessonId);
+    },
     lessonsToday: async () => [...today],
     putMedia: async (kind, mime, bytes) => { const id = mediaId(bytes); media.set(id, { kind, mime, size: bytes.length }); return id; },
     mediaBytes: async () => [...media.values()].reduce((sum, m) => sum + m.size, 0),
     exclusive: async (work) => work(),
     pruneOrphanMedia: async () => ({ rows: 0, bytes: 0 }),
   };
-  return { store, rows, media };
+  return { store, rows, media, writes };
 }
 type Calls = { chat: string[]; image: string[]; check: number; speech: Array<{ text: string; voice: string }>; video: Array<{ prompt: string; seconds: number }> };
 function fakeDeps(over: Partial<ClipDeps> & { answers?: string[]; verdicts?: boolean[] } = {}): ClipDeps & { calls: Calls } {
@@ -117,7 +124,7 @@ test("egy fejezet kisfilmje: jelenetenként kezdőkép, a korosztály hangja, a 
   assert.deepEqual(clip.scenes.map((s) => s.shot), Array.from({ length: n }, (_, i) => i));
   assert.ok(clip.scenes.every((s) => s.audio && s.video && s.ms === 6400 && s.camera === "still"));
   assert.equal(clip.scenes[0].overlay?.kind, "title");
-  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, speeches: n, bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
+  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, languageUsd: (480 + 76 * n) / 1000, speeches: n, ttsUsd: Array.from({ length: n }).reduce((sum: number) => sum + 0.002, 0), bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
   assert.deepEqual([...media.values()].map((m) => m.mime).sort(), [...Array(n).fill("audio/mpeg"), ...Array(n).fill("image/webp"), ...Array(n).fill("video/mp4")]);
   // A képbrief viszi a sáv stílusát és a tiltásokat; a hang a sáv hangja; a mozgókép 6,4 mp-es hanghoz 7 mp.
   assert.ok(deps.calls.image.every((p) => p.includes(STYLE.imageStyle) && /no text, letters, digits/i.test(p)));
@@ -220,8 +227,29 @@ test("a kiszolgálás csak a kész, v2, a fejezet mostani címéhez és szöveg�
   assert.deepEqual(clipTodo(lesson, [row({ clip: { v: 1 } })]).map((t) => t.sectionIndex), [0, 1]);
 });
 
+test("a végső próba foglalása (claimed) alatt a végpont továbbra is pending: a kliens nem hagyja abba a lekérdezést", async () => {
+  const { store, rows } = memoryStore([makeLesson("pub")]);
+  const lesson = twoChapterLesson();
+  const claim = (i: number, over: Record<string, unknown>) => { const e = eligibleSections(lesson)[i]; rows.push({ lessonId: "pub", sectionIndex: i, heading: e.heading, sourceHash: e.hash, status: "failed", attempts: 2, clip: { promptVersion: CLIP_PROMPT_VERSION, ...over }, model: "m", producer: "server" } as never); };
+  claim(0, { claimed: true });
+  claim(1, {});
+  const res = await lessonClipsResponse(store, "pub", "auto", NOW);
+  assert.equal(res!.pending, true, "a foglalt végső próba még készül");
+  rows.length = 0;
+  claim(0, {});
+  claim(1, {});
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, false, "foglalás nélkül a kimerített fejezet nem várakozik");
+  rows.length = 0;
+  claim(0, { claimed: true });
+  claim(1, {});
+  (rows[0] as { updatedAt?: Date }).updatedAt = new Date(NOW.getTime() - CLIP_CLAIM_TTL_MS - 1000);
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, false, "az elárvult (lejárt) foglalás nem tart pendingben");
+  (rows[0] as { updatedAt?: Date }).updatedAt = new Date(NOW.getTime() - 60_000);
+  assert.equal((await lessonClipsResponse(store, "pub", "auto", NOW))!.pending, true, "a friss foglalás pending");
+});
+
 test("háttérkör: a friss lecke minden fejezete kisfilmet kap; a végpont kiadja; a következő kör nem gyárt újra", async () => {
-  const { store, rows } = memoryStore([makeLesson("pub"), makeLesson("draft", null), makeLesson("old", new Date(NOW.getTime() - (CLIP_FRESH_DAYS + 1) * 86_400_000))]);
+  const { store, rows } = memoryStore([makeLesson("pub"), makeLesson("draft", null), makeLesson("old", new Date(NOW.getTime() - (CLIP_CATCHUP_DAYS + 1) * 86_400_000))]);
   assert.deepEqual(await lessonClipsResponse(store, "pub", "auto", NOW), { clips: [], pending: true });
   assert.equal(await lessonClipsResponse(store, "draft", "auto", NOW), null);
   assert.equal(await lessonClipsResponse(store, "nincs", "auto", NOW), null);
@@ -475,6 +503,23 @@ test("napi plafon és tárkeret: a plafon fölötti lecke kimarad, betelt tárn�
   assert.equal(report!.stoppedByBudget, true);
   assert.equal(report!.made, 1);
   assert.deepEqual([...new Set(full.rows.map((r) => r.lessonId))], ["a"]);
+});
+
+test("KISFILM-NAPI-KERET-EHEZES: a szerver köre a saját (server) jelölésével ír — a pótló / újrahangosító írása nem fogy a napi keretből", async () => {
+  const { store, writes } = memoryStore([makeLesson("friss")]);
+  const report = await runClipRound(store, fakeDeps(), "auto", OPTS);
+  assert.equal(report!.made, 2);
+  assert.deepEqual(writes.map((w) => w.producer), ["server", "server"]);
+  assert.deepEqual(await store.lessonsToday(), ["friss"]);
+});
+
+test("KISFILM-NAPI-KERET-EHEZES: a 3 napos friss-ablakból kiesett, kisfilm nélküli lecke (mért: 6f01b5a5, keret-éhezés) is gyártást kap", async () => {
+  const { store, rows } = memoryStore([makeLesson("kimaradt", new Date(NOW.getTime() - 5 * 86_400_000))]);
+  const report = await runClipRound(store, fakeDeps(), "auto", OPTS);
+  assert.equal(report!.lessons, 1);
+  assert.deepEqual(rows.map((r) => [r.lessonId, r.sectionIndex, r.status]), [["kimaradt", 0, "ready"], ["kimaradt", 1, "ready"]]);
+  // The client-side "pending" spinner still follows the 3-day fresh window.
+  assert.equal((await lessonClipsResponse(store, "kimaradt", "auto", NOW))!.pending, false);
 });
 
 test("a kör a zár alatt, a fejezetek előtt egyszer söpri az árva médiát a türelmi idővel (2. vak kör L6)", async () => {
@@ -735,7 +780,6 @@ test("naplóbiztos hibaleírás: URL-ből csak a host marad, hitelesítő címk�
 
 test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési cím nem kerül a hibába / naplóba (#529 vak kör 1 L1)", async () => {
   const realFetch = globalThis.fetch;
-  /* eslint-disable no-console -- a teszt a naplót fogja el és állítja vissza */
   const realWarn = console.warn;
   const warned: string[] = [];
   console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(" ")); };
@@ -775,7 +819,6 @@ test("mozgókép: a szolgáltatói hibaszöveg, a job.error és a letöltési c�
     globalThis.fetch = realFetch;
     console.warn = realWarn;
   }
-  /* eslint-enable no-console */
 });
 
 test("mozgókép-modell és -felbontás: alapérték, érvényes felülírás, érvénytelen / üres érték → alapérték", () => {
@@ -828,4 +871,14 @@ test("kisfilm memóriaőr: a határ a mért nyugalmi plató fölött van, és a 
   const MB = 1024 * 1024;
   assert.ok(CLIP_RSS_LIMIT_BYTES > 346 * MB, `a határ (${CLIP_RSS_LIMIT_BYTES / MB} MB) nem lehet a mért plató (346 MB) alatt`);
   assert.ok(CLIP_RSS_LIMIT_BYTES + 50 * MB + 75 * MB <= 1024 * MB, "a határ + fejezet + átkódolás férjen bőven a 2 GB-os példányba (fél keret tartalék)");
+});
+
+test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakítja (a foglalás kora így mérhető)", () => {
+  const d = new Date("2026-12-12T10:00:00Z");
+  assert.equal(clipDbDate(d), d);
+  assert.equal(clipDbDate("2026-12-12 12:00:00.5+02")?.getTime(), new Date("2026-12-12T10:00:00.5Z").getTime());
+  assert.equal(clipDbDate("2026-12-12T10:00:00.000Z")?.getTime(), d.getTime());
+  assert.equal(clipDbDate("nem dátum"), null);
+  assert.equal(clipDbDate(null), null);
+  assert.equal(clipDbDate(undefined), null);
 });

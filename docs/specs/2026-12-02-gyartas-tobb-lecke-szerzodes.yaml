@@ -1,0 +1,18 @@
+# Contract (docs/specs/contract-template.yaml schema) — approved multi-lesson split: N separately billed productions (review #832).
+operation: POST /api/studio/lessons/one-step/split
+preconditions:
+  - admin session; body valid (2..4 lessons, one source, optional splitKey)
+  - the owner approved the split on the card (the UI starts nothing before the click)
+  - activeRunCount() + N <= 6 (server-side concurrency limit)
+postconditions:
+  - exactly N runs started (one per approved lesson), 202 + runIds
+  - same splitKey (same owner) within 1 hour returns the SAME runIds, starts nothing new
+invariants:
+  - no production starts without owner approval; spend per approval <= N x run cost (estimate shown on the card, splitCostEstimate)
+  - a split never starts a partial batch: the limit check precedes any start
+error_contracts:
+  - 400 invalid body -> nothing started
+  - 429 too many active runs -> nothing started, owner approves again later
+  - a failing part ends in error/parked on its own; siblings continue; the form stays busy until all parts are done or the owner closes it
+behavioral:
+  - double click / retry -> one batch (client lock + server idempotency)

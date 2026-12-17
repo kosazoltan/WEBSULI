@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluatePlayable, isPlayableQuestion } from "../shared/game-quiz-contract";
+import { evaluatePlayable, isPlayableQuestion, playableEvaluationCount } from "../shared/game-quiz-contract";
 
 type Item = { id: string; prompt: string; options: string[]; correctIndex: number };
 
@@ -40,33 +40,17 @@ test("(a) a gyorsítótárazott eredmény azonos a gyorsítótár nélkülivel, 
   for (const v of [null, undefined, 0, "", "x", 42]) assert.equal(isPlayableQuestion(v), false);
 });
 
-test("(b) a második szűrés ugyanazon objektumokon az első töredéke (< 5 %)", () => {
-  // FLAKE-GQ-CACHE-PERF (2026-12-03, measured): under 48 parallel test processes 1/48 runs failed with second ≈ 2.3 ms while
-  // the cached pass alone takes ≈ 0.1 ms and the first pass was NOT slower (44.9 ms). The extra time was not the cache path:
-  // `filter` allocates a result array on every pass, and V8 runs its allocation-driven incremental GC (marking) steps for the
-  // freshly allocated 6000-item samples inside the timed region. The timed loops therefore count without allocating, and each
-  // first/second pair is measured back to back on the same sample (same load), best pair wins; the threshold is unchanged.
-  const countPlayable = (items: readonly Item[]): number => {
-    let n = 0;
-    for (let i = 0; i < items.length; i++) if (isPlayableQuestion(items[i])) n++;
-    return n;
-  };
-  countPlayable(sample(50)); // JIT warm-up so the first measurement does not time compilation
-  let best = { first: 0, second: 0, ratio: Infinity };
-  for (let r = 0; r < 3; r++) {
-    const items = sample(6000);
-    const t0 = performance.now();
-    const kept = countPlayable(items);
-    const first = performance.now() - t0;
-    let second = Infinity;
-    for (let k = 0; k < 5; k++) {
-      const t1 = performance.now();
-      assert.equal(countPlayable(items), kept, "the cached pass keeps the same items");
-      second = Math.min(second, performance.now() - t1);
-    }
-    if (second / first < best.ratio) best = { first, second, ratio: second / first };
-  }
-  assert.ok(best.ratio < 0.05, `első ${best.first.toFixed(1)} ms, második ${best.second.toFixed(1)} ms`);
+test("(b) a második szűrés ugyanazon objektumokon nem értékel újra (0 kiértékelés), az első mindet kiértékeli", () => {
+  // FLAKE-GQ-CACHE-PERF (2026-12-04): a korábbi falióra-arány (< 5 %) a gyorsítótár-őr valódi költségén (~3–5 %) ült, ezért
+  // terheléstől függetlenül is bukhatott (push20d: 64,6 / 3,3 ms). A gyorsítótár-tulajdonságot determinisztikusan mérjük.
+  const items = sample(6000);
+  const c0 = playableEvaluationCount();
+  const kept1 = items.filter(isPlayableQuestion).length;
+  const c1 = playableEvaluationCount();
+  assert.equal(c1 - c0, items.length, "első szűrés: minden friss tétel kiértékelődik");
+  const kept2 = items.filter(isPlayableQuestion).length;
+  assert.equal(playableEvaluationCount() - c1, 0, "második szűrés: egyetlen újrakiértékelés sincs");
+  assert.equal(kept2, kept1);
 });
 
 test("(c) őr: a helyben módosított prompt / options / correctIndex újra kiértékelődik", () => {

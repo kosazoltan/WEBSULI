@@ -37,6 +37,7 @@ import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import { gameSyncBannerText, useSyncEligibilityQuery } from "@/hooks/useGameScoreSync";
 import { useMaterialQuizzes } from "@/hooks/useMaterialQuizzes";
 import { useClassroomGrade } from "@/lib/classroomStore";
+import { fetchQuizBank, quizBankUrl } from "@/lib/quizBankUrl";
 import { useGradeLevel } from "@/game-engine/useGradeLevel";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import ClassroomGateModal from "@/components/ClassroomGateModal";
@@ -1117,7 +1118,7 @@ export default function BlockCraftQuiz() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // S11: a közös érintés-észlelés (any-pointer: coarse + maxTouchPoints) — érintős laptop is kap vezérlőt.
   const touchCapable = useTouchCapable();
-  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): balkezesnél a joystick jobbra, az akció-ív balra (közös preferencia).
+  // JK (docs/specs/2026-11-26-jatek-kezesseg.md): JATEK-VEZERLO-OLDALCSERE: jobbkezesnél a joystick jobbra, az akció-ív balra; balkezesnél tükrözve (közös preferencia).
   const [hand, setHand] = useHandedness();
   const haptics = useHaptics();
   // D-04: a Rúnabánya pontskálája új kulcs alá ment; a régi „block-craft-quiz” helyi rekord archívként megmarad.
@@ -1334,20 +1335,32 @@ export default function BlockCraftQuiz() {
   const { data: syncEligibility } = useSyncEligibilityQuery();
   const syncBanner = useMemo(() => gameSyncBannerText(syncEligibility), [syncEligibility]);
 
-  const { data: bankData } = useQuery<QuizBankApi>({
-    queryKey: ["/api/games/quiz-bank/block-craft-quiz"],
-    queryFn: async () => {
-      const res = await fetch("/api/games/quiz-bank/block-craft-quiz", { credentials: "include" });
-      if (!res.ok) return { items: [] };
-      return res.json();
-    },
-  });
-
   // Az osztály-szintű tananyag-bázis: a játékos legutóbbi 3 anyagából AI-vel
   // generált kvíz-tételek (Claude). Ha még nincs kapcsolt kérdés, üres marad.
   const { grade: userGrade } = useClassroomGrade();
+  // Kérdésbank S2: az évfolyam-változat (a teljes ~2,9 MB helyett), 10 percig friss (nem kér újra minden fókuszváltáskor).
+  const bankUrl = quizBankUrl("block-craft-quiz", userGrade);
+  const { data: bankData } = useQuery<QuizBankApi>({
+    queryKey: [bankUrl],
+    queryFn: ({ signal }) => fetchQuizBank<QuizBankApi>(bankUrl, signal),
+    staleTime: 10 * 60 * 1000,
+  });
   const levels = useGradeLevel("blockcraft", userGrade);
   const { items: materialItems } = useMaterialQuizzes(userGrade, undefined, coupon.lessonId);
+
+  // 2) Régi quiz-bank (block-craft-quiz gameId-vel mentett tételek) — külön memo: a tananyag megérkezése nem dolgozza fel
+  //    újra. Kérdésbank S2: kliensoldali `isPlayableQuestion` nélkül (a szerver a válasz építésekor szűr).
+  const remote = useMemo<Quiz[]>(() => {
+    return (bankData?.items ?? []).map((q) => ({
+      id: q.id,
+      prompt: q.prompt,
+      options: [...q.options],
+      correctIndex: q.correctIndex,
+      // T-1: a bankból jövő magyarázat, ha a lecke exportja hozta.
+      explanation: q.explanation ?? undefined,
+      subject: "english" as QuizSubject,
+    }));
+  }, [bankData]);
 
   const bank = useMemo<Quiz[]>(() => {
     // 1) Tananyag-kvízek (AI-generált, az osztályod legutóbbi 3 anyagából).
@@ -1367,21 +1380,9 @@ export default function BlockCraftQuiz() {
           fromMaterial: true,
         };
       });
-    // 2) Régi quiz-bank (block-craft-quiz gameId-vel mentett tételek)
-    const remote: Quiz[] = (bankData?.items ?? [])
-      .filter(isPlayableQuestion)
-      .map((q) => ({
-        id: q.id,
-        prompt: q.prompt,
-        options: [...q.options],
-        correctIndex: q.correctIndex,
-        // T-1: a bankból jövő magyarázat, ha a lecke exportja hozta.
-        explanation: q.explanation ?? undefined,
-        subject: "english" as QuizSubject,
-      }));
     // 3) Statikus fallback (Minecraft-tematikus angol/matek/környezet/magyar)
     return coupon.active && fromMaterial.length ? fromMaterial : [...fromMaterial, ...remote, ...QUIZ_FALLBACK];
-  }, [bankData, materialItems, coupon.active]);
+  }, [remote, materialItems, coupon.active]);
 
   /**
    * Stratified pool: a kvízeket tantargy szerint csoportosítja és minden
@@ -1451,12 +1452,15 @@ export default function BlockCraftQuiz() {
       // pálya nem járhat le (`levelClockTick`, szabály a magban). L3: a fázis és az óra ugyanabban a pillanatban olvasva.
       const minePhase = mineRef.current?.state().phase ?? "play";
       if (minePhase !== "play") return;
+      // A pálya órája elérheti a nullát, a befejezés megvárja a nyitott rúnazárat.
       const s = timeLeftRef.current;
+      const active = qRef.current?.active();
+      if (s === 0 && active) return;
       const next = levelClockTick(s, minePhase);
       timeLeftRef.current = next.timeLeft;
       setRunSeconds((r) => r + 1);
       setTimeLeft(next.timeLeft);
-      if (next.expired) setPhase("over");
+      if (next.expired && !active) setPhase("over");
     }, 1000);
     return () => clearInterval(id);
   }, [phase, paused, coupon.expired, why, expanded, glLost]);
@@ -1633,6 +1637,7 @@ export default function BlockCraftQuiz() {
   const levelWonRef = useRef<() => void>(() => {});
 
   const q = usePlayQuestion({
+    coupon,
     director: directorApi.director,
     speech,
     // A hang és a rezgés a lapon (rúna-hangok, `haptics("success" | "error")`), hogy a játék saját visszajelzése menjen.
@@ -1643,6 +1648,12 @@ export default function BlockCraftQuiz() {
       sfxWhoosh();
     },
     onOutcome: (o: QuestionOutcome, p: QuestionPresentation) => {
+      // A pálya lejárta után még elfogadjuk az utolsó választ. A puszta
+      // időtúllépés viszont ne nyissa ki automatikusan a győztes rúnát.
+      if (timeLeftRef.current === 0 && o.result === "timeout") {
+        setPhase("over");
+        return;
+      }
       mineRef.current?.applyOutcome(o, p);
       if (o.result === "aborted") return;
       const correct = o.result === "correct";
@@ -3725,7 +3736,7 @@ export default function BlockCraftQuiz() {
 
   /*
    * Mobil look-drag (a `touchLookRef` fent): egy ujjas húzás a vászon JOBB 60%-án = körbenézés. S11 kétujjas
-   * vezérlés: a bal hüvelykujj a joystické (saját elem, saját pointerId + capture), a jobb a vászoné — a két
+   * vezérlés: az egyik hüvelykujj a joystické (saját elem, saját pointerId + capture), a másik a vászoné — a két
    * érintés külön pointerId-t követ, így egyszerre működnek. A vászon bal 40%-án induló érintés nem forgat
    * (ott a joystick-zóna van), de a rövid koppintás ott is bányászik.
    */
@@ -3937,6 +3948,7 @@ export default function BlockCraftQuiz() {
   return (
     <GameShell
       gameId="BlockCraftQuiz"
+      joystickSide={hand}
       state={screenState}
       onAutoPause={pauseGame}
       style={{ background: "radial-gradient(circle at 15% 15%, rgba(34,197,94,0.18), transparent 38%), radial-gradient(circle at 88% 8%, rgba(34,211,238,0.2), transparent 42%), linear-gradient(180deg, #0b1727 0%, #1b2f45 100%)" }}
@@ -4016,7 +4028,8 @@ export default function BlockCraftQuiz() {
                 </div>
                 <p className="text-sm text-white/80">
                   {touchCapable
-                    ? "Bal hüvelykujj: mozgás (tárcsa) · jobb hüvelykujj: körbenézés húzással · Bányász gomb nyomva tartva vagy 3 koppintás a blokkra: bányászás · rúnaérc: Rúna-zár, koppints a jó rúnakőre."
+                    ? (hand === "right" ? "A tárcsa jobb oldalt van. A bal oldalon húzd az ujjad a körbenézéshez." : "A tárcsa bal oldalt van. A jobb oldalon húzd az ujjad a körbenézéshez.") +
+                      " Bányász gomb nyomva tartva vagy 3 koppintás a blokkra: bányászás · rúnaérc: Rúna-zár, koppints a jó rúnakőre."
                     : "WASD mozgás, Space ugrás, E (nyomva tartva) bányászás, F lerakás, 1–9 blokkválasztás, rúnazárnál 1–4 válasz, P szünet."}
                 </p>
                 <div className="flex items-center justify-between gap-2">
@@ -4218,7 +4231,7 @@ export default function BlockCraftQuiz() {
                 {/*
                  * Egységes köralakú vezérlés (spec 2026-09-20): a négy irány-gomb helyett ugyanaz a
                  * tárcsa, mint az Aszteroidában. S11: a sugár a képernyőhöz igazodik (radius="auto"), és
-                 * a joystick a bal hüvelykujjé — a jobb hüvelykujj közben a vászon jobb részén néz körbe.
+                 * a joystickot tartó kézzel szembeni oldalon lehet körbenézni.
                  */}
                 <VirtualJoystick
                   label="Mozgás"
@@ -4458,10 +4471,10 @@ export default function BlockCraftQuiz() {
         .bc-act-label { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); white-space: nowrap; font-size: 14px; line-height: 1; font-weight: 800; padding: 3px 8px; border-radius: 9999px; background: rgba(2,6,23,.82); border: 1px solid rgba(255,255,255,.22); color: #fff; pointer-events: none; }
         /* J3a: nyitott Rúna-zárnál a Lerak / Bányász gomb láthatatlan (a rúnakövek helye), az Ugrás és a joystick marad. */
         .bc-actions[data-lock="true"] .bc-act-place, .bc-actions[data-lock="true"] .bc-act-mine { visibility: hidden; }
-        /* JK: balkezesnél az ív tükrözve — az Ugrás és a Lerak a képernyő bal szélén, a Bányász befelé. */
-        .bc-touch-layer[data-hand="left"] .bc-act-place { grid-column: 1; }
-        .bc-touch-layer[data-hand="left"] .bc-act-mine { grid-column: 2; }
-        .bc-touch-layer[data-hand="left"] .bc-act-jump.game-action-btn { grid-column: 1; }
+        /* JK: jobbkezesnél az ív tükrözve — az Ugrás és a Lerak a képernyő bal szélén, a Bányász befelé. */
+        .bc-touch-layer[data-hand="right"] .bc-act-place { grid-column: 1; }
+        .bc-touch-layer[data-hand="right"] .bc-act-mine { grid-column: 2; }
+        .bc-touch-layer[data-hand="right"] .bc-act-jump.game-action-btn { grid-column: 1; }
         /* J3a — bányászás-gyűrű a célkereszt körül (a --p 0..1 a tartás / az ütések haladása). */
         .bc-mine-ring { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 9999px; --p: 0;
           background: conic-gradient(#fbbf24 calc(var(--p) * 360deg), transparent 0); -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px); mask: radial-gradient(circle, transparent 15px, #000 16px); opacity: .95; }
@@ -4489,8 +4502,8 @@ export default function BlockCraftQuiz() {
           background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0) 60%), rgba(30,27,46,.92); border: 2px solid var(--rune); box-shadow: 0 0 14px color-mix(in srgb, var(--rune) 45%, transparent), inset 0 -3px 0 rgba(0,0,0,.35); touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
         .bc-rune:active:not([aria-disabled="true"]) { transform: scale(.97); }
         .bc-rune-pause[data-covered="true"] { visibility: hidden; pointer-events: none; }
-        /* JK: balkezesnél a kérdés-sáv szünetgombja is az akciógombok oldalára (balra) kerül. */
-        .bc-runes[data-hand="left"] .bc-rune-pause { right: auto; left: 0; }
+        /* JK: jobbkezesnél a kérdés-sáv szünetgombja is az akciógombok oldalára (balra) kerül. */
+        .bc-runes[data-hand="right"] .bc-rune-pause { right: auto; left: 0; }
         .bc-rune-pause { pointer-events: auto; position: absolute; right: 0; top: -62px; width: 52px; height: 52px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; color: #fff; background: rgba(15,23,42,.82); border: 1px solid rgba(255,255,255,.3); touch-action: manipulation; }
         .bc-rune-letter { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: var(--rune); color: #0f0c1c; font-size: 20px; font-weight: 900; }
         .bc-rune-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

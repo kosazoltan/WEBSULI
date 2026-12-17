@@ -1,14 +1,13 @@
-// docs/specs/2026-10-18-tartalmi-lektoralas.md — tömeges tartalmi lektorálás (Haiku 5.5 keres, Opus 5.5 ellenőriz, mentés után alkalmaz).
+// docs/specs/2026-10-18-tartalmi-lektoralas.md — tömeges tartalmi lektorálás (keres, ellenőriz, mentés után alkalmaz).
 // Futtatás (source/): npx tsx scripts/content-review/proofread.mts --limit 5 --dry-run --log <napló.jsonl>
-// Az ANTHROPIC_API_KEY a környezetből jön, és soha nem kerül kiírásra. Írni csak --dry-run nélkül ír.
+// Az API-kulcsok a környezetből jönnek, és soha nem kerülnek kiírásra. Írni csak --dry-run nélkül ír.
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { withReadOnlyDb, withWriteTransaction } from "../lib/read-only-db";
-import { applyHtmlPatches, applyLessonPatches, brokenScripts, chunkText, contextOf, costUsd, fromReviewLine, lessonParentContext, lessonTextFields, parseJsonReply, stripForReview, toReviewLine, validateFinding, wellFormed, type Finding } from "./lib";
+import { applyHtmlPatches, applyLessonPatches, brokenScripts, chunkText, contextOf, reviewCall, fromReviewLine, lessonParentContext, lessonTextFields, parseJsonReply, stripForReview, toReviewLine, validateFinding, type Finding } from "./lib";
 
-const FINDER = "claude-haiku-5-5";
-const VERIFIER = "claude-opus-5-5";
 const CHUNK_CHARS = 90_000;
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i === -1 ? undefined : process.argv[i + 1]; };
@@ -21,9 +20,15 @@ const logPath = arg("log");
 const [shardK, shardN] = (arg("shard") ?? "0/1").split("/").map(Number);
 const priorLogs = arg("prior")?.split(",").filter(Boolean) ?? [];
 if (!logPath) throw new Error("--log <napló.jsonl> kötelező");
-if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY nincs beállítva");
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, baseURL: "https://api.anthropic.com" });
+const openaiKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
+const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim() || process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY?.trim();
+if (!openaiKey && !anthropicKey) throw new Error("OPENAI_API_KEY vagy ANTHROPIC_API_KEY szükséges");
+const openai = openaiKey ? new OpenAI({ apiKey: openaiKey, baseURL: "https://api.openai.com/v1" }) : undefined;
+const anthropic = anthropicKey ? new Anthropic({ apiKey: anthropicKey, baseURL: "https://api.anthropic.com" }) : undefined;
+const clients: Parameters<typeof reviewCall>[0] = {
+  primary: openai ? req => openai.responses.create(req) : undefined,
+  fallback: anthropic ? req => anthropic.messages.stream(req).finalMessage() : undefined,
+};
 let spent = 0;
 
 type Material = { id: string; title: string; classroom: number; content_type: string; content: string; description: string | null; lesson?: { id: string; version: number; json: unknown; map_id: string } };
@@ -73,17 +78,12 @@ function totalSpent() {
   return spent + other;
 }
 
-async function call(model: string, system: string, user: string, schema: object, effort: "medium" | "high") {
+function checkBudget() {
   if (totalSpent() >= budget) throw new Error(`Keret elérve ($${totalSpent().toFixed(2)}); újabb fizetős hívás nem indul.`);
-  const stream = client.messages.stream({
-    model, max_tokens: 16_000, system, messages: [{ role: "user", content: wellFormed(user) }],
-    thinking: { type: "adaptive" }, output_config: { effort, format: { type: "json_schema", schema } },
-  } as Anthropic.MessageStreamParams);
-  const msg = await stream.finalMessage();
-  const cost = costUsd(model, msg.usage);
-  spent += cost;
-  const text = msg.content.filter(b => b.type === "text").map(b => (b as Anthropic.TextBlock).text).join("");
-  return { text, cost, stop: msg.stop_reason };
+}
+
+async function call(system: string, user: string, schema: Record<string, unknown>) {
+  return reviewCall(clients, checkBudget, system, user, schema, cost => { spent += cost; });
 }
 
 async function loadMaterials(): Promise<Material[]> {
@@ -110,7 +110,7 @@ async function proofread(m: Material) {
   let cost = 0;
   const found: Finding[] = [];
   for (const chunk of chunkText(reviewText, CHUNK_CHARS)) {
-    const r = await call(FINDER, FINDER_SYSTEM, header + chunk, findingSchema, "medium");
+    const r = await call(FINDER_SYSTEM, header + chunk, findingSchema);
     cost += r.cost;
     const findings = parseJsonReply<{ findings: Finding[] }>(r.text).findings;
     // Review #299: lesson lines carry line breaks as a visible mark; map quotes back to the verbatim field text.
@@ -133,7 +133,7 @@ async function proofread(m: Material) {
       const where = isLesson ? `mező: ${f.field}\nteljes tétel: ${lessonParentContext(m.lesson!.json, f.field ?? "")}` : `környezet: ${contextOf(target, f.quote)}`;
       return `#${n} [${f.category}] csere: «${f.quote}» → «${f.replacement}»\nindok: ${f.reason}\n${where}`;
     }).join("\n\n");
-    const r = await call(VERIFIER, VERIFIER_SYSTEM, `Cím: ${m.title}\nÉvfolyam: ${m.classroom}.\n\n${items}`, verdictSchema, "high");
+    const r = await call(VERIFIER_SYSTEM, `Cím: ${m.title}\nÉvfolyam: ${m.classroom}.\n\n${items}`, verdictSchema);
     cost += r.cost;
     const verdicts = parseJsonReply<{ verdicts: Array<{ n: number; verdict: string; why: string }> }>(r.text).verdicts;
     confirmed = unique.filter((f, n) => {

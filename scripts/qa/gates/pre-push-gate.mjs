@@ -12,7 +12,7 @@ import {
   STATUS, argValue, cmdResult, createGate, isMain, makeContext, writeEvidence, writeLog,
 } from './lib.mjs';
 import { runLintSteps } from './lint-gate.mjs';
-import { listFiles, mapTests } from './stage-gate.mjs';
+import { listFiles, mapTests, SRC_EXT } from './stage-gate.mjs';
 
 export const NATIVE_ARCH_TEST = 'native-arch.test.ts';
 
@@ -157,7 +157,8 @@ export function pushUnitTests({ changed, testFiles, readTest, cfg, deleted = [] 
   const wide = changed.filter((f) => shared.some((p) => f === p || f.startsWith(p)) || /(^|\/)(tsconfig[^/]*\.json|package\.json)$/.test(f));
   if (wide.length) return { mode: 'full', reason: `közös fájl változott: ${wide.slice(0, 3).join(', ')}` };
   // 1. vak kör L8: törölt / átnevezett (régi úton eltűnt) kódfájl → teljes készlet (a bent maradt import csak így derül ki).
-  const gone = deleted.filter((f) => /^source\//.test(f) && /\.(?:ts|tsx|js|mjs|cjs|jsx)$/.test(f));
+  // Review #878: the same source extensions as the test mapping (.mts / .cts included).
+  const gone = deleted.filter((f) => /^source\//.test(f) && new RegExp(`\\.(?:${SRC_EXT})$`).test(f));
   if (gone.length) return { mode: 'full', reason: `törölt kódfájl: ${gone.slice(0, 3).join(', ')}` };
   const { tests, unmapped } = mapTests({ changed, testFiles, readTest, games: cfg.games, sharedGamePatterns: cfg.sharedGamePatterns });
   if (unmapped.length) return { mode: 'full', reason: `leképezetlen éles kódfájl: ${unmapped.slice(0, 3).join(', ')}` };

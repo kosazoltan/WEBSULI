@@ -1,15 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import { learnerAuthQuery } from "../lesson-runtime/learnerAuth";
 import type { User } from "@shared/schema";
 
-interface AuthUser extends User {
+export interface AuthUser extends User {
   isAdmin: boolean;
 }
 
 export function useAuth() {
-  const { data: user, isLoading } = useQuery<AuthUser | null>({
-    queryKey: ["/api/auth/user"],
-    retry: false,
-  });
+  const { data: user, isLoading } = useQuery<AuthUser | null>(learnerAuthQuery());
 
   return {
     user,

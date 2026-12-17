@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TrySnapshot } from "../useLessonProgress";
 import { RadioRow } from "./try-blocks-v2";
+import { huOutOf } from "@shared/hu-number";
 
 /**
  * V3a (docs/specs/2026-11-24-valtozatossag-12-tengely-vegrehajtas.md): kártyaformák és döntés–következmény. Minden kártya nevesített
@@ -116,7 +117,7 @@ export function Flashcards({ spec, persisted, onPersist }: TryProps) {
   const save = (i: number, f: boolean) => { setIndex(i); setFlipped(f); onPersist?.({ kind: "flashcards", index: i, flipped: f }); };
   const card = cards[index];
   return (
-    <div className="border rounded-lg bg-card p-4 space-y-3" data-try="flashcards" role="group" aria-label={`Villámkártyák: ${index + 1}. kártya a(z) ${cards.length}-ból`}>
+    <div className="border rounded-lg bg-card p-4 space-y-3" data-try="flashcards" role="group" aria-label={`Villámkártyák: ${index + 1}. kártya ${huOutOf(cards.length)}`}>
       <div className={cn("rounded-md border p-4 min-h-20 text-base text-center", flipped ? "bg-primary/10" : "bg-muted/40")} aria-live="polite">{flipped ? card.back : card.front}</div>
       <div className="flex items-center justify-between gap-2">
         <Button variant="outline" className="min-h-11" onClick={() => save(index - 1, false)} disabled={index === 0} aria-label="Előző kártya"><ChevronLeft className="w-4 h-4" /></Button>

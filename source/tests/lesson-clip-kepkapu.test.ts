@@ -113,9 +113,12 @@ test("egy fejezet: a tartalékra jutott jelenet mellett is elkészül a kisfilm,
   const n = STYLE.narration.scenes[0];
   let checks = 0;
   const deps: ClipDeps = {
-    chat: async (_s, user) => (user.includes("Original description") ? rewriteJson("A writing-free calm park scene with smooth pebbles.") : draft()),
+    chat: async (_s, user, report) => {
+      report?.(0.112);
+      return user.includes("Original description") ? rewriteJson("A writing-free calm park scene with smooth pebbles.") : draft();
+    },
     image: async (prompt) => ({ bytes: Buffer.from(prompt.slice(0, 40) + Math.random()), mime: "image/jpeg" }),
-    check: async () => (++checks <= 3 ? TEXT : PASS),
+    check: async (_image, _scene, report) => { report?.(0.012); return ++checks <= 3 ? TEXT : PASS; },
     still: async (image) => image.bytes,
     audioMs: () => 6400,
   };
@@ -126,6 +129,8 @@ test("egy fejezet: a tartalékra jutott jelenet mellett is elkészül a kisfilm,
   assert.ok(result.stats.chats >= 1 && result.stats.checks >= n);
   const usd = clipChapterCostUsd(result.stats);
   assert.ok(usd > 0 && usd < 2, String(usd));
+  const measured = result.stats.chats * 0.112 + result.stats.checks * 0.012;
+  assert.equal(usd, Number((measured + result.stats.imageCalls * 0.05 + result.stats.videoSeconds * 0.035).toFixed(3)));
   assert.equal(result.stats.imageCalls, n + 3, "minden képhívás számít (3 bukott + jelenetenként egy sikeres)");
 });
 

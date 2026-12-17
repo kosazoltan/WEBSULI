@@ -4,13 +4,16 @@ import {
   animateBlockIndexes, clip2Schema, clipDraftProblems, clipDraftSchema, clipSource, CLIP_IMAGE_WEAPON, CLIP_IMAGE_WRITING, type Clip2, type ClipDraft, type LessonClipsResponse,
 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_SCENE, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt, type ClipBandStyle, type ClipFrameVerdict } from "../shared/clip-style";
+import { clipVoiceForClassroom } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
+import { hasLangMarks, langSegments, type ClipForeignLang } from "../shared/clip-lang";
 import { servedClipSchema } from "../shared/clip-scene";
 import { logger } from "./lib/logger";
-import { chapterUsesCode, clipGenerationMode, codeClipCostUsd, CODE_CLIP_VERSION, makeChapterCodeClip, type ClipGenMode } from "./lesson-clips-code";
+import { chapterUsesCode, clipGenerationMode, codeChatReserveUsd, codeClipCostUsd, CODE_CLIP_VERSION, makeChapterCodeClip, type ClipGenMode } from "./lesson-clips-code";
 import { redactCredentials } from "./lib/error-sanitize";
 import type { ClipMediaKind } from "./lesson-clip-media";
+import { recordChapterVoice } from "./lesson-clips-voice";
 
 /**
  * Fejezet-kisfilmek v2 (docs/specs/2026-11-10-fejezet-kisfilmek-v2.md): a kiszolgálás szűrője és a közzététel utáni háttérgyártás.
@@ -18,6 +21,12 @@ import type { ClipMediaKind } from "./lesson-clip-media";
  * lesson-clips-db.ts és a lesson-clips-providers.ts. A lecke `json`-ját csak olvassa.
  */
 export const CLIP_FRESH_DAYS = 3;
+/**
+ * KISFILM-NAPI-KERET-EHEZES: the server's production window. A lesson that missed its clips inside the 3-day fresh window (e.g. the
+ * daily cap was full) is still picked up for this many days — newest first, within the daily cap. The client's `pending` spinner
+ * keeps the 3-day fresh window.
+ */
+export const CLIP_CATCHUP_DAYS = 14;
 export const CLIP_MAX_ATTEMPTS = 2;
 /**
  * Egyszerre ennyi fejezet készül (egy fejezet jelenetei párhuzamosak). Élesben mérve (2026-11-10): két fejezet párhuzamos
@@ -62,7 +71,7 @@ export const CLIP_ORPHAN_GRACE_MS = 24 * 3_600_000;
 /** A szerver leállása miatt megszakított munka (pl. leállított átkódolás): a fejezet NEM kap hibás sort, a következő induláskor újra próbál. */
 export class ClipAbortError extends Error {
   /** Partial cost from TTS calls that completed before the abort. */
-  partialStats?: { speeches: number; chats: number };
+  partialStats?: { speeches: number; chats: number; chatUsd?: number; ttsUsd?: number; ttsCredits?: number };
 }
 export type ClipMode = "off" | "idle" | "auto";
 /** `LESSON_CLIPS=0`: vészfék. `LESSON_CLIPS_AUTO=on` + OpenRouter-kulcs: gyártás. Egyébként csak kiszolgál (nem költ). */
@@ -80,17 +89,30 @@ export const clipMediaBudgetBytes = (env: Record<string, string | undefined> = p
 
 export const clipSourceHash = (source: string): string => createHash("sha256").update(source).digest("hex");
 
-export type ClipRow = { lessonId: string; sectionIndex: number; heading: string; sourceHash: string | null; status: "ready" | "failed"; clip: unknown; attempts: number };
+export type ClipRow = { lessonId: string; sectionIndex: number; heading: string; sourceHash: string | null; status: "ready" | "failed"; clip: unknown; attempts: number;
+  /** KISFILM-KLIP-HANG-TAROLAS: the narrating voice (`shared/clip-voice.ts` format); NULL / missing = unknown or no clip. */
+  voice?: string | null;
+  /** Last write of the row (`updated_at`); an unfinished claim older than CLIP_CLAIM_TTL_MS is an orphan. Missing = unknown (treated as live). */
+  updatedAt?: Date | null };
+/** A durable claim row older than this is an orphan of a crashed run: it no longer keeps the endpoint `pending`. */
+export const CLIP_CLAIM_TTL_MS = 20 * 60_000;
+/** A raw `execute()` path returns timestamps as text (timestamptz carries an offset) — a Date or such a string becomes a valid Date, anything else null. */
+export function clipDbDate(value: unknown): Date | null {
+  const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
 export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
+/** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
+export type ClipProducer = "server" | "backfill" | "revoice";
 export type PutMedia = (kind: ClipMediaKind, mime: string, bytes: Buffer) => Promise<string>;
 /** Az adatréteg (élesben a `dbClipStore`, tesztben memóriabeli). */
 export type ClipStore = {
   lesson(id: string): Promise<ClipLesson | null>;
-  /** Publikált, legfeljebb `days` napja közzétett leckék, a legfrissebb elöl. */
+  /** Publikált, legfeljebb `days` napja közzétett leckék, a legfrissebb elöl (a gyártási ablak: `CLIP_CATCHUP_DAYS`). */
   freshLessons(days: number): Promise<ClipLesson[]>;
   rows(lessonId: string): Promise<ClipRow[]>;
-  upsert(row: ClipRow & { model: string }): Promise<void>;
-  /** A mai (UTC) napon gyártást kapott leckék azonosítói — a napi plafonhoz. */
+  upsert(row: ClipRow & { model: string; producer: ClipProducer }): Promise<void>;
+  /** A mai (UTC) napon a SZERVER saját gyártását kapott leckék (`producer = server`) — a napi plafonhoz. */
   lessonsToday(): Promise<string[]>;
   putMedia: PutMedia;
   /** A tárolt média összmérete bájtban — a tárkerethez. */
@@ -129,7 +151,19 @@ const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.ge
  * A gyártásra váró fejezetek: nincs azonos lenyomatú, érvényes kész soruk (videós VAGY kódos — a kész videós kisfilmet a kódos
  * gyártás soha nem írja felül), és van még próbálkozásuk. `code`: a kódos gyártás próbálkozásai a saját változatukhoz mérődnek.
  */
-export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false): Array<EligibleSection & { attempts: number }> {
+/**
+ * KISFILM-POTLAS-MARADEK: the manual, cost-capped backfill's `--max-attempts` (default: the server's `CLIP_MAX_ATTEMPTS`). Only a
+ * whole number 1–4 is accepted — a typo must not silently re-open every failed chapter.
+ */
+export function clipBackfillMaxAttempts(raw: string | undefined): number {
+  if (raw === undefined) return CLIP_MAX_ATTEMPTS;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw.trim()) || !Number.isInteger(n) || n < 1 || n > 4) throw new Error(`--max-attempts: 1–4 egész szám kell (kapott: "${raw}")`);
+  return n;
+}
+
+/** The chapters still to make. `maxAttempts`: the server keeps `CLIP_MAX_ATTEMPTS`; only the manual backfill raises it. */
+export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRow[], code = false, maxAttempts = CLIP_MAX_ATTEMPTS): Array<EligibleSection & { attempts: number }> {
   const byIndex = new Map(rows.map((r) => [r.sectionIndex, r]));
   return eligibleSections(lesson).flatMap((e) => {
     const row = byIndex.get(e.sectionIndex);
@@ -140,7 +174,7 @@ export function clipTodo(lesson: Pick<Lesson, "sections">, rows: readonly ClipRo
     // a kódos gyártásnál a CODE_CLIP_VERSION (a videós bukás nem fogyasztja a kódos esélyt).
     const failed = row.clip as { promptVersion?: unknown; codeVersion?: unknown } | null;
     if (code ? failed?.codeVersion !== CODE_CLIP_VERSION : failed?.promptVersion !== CLIP_PROMPT_VERSION || failed?.codeVersion !== undefined) return [{ ...e, attempts: 0 }];
-    return row.attempts < CLIP_MAX_ATTEMPTS ? [{ ...e, attempts: row.attempts }] : [];
+    return row.attempts < maxAttempts ? [{ ...e, attempts: row.attempts }] : [];
   });
 }
 
@@ -153,22 +187,26 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   const parsed = mode === "off" ? null : parseLesson(lesson.json);
   if (!parsed) return { clips: [], pending: false };
   const rows = await store.rows(lessonId);
-  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0 };
+  // A claimed attempt (durable claim row, `claimed: true`) is a chapter still being generated even if it consumed the last attempt
+  // (clipTodo no longer lists it) — the client must keep polling until the final row replaces the claim.
+  const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true && (!r.updatedAt || now.getTime() - r.updatedAt.getTime() < CLIP_CLAIM_TTL_MS)));
+  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0) };
 }
 
 /** A külső szolgáltatók. A `speech` és a `video` hiányozhat (nincs kulcs): a kisfilm akkor is elkészül (tartalék hang, állókép). */
 export type ClipDeps = {
-  chat(system: string, user: string): Promise<string>;
+  chat(system: string, user: string, reportCost?: (usd: number) => void): Promise<string>;
   image(prompt: string): Promise<{ bytes: Buffer; mime: string }>;
   /** A kezdőkép minőségkapuja: szöveg / nem biztonságos / nem a jelenet → `ok: false`; a jelzők a célzott újrapróbához. */
-  check(image: { bytes: Buffer; mime: string }, scene: string): Promise<ClipFrameVerdict>;
+  check(image: { bytes: Buffer; mime: string }, scene: string, reportCost?: (usd: number) => void): Promise<ClipFrameVerdict>;
   /** A tárolásra szánt kép (1280×720 WebP). */
   still(image: { bytes: Buffer; mime: string }): Promise<Buffer>;
   /**
    * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "gemini", "openai"). `only`: csak ez a szolgáltató
    * (KISFILM-HANG-EGYSEG: vegyes hangú fejezet egységesítése).
    */
-  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string }>;
+  /** `usd` / `credits`: the metered fee of a provider that bills per character (ElevenLabs, KISFILM-ELEVENLABS-KOLTSEG). */
+  speech?: (text: string, voice: ClipBandStyle["voice"], opts?: { only?: string }) => Promise<Buffer & { tts?: string; ttsVoice?: string; usd?: number; credits?: number }>;
   /** A hangszolgáltatók sorrendje (elöl a fő narrátor); a vegyes hangú fejezet a sorban leghátsó használt szolgáltatóra egységesül. */
   ttsOrder?: readonly string[];
   /** A kész hang visszaírása szöveggé (a hangkapuhoz); hiányában a hang ellenőrzés nélkül megy tovább. */
@@ -184,6 +222,10 @@ export type ClipDeps = {
   timings?: (audio: Buffer) => Promise<Array<{ w: string; t: number }>>;
   /** KISFILM-KODBOL K3: mp3 gyorsítása (hangmagasság változatlan), ha a kódos kisfilm hangja a 75 mp-es plafon fölött van. */
   tempo?: (mp3: Buffer, factor: number) => Promise<Buffer>;
+  /** KISFILM-NYELVI-NATIV-HANG: a foreign segment by a NATIVE voice of `lang` (never a Hungarian narrator); `tts`: the provider. */
+  foreignSpeech?: (text: string, lang: ClipForeignLang) => Promise<Buffer & { tts?: string; ttsVoice?: string; usd?: number }>;
+  /** KISFILM-NYELVI-NATIV-HANG: the segment mp3s joined into one (per part: atempo factor, pause before/after in ms). */
+  concat?: (parts: Array<{ bytes: Buffer; tempo?: number; padMs?: number }>) => Promise<Buffer>;
 };
 
 const OVERLAYS = `- {"kind":"title","text":"<legfeljebb 70 karakter>"} — a kisfilm címe; az ELSŐ jelenet ábrája mindig ez.
@@ -275,18 +317,21 @@ export async function writeDraft(input: ClipInput, band: DesignThemeId, deps: Pi
 export type ChapterStats = {
   images: number; imageRetries: number; imageCalls: number; imageRewrites: number; imageFallbacks: number; audio: number; audioRetries: number; audioImperfect: number;
   videos: number; videoFailures: number; videoSeconds: number; bytes: number; chats: number; checks: number; speeches: number;
+  /** KISFILM-HANG-TERMESZETES: the voice cost of the completed speech calls (characters × price, or the unit price per call). */
+  ttsUsd?: number;
+  languageUsd?: number;
 };
 
 /**
  * Egységárak a fejezetenkénti költségnaplóhoz (USD). Mozgókép: Seedance 2.0 Mini 480p, mérve 0,035 USD/mp (2026-11-22-kisfilm-
- * videomodell.md). Szöveg és képkapu: KISFILM-KEPKAPU-GYOKEROK mérés (2026-11-29, OpenRouter-egyenleg különbsége: 46 szöveg- és
- * 144 kapuhívás ≈ 0,09 USD). Kép (OpenAI, közepes minőség) és hang: felső becslés — a szolgáltató hívásonként árat nem ad vissza.
+ * videomodell.md). A szöveg és képkapu tényleges díját a szolgáltató közli. Ha ez hiányzik, az Astra árával becsülünk
+ * (a képkapunál 4000 bemeneti, 900 kimeneti token). A kép és a hang becslése változatlan.
  */
-export const CLIP_UNIT_USD = { chat: 0.001, check: 0.0004, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
+export const CLIP_UNIT_USD = { chat: codeChatReserveUsd(), check: (4_000 * 10 + 900 * 40) / 1e6, image: 0.05, speech: 0.002, videoSecond: 0.035 } as const;
 /** Egy fejezet becsült szolgáltatói költsége a hívásszámokból. */
-export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds" | "imageCalls">): number {
+export function clipChapterCostUsd(stats: Pick<ChapterStats, "chats" | "checks" | "speeches" | "videoSeconds" | "imageCalls" | "ttsUsd" | "languageUsd">): number {
   const u = CLIP_UNIT_USD;
-  const usd = stats.chats * u.chat + stats.checks * u.check + stats.imageCalls * u.image + stats.speeches * u.speech + stats.videoSeconds * u.videoSecond;
+  const usd = (stats.languageUsd ?? stats.chats * u.chat + stats.checks * u.check) + stats.imageCalls * u.image + (stats.ttsUsd ?? stats.speeches * u.speech) + stats.videoSeconds * u.videoSecond;
   return Math.round(usd * 1000) / 1000;
 }
 
@@ -406,33 +451,83 @@ export function speechDistance(expected: string, heard: string): number {
   return row[b.length];
 }
 
+/**
+ * KISFILM-NYELVI-NATIV-HANG: with marked foreign segments the Hungarian recognizer hears the native words in its own way — the
+ * foreign segment is a wildcard slot AT ITS POSITION (it may absorb up to 2x its letters + 3 of the transcript for free); every
+ * other transcript letter, also an extra Hungarian word ("nem"), counts as an edit.
+ */
+export function heardDistance(say: string, heard: string): number {
+  if (!hasLangMarks(say)) return speechDistance(say, heard);
+  const b = letters(heard);
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (const seg of langSegments(say)) {
+    const next: number[] = [];
+    if (seg.lang) {
+      const cap = letters(seg.text).length * 2 + 3;
+      for (let j = 0; j <= b.length; j++) {
+        let best = Infinity;
+        for (let m = 0; m <= j; m++) best = Math.min(best, row[j - m] + Math.max(0, m - cap));
+        next[j] = best;
+      }
+    } else {
+      const a = letters(seg.text);
+      let cur = row;
+      for (let i = 1; i <= a.length; i++) {
+        const n = [cur[0] + 1];
+        for (let j = 1; j <= b.length; j++) n[j] = Math.min(cur[j] + 1, n[j - 1] + 1, cur[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        cur = n;
+      }
+      for (let j = 0; j <= b.length; j++) next[j] = cur[j];
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
 /** Egy mondat hangja a hangkapuval: a betűre egyező változat, különben a próbálkozások közül a legpontosabb. */
 /** `alive`: minden hang- és hangkapuhívás ELŐTT; testvérjelenet hibájakor dob, így nem indul újabb fizetős hívás (Copilot-review #418). */
-export async function speakChecked(say: string, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear">, alive: () => void = () => undefined): Promise<{ bytes: Buffer; attempts: number; distance: number | null }> {
+export async function speakChecked(say: string, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear">, alive: () => void = () => undefined): Promise<{ bytes: Buffer; attempts: number; distance: number | null; usd: number }> {
   let best: { bytes: Buffer; distance: number | null } | null = null;
+  // KISFILM-HANG-TERMESZETES: every completed attempt is paid — by characters when the provider reports it, else the unit price.
+  let usd = 0;
   for (let attempt = 1; attempt <= CLIP_SPEECH_ATTEMPTS; attempt++) {
-    // A hangmodell a kiolvasott számot kapja („százhúsz méter”), a felirat a számjegyest mutatja.
+    // A hangmodell a kimondott alakot kapja („százhúsz méter”, „há-cé-el”), a felirat az írottat mutatja.
     alive();
     const bytes = await deps.speech!(spokenHu(say), voice);
-    if (!deps.hear) return { bytes, attempts: attempt, distance: null };
+    usd += typeof bytes.usd === "number" ? bytes.usd : CLIP_UNIT_USD.speech;
+    if (!deps.hear) return { bytes, attempts: attempt, distance: null, usd };
     alive();
     let distance: number | null;
-    try { distance = speechDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null }; }
+    try { distance = heardDistance(say, await deps.hear(bytes)); } catch (error) { logger.warn(`[lesson-clips] a hangkapu nem érhető el, a hang ellenőrzés nélkül megy tovább: ${describe(error)}`); return { bytes, attempts: attempt, distance: null, usd }; }
     if (!best || best.distance === null || distance < best.distance) best = { bytes, distance };
-    if (distance === 0) return { bytes, attempts: attempt, distance: 0 };
+    if (distance === 0) return { bytes, attempts: attempt, distance: 0, usd };
   }
-  return { ...best!, attempts: CLIP_SPEECH_ATTEMPTS };
+  return { ...best!, attempts: CLIP_SPEECH_ATTEMPTS, usd };
 }
 
 /**
  * Egy fejezet kisfilmje: forgatókönyv → jelenetenként párhuzamosan kezdőkép (+ minőségkapu, egy újrapróba) → hang → mozgókép
  * (+ átkódolás). A mozgókép vagy a hang hibája nem buktatja a kisfilmet (állókép / tartalék hang); kezdőkép nélkül a kisfilm sikertelen.
  */
-export async function makeChapterClip(input: ClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia): Promise<{ clip: Clip2; stats: ChapterStats } | { problems: string[] }> {
+export async function makeChapterClip(input: ClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia): Promise<{ clip: Clip2; stats: ChapterStats; voice: string | null } | { problems: string[] }> {
+  // KISFILM-KLIP-HANG-TAROLAS: remembers provider → voice name, the finished scenes give the stored voice label.
+  const voices = recordChapterVoice(deps);
+  // A párhuzamos jelenetek minden próbájának saját díja van, az elutasított képeké is.
+  let languageUsd = 0;
+  async function metered<T>(estimate: number, call: (report: (usd: number) => void) => Promise<T>): Promise<T> {
+    let cost = estimate;
+    try { return await call(usd => { cost = usd; }); }
+    finally { languageUsd += cost; }
+  }
+  deps = { ...voices.deps,
+    chat: (system, user) => metered(codeChatReserveUsd(system, user), report => voices.deps.chat(system, user, report)),
+    check: (image, scene) => metered(CLIP_UNIT_USD.check, report => voices.deps.check(image, scene, report)),
+  };
   let draftCalls = 0;
   const written = await writeDraft(input, band, { chat: (system, user) => { draftCalls++; return deps.chat(system, user); } });
   if ("problems" in written) return { problems: [...written.problems, `(${draftCalls} szöveghívás)`] };
-  const style = CLIP_BAND_STYLE[band];
+  // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
+  const voice = clipVoiceForClassroom(input.classroom);
   const stats: ChapterStats = { images: 0, imageRetries: 0, imageCalls: 0, imageRewrites: 0, imageFallbacks: 0, audio: 0, audioRetries: 0, audioImperfect: 0, videos: 0, videoFailures: 0, videoSeconds: 0, bytes: 0, chats: draftCalls, checks: 0, speeches: 0 };
   const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
   // Egy jelenet hibájakor a testvérjelenetek a következő lépésük előtt leállnak (nem költenek, nem írnak médiát), és a fejezet csak
@@ -459,12 +554,13 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
       alive();
       if (deps.speech) {
         try {
-          const spoken = await speakChecked(scene.say, style.voice, deps, alive);
+          const spoken = await speakChecked(scene.say, voice, deps, alive);
           tts = (spoken.bytes as Buffer & { tts?: string }).tts;
           // Tulajdonosi döntés 2026-11-30: a mesélő ~5%-kal gyorsabban (csak az új kisfilmek; a meglévők változatlanok).
           const bytes = await narrationTempo(spoken.bytes, deps);
           stats.audioRetries += spoken.attempts - 1;
           stats.speeches += spoken.attempts;
+          stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
           if (spoken.distance) { stats.audioImperfect++; logger.warn(`[lesson-clips] a hang ${spoken.attempts} próbálkozás után sem egyezik betűre (eltérés: ${spoken.distance} betű): „${scene.say.slice(0, 60)}”`); }
           const length = deps.audioMs(bytes);
           alive();
@@ -497,17 +593,19 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
     } catch (error) { failure ??= { error }; throw error; } }));
     if (failure) throw (failure as { error: unknown }).error;
     const scenes = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    await unifyVoice(scenes, style.voice, deps, put, stats);
+    await unifyVoice(scenes, voice, deps, put, stats);
     const clip = clip2Schema.safeParse({
       v: 2, band, title: written.draft.title,
       shots: scenes.map((s) => ({ image: s.imageId, alt: s.alt })),
       scenes: scenes.map((s, i) => ({ say: s.say, ...(s.audio ? { audio: s.audio } : {}), ...(s.ms ? { ms: s.ms } : {}), ...(s.video ? { video: s.video } : {}), shot: i, camera: s.video ? "still" as const : (["in", "left", "out", "right"] as const)[i % 4], ...(s.overlay ? { overlay: s.overlay } : {}) })),
     });
     if (!clip.success) return { problems: clip.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`) };
-    return { clip: clip.data, stats };
+    stats.languageUsd = Number(languageUsd.toFixed(9));
+    return { clip: clip.data, stats, voice: voices.label(scenes) };
   } catch (error) {
     if (error instanceof ClipAbortError) throw error;
     // A bukott fejezet költsége is a naplóba kerül (a már lezárult jelenetek és a forgatókönyv hívásai alapján).
+    stats.languageUsd = Number(languageUsd.toFixed(9));
     return { problems: [describe(error), `eddig ≈${clipChapterCostUsd(stats)} USD (${stats.chats} szöveghívás, ${stats.checks} képkapu)`] };
   }
 }
@@ -536,23 +634,28 @@ export async function narrationTempo(bytes: Buffer, deps: Pick<ClipDeps, "tempo"
  */
 export async function unifyVoice(
   scenes: Array<{ say: string; audio?: string; ms?: number; tts?: string }>, voice: ClipBandStyle["voice"], deps: Pick<ClipDeps, "speech" | "hear" | "audioMs" | "ttsOrder" | "tempo">,
-  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries">, opts: { tempo?: boolean } = {},
+  put: PutMedia, stats: Pick<ChapterStats, "speeches" | "audioRetries" | "ttsUsd">, opts: { tempo?: boolean; text?: (scene: { say: string }) => string } = {},
 ): Promise<string | null> {
-  const used = scenes.flatMap((s) => (s.tts ? [s.tts] : []));
+  const order = deps.ttsOrder ?? [];
+  // KISFILM-NYELVI-NATIV-HANG: a step spoken only by the native chain carries a native provider tag (not in the narrator chain): it is
+  // no narrator — neither a unification target nor re-spoken (its native audio stays).
+  const narrator = (tag: string | undefined): tag is string => !!tag && (!order.length || order.includes(tag));
+  const used = scenes.flatMap((s) => (narrator(s.tts) ? [s.tts] : []));
   const kinds = [...new Set(used)];
   if (kinds.length < 2 || !deps.speech) return null;
-  const order = deps.ttsOrder ?? [];
   const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : -1);
   // Ismert sorrendnél a leghátsó (a tartalék); ismeretlennél a legkevesebb jelenetben használt (a tartalék tipikusan kisebbség).
   const target = order.length ? [...kinds].sort((a, b) => rank(b) - rank(a))[0] : [...kinds].sort((a, b) => used.filter((u) => u === a).length - used.filter((u) => u === b).length)[0];
   logger.warn(`[lesson-clips] vegyes hang a fejezetben (${kinds.join(", ")}) — az egész kisfilm ${target} hangon készül`);
   const speech = deps.speech;
   for (const scene of scenes) {
-    if (!scene.tts || scene.tts === target) continue;
+    if (!narrator(scene.tts) || scene.tts === target) continue;
     try {
-      const spoken = await speakChecked(scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
+      // KISFILM-NYELVI-NATIV-HANG: `text` gives the marked narration (the foreign segments stay with the native voice).
+      const spoken = await speakChecked(opts.text ? opts.text(scene) : scene.say, voice, { speech: (text, v) => speech(text, v, { only: target }), hear: deps.hear });
       stats.speeches += spoken.attempts;
       stats.audioRetries += spoken.attempts - 1;
+      stats.ttsUsd = (stats.ttsUsd ?? 0) + spoken.usd;
       // A videós kisfilm egységesített hangja is a gyorsított tempót kapja; a kódos út a tempót maga alkalmazza (`tempo: false`).
       const bytes = opts.tempo === false ? spoken.bytes : await narrationTempo(spoken.bytes, deps);
       const length = deps.audioMs(bytes);
@@ -584,7 +687,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
     const pruned = await store.pruneOrphanMedia(CLIP_ORPHAN_GRACE_MS);
     if (pruned.rows) logger.info(`[lesson-clips] ${pruned.rows} árva média törölve (${Math.round(pruned.bytes / 1024)} kB)`);
     const today = new Set(await store.lessonsToday());
-    for (const lesson of await store.freshLessons(CLIP_FRESH_DAYS)) {
+    for (const lesson of await store.freshLessons(CLIP_CATCHUP_DAYS)) {
       const parsed = parseLesson(lesson.json);
       if (!parsed) continue;
       const code = chapterUsesCode(opts.genMode ?? "video", parsed.subject);
@@ -603,10 +706,10 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
         if (report.stoppedByMemory || overMemory(rss(), "a következő fejezet")) { report.stoppedByMemory = true; return; }
         // Leállításkor új fejezet nem indul (vak kör L5).
         if (stopped || signal?.aborted || opts.shouldStop?.()) { stopped = true; return; }
-        const base = { lessonId: lesson.id, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: section.attempts + 1, model: opts.model };
+        const base = { lessonId: lesson.id, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: section.attempts + 1, model: opts.model, producer: "server" as const };
         if (code) {
           // KISFILM-KODBOL K3: kódos kisfilm (JSON + hang, kép és mozgókép nélkül).
-          const done = await makeAndStoreCodeClip(store, deps, { lessonId: lesson.id, lesson: parsed, section, attempts: section.attempts + 1, band, textModel: opts.textModel });
+          const done = await makeAndStoreCodeClip(store, deps, { lessonId: lesson.id, lesson: parsed, section, attempts: section.attempts + 1, band, textModel: opts.textModel, producer: "server" });
           if (done.status === "abort") { stopped = true; return; }
           if (done.status === "ready") report.made++; else report.failed++;
           return;
@@ -622,7 +725,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
           return;
         }
         if ("clip" in result) {
-          await store.upsert({ ...base, status: "ready", clip: result.clip });
+          await store.upsert({ ...base, status: "ready", clip: result.clip, voice: result.voice });
           report.made++; report.videos += result.stats.videos;
           logger.info(`[lesson-clips] kész: ${lesson.id} / ${section.sectionIndex + 1}. fejezet — ${result.stats.images} kép (${result.stats.imageRetries} újrapróba, ${result.stats.imageRewrites} átírt, ${result.stats.imageFallbacks} tartalék), ${result.stats.audio} hang (${result.stats.audioRetries} újrapróba, ${result.stats.audioImperfect} pontatlan), ${result.stats.videos} mozgókép (${result.stats.videoFailures} nélkül), ${Math.round(result.stats.bytes / 1024)} kB — hívások: ${result.stats.chats} szöveg, ${result.stats.checks} képkapu, ${result.stats.speeches} hang, ${result.stats.videoSeconds} mp mozgókép; becsült költség ≈${clipChapterCostUsd(result.stats)} USD`);
           return;
@@ -640,14 +743,19 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
   });
 }
 
-export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: number; variant?: string; steps?: number; ms?: number; problems?: string[] };
+/** `credits`: ElevenLabs credits of the chapter (KISFILM-ELEVENLABS-KOLTSEG; the fee is already inside `usd`). */
+export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: number; credits?: number; variant?: string; steps?: number; ms?: number; problems?: string[];
+  /** KISFILM-KLIP-HANG-TAROLAS: the stored narrating voice of a ready chapter (also lands in the backfill ledger). */
+  voice?: string | null };
 /**
  * KISFILM-KODBOL K3: egy fejezet kódos kisfilmje és a sora (kész / sikertelen). A pótló szkript (scripts/kisfilm-kod-potlas.mts) is
  * ezt hívja — egy út, egy költségnapló. "abort": leállítás miatt megszakadt (nincs sor, nem ég el próbálkozás).
  */
-export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string }): Promise<CodeClipOutcome> {
+export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "putMedia">, deps: ClipDeps, job: { lessonId: string; lesson: Lesson; section: EligibleSection; attempts: number; band: DesignThemeId; textModel?: string; producer: ClipProducer }): Promise<CodeClipOutcome> {
   const { lesson, section } = job;
-  const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}` };
+  const base = { lessonId: job.lessonId, sectionIndex: section.sectionIndex, heading: section.heading, sourceHash: section.hash, attempts: job.attempts, model: `code:${job.textModel ?? "text"}`, producer: job.producer };
+  // Durable attempt claim BEFORE the paid calls: a crash after the provider bill cannot re-bill the same numbered attempt on restart.
+  await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: 0, claimed: true } });
   let result: Awaited<ReturnType<typeof makeChapterCodeClip>>;
   try {
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
@@ -657,19 +765,22 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
       // K5d review T2: carry partial cost (TTS calls already made) so the spend log is accurate
       const partialUsd = error.partialStats ? codeClipCostUsd({ ...{ chats: 0, speeches: 0, hears: 0, timings: 0, audioRetries: 0, audioImperfect: 0, ms: 0, bytes: 0 }, ...error.partialStats }) : 0;
       logger.warn(`[lesson-clips] leállítás miatt megszakadt (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, kódos, ≈${partialUsd} USD részköltség)`);
-      return { status: "abort", usd: partialUsd, problems: [error.message] };
+      // The abort burns no attempt: give the claimed one back.
+      await store.upsert({ ...base, attempts: Math.max(0, job.attempts - 1), status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: partialUsd } });
+      return { status: "abort", usd: partialUsd, ...(error.partialStats?.ttsCredits ? { credits: error.partialStats.ttsCredits } : {}), problems: [error.message] };
     }
     throw error;
   }
   const usd = codeClipCostUsd(result.stats);
+  const credits = result.stats.ttsCredits ? { credits: result.stats.ttsCredits } : {};
   if ("clip" in result) {
-    await store.upsert({ ...base, status: "ready", clip: result.clip });
+    await store.upsert({ ...base, status: "ready", clip: result.clip, voice: result.voice });
     logger.info(`[lesson-clips] kódos kész: ${job.lessonId} / ${section.sectionIndex + 1}. fejezet — változat ${result.clip.variant}, ${result.clip.steps.length} lépés, ${Math.round(result.stats.ms / 100) / 10} mp hang (${result.stats.audioRetries} újrapróba, ${result.stats.audioImperfect} pontatlan), ${Math.round(result.stats.bytes / 1024)} kB — hívások: ${result.stats.chats} szöveg, ${result.stats.speeches} hang, ${result.stats.hears} hangkapu, ${result.stats.timings} szóidő; becsült költség ≈${usd} USD`);
-    return { status: "ready", usd, variant: result.clip.variant, steps: result.clip.steps.length, ms: result.stats.ms };
+    return { status: "ready", usd, ...credits, variant: result.clip.variant, steps: result.clip.steps.length, ms: result.stats.ms, voice: result.voice };
   }
   await store.upsert({ ...base, status: "failed", clip: { promptVersion: CLIP_PROMPT_VERSION, codeVersion: CODE_CLIP_VERSION, costUsd: usd } });
   logger.warn(`[lesson-clips] kódos nem készült el (${job.lessonId} / ${section.sectionIndex + 1}. fejezet, ${job.attempts}. kör, ≈${usd} USD): ${result.problems.join(" | ").slice(0, 300)}`);
-  return { status: "failed", usd, problems: result.problems.slice(0, 8) };
+  return { status: "failed", usd, ...credits, problems: result.problems.slice(0, 8) };
 }
 
 const START_DELAY_MS = 90_000, INTERVAL_MS = 3 * 60_000;

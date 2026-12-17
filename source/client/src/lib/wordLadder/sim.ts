@@ -191,7 +191,7 @@ export function createSimGame(opts: WordLadderSimOptions): WordLadderSim {
     baseRungPerSec: rivalBaseRungPerSec(ladderRivalSecPerRung(level, grade, tempo)),
   });
   // A lap meghajtója (K.6): fix lépés, időskála. A sim „valós” órája a `t`; a hurok ebből lép.
-  const loop = createFixedLoop((dt) => stepCore(state, dt, director.intensity(), world));
+  const loop = createFixedLoop((dt) => stepCore(state, dt, director.intensity(), world, director.active() ? tempo : null));
   loop.frame(0);
   const asked: string[] = [];
   let t = 0;

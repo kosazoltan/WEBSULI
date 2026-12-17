@@ -26,7 +26,7 @@ export type DuelQuestion = {
   correctIndex: number;
   explanation?: string;
   grade: number;
-  /** A játékos saját válaszablaka ms-ban (a J0b `windowMsFor` szabálya, mindig ≤ 9000). */
+  /** Olvasási alapidő a bot és a gyorsasági bónusz számára. A tényleges ablakot a szoba állapotgépe szabja meg. */
   windowMs: number;
 };
 

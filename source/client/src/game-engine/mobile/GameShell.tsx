@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
+import { JoystickSideContext } from "../handedness";
 import { useAutoPause } from "./autoPause";
 import { useOrientation } from "./orientation";
 import RotateHint from "./RotateHint";
@@ -15,6 +16,7 @@ import type { GameOrientationPreference, GameScreenState } from "./types";
 export type GameShellProps = {
   /** A gyökér `data-game` értéke: a játék MEGLÉVŐ értékét kell átadni (pl. "TornadoHunter200"). */
   gameId: string;
+  joystickSide?: "left" | "right";
   state: GameScreenState;
   /** `data-fixed-screen`; alap: `state !== "start"`. */
   fixedScreen?: boolean;
@@ -32,6 +34,7 @@ const noop = () => {};
 
 export default function GameShell({
   gameId,
+  joystickSide,
   state,
   fixedScreen,
   orientation = "any",
@@ -59,6 +62,7 @@ export default function GameShell({
   return (
     <div
       data-game={gameId}
+      data-joystick-side={joystickSide}
       data-playing={playing || state === "paused" ? "true" : "false"}
       data-fixed-screen={fixed ? "true" : "false"}
       data-game-state={state}
@@ -66,7 +70,7 @@ export default function GameShell({
       className={`game-shell-fixed min-h-screen relative overflow-hidden text-white ${className}`}
       style={{ background: "var(--game-surface)", ...style }}
     >
-      {children}
+      <JoystickSideContext.Provider value={joystickSide}>{children}</JoystickSideContext.Provider>
       {wantRotate && <RotateHint want={wantRotate} onContinue={() => setRotateDismissed(true)} />}
     </div>
   );

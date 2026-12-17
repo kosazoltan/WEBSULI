@@ -89,6 +89,27 @@ async function chaseUntilCaught(page: Page): Promise<void> {
 test.describe("valódi érintés", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("WebGL: a böngésző által visszaállított környezeten az aréna újra 3D, nem marad a lapos tartalékon (JATEKTESZT-STABIL)", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    const arena = page.locator('[data-testid="br-board"] canvas').first();
+    await expect(arena).toBeVisible({ timeout: 10_000 });
+    await arena.evaluate((c) => {
+      const canvas = c as HTMLCanvasElement;
+      const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext;
+      const ext = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { __restoreGl: () => void }).__restoreGl = () => ext.restoreContext();
+      ext.loseContext();
+    });
+    // vesztés: a DOM-tartalék látszik, a vászon rejtve
+    await expect(arena).toBeHidden({ timeout: 5_000 });
+    await page.evaluate(() => (window as unknown as { __restoreGl: () => void }).__restoreGl());
+    // visszaállítás: a jelenet újraépül ugyanazon a vásznon
+    await expect(arena).toBeVisible({ timeout: 5_000 });
+    expect(await arena.evaluate((c) => ((c as HTMLCanvasElement).getContext("webgl2") ?? (c as HTMLCanvasElement).getContext("webgl"))!.isContextLost())).toBe(false);
+  });
+
   test("kampó nélkül: futás böködéssel, elkapás, jó és rossz ketrec, „Miért?”, a 90 mp végén eredménylap", async ({ page }) => {
     test.setTimeout(240_000);
     const errors: string[] = [];
@@ -109,9 +130,15 @@ test.describe("valódi érintés", () => {
     await shot(page, "touch-question.jpg");
     const caughtBefore = Number(await page.locator('[data-hud-stat="caught"]').innerText().then((t) => t.replace(/\D/g, "")));
     const good = page.locator('[data-testid="br-cages"] [data-correct="true"]');
+    await expect(good).toHaveAttribute("data-armed", "true");
     const gb = (await good.boundingBox())!;
     await page.touchscreen.tap(gb.x + gb.width / 2, gb.y + gb.height / 2);
-    await expect(good).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
+    // A helyes jelzés 900 ms-os. A Playwright attribútumpróba két mintája
+    // között 1000 ms is eltelhet, ezért azonos határidővel képkockánként mérünk.
+    await page.waitForFunction(() => {
+      const targets = document.querySelectorAll('[data-testid="br-cages"] [data-correct="true"]');
+      return targets.length === 1 && targets[0]!.getAttribute("data-state") === "correct";
+    }, undefined, { polling: "raf", timeout: 8_000 });
     await expect
       .poll(async () => Number((await page.locator('[data-hud-stat="caught"]').innerText()).replace(/\D/g, "")), { timeout: 5_000 })
       .toBeGreaterThan(caughtBefore);
@@ -120,6 +147,7 @@ test.describe("valódi érintés", () => {
     await expect(cages(page)).toHaveCount(0, { timeout: 6_000 });
     await chaseUntilCaught(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await expect(bad).toHaveAttribute("data-armed", "true");
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await expect(page.locator('[data-testid="br-cages"] [data-correct="true"]')).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
@@ -215,6 +243,31 @@ test.describe("kampóval mért szabályok", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe().simTime!), { timeout: 5_000 }).toBeGreaterThan(0);
   });
 
+  test("J5b-1: a rivális látható és a tanító szakasz után mozog; a rossz ketrecből szökött lény a riválisé (HUD-probe)", async ({ page }) => {
+    await startWithQuestion(page);
+    await expect(page.getByTestId("br-rival")).toBeVisible();
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    const p0 = await probe();
+    expect(p0.rivalCaught, "a lap rivális mellett fut").not.toBeNull();
+    const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    const bb = (await bad.boundingBox())!;
+    await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForFunction(
+      (n) => Number((window as unknown as GameWindow).__websuliGame!.probe().rivalCaught ?? -1) > n,
+      Number(p0.rivalCaught),
+      { timeout: 10_000 },
+    );
+    // A rivális a tanító szakasz (5 s világidő) után elindul a legközelebbi szabad lény felé.
+    await page.waitForFunction(
+      (xy) => {
+        const pr = (window as unknown as GameWindow).__websuliGame!.probe();
+        return Number(pr.simTime) > 6000 && String(pr.rivalXY) !== xy;
+      },
+      String(p0.rivalXY),
+      { timeout: 30_000 },
+    );
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
@@ -278,7 +331,7 @@ test.describe("kampóval mért szabályok", () => {
       .toBeLessThan(2);
   });
 
-  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a jobb oldalra teszi (és megmarad)", async ({ page }) => {
+  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a bal oldalra teszi (és megmarad)", async ({ page }) => {
     await page.goto("/games/brain-rot-steal");
     const left = page.getByTestId("br-hand-left");
     // A beállítás a kezdőképernyő (összecsukható) beállításai között van.
@@ -289,7 +342,7 @@ test.describe("kampóval mért szabályok", () => {
     const stick = page.getByTestId("virtual-joystick");
     await expect(stick).toBeVisible();
     const box = (await stick.boundingBox())!;
-    expect(box.x + box.width / 2, "a joystick a jobb hüvelykujjnál").toBeGreaterThan(390 / 2);
+    expect(box.x + box.width / 2, "a joystick a bal hüvelykujjnál").toBeLessThan(390 / 2);
     expect(await page.evaluate(() => localStorage.getItem("websuli.brainrot.hand"))).toBe("left");
   });
 
@@ -556,6 +609,9 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
       let data: unknown = [];
       if (p === "/api/auth/user") data = null;
       if (p.includes("sync-eligibility")) data = { eligible: false };
+      // Új kuponazonosítónál a kliens a már elindított kupon idejét is a /start válaszából veszi.
+      if (p === "/api/csrf-token") data = { csrfToken: "fixture-token" };
+      if (p === "/api/lessons/coupons/coupon-e2e/start") data = { remainingSeconds: 600 };
       if (p.endsWith("/coupons/active")) {
         data = { coupon: { id: "coupon-e2e", lessonId: "lecke-e2e", sectionIdx: -1, minutes: 10, remainingSeconds: 600, started: true } };
       }
@@ -566,6 +622,7 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
     await page.getByRole("button", { name: /vadászat indítása/i }).tap();
     await expect(page.getByTestId("br-board")).toBeVisible();
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("coupon-hud")).toContainText(/\d+:[0-5]\d/);
     type P = { questionId: number | null; questionKey: string | null; questionSource: string | null; direct: number; questionOpen: number };
     const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: { probe: () => unknown } }).__websuliGame.probe() as P);
     const keys: string[] = [];

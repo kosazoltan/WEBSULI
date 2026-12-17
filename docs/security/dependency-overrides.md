@@ -15,6 +15,7 @@ Mérés: 2026-12-03, OSV-lekérdezés a szülő által egyébként hozott verzi�
 | `underscore` | `^1.13.8` | `mammoth` / `lop` / `duck` `^1.13.1`; az 1.13.7-re CVE-2026-27601 (GHSA-qpx9-hpmf-5gmw, HIGH). 5b55fe0a. | a szülők alsó határa ≥ 1.13.8 (ma `^1.13.1`) — akkor törölhető |
 | `uuid` | `^11.1.1` | A `svix` `uuid ^10.0.0`-t kér; a 10.0.0-ra CVE-2026-41907 / CVE-2026-41988 (GHSA-w5hq-g745-h8pq, MODERATE). Felfelé rögzítés (10 → 11). 5b55fe0a. | a `svix` ≥ 11.1.1-es uuid-ot hoz |
 | `@xmldom/xmldom` | `^0.9.8` | A `mammoth` `^0.8.6`-ot kér; a 0.8.11-re 15 OSV-tétel, többségük HIGH (pl. CVE-2026-34601 GHSA-wh4c-j3r5-mjhp, CVE-2026-41672 GHSA-j759-j44w-7fr8). Felfelé rögzítés (0.8 → 0.9); a gyökér `dependencies` is `^0.9.8`. 5b55fe0a, 075f7506. | a `mammoth` ≥ 0.9.8-at kér |
+| `minimatch` | `readdir-glob > minimatch: ^11.0.13` | A #903 óta a `readdir-glob@3.0.0` által kért `^10.2.2` helyett a beágyazott példány `11.0.13`. A 2026-12-03-i mérés erre a későbbi rögzítésre nem vonatkozik. | ha a szülő már legalább a javított verziót kéri, és a lock újraellenőrzése sikeres |
 | `ws` | `engine.io-client > ws: ^8.23.1` | Az `engine.io-client` `ws ~8.21.0`-t kér; a 8.21.3-ra CVE-2026-140009 (GHSA-37g9-w4hg-h9qr, HIGH, pong DoS). #793 (SEC-04b-1). | az `engine.io-client` ≥ 8.23.1-es ws-t enged |
 
 ## Törölt rögzítések

@@ -3,6 +3,7 @@
  * erre épül, és a játékok node-szimulációja (pl. `lib/speedMath/sim.ts`) is ezt hívja, hogy a lap reveal-kapuját (≥ 1,8 mp
  * megoldás-kijelzés, alatta nincs új kérdés) hűen utánozza. A régi helyről (`useQuestionDirector.ts`) re-exportálva.
  */
+import { MIN_GAME_ANSWER_MS } from "../../../../shared/game-answer-time";
 import type { FourChoiceQuiz } from "@/types/gameQuiz";
 
 import type { QuestionDirector } from "./questionDirector";
@@ -101,6 +102,8 @@ const URGENCY: Record<QuestionRequestReason, number> = { trigger: 0, boss: 1, re
  */
 export function createQuestionUi(opts: {
   director: () => QuestionDirector | null;
+  couponSeconds?: () => number | undefined;
+  couponExtraMs?: (p: QuestionPresentation) => number;
   onView: (v: QuestionUiView) => void;
   onShow?: (p: QuestionPresentation) => void;
   onOutcome?: (o: QuestionOutcome, p: QuestionPresentation) => void;
@@ -108,6 +111,23 @@ export function createQuestionUi(opts: {
   revealCorrectMs?: number;
   whyMs?: number;
 }): QuestionUi {
+  // A kupon faliórája a játék szünetétől független. Egy egész másodperc a
+  // kijelzett óra kerekítése, további 600 ms a válaszcélok élesítése.
+  const minimumMs = MIN_GAME_ANSWER_MS + 600;
+  let requiredMs = minimumMs;
+  const canStart = () => {
+    const seconds = opts.couponSeconds?.();
+    return seconds === undefined || (seconds - 1) * 1000 >= requiredMs;
+  };
+  function admit(p: QuestionPresentation): boolean {
+    requiredMs = Math.max(minimumMs, Math.max(0, p.startedAtSimMs - clock) + p.windowMs + (opts.couponExtraMs?.(p) ?? 0));
+    if (!canStart()) {
+      pending = null;
+      return false;
+    }
+    requiredMs = minimumMs;
+    return true;
+  }
   const revealWrongMs = Math.max(1800, opts.revealWrongMs ?? REVEAL_WRONG_MS);
   const revealCorrectMs = opts.revealCorrectMs ?? REVEAL_CORRECT_MS;
   const whyMs = opts.whyMs ?? WHY_LINGER_MS;
@@ -216,11 +236,15 @@ export function createQuestionUi(opts: {
       // A menetvég / tartás ellenőrzése az új kérdés indítása ELŐTT (review #446).
       if (!open && !rev && !ended && !ctx?.hold) {
         let next = d.active();
-        if (!next && pending) {
-          next = d.request(pending, clockMs);
+        if (next && !admit(next)) {
+          d.abort(); // Már megnyitott, kívülről kapott kérdés.
+          next = null;
+        }
+        if (!next && pending && canStart()) {
+          next = d.request(pending, clockMs, admit);
           if (next) pending = null;
         }
-        if (!next && ctx?.tick !== false) next = d.tick(clockMs, { calm: ctx?.calm ?? true });
+        if (!next && ctx?.tick !== false && canStart()) next = d.tick(clockMs, { calm: ctx?.calm ?? true }, admit);
         if (next) show(next);
       }
       emit();
@@ -229,13 +253,13 @@ export function createQuestionUi(opts: {
       if (disposed || ended) return null;
       clock = clockMs;
       const d = opts.director();
-      if (!d || open) return null;
+      if (!d || open || !canStart()) return null;
       if (rev) {
         if (pending === null || URGENCY[reason] > URGENCY[pending]) pending = reason;
         emit(true);
         return null;
       }
-      const p = d.request(reason, clockMs);
+      const p = d.request(reason, clockMs, admit);
       if (p) {
         pending = null;
         show(p);
@@ -283,9 +307,10 @@ export function createQuestionUi(opts: {
     settled: () => ended && !open && !rev,
     timeScale: () => (open ? open.slowMo : 1),
     active: () => opts.director()?.active() ?? null,
-    canAsk: () => !ended && !open && !rev,
+    canAsk: () => !ended && !open && !rev && canStart(),
     view: () => emitted,
     reset() {
+      requiredMs = minimumMs;
       ended = false;
       open = null;
       rev = null;

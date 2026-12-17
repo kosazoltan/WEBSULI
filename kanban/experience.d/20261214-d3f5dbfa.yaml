@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261214-d3f5dbfa"
+    status: rule
+    date: "2026-12-14"
+    observed: "Az első 3 párhuzamos lánc két rejtett időzítési flaky-t és egy terhelés alatti folyamattábla-hibát hozott elő (12-14)"
+    fix: "feltétel-alapú várakozás a tesztekben; ismeretlen ős-lánc csak a kizárólagos nehez-kérést tiltja (feat/e2e-parhuzamos)"
+    rule: "Soros kapuk párhuzamosításakor a terhelés-flaky-kat a párhuzamosító PR-ban javítsd, különben az maga sem jut át"

@@ -300,6 +300,32 @@ test.describe("grafika", () => {
     expect(info.drawCalls as number, "rajzolási hívások (medium tier ≤ 200)").toBeLessThanOrEqual(200);
     expect(errors.filter((e) => !/401|Failed to fetch|WebGL|context/i.test(e))).toEqual([]);
   });
+
+  test("natív (a böngésző által visszaállított) vesztés: a jelenet magától újraépül, gomb nélkül; a menet szünetben vár (JATEKTESZT-STABIL)", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").tap();
+    await expect(page.getByTestId("sa-touch-controls")).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    // A böngésző natív vesztés + visszaállítás sorrendje: loseContext → (preventDefault) → restoreContext.
+    const lost = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas")!;
+      const gl = (canvas.getContext("webgl2") ?? canvas.getContext("webgl")) as WebGLRenderingContext;
+      const ext = gl.getExtension("WEBGL_lose_context")!;
+      (window as unknown as { __restoreGl: () => void }).__restoreGl = () => ext.restoreContext();
+      ext.loseContext();
+      return gl.isContextLost();
+    });
+    expect(lost).toBe(true);
+    await expect(page.getByTestId("sa-gfx-lost")).toBeVisible({ timeout: 5_000 });
+    await page.evaluate(() => (window as unknown as { __restoreGl: () => void }).__restoreGl());
+    // a böngésző visszaadta a környezetet: a „megakadt” jelzés és a gomb magától eltűnik, a menet szünetben marad
+    await expect(page.getByTestId("sa-gfx-lost")).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.getByTestId("game-pause-menu")).toBeVisible();
+    const t1 = (await probe(page)).simTime as number;
+    await page.getByTestId("game-resume").tap();
+    await expect.poll(async () => ((await probe(page)).simTime as number) - t1, { timeout: 5_000 }).toBeGreaterThan(500);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -629,6 +655,11 @@ test.describe("review #486 — elforgatás nyitott kérdésnél", () => {
       const before = JSON.stringify(await px());
       const shownBefore = (await probe(page)).crystalShownAt as number;
       await page.setViewportSize(vp);
+      // Az elfordulás (`orientationchange`) automatikus szünetet nyit; G-7 (#74, D-10 (a)) óta szünetben a képkocka-hurok áll,
+      // így az átméretezés (a kristályok új helye, az élesítés újraindítása) a folytatáskor fut le — a gyerek is így látja.
+      await expect(page.getByTestId("game-pause-menu"), "az elfordulás automatikus szünetet nyit").toBeVisible();
+      await page.getByTestId("game-resume").tap();
+      await expect(page.getByTestId("game-pause-menu")).toHaveCount(0);
       // előbb megvárjuk, hogy a geometria TÉNYLEG megváltozzon (a találati hely új aréna-méretből számolódik)
       await expect.poll(async () => JSON.stringify(await px()), { timeout: 5_000 }).not.toBe(before);
       await expect.poll(async () => (await probe(page)).crystalShownAt as number, { timeout: 3_000, message: "érdemi elmozdulásnál az élesítés újraindul" }).toBeGreaterThan(shownBefore);
@@ -846,6 +877,22 @@ test.describe("vak 3. kör L2 — a csak szilánkokat leölő bomba nem ad comb�
 
 test.describe("vak 3. kör L6 — az utolsó élet elvesztése megvárja a megoldás-kijelzést", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("az utolsó élet elvesztésekor 14 másodperc után is elfogadja a választ", async ({ page }) => {
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").click();
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    await force(page, { noEnemies: true });
+    await force(page, { question: true, questionItem: { ...SHORT_ITEM, id: "last-life-reading" } });
+    await expect(crystals(page)).toHaveCount(4);
+    await closeList(page);
+    await expect(page.getByTestId("sa-crystals")).toHaveAttribute("data-armed", "true");
+    await force(page, { lastLife: true });
+    await page.waitForTimeout(14_000);
+    expect((await probe(page)).questionOpen).toBe(1);
+    await page.locator('[data-testid="sa-crystals"] [data-correct="true"]').first().click();
+    await expect(page.getByTestId("sa-over")).toBeVisible({ timeout: 6_000 });
+  });
 
   test("rossz válasz utáni kijelzés közben elvesztett utolsó élet: az eredmény nem nyílik azonnal; a helyes válasz ≥ 1,8 mp-ig látszik", async ({ page }) => {
     test.setTimeout(120_000);
