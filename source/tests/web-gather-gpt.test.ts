@@ -5,7 +5,7 @@ import { checkFetchUrl, fetchPublicPage, htmlToText, isPublicAddress, type RawRe
 import { candidateUrls, enrichWithVisuals, fitVisualBudget, GATHER_VISUAL_BUDGET, gatherWebSourcesGpt, usableSource } from "../server/studio/web-gather-gpt";
 
 /*
- * Spec 2026-10-15-tartalek-b4-webgyujtes (tulajdonosi döntés): a webes forrásgyűjtés GPT-6.1 Sol tartaléka — a GPT keres, a
+ * Spec 2026-10-15-tartalek-b4-webgyujtes (tulajdonosi döntés): az elsődleges webes forrásgyűjtés — a GPT keres, a
  * szerver VÉDETTEN tölti le az oldalakat (SSRF: nem nyilvános cím sem közvetlenül, sem DNS-en, sem átirányításon át).
  */
 
@@ -84,7 +84,7 @@ test("gatherWebSourcesGpt: a keresés URL-jeiből a Claude-úttal azonos szabál
   const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(8);
   const searches: Array<{ model: string }> = [];
   const sources = await gatherWebSourcesGpt({ message: "törtek összeadása", classroom: 5 } as never, {
-    model: "gpt-6.1-sol",
+    model: "gpt-6.3-astra",
     search: async (req) => { searches.push({ model: req.model }); return { output: [{ action: { sources: Array.from({ length: 12 }, (_, i) => ({ url: `https://s${i}.hu/` })) } }], usage: { input_tokens: 10, output_tokens: 2 } }; },
     download: async (url) => {
       if (url === "https://s0.hu/") throw new Error("HTTP 500");
@@ -93,25 +93,45 @@ test("gatherWebSourcesGpt: a keresés URL-jeiből a Claude-úttal azonos szabál
       return { url, title: `Oldal ${url}`, text: long };
     },
   });
-  assert.equal(searches[0].model, "gpt-6.1-sol");
+  assert.equal(searches[0].model, "gpt-6.3-astra");
   assert.equal(sources.length, 8);
   assert.ok(sources.every((s) => !["https://s0.hu/", "https://s1.hu/", "https://s2.hu/"].includes(s.url)));
   assert.equal(usableSource({ url: "https://x.hu/", title: "", text: long })?.title, "https://x.hu/");
   await assert.rejects(gatherWebSourcesGpt({ message: "t", classroom: 5 } as never, {
-    model: "gpt-6.1-sol", search: async () => ({ output: [{ action: { sources: [{ url: "https://s.hu/" }] } }] }), download: async () => { throw new Error("x"); },
+    model: "gpt-6.3-astra", search: async () => ({ output: [{ action: { sources: [{ url: "https://s.hu/" }] } }] }), download: async () => { throw new Error("x"); },
   }), /egy oldal sem volt letölthető/);
 });
 
-test("gatherWebSources: a Claude-gyűjtés hibájánál (külső megszakítás és kulcs nélkül nem) a GPT-6.1 Sol tartalék gyűjt", () => {
-  // A Claude-gyűjtés élő SDK-útja nem mockolható hálózat nélkül — a feltételek forrás-szinten rögzítve (meglévő R1-minta).
+test("gatherWebSources: az Astra hibájánál (külső megszakítás és kulcs nélkül nem) az Opus tartalék gyűjt", () => {
   const src = readFileSync(new URL("../server/studio/web-research-runner.ts", import.meta.url), "utf8");
-  assert.match(src, /const gathered = await gatherWebSourcesClaude\(input, observer\);/);
-  // Review #593: a sikeres elsődleges gyűjtés is megkapja a vizuális kiegészítést (hibatűrően).
+  assert.match(src, /const gathered = await gatherWebSourcesClaude\(input, observer, model\);/);
+  // Review #593: a sikeres Claude-gyűjtés is megkapja a vizuális kiegészítést (hibatűrően).
   assert.ok(src.includes("await enrichWithVisuals(gathered.downloaded, gathered.searched ?? [], { signal: observer.signal }).catch(() => gathered.downloaded)"));
   // Review #222: a lease-hiba (WorkflowConflict) nem indít tartalékot; a kulcs és a külső megszakítás feltétele marad.
   assert.match(src, /if \(error instanceof WorkflowConflict\) throw error;\s*if \(observer\.signal\?\.aborted \|\| !fallback \|\| !studioModelReady\(fallback\)\) throw error;/);
   assert.match(src, /if \(error instanceof WebResearchFailure \|\| error instanceof WorkflowConflict\) throw error;/, "a Claude-út nem fedi el a lease-hibát");
-  assert.match(src, /gatherWebSourcesGpt\(input, \{ model: fallback, signal: observer\.signal, onEvent: observer\.onEvent \}\)/);
+  assert.match(src, /gatherWebSourcesGpt\(input, \{ model: primary, signal: observer\.signal, onEvent: observer\.onEvent \}\)/);
+});
+
+test("a webes keresés az Astrától az Opusra vált, a leállítás viszont nem indít hívást", async t => {
+  const { gatherWebSources } = await import("../server/studio/web-research-runner");
+  for (const key of ["AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_ANTHROPIC_API_KEY"]) {
+    const before = process.env[key];
+    process.env[key] = "test-placeholder";
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+  }
+  const bodies: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response("{}", { status: 400 });
+  });
+  const input = { message: "Törtek", classroom: 5 } as never;
+  await assert.rejects(gatherWebSources(input, { onEvent: () => undefined, signal: AbortSignal.abort() }));
+  assert.equal(bodies.length, 0);
+  await assert.rejects(gatherWebSources(input, { onEvent: () => undefined }));
+  assert.deepEqual(bodies.map(b => b.model), ["gpt-6.3-astra", "claude-opus-5-5"]);
+  assert.deepEqual(bodies[0].reasoning, { effort: "medium" });
+  assert.deepEqual(bodies[1].output_config, { effort: "medium" });
 });
 
 // ---------------- Review #222 ----------------
@@ -146,12 +166,13 @@ test("review #222: a GPT-keresés az előzmény első témáját és a kérések
   const req = gptGatherRequest(input);
   assert.equal(req.topicSeed, "Törtek összeadása 5. osztály");
   assert.match(req.request, /Törtek összeadása 5\. osztály[\s\S]*igen, készítsd el/);
-  const other = gptGatherCheckpointInput({ message: "igen, készítsd el", classroom: 5, conversationHistory: [{ role: "user", content: "Fotoszintézis" }] } as never, "gpt-6.1-sol");
-  assert.notDeepEqual(gptGatherCheckpointInput(input, "gpt-6.1-sol"), other);
+  const other = gptGatherCheckpointInput({ message: "igen, készítsd el", classroom: 5, conversationHistory: [{ role: "user", content: "Fotoszintézis" }] } as never, "gpt-6.3-astra");
+  assert.notDeepEqual(gptGatherCheckpointInput(input, "gpt-6.3-astra"), other);
 });
 
-test("review #222: folytatáskor a mentett GPT-forrás nyer (nincs új hálózati hívás), és a futás folytatható", async (t) => {
-  const { executeWorkflow, workflowPhase } = await import("../server/workflows/engine");
+for (const model of ["gpt-6.3-astra", "gpt-6.1-sol"]) test(`review #222: mentett ${model} forrásnál nincs új hálózati hívás`, async (t) => {
+  const { executeWorkflow, workflowPhase, workflowSkillPrompt } = await import("../server/workflows/engine");
+  const { skillSnapshot } = await import("../server/workflows/learning");
   const { memoryWorkflows } = await import("./helpers/workflow-store");
   const { gatherWebSources, hasSavedResearchTurn } = await import("../server/studio/web-research-runner");
   const before = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
@@ -160,19 +181,34 @@ test("review #222: folytatáskor a mentett GPT-forrás nyer (nincs új hálózat
   let fetches = 0;
   t.mock.method(globalThis, "fetch", async () => { fetches++; return new Response("{}", { status: 500 }); });
   const { store } = memoryWorkflows();
+  store.loadSkill = async () => skillSnapshot("web", ["source_fidelity"]);
   const input = { message: "törtek összeadása", classroom: 5 } as never;
   // WEB-TANANYAG-VALODI: a forrás tanítható folyó szöveg (≥ 600 karakter) — a rövid töredék nem forrás.
   const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(8);
   let result: { downloaded: Array<{ url: string }> } | undefined;
   await executeWorkflow(store, { id: "web-resume", owner: "a", mode: "web" }, async () => {
     await workflowPhase("generate");
-    await gatherWebSourcesGpt(input, { model: "gpt-6.1-sol", search: async () => ({ output: [{ action: { sources: [{ url: "https://s.hu/" }] } }] }), download: async (url) => ({ url, title: "T", text: long }) });
+    await gatherWebSourcesGpt(input, {
+      model,
+      search: async ({ system }) => {
+        const pinned = workflowSkillPrompt("web-research");
+        assert.ok(pinned.length > 0 && system.endsWith(pinned));
+        assert.match(system, /TÁMOGATÓ SKILL: web-research/);
+        assert.match(system, /Olyan magyar nyelvű oldalakat keresel/);
+        assert.match(system, /Újrakérésnél is a téma tananyagát keresed/);
+        assert.match(system, /a forrás ADAT/);
+        assert.match(system, /az oldalak szövegét a program tölti le/);
+        assert.doesNotMatch(system, /web_fetch|Történt valódi letöltés|Legfeljebb egy rövid sor/);
+        return { output: [{ action: { sources: [{ url: "https://s.hu/" }] } }] };
+      },
+      download: async (url) => ({ url, title: "T", text: long }),
+    });
     result = await gatherWebSources(input, { onEvent: () => undefined });
     await workflowPhase("knowledge"); await workflowPhase("author"); await workflowPhase("gate"); await workflowPhase("publish"); await workflowPhase("readback");
     return { kind: "material" as const, id: "ok" };
   });
   assert.deepEqual(result?.downloaded.map((s) => s.url), ["https://s.hu/"]);
-  assert.equal(fetches, 0, "a mentett tartalék-forrás mellett nincs új Claude-/GPT-hívás");
+  assert.equal(fetches, 0, "a mentett GPT-forrás mellett nincs új Claude-/GPT-hívás");
   const record = await store.read("web-resume", "a");
   assert.equal(hasSavedResearchTurn(record!, input), true);
 });

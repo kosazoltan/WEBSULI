@@ -27,6 +27,16 @@ import {
  * kapcsoló, csalás-próbák (clientRtMs 0, más nevében válasz, a helyes index nem szivárog), korlátok, leállítás.
  */
 
+/**
+ * FLAKE-RT-GATEWAY (12-13): answer-deadline slack for matches in which EVERY alive player answers every round
+ * (`playMatch`). The round closes by early reveal, so the runtime does not grow; a short deadline only made the answer
+ * depend on the wall clock (a >3 s event-loop stall on a loaded machine -> ROUND_CLOSED). Only the deadline slack
+ * (`answerGraceMs`) is raised: the question `windowMs` stays the production one, so the speed-bonus bands (`scoreRound`)
+ * are scored exactly as in production. Tests where the window must elapse keep their own short window and grace.
+ */
+const ALL_ANSWER_GRACE_MS = 30_000;
+/** Event waits in `playMatch`: comfortably longer than the answer deadline slack, so a long stall cannot reject them. */
+const EVENT_WAIT_MS = 120_000;
 const harnesses: Harness[] = [];
 const players: Player[] = [];
 async function harness(opts?: Parameters<typeof startHarness>[0]) {
@@ -74,11 +84,11 @@ function correctFor(h: Harness, code: string, playerId: string): number {
 /** Végigjátszik egy meccset: `skill(playerIndex, round)` → helyesen válaszol-e. */
 async function playMatch(h: Harness, code: string, ps: Player[], skill: (i: number, round: number) => boolean): Promise<any[]> {
   const results: any[] = [];
-  const done = ps.map((p) => p.waitFor("match:result", () => true, 30_000));
+  const done = ps.map((p) => p.waitFor("match:result", () => true, EVENT_WAIT_MS));
   const answered = new Set<string>();
   const loop = async (p: Player, i: number) => {
     for (;;) {
-      const open = await Promise.race([p.waitFor("round:open", (o) => !answered.has(`${i}:${o.round}`), 30_000), done[i]!.then(() => null)]);
+      const open = await Promise.race([p.waitFor("round:open", (o) => !answered.has(`${i}:${o.round}`), EVENT_WAIT_MS), done[i]!.then(() => null)]);
       if (!open) return;
       answered.add(`${i}:${open.round}`);
       const pid = p.playerId!;
@@ -130,7 +140,7 @@ describe("JM2 gateway — MP_MODE kapcsoló", () => {
 
 describe("JM3a gateway — szobanyitási jog (terv D21, JM-A4)", () => {
   it("admin mód: az admin nyit, a kóddal VENDÉG és nem admin felhasználó is csatlakozik és végigjátszik; admin-jogot a réteg nem ad", async () => {
-    const h = await harness({ env: { MP_MODE: "admin" }, windowMs: 2000 });
+    const h = await harness({ env: { MP_MODE: "admin" }, timing: { answerGraceMs: ALL_ANSWER_GRACE_MS } });
     const { host, code } = await createRoom(h, 5, { headers: { "x-test-user": "admin" } });
     // A csatlakozó jegy vendégnek és fiók nélküli felhasználónak is jár (ugyanazon a végponton, ugyanazzal a móddal).
     const guestTicket = await getTicket(h, { intent: "join", code });
@@ -373,6 +383,10 @@ describe("JM3a-2 gateway — folytatási token forgatása és lejárata (review 
     const t4 = await resumeNoAck(t2);
     // Háromlépcsős lánc: a mindig a legutóbb megkapott tokennel visszaülő kliens nem zárul ki.
     const t5 = await resumeNoAck(t4);
+    // FLAKE-RT-GATEWAY (12-13): the Ú2 offsets below are measured from the t6 issuance. On the wall clock every later
+    // reconnect (~4 handshakes) ate into the 2 s margin of `GRACE - 2000`, so a loaded machine (>2 s) got ROOM_NOT_FOUND.
+    // Freeze the server time base here: the offsets are then exact, independent of how long the handshakes take.
+    h.clock.fixedMs = Date.now();
     const t6 = await resumeNoAck(t5);
     assert.ok(t6);
     // A régebbi tartalékok a jelenlegi bemutatásakor törlődtek.
@@ -386,6 +400,7 @@ describe("JM3a-2 gateway — folytatási token forgatása és lejárata (review 
     await assert.rejects(resumeNoAck(t5), (e: Error & { code?: string }) => e.code === "ROOM_NOT_FOUND");
     assert.ok(t7);
     h.clock.offsetMs = 0;
+    h.clock.fixedMs = null;
   });
 
   it("szerveroldali lejárat: a túl régi token nem ül vissza; az új jeggyel saját helyre ülés is új tokent ad", async () => {
@@ -445,7 +460,7 @@ describe("JM3a gateway — megszakadt régi hely", () => {
 
 describe("JM2 gateway — teljes meccs", () => {
   it("2 kliens (polling → WebSocket): váróterem, 7 kör, győzteshirdetés; minden üzenet szigorú séma szerint, helyes index és valódi név nem szivárog", async () => {
-    const h = await harness({ windowMs: 3000 });
+    const h = await harness({ timing: { answerGraceMs: ALL_ANSWER_GRACE_MS } });
     const { host, code } = await createRoom(h, 5, { headers: { "x-learner-token": LEARNER_TOKEN } });
     const guest = await addPlayer(h, code, 8);
     const lobbyState = await host.waitFor("room:state", (s) => s.players.length === 2 && s.players.every((p: any) => p.ready));
@@ -477,7 +492,7 @@ describe("JM2 gateway — teljes meccs", () => {
 
   it("4 kliens CSAK long-pollinggal (a Vercel-továbbítás szimulációja): teljes meccs, dobogó, mindenki a saját évfolyamán", async () => {
     // SPEC-VÁLTOZÁS 2026-11-16 (review #464 H1): a párbaj-szoba alapból 2 fős; a 3–4 fős mechanika (JM3b) `MP_ROOM_MAX_PLAYERS`-szel mérve.
-    const h = await harness({ windowMs: 3000, env: { MP_ROOM_MAX_PLAYERS: "4" } });
+    const h = await harness({ timing: { answerGraceMs: ALL_ANSWER_GRACE_MS }, env: { MP_ROOM_MAX_PLAYERS: "4" } });
     const opts = { transports: ["polling" as const] };
     const { host, code } = await createRoom(h, 3, opts);
     const p2 = await addPlayer(h, code, 6, opts);
@@ -499,7 +514,7 @@ describe("JM2 gateway — teljes meccs", () => {
 
 describe("JM3a-2/R gateway — visszavágó nyers Socket.IO-val (PR #476 review)", () => {
   it("a kérő ismételt `room:ready`-je nem indít (vercel 4592016885); a másik fél egyidejű `room:rematch`-e kölcsönös elfogadás → visszaszámlálás; meccs után idegen nem ülhet be", async () => {
-    const h = await harness({ windowMs: 3000 });
+    const h = await harness({ timing: { answerGraceMs: ALL_ANSWER_GRACE_MS } });
     const { host, code } = await createRoom(h);
     const guest = await addPlayer(h, code);
     await host.waitFor("room:state", (s) => s.players.length === 2 && s.players.every((p: any) => p.ready));
@@ -575,7 +590,7 @@ describe("JM2 gateway — kapcsolat-kiesés, kilépés, gazda-váltás", () => {
 
   it("3 főből egy kilép meccs közben: a meccs folytatódik, a gazda kilépésekor új gazda lesz", async () => {
     // SPEC-VÁLTOZÁS 2026-11-16 (review #464 H1): a párbaj-szoba alapból 2 fős; a 3–4 fős mechanika (JM3b) `MP_ROOM_MAX_PLAYERS`-szel mérve.
-    const h = await harness({ windowMs: 3000, env: { MP_ROOM_MAX_PLAYERS: "4" } });
+    const h = await harness({ windowMs: 3000, timing: { answerGraceMs: ALL_ANSWER_GRACE_MS }, env: { MP_ROOM_MAX_PLAYERS: "4" } });
     const { host, code } = await createRoom(h);
     const p2 = await addPlayer(h, code);
     const p3 = await addPlayer(h, code);
@@ -689,7 +704,12 @@ describe("JM2 gateway — csalás-próbák és korlátok", () => {
     const st = host.events("room:state").at(-1);
     assert.equal(JSON.stringify(st.you).includes("correctIndex"), false);
     assert.deepEqual(await guest.request("round:answer", { round: open.round, optionIndex: 0, playerId: host.playerId } as never), { ok: false, code: "BAD_MESSAGE" });
-    await host.waitFor("round:reveal");
+    // A rövid tesztkérdés is teljes játékosablakot kap. Az eseményvárás korábbi
+    // 8 másodperce a szabályos időtúllépést sem érte el.
+    assert.ok(open.windowMs >= 15_000);
+    assert.equal(open.deadlineTs, open.openedAtServerTs + open.windowMs);
+    await host.waitFor("round:reveal", () => true, open.windowMs + 8_000);
+    assert.ok(Date.now() >= open.deadlineTs, "válasz nélkül a szerver is kivárta a teljes határidőt");
     assert.deepEqual(await host.request("round:answer", { round: open.round, optionIndex: 0, clientRtMs: 100 }), { ok: false, code: "ROUND_CLOSED" });
   });
 
@@ -913,7 +933,7 @@ describe("JM2 gateway — kilépés utáni kliensállapot és halott folytatási
 
 describe("JM2 gateway — biztonsági review #452 javításai", () => {
   it("KÖZEPES-4: időzítőből (kör megnyitása) dobó kérdés-szolgáltató → az érintett szoba rendezetten zárul, a folyamat él, a másik szoba zavartalanul végigmegy", async () => {
-    const h = await harness({ windowMs: 3000, failGrade: 11 });
+    const h = await harness({ timing: { answerGraceMs: ALL_ANSWER_GRACE_MS }, failGrade: 11 });
     const bad = await createRoom(h, 11);
     const badGuest = await addPlayer(h, bad.code, 11);
     await bad.host.waitFor("room:state", (s) => s.players.length === 2 && s.players[1].ready);

@@ -11,6 +11,7 @@
  * bármely meccs-fázisból a leállítás (`drain` határideje) → `aborted` részeredménnyel. A szoba lezárását a `close` hatás
  * jelzi (üres szoba, lejárt TTL, leállítás).
  */
+import { MIN_GAME_ANSWER_MS } from "../game-answer-time";
 import {
   DUEL_ROUNDS,
   MAX_LATENCY_SLACK_MS,
@@ -343,6 +344,14 @@ function closeRoom(s: RoomState, reason: "EMPTY" | "EXPIRED" | "SERVER_RESTART" 
   effects.push({ type: "close", reason });
 }
 
+/**
+ * A válaszidő a kör szerveroldali nyitásakor indul. A minimálisan látható időhöz külön ráhagyás
+ * fedezi a megnyitó üzenet útját; a válasz visszaútjára továbbra is az answerGraceMs szolgál.
+ */
+function answerWindowMs(question: DuelQuestion): number {
+  return Math.max(question.windowMs, MIN_GAME_ANSWER_MS + MAX_LATENCY_SLACK_MS);
+}
+
 /** A kör zárási időpontja: a leghosszabb saját ablak + a hálózati türelmi idő. */
 function closeAtMs(s: RoomState, t: RoomTiming): number | null {
   if (s.phase !== "round_open" || !s.match) return null;
@@ -428,7 +437,7 @@ function openRound(s: RoomState, nowMs: number, cfg: RoomConfig, effects: RoomEf
     const same = byGrade.get(p.grade);
     if (same) {
       m.questions[id] = same;
-      m.deadlines[id] = nowMs + same.windowMs;
+      m.deadlines[id] = nowMs + answerWindowMs(same);
       continue;
     }
     const req = (): RoomQuestionRequest => ({
@@ -453,7 +462,7 @@ function openRound(s: RoomState, nowMs: number, cfg: RoomConfig, effects: RoomEf
     markUsed(s, p.grade, q);
     byGrade.set(p.grade, q);
     m.questions[id] = q;
-    m.deadlines[id] = nowMs + q.windowMs;
+    m.deadlines[id] = nowMs + answerWindowMs(q);
   }
   s.phase = "round_open";
   s.phaseStartMs = nowMs;
@@ -468,15 +477,20 @@ function revealRound(s: RoomState, nowMs: number, t: RoomTiming, effects: RoomEf
   const answers: DuelAnswer[] = alive.map((id) => {
     const a = m.answers[id];
     const q = m.questions[id];
-    const windowMs = q ? q.windowMs : 1;
-    return a ? { playerId: id, correct: a.correct, acceptedMs: a.acceptedMs, windowMs } : { playerId: id, correct: false, acceptedMs: null, windowMs };
+    return {
+      playerId: id,
+      correct: a?.correct ?? false,
+      acceptedMs: a?.acceptedMs ?? null,
+      windowMs: q ? answerWindowMs(q) : 1,
+      speedWindowMs: q?.windowMs,
+    };
   });
   const outcome = scoreRound(answers, alive);
   m.duel = applyRound(m.duel, outcome, answers);
   for (const id of alive) {
     const a = m.answers[id];
     const q = m.questions[id];
-    if (a && q && a.correct && !a.suspicious && a.acceptedMs <= q.windowMs) {
+    if (a && q && a.correct && !a.suspicious && a.acceptedMs <= answerWindowMs(q)) {
       const cur = m.rawFastestMs[id];
       m.rawFastestMs[id] = cur === null || cur === undefined ? a.serverRtMs : Math.min(cur, a.serverRtMs);
     }
@@ -828,7 +842,7 @@ export function reduceRoom(state: RoomState, ev: RoomEvent, nowMs: number, cfg: 
       if (m.answers[p.id]) return err(state, "ALREADY_ANSWERED");
       if (!Number.isInteger(ev.optionIndex) || ev.optionIndex < 0 || ev.optionIndex >= q.options.length) return err(state, "BAD_OPTION");
       const serverRtMs = nowMs - m.openedAtMs;
-      if (serverRtMs > q.windowMs + t.answerGraceMs) return err(state, "ROUND_CLOSED");
+      if (serverRtMs > answerWindowMs(q) + t.answerGraceMs) return err(state, "ROUND_CLOSED");
       const at = acceptedTimeMs(ev.clientRtMs, serverRtMs, ev.medianRttMs);
       m.answers[p.id] = {
         optionIndex: ev.optionIndex,
@@ -930,6 +944,7 @@ export function roundOpenView(s: RoomState, playerId: string): RtServerPayload<"
   if (s.phase !== "round_open" || !m) return null;
   const q = m.questions[playerId];
   if (!q) return null;
+  const windowMs = answerWindowMs(q);
   return {
     seq: s.seq,
     round: m.roundNo,
@@ -937,8 +952,8 @@ export function roundOpenView(s: RoomState, playerId: string): RtServerPayload<"
     prompt: q.prompt,
     options: q.options.slice(),
     openedAtServerTs: m.openedAtMs,
-    deadlineTs: m.deadlines[playerId] ?? m.openedAtMs + q.windowMs,
-    windowMs: q.windowMs,
+    deadlineTs: m.deadlines[playerId] ?? m.openedAtMs + windowMs,
+    windowMs,
   };
 }
 
@@ -948,7 +963,8 @@ export function revealView(s: RoomState, playerId: string): RtReveal | null {
   const q = r.questions[playerId];
   const results = Object.keys(r.outcome.damageTo).map((id) => {
     const a = r.answers[id];
-    const correct = !!a && a.correct && a.acceptedMs <= (r.questions[id]?.windowMs ?? 0);
+    const question = r.questions[id];
+    const correct = !!a && !!question && a.correct && a.acceptedMs <= answerWindowMs(question);
     return {
       playerId: id,
       answered: !!a,

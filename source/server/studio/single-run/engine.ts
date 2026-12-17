@@ -54,7 +54,7 @@ import { roleSkillBlock } from "../role-skills";
 import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, workflowSkillPrompt } from "../../workflows/engine";
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
-import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
+import { SINGLE_RUN_EFFORT, wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
 import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
@@ -66,6 +66,7 @@ import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
+import { stripSourceAttributions } from "../source-attribution";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
@@ -228,12 +229,9 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
 
-/**
- * Spec 2026-11-02-ellenorzes-effort-ab: az ellenőrzés-állomás (válaszkulcs-teszt, kvíz vak előszűrő) efforja a
- * STUDIO_CHECK_EFFORT env-ből: "low" → low, minden más (hiányzó, üres, elgépelt) → a mai "medium" (biztonságos default).
- */
-export function checkEffort(env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
-  return env.STUDIO_CHECK_EFFORT?.trim().toLowerCase() === "low" ? "low" : "medium";
+/** Az ellenőrző fordulók azonos effortot kapnak a gyártással, a régi A/B kapcsolótól függetlenül. */
+export function checkEffort(_env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
+  return SINGLE_RUN_EFFORT;
 }
 
 /** Az állomás-futtató függősége: a beszélgetés, a napló és (ha van) a telemetria gyűjtője. */
@@ -1486,6 +1484,17 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // 7. Végellenőrzés (ugyanazok a determinisztikus kapuk, mint a régi végkapun) és közzététel.
   await workflowPhase("gate");
   phase("gate", "Végellenőrzés és közzététel…");
+  // STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): the safe source attribution
+  // („a forrás szerint …”) is removed before every final gate — the release gate has no repair round and a resume restarts at the
+  // reviewer, which never touches it (measured: job 92988dd6, 3 identical stops). The release gate below runs unchanged on the
+  // result: any other source reference still stops the run.
+  const attribution = stripSourceAttributions(lesson);
+  if (attribution.fixed.length) {
+    lesson = attribution.lesson;
+    output = { ...output, lesson };
+    log(`[EGYFUTÁS] Végellenőrzés: forrás-hivatkozó bevezető törölve (${attribution.fixed.length}): ${attribution.fixed.slice(0, 10).join(", ")}`);
+    warnings.push(`A végkapu ${attribution.fixed.length} helyen törölte a forrásra hivatkozó bevezetőt („a forrás szerint”).`);
+  }
   // Review #260: a választásos kapu MINDIG a teljes leckén (tanítási check-blokkok is), a nyitott aritmetikai leletekkel együtt.
   const choice = resolveChoiceGate(lesson, openBankFindingFlags(lesson, openFindings));
   if ("error" in choice) throw new SingleRunError("végellenőrzés", [choice.error]);
@@ -1699,6 +1708,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
       let authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor([...titles, ...refs.map((r) => r.title)]), ...stored]);
       let fetchNote = "";
+      // IDEZET-KAPU-TOBB-MU: works whose fetch failed transiently stay known to the gate — a quote attributed to them is blocking.
+      let unavailable: WorkRef[] = [];
       const wanted = deps.authenticFetcher ? missingWorks(refs, authentic) : [];
       if (wanted.length) {
         phase("gate", "Irodalmi műszöveg beszerzése közkincs-forrásból…");
@@ -1710,6 +1721,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           outcome = { texts: [], skipped: wanted.map((work) => ({ work, reason: "network" as const, detail: error instanceof Error ? error.message.slice(0, 200) : String(error) })) };
         }
         fetchNote = authenticFetchNote(outcome);
+        unavailable = outcome.skipped.filter((s) => s.reason === "network").map((s) => s.work);
         if (outcome.texts.length) {
           output = { ...output, fetchedAuthenticTexts: [...stored, ...outcome.texts] };
           authentic = distinctAuthenticTexts([...authentic, ...outcome.texts]);
@@ -1724,14 +1736,18 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
       if (!authentic.length) {
         const missing = fetchNote ? `${AUTHENTIC_TEXT_MISSING_NOTE} ${fetchNote}` : AUTHENTIC_TEXT_MISSING_NOTE;
-        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing], metrics: { noAuthentic: 1 } });
+        // A quote attributed to a work whose fetch failed is reported as a quote-specific unverifiable finding as well.
+        const unv = unavailable.length ? quoteGate({ lesson: publishable, authentic, titles, unavailable }) : null;
+        const extra = unv && !unv.ok ? unv.problems : [];
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing, ...extra], metrics: { noAuthentic: 1, ...(unv?.metrics.unverifiable ? { unverifiable: unv.metrics.unverifiable } : {}) } });
         log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
         noteOut("authentic_text_missing", missing);
-        return mode === "enforce" ? [missing] : null;
+        if (unv && !unv.ok) noteOut("quote_gate", quoteGateNote(unv));
+        return mode === "enforce" ? [missing, ...extra] : null;
       }
       // Texts only for works MENTIONED in the lesson (none is the lesson's own work) → strict attribution (genre lessons' examples).
       const attribution = attached || corpusTextsFor(titles, authentic).length ? "default" as const : "strict" as const;
-      let verdict = quoteGate({ lesson: publishable, authentic, attribution });
+      let verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
       const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
@@ -1749,7 +1765,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
           log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
         }
-        verdict = quoteGate({ lesson: publishable, authentic, attribution });
+        verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       }
       telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
       output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),

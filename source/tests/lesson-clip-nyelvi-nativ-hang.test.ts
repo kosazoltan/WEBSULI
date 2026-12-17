@@ -101,7 +101,7 @@ const EN_DRAFT = {
     { role: "terms", say: "A szokásokat így mondjuk: [en]I play football[/en]. Ez azt jelenti: focizom.", visual: { kind: "statement", text: "I play football." } },
     { role: "rule", say: "Harmadik személyben az ige végére s kerül: [en]she plays[/en].", visual: { kind: "compare", left: "I play", right: "she plays" } },
     { role: "why", say: "A [en]he[/en], [en]she[/en] és [en]it[/en] után az ige mindig jelzi a személyt egy s betűvel.", visual: { kind: "steps", items: ["he / she / it", "ige + s"] } },
-    { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "statement", text: "She plays tennis." } },
+    { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "compare", left: "She plays tennis.", right: "Does she play?" } },
     { role: "mistake", say: "Gyakori hiba: [en]she play[/en]. Helyesen: [en]She plays tennis[/en].", visual: { kind: "mistake", wrong: "She play tennis.", right: "She plays tennis." } },
     { role: "recap", say: "Szokásra [en]Present Simple[/en], harmadik személyben s a végén.", visual: { kind: "recap", bullets: ["Szokás: Present Simple", "he / she / it: ige + s"] } },
   ],

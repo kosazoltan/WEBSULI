@@ -84,9 +84,10 @@ async function main(): Promise<void> {
     if (state.done.includes(plan.key)) continue;
     if (n >= opt.max) { state.stoppedBy = `--max ${opt.max}`; break; }
     // worst case: every speech check retried CLIP_SPEECH_ATTEMPTS times, and a text fix falls back to a second full attempt
-    if (state.totalUsd + (plan.fixes ? 2 : 1) * CLIP_SPEECH_ATTEMPTS * plan.estimateUsd > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
+    const voiceReserve = CLIP_SPEECH_ATTEMPTS * plan.estimateUsd;
+    if (state.totalUsd + (plan.fixes ? 2 : 1) * voiceReserve > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
     const lang = clipForeignLang(a.subject)!;
-    const run = async (signal?: AbortSignal): Promise<{ problem?: string; usd: number; ms?: number; skipped?: string }> => {
+    const run = async (signal?: AbortSignal): Promise<{ problem?: string; usd: number; ms?: number; skipped?: string; stopped?: string }> => {
       const lessonRow = await dbClipStore.lesson(a.lessonId);
       const parsed = lessonRow ? lessonSchema.safeParse(lessonRow.json) : null;
       if (!parsed?.success) return { problem: "a lecke nem olvasható", usd: 0 };
@@ -108,22 +109,25 @@ async function main(): Promise<void> {
         if (!section) return { problem: "a fejezet már nem jogosult", usd: 0 };
         const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
         const input = { title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: a.lessonId, sectionIndex: a.sectionIndex, theme };
-        const attempt = async (texts: string[]) => {
+        const attempt = async (texts: string[], reserveFallback = false) => {
           const steps = code.data.steps.map((s, i) => {
             const p = parseLangMarks(texts[i], lang.code);
             if ("error" in p) throw new Error(`${i + 1}. lépés: ${p.error}`);
             const { langSpans: _old, ...rest } = s;
             return { ...rest, say: p.say, ...(p.spans.length ? { langSpans: p.spans } : {}) };
           });
-          return revoiceCodeClip({ ...code.data, steps }, input, clipBandFor(lesson.classroom), deps, putMedia, only);
+          const chatBudgetUsd = opt.cap - state.totalUsd - usd - (reserveFallback ? 2 : 1) * voiceReserve;
+          return revoiceCodeClip({ ...code.data, steps }, input, clipBandFor(lesson.classroom), { ...deps, chatBudgetUsd }, putMedia, only);
         };
-        let result = await attempt(plan.texts);
+        let result = await attempt(plan.texts, !!plan.fixes);
         usd += codeClipCostUsd(result.stats);
         if (!("clip" in result) && plan.fixes) {
+          if (result.stopped || state.totalUsd + usd + voiceReserve > opt.cap) return { stopped: result.stopped ? result.problems.join(" | ") : "költségplafon", usd };
           console.log(`[nyelvi-ujrahang] ${plan.key}: a javított szöveg nem ment át (${result.problems.join(" | ").slice(0, 200)}) — az eredeti szöveg natív szegmensekkel`);
           result = await attempt(a.texts.map((t, i) => a.marked[i] ?? t));
           usd += codeClipCostUsd(result.stats);
         }
+        if (!("clip" in result) && result.stopped) return { stopped: result.problems.join(" | "), usd };
         if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
         newClip = result.clip; ms = result.stats.ms; voice = result.voice;
         oldAudio = code.data.steps.flatMap((s) => (s.audio ? [s.audio] : [])); newAudio = result.clip.steps.flatMap((s) => (s.audio ? [s.audio] : []));
@@ -166,6 +170,7 @@ async function main(): Promise<void> {
     n++;
     delete state.pending; // the spend is booked just below, in the same save
     state.totalUsd = Math.round((state.totalUsd + outcome.usd) * 10000) / 10000;
+    if (outcome.stopped) { state.stoppedBy = outcome.stopped; save(); break; }
     if (outcome.skipped) { state.done.push(plan.key); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: kihagyva (${outcome.skipped})`); continue; }
     if (outcome.problem) { state.failed.push({ key: plan.key, problem: outcome.problem }); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: HIBA ${outcome.problem}`); continue; }
     state.done.push(plan.key);

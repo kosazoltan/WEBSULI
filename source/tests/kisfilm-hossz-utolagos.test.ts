@@ -5,9 +5,10 @@ import { FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { clipBandFor } from "../shared/clip-style";
-import type { CodeClipDraft } from "../shared/clip-scene";
+import { codeClipVariantFor } from "../shared/clip-variants";
+import type { CodeClip, CodeClipDraft } from "../shared/clip-scene";
 import type { ClipDeps } from "../server/lesson-clips";
-import { makeChapterCodeClip, type CodeClipInput } from "../server/lesson-clips-code";
+import { codeClipCostUsd, revoiceCodeClip, makeChapterCodeClip, type CodeClipInput } from "../server/lesson-clips-code";
 import { mediaId } from "../server/lesson-clip-media";
 
 // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (docs/specs/2026-12-12-kisfilm-hossz-utolagos-rovidites.md): the native re-voice of 12-12 left
@@ -89,4 +90,47 @@ test("measured 12-12: a rejected shortening gets ONE feedback round with the rea
   assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : ""));
   assert.equal(asks.length, 2);
   assert.match(asks[1], /NEM volt elfogadható: formátum/);
+});
+
+function meteredRevoice(chatBudgetUsd: number, canRepeatVoice?: (credits: number) => boolean) {
+  const band = clipBandFor(6);
+  const clip: CodeClip = { ...stored(), v: 3, kind: "code", band, family: "studio", variant: codeClipVariantFor("x", 0, "studio").id };
+  let calls = 0;
+  const chat: ClipDeps["chat"] = async (_system, _user, report) => {
+    calls++;
+    report?.(calls === 1 ? 0.04 : 0.06);
+    return calls === 1 ? "nem JSON" : shortReply;
+  };
+  const speech: ClipDeps["speech"] = async (text) => Object.assign(Buffer.from(text), { tts: "gemini", usd: 0.01, credits: 2 });
+  return revoiceCodeClip(clip, input(), band, { ...deps(), chatBudgetUsd, canRepeatVoice, chat, speech }, put);
+}
+
+test("A két fizetős rövidítés és mindkét hangfelvétel egyszer számít, a helyi vázlat díjmentes", async () => {
+  const result = await meteredRevoice(2);
+  assert.ok("clip" in result);
+  const n = FIXTURE_DRAFT_STUDIO.steps.length;
+  assert.equal(result.stats.chats, 2);
+  assert.equal(result.stats.chatUsd, 0.1);
+  assert.equal(result.stats.speeches, 2 * n);
+  assert.equal(result.stats.ttsCredits, 4 * n);
+  assert.equal(Math.round(result.stats.ttsUsd! * 100), 2 * n);
+  assert.equal(codeClipCostUsd(result.stats), (100 + 24 * n) / 1000);
+});
+
+test("A visszajelző kör előtt számít az első hang és a sikertelen rövidítés díja", async () => {
+  const n = FIXTURE_DRAFT_STUDIO.steps.length;
+  const result = await meteredRevoice(0.48 + n * 0.012 + 0.02);
+  assert.ok("problems" in result && result.stopped);
+  assert.equal(result.stats.chats, 1);
+  assert.equal(result.stats.chatUsd, 0.04);
+  assert.equal(result.stats.speeches, n);
+  assert.equal(codeClipCostUsd(result.stats), (40 + 12 * n) / 1000);
+});
+
+test("Ha a második hangfelvételhez nincs elég kredit, a rövidítő modell sem indul", async () => {
+  const n = FIXTURE_DRAFT_STUDIO.steps.length;
+  const result = await meteredRevoice(2, (credits) => { assert.equal(credits, 2 * n); return false; });
+  assert.ok("problems" in result && result.stopped);
+  assert.equal(result.stats.chats, 0);
+  assert.equal(result.stats.ttsCredits, 2 * n);
 });

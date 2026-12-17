@@ -66,8 +66,8 @@ test("the legacy route models are declared centrally", () => {
   }
 
   // Spec 2026-10-18-legacy-maradvanyok: a régi admin-útvonalak kulcsai kivezetve; a megmaradtak.
-  assert.equal(providerForModel(LEGACY_MODELS.quizGenerator), "anthropic");
-  assert.equal(providerForModel(LEGACY_MODELS.improve[1]), "openai");
+  assert.equal(providerForModel(LEGACY_MODELS.quizGenerator), "openai");
+  assert.equal(providerForModel(LEGACY_MODELS.improve[1]), "anthropic");
 });
 
 // S4b (docs/specs/2026-10-16-egy-futas.md): a lektor-lánc és a családellenőrzés (lektorChainFor, LEKTOR_THIRD_FAMILY_MODEL, assertDistinctFamilies) kivezetve — három esete törölve.

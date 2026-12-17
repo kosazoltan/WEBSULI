@@ -8,6 +8,7 @@ import type { PipelineStore, JobPatch } from "../server/studio/pipeline-store";
 import type { MapConcept } from "../server/studio/coverage";
 import type { SourceVisual } from "../shared/source-visuals";
 import type { FetchOutcome, WorkRef } from "../server/studio/gates/authentic-fetch";
+import { forbiddenTextHits } from "../server/studio/gates/release-gate";
 
 /* docs/specs/2026-10-16-egy-futas.md (B, S3): egy modell, egy beszélgetés — forrás → tudásbank → terv → tananyag → ábra → bank → lektor →
    végellenőrzés → közzététel; a determinisztikus ellenőrzés a beszélgetésben megy vissza; más modell nem hívódik. */
@@ -28,7 +29,7 @@ function scriptedClient(overrides: { outline?: Array<unknown>; lektor?: Array<un
   const lektors = [...(overrides.lektor ?? [])];
   const { experience: _bank, ...teaching } = fixture;
   return {
-    model: "claude-opus-5-5", calls,
+    model: "gpt-6.3-astra", calls,
     async complete(_system, turns) {
       const t = lastUserText(turns);
       const station = /(\d)\. ÁLLOMÁS/.exec(t)?.[1] ?? (/A PROGRAM ELLENŐRZÉSE \((.+?)\)/.exec(t)?.[1] ?? "?");
@@ -42,7 +43,7 @@ function scriptedClient(overrides: { outline?: Array<unknown>; lektor?: Array<un
       else if (station === "5") json = structuredClone(fixture.experience);
       else if (station === "6" || station === "lektorálás") json = lektors.length ? lektors.shift() : { solutions: [], notes: [], reviewedAll: true };
       else json = {};
-      return { text: JSON.stringify(json), model: "claude-opus-5-5", truncated: false, usage: { input: 1000, cachedInput: 600, output: 100 } };
+      return { text: JSON.stringify(json), model: "gpt-6.3-astra", truncated: false, usage: { input: 1000, cachedInput: 600, output: 100 } };
     },
   };
 }
@@ -87,7 +88,7 @@ test("teljes futás egy beszélgetésben: forrás → … → közzététel, egy
   const result = await runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem, maps));
   assert.equal(result.htmlFileId, "html1");
   assert.equal(mem.published(), 1, "egyszer publikál");
-  assert.equal(result.model, "claude-opus-5-5");
+  assert.equal(result.model, "gpt-6.3-astra");
   assert.equal(maps[0].concepts[0].verbatimOk, true, "az idézet az átiraton mérve");
   // A pipeline sorrendje: 1 → 2 → 3 → 4 → 5 (fejezetenként) → 6 (a „?” a kulcsmentes ellenőrzések friss hívása).
   const order = client.calls.filter((c) => c !== "?").filter((c, i, a) => i === 0 || c !== a[i - 1]);
@@ -237,7 +238,7 @@ test("review #262: a válaszkulcs-teszt és a kvíz vak előszűrője FRISS, el�
   const logs: string[] = [];
   const historyLengths: number[] = [];
   const main = scriptedClient();
-  const checker: ModelClient = { model: "claude-opus-5-5", async complete(_system, turns) {
+  const checker: ModelClient = { model: "gpt-6.3-astra", async complete(_system, turns) {
     historyLengths.push(turns.length);
     const t = lastUserText(turns);
     const json = ((): unknown => {
@@ -252,7 +253,7 @@ test("review #262: a válaszkulcs-teszt és a kvíz vak előszűrője FRISS, el�
     }
     return "{}";
     })();
-    return { text: typeof json === "string" ? json : JSON.stringify(json), model: "claude-opus-5-5", truncated: false };
+    return { text: typeof json === "string" ? json : JSON.stringify(json), model: "gpt-6.3-astra", truncated: false };
   } };
   const result = await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" },
     { ...deps(main, memoryStore()), log: (m) => logs.push(m), fresh: (system) => new LessonConversation(system, system === freshSystemPrompt("check") ? checker : main, null) });
@@ -362,7 +363,7 @@ test("J3: a job telemetriája állomásonként fordulót, javító fordulót, to
   await runSingleLesson({ files: [{ name: "f.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, deps(client, mem));
   const t = (mem.steps.at(-1)!.output as { telemetry: RunTelemetry }).telemetry;
   assert.equal(t.version, 1);
-  assert.equal(t.model, "claude-opus-5-5");
+  assert.equal(t.model, "gpt-6.3-astra");
   assert.equal(t.fallback, false);
   assert.deepEqual(t.stations["tananyagterv"], { turns: 2, fixTurns: 1, input: 2000, cached: 1200, output: 200, ms: t.stations["tananyagterv"].ms });
   for (const name of ["forrás és tudásbank", "tananyag", "ábrák", "gyakorlóbank", "lektorálás", "ellenőrzés"]) assert.ok(t.stations[name]?.turns >= 1, `${name}: ${JSON.stringify(t.stations)}`);
@@ -1234,6 +1235,49 @@ test("SK4: bukó kiadási kapu (enforce) → publishLesson nem hívódik, a leck
   assert.equal(r.htmlFileId, "html1", "report módban közzétesz");
 });
 
+/* STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): job 92988dd6 stopped three times at the
+   release gate (`source-file`, lesson.misconceptions[4].text) — the resume restarts at the reviewer, which never touches the text. */
+const MEASURED_MISCONCEPTION = "Egy vár keletkezéséről szóló monda eredetmonda – a forrás szerint a települések, várak keletkezése a történeti mondák témája.";
+async function releaseStoppedJob(misconception: string): Promise<SavedOutput> {
+  const mem = memoryStore();
+  const failing = () => ({ gate: "release", ok: false, problems: ["tiltott minta (source-file)"], metrics: { forbiddenHits: 1, schemaOk: 1 } });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(scriptedClient(), mem, []), releaseGate: failing }));
+  const saved = structuredClone(mem.steps.at(-1)!.output) as SavedOutput;
+  assert.equal((saved.gateStop as { gate?: string } | undefined)?.gate, "release");
+  (saved.lesson as { misconceptions: Array<{ conceptId: string; text: string }> }).misconceptions = [{ conceptId: "area", text: misconception }];
+  return saved;
+}
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E1: the release-stopped job with the measured misconception resumes and publishes", async () => {
+  const saved = await releaseStoppedJob(MEASURED_MISCONCEPTION);
+  assert.deepEqual(forbiddenTextHits(saved.lesson).map((h) => `${h.pattern} ${h.path} „${h.sample}”`), [
+    "source-file lesson.misconceptions[0].text „monda eredetmonda – a forrás szerint a települések”",
+  ], "the saved lesson reproduces the measured finding");
+  const mem = memoryStore();
+  const logs: string[] = [];
+  const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, { ...resumeDeps(scriptedClient(), mem, saved), log: (m) => logs.push(m) });
+  assert.equal(result.htmlFileId, "html1");
+  assert.equal(mem.published(), 1);
+  const stored = mem.lessons.get("lesson1") as { misconceptions: Array<{ text: string }> };
+  assert.equal(stored.misconceptions[0].text, "Egy vár keletkezéséről szóló monda eredetmonda – a települések, várak keletkezése a történeti mondák témája.");
+  assert.ok(!("gateStop" in (mem.steps.at(-1)!.output as Record<string, unknown>)), "the stop marker is cleared");
+  assert.ok(logs.some((l) => l.includes("lesson.misconceptions[0].text")), "the removal is logged: " + logs.join(" | ").slice(0, 300));
+});
+
+test("STUDIO-KIADASI-KAPU-SZOVEG E3: an unsafe source reference still stops the resumed job at the release gate", async () => {
+  // Main-merge 12-11: since KIADAS-FORRASUTALAS (#875) „a feltöltött anyag” is scrubbed before the gate; a „PDF” reference
+  // stays a release-gate error — that is the unsafe case here.
+  const saved = await releaseStoppedJob("A monda szerepel a PDF harmadik oldalán.");
+  const mem = memoryStore();
+  await assert.rejects(() => runSingleLesson({ files: [], mapId: "m1", ownerId: "u1", resume: { jobId: "job1", output: saved } }, resumeDeps(scriptedClient(), mem, saved)), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, "kiadási kapu");
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+  assert.equal((mem.steps.at(-1)!.output as { gateStop?: { gate?: string } }).gateStop?.gate, "release");
+});
+
 /* S3a-1b (docs/specs/2026-11-29-tgm-s3a1b-abrafolt-forrasra.md): a 4. állomáson eldobott forrásábra → PONTOSAN EGY célzott javító
    forduló (az `ábrák` állomás javító fordulójaként mérve); az eredmény a `telemetry.visuals`-ban. KI kapcsolónál nincs ilyen. */
 const animatorPatch = (coversConceptIds: string[]) => JSON.stringify({ sections: [{ index: 0, visuals: [{ after: 0, animKind: "process", params: { steps: VISUAL_STEPS.data.steps }, caption: "A forrás lépései", coversConceptIds, sourceVisualId: "v2" }] }] });
@@ -1717,4 +1761,46 @@ test("TGM S3a-2b (review #756): a beszélgetés-szöveg tisztítása kulcsonkén
   assert.deepEqual(JSON.parse(only), {}, "egyetlen kulcs is törölhető");
   const untouched = "A sourceVisualIds mezőbe írd a tétel id-jét: \"sourceVisualIds\": string[]";
   assert.equal(textWithoutSourceVisualRefs(untouched), untouched, "nem tömb értékű (séma-leíró) szöveg változatlan");
+});
+
+/* IDEZET-KAPU-TOBB-MU (docs/specs/2026-12-09-idezet-kapu-tobb-mu.md): a lesson naming several works — a quote attributed to a work
+   whose fetch failed is blocking; the main work (named in the title) keeps its structure check next to a second fetched work. */
+function multiWorkRun(sentence: string, mapTitle: string) {
+  const { experience: _bank, ...teaching } = fixture;
+  const lesson = structuredClone(teaching);
+  const explain = lesson.sections[0].blocks[0] as { kind: string; text: string };
+  explain.text = `${explain.text} ${sentence}`;
+  const client = withOverride(scriptedClient(), (station) => (station === "3" ? JSON.stringify(lesson) : station === QUOTE_STATION ? "{}" : null));
+  const mem = memoryStore();
+  const loadMap = mem.store.loadMap.bind(mem.store);
+  (mem.store as { loadMap: typeof loadMap }).loadMap = async (id: string) => {
+    const m = await loadMap(id);
+    return m && { ...m, meta: { ...m.meta, subject: "Magyar irodalom", title: mapTitle } };
+  };
+  return { client, mem };
+}
+
+test("IDEZET-KAPU-TOBB-MU (1): a quote attributed to a work whose fetch failed (network) stops enforce — no silent pass on another text", async () => {
+  const { client, mem } = multiWorkRun("Tanult versek: Arany János: Családi kör. Petőfi Sándor: Egy estém otthon: „Borozgatánk anyámmal, ivott a jó öreg”.", "Mesék és mondák");
+  const { fetcher } = fakeFetcher({ texts: [], skipped: [{ work: ESTEM_WORK, reason: "network" }] });
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.startsWith("Ellenőrizhetetlen idézet") && p.includes("Petőfi Sándor: Egy estém otthon")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.equal(mem.published(), 0);
+});
+
+test("IDEZET-KAPU-TOBB-MU (2): the lesson's own work keeps its structure check when a second mentioned work is fetched too", async () => {
+  const { client, mem } = multiWorkRun("A vers 7 versszakból áll. Hasonló témájú vers: Petőfi Sándor: Egy estém otthon.", "Arany János: Családi kör");
+  const { asked, fetcher } = fakeFetcher(fetchedOk());
+  await assert.rejects(() => runSingleLesson({ files: [{ name: "forras.txt", kind: "text", content: TRANSCRIPT }], ownerId: "u1" }, { ...deps(client, mem, []), quoteGateMode: "enforce", authenticFetcher: fetcher }), (error: unknown) => {
+    assert.ok(error instanceof SingleRunError);
+    assert.equal(error.station, QUOTE_STATION);
+    assert.ok(error.problems.some((p) => p.includes("7 versszakból") && p.includes("14 versszak")), JSON.stringify(error.problems));
+    return true;
+  });
+  assert.ok(asked[0]?.some((w) => w.title === ESTEM_WORK.title), JSON.stringify(asked));
+  assert.equal(mem.published(), 0);
 });

@@ -101,7 +101,7 @@ test("J7: elérhető tananyag-tételnél az első fogás tananyag, utána a bank
   assert.ok(keys.slice(3).every((k) => k.startsWith("bank:")));
 });
 
-test("J10: a közös ablak rövid tételnél 4,5 mp (3–4. évfolyamon 5,6 mp), hosszúnál olvasási pótlékkal, ≤ 9 mp (a Gyors tempó ablaka)", () => {
+test("J10: a közös alapidő rövid tételnél 4,5 mp (3–4. évfolyamon 5,6 mp), hosszúnál olvasási pótlékkal, ≤ 9 mp (a minimum előtt)", () => {
   const cfg = wordLadderDirectorConfig(7);
   assert.equal(windowMsFor("Mit jelent: apple?", 7, cfg.baseWindowMs), 4500);
   assert.equal(windowMsFor("Mit jelent: apple?", 4, cfg.baseWindowMs), 5625);
@@ -152,7 +152,8 @@ test("arany visszajátszás: fix seed + bot-bemenet → azonos végállapot és 
 // hibás-kijelzés, és a világot a lap meghajtója (createFixedLoop) lépteti. A régi érték: "won|188700|35|30|30.173479|7|7|29|7".
 // SPEC-VÁLTOZÁS 2026-12-01 (G-5, #134, docs/specs/2026-12-01-jatek-flow-ablak.md): a flow a burkolt (látott) kérdés-órát kapja, így
 // az intenzitás és vele a lenyomat 5. mezője változik. A régi érték: "won|140717|35|25|25.330800|5|8|26|5".
-const GOLDEN_42 = "won|140717|35|25|25.941734|5|8|26|5";
+// 2026-12-15-jatek-valaszido: a korábban lejáró reakciók is választ adnak. A rivális csak zárt kérdésnél nyerhet.
+const GOLDEN_42 = "lost|198567|26|35|35.000000|1|6|28|14";
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* SZ-7 — Nyugodt tempó, EMBERI olvasási idővel (valódi tételekkel, docs/specs/2026-11-17-szoletra-olvashatosag.md)     */
@@ -175,8 +176,10 @@ test("SZ-7: a „lassú olvasó” Nyugodt tempón a kérdések ≥ 95%-át vég
   }
 });
 
-test("SZ-7: a régi (Gyors) tempón ugyanez a lassú olvasó szinte semmit nem tud elolvasni — a javítás mért oka", () => {
-  const share = inWindowShare(readerRuns(READER_SLOW, 3, { tempo: "fast" }));
+test("SZ-7: a lassú olvasó a Gyors tempóban is legalább a kérdések felére időben válaszol", () => {
+  const runs = readerRuns(READER_SLOW, 3, { tempo: "fast" });
+  assert.ok(inWindowShare(runs) >= 0.5);
+  const share = runs.reduce((n, r) => n + r.inOldFastWindow, 0) / runs.reduce((n, r) => n + r.questions, 0);
   assert.ok(share < 0.2, `régi tempó, 3. évf lassú olvasó: ${(share * 100).toFixed(1)}%`);
 });
 
@@ -253,4 +256,38 @@ test("review #498 R1: nyitott kérdés közbeni menetvégnél a statisztika a me
   assert.ok(Math.abs(st.simSeconds - g.simTimeMs() / 1000) < 1e-6, `simSeconds ${st.simSeconds} ≠ menetidő ${g.simTimeMs() / 1000}`);
   assert.ok(Math.abs(st.perMinute - st.asked / (g.simTimeMs() / 60_000)) < 1e-9, "kérdés / perc a teljes menetidőre vetítve");
   assert.ok(st.maxGapSec <= 8, `a megszakított kérdés nyitott ideje nem rés: ${st.maxGapSec}`);
+});
+
+test("Nyitott fogásnál a rivális kivárja a választ, az előjelzés nem számít bele a 15 másodpercbe", () => {
+  for (const tempo of ["calm", "normal", "fast"] as const) {
+    for (const answer of [true, false]) {
+      const g = createSimGame({ seed: 42, grade: 7, questions: true, tempo });
+      const step = (ms: number) => g.step(ms, { skillRoll: 0 });
+      for (let i = 0; i < 500 && !g.question(); i++) step(20);
+      const q = g.question();
+      assert.ok(q);
+      const st = g.state();
+      st.timeMs = 60_000;
+      st.rival.pos = st.targetRung - 0.001;
+      st.rung = st.targetRung - 1;
+      const until = (ms: number) => {
+        while (!g.done() && g.simTimeMs() < ms) step(Math.min(20, ms - g.simTimeMs()));
+      };
+      until(q.armedAtMs + 14_999);
+      assert.equal(st.rival.pos, st.targetRung);
+      assert.equal(g.question()?.id, q.id);
+      assert.equal(g.done(), false);
+      if (answer) {
+        g.answer(q.id, q.correctOption);
+        assert.equal(g.won(), true);
+      } else {
+        until(q.armedAtMs + q.windowMs - 1);
+        assert.equal(g.question()?.id, q.id);
+        step(60); // Nyugodt módban is legalább egy teljes világlépés.
+        assert.equal(g.stats().timeouts, 1);
+        assert.equal(g.done(), true);
+        assert.equal(g.won(), false);
+      }
+    }
+  }
 });

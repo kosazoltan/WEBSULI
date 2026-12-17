@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
 
 /**
  * J1a — „Hegyre fel!” valódi érintéssel (végrehajtás J1a 10.; terv 5.1 Q1, J1, J4, J5, J9, J16; K.4/13–18, 23–25).
@@ -130,18 +131,19 @@ test.describe("valódi érintés", () => {
 
     // Innen minden kapura rossz válasz, kitérés nincs: a tanító szakasz után a hullám utoléri a futót.
     const over = page.getByTestId("ts-over");
-    for (let i = 0; i < 90 && !(await over.isVisible()); i++) {
-      const wrong = page.locator('[data-testid="ts-quiz"] .ts-gate[data-correct="false"]').first();
-      const state = await page.evaluate(() => ({
-        open: document.querySelector('[data-testid="ts-quiz"]')?.getAttribute("data-state") === "open",
-      }));
-      if (state.open) {
-        const box = await wrong.boundingBox().catch(() => null);
-        if (box) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      }
+    const result = over.or(page.getByTestId("ts-won"));
+    for (let i = 0; i < 90 && !(await result.isVisible()); i++) {
+      const open = '[data-testid="ts-quiz"][data-state="open"][data-armed="true"]';
+      const wrong = page.locator([
+        `${open}[data-long="false"] .ts-gate[data-correct="false"]`,
+        `${open}[data-long="true"] .play-question-option[data-correct="false"]`,
+      ].join(",")).first();
+      // Mindkét valódi felületen választunk, miután a válaszok élesek.
+      if (await wrong.isVisible()) await wrong.tap();
       await page.waitForTimeout(1_500);
     }
-    await expect(over).toBeVisible({ timeout: 90_000 });
+    await expect(result).toBeVisible({ timeout: 90_000 });
+    await expect(over, "a kitérés nélküli, hibás válaszok után a hullám utoléri a futót").toBeVisible();
     await shot(page, "tsunami-390x844-result.jpg");
     // Eredmény: a hibázott tételek a helyes válasszal („Gyakorold még”), következő cél, automatikus újraindítás nincs.
     await expect(page.getByTestId("result-review")).toBeVisible();
@@ -334,55 +336,83 @@ for (const viewport of [
   });
 }
 
+type AnswerTiming = { armedAt: number; revealAt: number | null };
+async function watchAnswerTiming(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as Window & { __tsAnswerTiming?: Record<string, AnswerTiming> };
+    const timings: Record<string, AnswerTiming> = {};
+    w.__tsAnswerTiming = timings;
+    new MutationObserver(() => {
+      const quiz = document.querySelector<HTMLElement>('[data-testid="ts-quiz"]');
+      const id = quiz?.querySelector<HTMLElement>("[data-question-id]")?.dataset.questionId;
+      if (!id || !quiz) return;
+      if (quiz.dataset.state === "open" && quiz.dataset.armed === "true") {
+        timings[id] ??= { armedAt: performance.now(), revealAt: null };
+      } else if (quiz.dataset.state === "reveal") {
+        const timing = timings[id];
+        if (timing) timing.revealAt ??= performance.now();
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-armed", "data-question-id"] });
+  });
+}
+
+async function expectFullAnswerWindow(page: Page, id: string) {
+  const timing = await page.evaluate((questionId) =>
+    (window as Window & { __tsAnswerTiming?: Record<string, AnswerTiming> }).__tsAnswerTiming?.[questionId], id);
+  expect(timing?.revealAt, "a mérés éles válaszoktól ugyanannak a kérdésnek a megoldásáig tart").toEqual(expect.any(Number));
+  expect(timing!.revealAt! - timing!.armedAt, "a valóban használható válaszidő legalább 15 másodperc").toBeGreaterThanOrEqual(MIN_GAME_ANSWER_MS);
+}
+
 test.describe("időtúllépés (D-J1a-13): a tétlen átfutás lejárt válasz — „Miért?” → data-outcome=timeout", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("bemenet nélkül a kapun átfutva: „Lejárt az idő”, a nyilvántartásban nincs válasz, a magyarázat timeout", async ({ page }) => {
     test.setTimeout(90_000);
+    await watchAnswerTiming(page);
     await page.goto("/games/tsunami-english?seed=23&difficulty=easy");
     await page.getByTestId("button-tsunami-start").click();
     await expect(page.getByTestId("tsunami-key-hint")).toBeVisible();
     await expect(gates(page)).toHaveCount(3, { timeout: 30_000 });
-    await expect(page.getByTestId("play-question-status")).toContainText("Lejárt az idő", { timeout: 15_000 });
+    const questionId = (await page.getByTestId("ts-question").getAttribute("data-question-id"))!;
+    await expect(page.getByTestId("play-question-status")).toContainText("Lejárt az idő", { timeout: 30_000 });
+    await expectFullAnswerWindow(page, questionId);
     const p = await probe(page);
     expect(p.questionsAnswered, "a tétlen átfutás nem válasz").toBe(0);
     await page.getByTestId("play-why").first().click();
     await expect(page.getByTestId("quiz-feedback")).toHaveAttribute("data-outcome", "timeout");
   });
 
-  test("ÚK2 (D-J1a-17): bemenet nélkül a JÓ kapun átfutva „Jó kapu!” (nem „Lejárt az idő”), rossz kapun „Lejárt az idő”; válasz egyiknél sincs", async ({ page }) => {
-    test.setTimeout(150_000);
-    await page.goto("/games/tsunami-english?seed=23&difficulty=easy");
-    await page.getByTestId("button-tsunami-start").click();
-    await expect(page.getByTestId("tsunami-key-hint")).toBeVisible();
-    const quiz = page.getByTestId("ts-quiz");
-    const visibleStatus = quiz.locator(".play-question-status:visible");
-    const seen = { good: 0, bad: 0 };
-    // Semmilyen bemenet nincs (se billentyű, se érintés): a futó a középső sávban marad, a kérdéseket a teszt-kampó nyitja.
-    for (let round = 0; round < 10 && seen.good === 0; round++) {
-      if ((await gates(page).count()) === 0) await openQuestion(page, { question: true, answers: SHORT_ANSWERS });
-      await expect(gates(page)).toHaveCount(3, { timeout: 15_000 });
-      const lane = (await probe(page)).lane;
-      const correctIndex = Number((await quiz.locator('.ts-gate[data-correct="true"]').getAttribute("data-testid"))!.replace("ts-gate-", ""));
-      await expect(quiz).toHaveAttribute("data-state", "reveal", { timeout: 15_000 });
-      if (correctIndex === lane) {
-        seen.good += 1;
-        await expect(visibleStatus).toHaveCount(1);
-        await expect(visibleStatus).toContainText("Jó kapu!");
+  for (const [seed, idleGood] of [[1, false], [4, true]] as const) {
+    test(`ÚK2 (D-J1a-17): tétlen átfutás a ${idleGood ? "jó" : "rossz"} kapun, a nyilvántartásban nincs válasz`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await watchAnswerTiming(page);
+      await page.goto(`/games/tsunami-english?seed=${seed}&difficulty=easy`);
+      await page.getByTestId("button-tsunami-start").click();
+      await expect(page.getByTestId("tsunami-key-hint")).toBeVisible();
+      // A két seed első, rövid kérdésénél a középső kapu az egyik futamban jó, a másikban rossz.
+      await openQuestion(page, { question: true, answers: SHORT_ANSWERS });
+      await expect(gates(page)).toHaveCount(3);
+      await expect(page.getByTestId("ts-gate-1")).toHaveAttribute("data-correct", String(idleGood));
+      expect((await probe(page)).lane).toBe(1);
+      const questionId = (await page.getByTestId("ts-question").getAttribute("data-question-id"))!;
+      const thisQuiz = page.getByTestId("ts-quiz").filter({ has: page.locator(`[data-question-id="${questionId}"]`) });
+      const visibleStatus = thisQuiz.locator(".play-question-status:visible");
+      await expect(thisQuiz).toHaveAttribute("data-state", "reveal", { timeout: 30_000 });
+      await expectFullAnswerWindow(page, questionId);
+      await expect(visibleStatus).toHaveCount(1);
+      await expect(visibleStatus).toContainText(idleGood ? "Jó kapu!" : "Lejárt az idő");
+      const idleStatus = thisQuiz.getByTestId("ts-idle-status");
+      if (idleGood) {
         await expect(visibleStatus).not.toContainText("Lejárt");
-        await expect(page.getByTestId("ts-idle-status")).toBeVisible();
+        await expect(idleStatus).toBeVisible();
         await shot(page, "tsunami-390x844-idle-good.jpg");
       } else {
-        seen.bad += 1;
-        await expect(visibleStatus).toHaveCount(1);
-        await expect(visibleStatus).toContainText("Lejárt az idő");
-        await expect(page.getByTestId("ts-idle-status")).toHaveCount(0);
+        await expect(idleStatus).toHaveCount(0);
       }
-      expect((await probe(page)).questionsAnswered, "a tétlen átfutás a nyilvántartásban nem válasz (D-J1a-13)").toBe(0);
-      await expect(gates(page)).toHaveCount(0, { timeout: 15_000 });
-    }
-    expect(seen.good, `volt jó kapus tétlen átfutás (${JSON.stringify(seen)})`).toBeGreaterThan(0);
-  });
+      expect((await probe(page)).questionsAnswered, "a tétlen átfutás a nyilvántartásban nem válasz").toBe(0);
+      await expect(thisQuiz).toHaveCount(0, { timeout: 15_000 });
+    });
+  }
 });
 
 for (const viewport of [
@@ -399,19 +429,12 @@ for (const viewport of [
       await expect(page.getByTestId("tsunami-touch-controls")).toBeVisible();
       await openQuestion(page, { question: true, longAnswers: true });
       const quiz = page.getByTestId("ts-quiz");
-      await expect(quiz).toBeAttached({ timeout: 10_000 });
-      await page.waitForTimeout(600);
-      // A tábla valódi szélessége dönt: ahol nem fér (360 / 390 px), ott „lista mód” (a kérdés-sáv gombjai teljes szöveggel);
-      // ahol befér (a fekvő nézet 160 px-es táblája), ott a tábla. Mindkét esetben a teljes szöveg olvasható.
-      const long = (await quiz.getAttribute("data-long")) === "true";
-      // D-J1a-18: a leghosszabb válaszok álló nézetben szélességben, fekvőben magasságban nem férnek a táblába → mindhárom
-      // nézetben lista mód (a „0 tábla” ág itt elvárt, nem véletlen).
-      expect(long, "a leghosszabb válaszok → lista mód").toBe(true);
-      if (long) {
-        await expect(page.locator('[data-testid="ts-question"]')).toHaveAttribute("data-mode", "buttons");
-        await expect(gates(page), "lista módban nincs levágott tábla").toHaveCount(0);
-      } else await expect(gates(page)).toHaveCount(3);
-      const sel = long ? '[data-testid="ts-question"] .play-question-label' : '[data-testid="ts-quiz"] .ts-gate-label';
+      await expect(quiz).toHaveAttribute("data-armed", "true");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await expect(quiz, "a leghosszabb válaszok → lista mód").toHaveAttribute("data-long", "true");
+      await expect(page.getByTestId("ts-question")).toHaveAttribute("data-mode", "buttons");
+      await expect(gates(page), "lista módban nincs levágott tábla").toHaveCount(0);
+      const sel = '[data-testid="ts-question"] .play-question-label';
       const labels = await page.evaluate((s) =>
         Array.from(document.querySelectorAll(s)).map((el) => ({
           text: (el as HTMLElement).innerText,
@@ -428,7 +451,7 @@ for (const viewport of [
       }
       await shot(page, `tsunami-${viewport.width}x${viewport.height}-long.jpg`);
       // A gomb érintése a táblával azonos: azonnali válasz.
-      await page.locator(long ? '[data-testid="ts-question"] [data-correct="true"]' : '[data-testid="ts-quiz"] .ts-gate[data-correct="true"]').first().tap();
+      await page.locator('[data-testid="ts-question"] [data-correct="true"]').first().tap();
       await expect.poll(async () => (await probe(page)).questionsAnswered).toBe(1);
     });
   });

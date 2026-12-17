@@ -388,7 +388,8 @@ export function createChaseCore(opts: {
     },
     requestAnchor() {
       if (!q) return false;
-      abortOpen();
+      const act = q.active();
+      if (act) return kinds.get(act.id) === "anchor";
       return q.canAsk() || q.pending() ? ask("anchor", "trigger") : false;
     },
     forceTurbo() {
@@ -568,6 +569,7 @@ export function createSimGame(opts: {
   let elapsed = 0;
   let anchored = false;
   let anchoredKm = 0;
+  let anchorWantedKm: number | null = null;
   let holdUntil = 0;
   let won = false;
   let lost = false;
@@ -650,9 +652,10 @@ export function createSimGame(opts: {
       else if (e.kind === "anchor-answer") {
         if (e.result === "correct" && !anchored) {
           anchored = true;
-          anchoredKm = distKm();
+          anchoredKm = anchorWantedKm ?? distKm();
           holdUntil = elapsed + ANCHOR_HOLD_BASE_MS / 1000;
         } else if (e.result === "wrong" || e.result === "timeout") attempts += 1;
+        anchorWantedKm = null;
       }
       if (e.kind === "junction-done" || e.kind === "turbo-done" || e.kind === "anchor-answer") {
         if (e.result === "correct") correct += 1;
@@ -684,30 +687,28 @@ export function createSimGame(opts: {
       brakeOut = openJ !== null && t >= atSec && t < atSec + holdSec;
       sinceBrakeRelease = openJ !== null && t >= atSec + holdSec ? t - atSec - holdSec : -1;
     }
-    const anchorAsking = (() => {
-      const act = ui.active();
-      return (act !== null && core.kindOf(act.id) === "anchor") || (ui.view().reveal !== null && ui.view().presentation !== null && core.kindOf(ui.view().presentation!.id) === "anchor");
-    })();
+    const active = ui.active();
+    const view = ui.view();
+    const anchorAsking = (active !== null && core.kindOf(active.id) === "anchor") ||
+      (view.reveal !== null && view.presentation !== null && core.kindOf(view.presentation.id) === "anchor");
     if (!over) {
       elapsed += dt;
       advanceTornado(tp, spec, dt);
-      const inBand = anchorBandState(distKm(), spec.anchorBand) === "in_band";
+      const km = distKm();
+      if (!anchored && anchorBandState(km, spec.anchorBand) === "in_band") anchorWantedKm ??= km;
       if (anchored) {
         car.speed = 0;
         if (elapsed >= holdUntil) {
           won = true;
           score = winReward({ level, secondsUsed: elapsed, anchorAttempts: attempts, peakWind: spec.windPeak, anchoredDistanceKm: anchoredKm, correctAnswers: correct, wrongAnswers: wrong }).score;
         }
-      } else if (inBand) {
+      } else if (anchorAsking || (anchorWantedKm !== null && !active)) {
         car.speed = 0;
-        const act = ui.active();
         if (!opts.questions) {
           anchored = true;
-          anchoredKm = distKm();
+          anchoredKm = anchorWantedKm ?? km;
           holdUntil = elapsed + ANCHOR_HOLD_BASE_MS / 1000;
-        } else if (!act || core.kindOf(act.id) !== "anchor") {
-          if (core.requestAnchor()) tally.anchorQuestions += 1;
-        }
+        } else if (!anchorAsking && core.requestAnchor()) tally.anchorQuestions += 1;
       } else {
         const j = core.junction();
         const pad = core.pad();
@@ -730,11 +731,11 @@ export function createSimGame(opts: {
         car.x = clampToWorld(car.x + Math.sin(car.heading) * car.speed * dt);
         car.z = clampToWorld(car.z - Math.cos(car.heading) * car.speed * dt);
       }
-      // K3 (J7b döntések 18.): horgony-kérdés alatt a vereség feltétele nem teljesülhet.
-      if (!anchored && !anchorAsking && (tp.born > spec.tornadoLifetime || elapsed > spec.timeLimit)) lost = true;
+      // A pálya lejárta megvárja a választ. A horgony kérdésénél a visszajelzést is kivárjuk.
+      if (!anchored && !anchorAsking && !ui.active() && (tp.born > spec.tornadoLifetime || elapsed > spec.timeLimit)) lost = true;
     }
     // A passzív bot (B1-mérés) szándékosan semmit nem jelez; a `brake-early` minta fékje / tolatása a megjelenés utáni 1 s-on belül indul.
-    return { ...car, brake: brakeOut, reverse: reverseOut, hold: anchored || anchorBandState(distKm(), spec.anchorBand) === "in_band" };
+    return { ...car, brake: brakeOut, reverse: reverseOut, hold: anchored || anchorAsking || anchorWantedKm !== null };
   };
   driver = createChaseDriver({
     seed: opts.seed,

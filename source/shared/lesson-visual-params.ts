@@ -57,9 +57,34 @@ const region = z.union([z.number().int().min(0), label(20)]);
 export const vennParamsSchema = z.object({
   sets: z.array(label(30)).min(2).max(3),
   /** Tartomány-feliratok: A, B, C, AB, AC, BC, ABC, none (egyik sem). */
-  regions: z.record(z.enum(["A", "B", "C", "AB", "AC", "BC", "ABC", "none"]), region).optional(),
+  regions: z.partialRecord(z.enum(["A", "B", "C", "AB", "AC", "BC", "ABC", "none"]), region).optional(),
   universe: label(40).optional(),
 });
+
+/**
+ * HALMAZ-ABRA-FELIRAT-ATFEDES (docs/specs/2026-12-07-halmaz-abra-felirat.md): the renderer's tolerance. The production contract
+ * above stays strict (short names), but published lessons hold longer names (live 2026-12-07: set names up to 44, a universe of
+ * 52 characters) — with the strict schema the renderer drew NOTHING for them. The wrapping layout (venn-layout.ts) fits such text,
+ * so the renderer reads with these limits instead of hiding the figure.
+ */
+const vennRenderSchema = z.object({
+  sets: z.array(label(120)).min(2).max(3),
+  regions: z.partialRecord(z.enum(["A", "B", "C", "AB", "AC", "BC", "ABC", "none"]), z.union([z.number().int().min(0), label(60)])).optional(),
+  universe: label(160).optional(),
+});
+/** Same for the bar chart: published units up to 15 characters („% (testtömeg)”) hid 17 charts; labels wrap / move to the legend. */
+const barChartRenderSchema = barChartParamsSchema.extend({
+  bars: z.array(z.object({ label: label(80), value: z.number().finite().min(0) })).min(2).max(10),
+  unit: label(40).optional(),
+});
+export function readBarChartParams(params: unknown): BarChartParams | null {
+  const parsed = barChartRenderSchema.safeParse(params);
+  return parsed.success ? parsed.data : null;
+}
+export function readVennParams(params: unknown): VennParams | null {
+  const parsed = vennRenderSchema.safeParse(params);
+  return parsed.success ? parsed.data : null;
+}
 
 export const numberLineParamsSchema = z.object({
   from: z.number().finite(),
@@ -166,7 +191,10 @@ type TreeNode = { text: string; branches?: Array<{ label: string; node: TreeNode
  */
 const TREE_TEXT_MAX = 160, TREE_BRANCH_LABEL_MAX = 60;
 function treeLevelSchema(levels: number): z.ZodType<TreeNode> {
-  if (levels <= 1) return z.object({ text: label(TREE_TEXT_MAX) }).strict(`legfeljebb ${DECISION_TREE_MAX_DEPTH} szint`);
+  if (levels <= 1) {
+    const tooDeep = `legfeljebb ${DECISION_TREE_MAX_DEPTH} szint`;
+    return z.strictObject({ text: label(TREE_TEXT_MAX) }, { error: (iss) => (iss.code === "unrecognized_keys" && iss.keys?.includes("branches") ? tooDeep : undefined) });
+  }
   return z.object({
     text: label(TREE_TEXT_MAX),
     branches: z.array(z.object({ label: label(TREE_BRANCH_LABEL_MAX), node: treeLevelSchema(levels - 1) }).strict()).min(2).max(4).optional(),

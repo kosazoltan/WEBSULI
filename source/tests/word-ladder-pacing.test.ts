@@ -91,13 +91,13 @@ test("SZ-1: monoton — hosszabb szöveg ≥ ablak; azonos szövegnél magasabb 
   }
 });
 
-test("C: a Gyors tempó pontosan a mostani (közös) ablak; Normál a kettő között", () => {
+test("C: a Gyors tempó a legalább 15 másodperces ablak; Normál a kettő között", () => {
   for (const g of GRADES) {
     for (const it of ITEMS) {
       const fast = ladderWindowMs({ prompt: it.prompt, options: it.options, grade: g, tempo: "fast" });
       const normal = ladderWindowMs({ prompt: it.prompt, options: it.options, grade: g, tempo: "normal" });
       const calm = ladderWindowMs({ prompt: it.prompt, options: it.options, grade: g, tempo: "calm" });
-      assert.equal(fast, sharedWindowMs(it.prompt, it.options, g));
+      assert.equal(fast, Math.max(15_000, sharedWindowMs(it.prompt, it.options, g)));
       assert.ok(fast <= normal && normal <= calm, `${g}. évf ${it.name}: ${fast} / ${normal} / ${calm}`);
     }
   }
@@ -183,8 +183,8 @@ test("SZ-2: paceDirector — az óra az előjelzés után indul, az ablak a temp
   assert.ok(LEAD_IN_MS >= 400, "KSZ-11: ≥ 400 ms előjelzés");
   assert.equal(p.startedAtSimMs, 5000 + LEAD_IN_MS);
   assert.equal(armedAt(p), 5000 + LEAD_IN_MS);
-  assert.equal(p.windowMs, ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: 4, tempo: "calm" }));
-  assert.ok(p.windowMs > base.active()!.windowMs, "a burkolt ablak nagyobb a director saját (≤ 9 s) ablakánál");
+  assert.equal(p.windowMs, Math.max(base.active()!.windowMs, ladderWindowMs({ prompt: p.question.quiz.prompt, options: p.options.map((o) => o.label), grade: 4, tempo: "calm" })));
+  assert.ok(p.windowMs >= 15_000, "a teljes ablak az előjelzés után jár");
   assert.equal(d.active(), p, "azonos objektum (a kérdés-sáv identitás szerint figyel)");
   assert.equal(d.active(), d.active());
   // Szünet menüben váltott tempó: a nyitott kérdés ablaka nem változik.
@@ -196,5 +196,5 @@ test("SZ-2: paceDirector — az óra az előjelzés után indul, az ablak a temp
   assert.equal(d.active(), null);
   // A következő kérdés már a Gyors tempó ablakát kapja.
   const q = d.request("trigger", 20_000)!;
-  assert.equal(q.windowMs, sharedWindowMs(q.question.quiz.prompt, q.options.map((x) => x.label), 4));
+  assert.equal(q.windowMs, Math.max(15_000, base.active()!.windowMs));
 });

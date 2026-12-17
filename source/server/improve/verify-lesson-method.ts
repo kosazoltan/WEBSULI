@@ -1,7 +1,7 @@
 import { verifyHtmlTeaching, verifyHtmlNavigation } from "./verify-html-teaching";
 import { readHtmlLessonData, readRawHtmlLessonData, htmlLessonDataSchema } from "../../shared/lesson-html-data";
 import { evaluateOpenAnswer } from "../../shared/lesson-experience-score";
-import { lessonLanguage, publicationBankProblems, experiencePacketSchema } from "../../shared/lesson-experience";
+import { lessonLanguage, publicationBankProblems, experiencePacketShapeSchema } from "../../shared/lesson-experience";
 import { verifyImprovedHtml, type HtmlVerification } from "./verify-html";
 import { ZodError } from "zod";
 import { verifyLessonSkillBank } from "../../shared/lesson-skill-checks";
@@ -22,7 +22,7 @@ export function verifyLessonMethodHtml(html: string): HtmlVerification {
       for (const issue of error.issues) problems.push(`JSON-bank ${issue.path.join(".") || "gyökér"}: ${issue.message}`);
     } else problems.push(`A fúziós JSON-bank nem olvasható: ${error instanceof Error ? error.message : "érvénytelen JSON"}`);
     // Keep the full-schema error. Shape-valid items can still reveal additional teaching/sample errors.
-    try { data = htmlLessonDataSchema.extend({ experience: experiencePacketSchema.innerType() }).parse(readRawHtmlLessonData(html)); }
+    try { data = htmlLessonDataSchema.extend({ experience: experiencePacketShapeSchema }).parse(readRawHtmlLessonData(html)); }
     catch { /* Invalid item shapes cannot be inspected safely; their schema errors are already reported. */ }
   }
   if (data) {
