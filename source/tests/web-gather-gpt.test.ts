@@ -170,7 +170,7 @@ test("review #222: a GPT-keresés az előzmény első témáját és a kérések
   assert.notDeepEqual(gptGatherCheckpointInput(input, "gpt-6.3-astra"), other);
 });
 
-for (const model of ["gpt-6.3-astra", "gpt-6.1-sol"]) test(`review #222: mentett ${model} forrásnál nincs új hálózati hívás`, async (t) => {
+for (const [model, attached] of [["gpt-6.3-astra", false], ["gpt-6.1-sol", false], ["gpt-6.3-astra", true]] as const) test(`review #222: mentett ${model} forrásnál nincs új hálózati hívás${attached ? " melléklettel sem" : ""}`, async (t) => {
   const { executeWorkflow, workflowPhase, workflowSkillPrompt } = await import("../server/workflows/engine");
   const { skillSnapshot } = await import("../server/workflows/learning");
   const { memoryWorkflows } = await import("./helpers/workflow-store");
@@ -182,7 +182,10 @@ for (const model of ["gpt-6.3-astra", "gpt-6.1-sol"]) test(`review #222: mentett
   t.mock.method(globalThis, "fetch", async () => { fetches++; return new Response("{}", { status: 500 }); });
   const { store } = memoryWorkflows();
   store.loadSkill = async () => skillSnapshot("web", ["source_fidelity"]);
-  const input = { message: "törtek összeadása", classroom: 5 } as never;
+  const { searchInputOf } = await import("../shared/web-research-attachments");
+  const file = { name: "lap.pdf", kind: "pdf" as const, content: "data:application/pdf;base64,JVBERi0xLjQ=" };
+  const raw = { message: "törtek összeadása", classroom: 5 };
+  const input = attached ? searchInputOf({ ...raw, attachments: { files: [file] } }) : raw;
   // WEB-TANANYAG-VALODI: a forrás tanítható folyó szöveg (≥ 600 karakter) — a rövid töredék nem forrás.
   const long = "A törtek összeadásakor a nevezőket közös nevezőre hozzuk, majd a számlálókat összeadjuk. ".repeat(8);
   let result: { downloaded: Array<{ url: string }> } | undefined;
@@ -190,7 +193,11 @@ for (const model of ["gpt-6.3-astra", "gpt-6.1-sol"]) test(`review #222: mentett
     await workflowPhase("generate");
     await gatherWebSourcesGpt(input, {
       model,
-      search: async ({ system }) => {
+      search: async ({ system, user, attachments }) => {
+        if (attached) {
+          assert.deepEqual(attachments?.files, [file]);
+          assert.match(user, /lap\.pdf/);
+        }
         const pinned = workflowSkillPrompt("web-research");
         assert.ok(pinned.length > 0 && system.endsWith(pinned));
         assert.match(system, /TÁMOGATÓ SKILL: web-research/);
@@ -211,6 +218,10 @@ for (const model of ["gpt-6.3-astra", "gpt-6.1-sol"]) test(`review #222: mentett
   assert.equal(fetches, 0, "a mentett GPT-forrás mellett nincs új Claude-/GPT-hívás");
   const record = await store.read("web-resume", "a");
   assert.equal(hasSavedResearchTurn(record!, input), true);
+  if (attached) {
+    const changed = searchInputOf({ ...raw, attachments: { files: [{ ...file, content: "data:application/pdf;base64,JVBERi0xLjU=" }] } });
+    assert.equal(hasSavedResearchTurn(record!, changed), false);
+  }
 });
 
 // W1a (A4, A5): dokumentum-mód — a PDF / kép elfogadva, a régi (hírlevél) alapmód változatlanul csak szöveget fogad.

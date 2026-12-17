@@ -1,5 +1,7 @@
 import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
+import { createHash } from "node:crypto";
+import { ATTACHMENT_BLOCK_MARKER, visualAttachments, type WebResearchAttachments } from "../../shared/web-research-attachments";
 import { withSupportSkill } from "./support-skills";
 import { workflowCheckpoint, workflowSkillPrompt, workflowUsage } from "../workflows/engine";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch";
@@ -123,10 +125,17 @@ export async function enrichWithVisuals(downloaded: FetchedTeachingSource[], url
   return out;
 }
 
-export type GptSearch = (request: { model: string; system: string; user: string; signal?: AbortSignal }) => Promise<{ output: ResponsesOutputItem[]; usage?: { input_tokens?: number; output_tokens?: number } }>;
+export function gptSearchInput(user: string, attachments?: WebResearchAttachments) {
+  const blocks = visualAttachments(attachments).map(({ file }) => file.kind === "image"
+    ? { type: "input_image", image_url: file.content }
+    : { type: "input_file", filename: file.name, file_data: file.content });
+  return blocks.length ? [{ role: "user", content: [...blocks, { type: "input_text", text: user }] }] : user;
+}
+
+export type GptSearch = (request: { model: string; system: string; user: string; attachments?: WebResearchAttachments; signal?: AbortSignal }) => Promise<{ output: ResponsesOutputItem[]; usage?: { input_tokens?: number; output_tokens?: number } }>;
 
 /** Az alapértelmezett keresés: közvetlen OpenAI Responses API, `web_search` (high kontextus, HU), medium effort. */
-export const openAiWebSearch: GptSearch = async ({ model, system, user, signal }) => {
+export const openAiWebSearch: GptSearch = async ({ model, system, user, attachments, signal }) => {
   const OpenAI = (await import("openai")).default;
   const connection = studioConnection(model);
   const client = new OpenAI({ apiKey: connection.apiKey, baseURL: connection.baseURL, timeout: 300_000, maxRetries: 1 });
@@ -136,7 +145,7 @@ export const openAiWebSearch: GptSearch = async ({ model, system, user, signal }
     tools: [{ type: "web_search", search_context_size: "high", user_location: { type: "approximate", country: "HU" } }],
     include: ["web_search_call.action.sources"],
     instructions: system,
-    input: user,
+    input: gptSearchInput(user, attachments),
     store: false,
   } as never, { signal }) as unknown as { output: ResponsesOutputItem[]; usage?: { input_tokens?: number; output_tokens?: number } };
   return response;
@@ -150,13 +159,25 @@ export const openAiWebSearch: GptSearch = async ({ model, system, user, signal }
 export function gptGatherRequest(input: WebResearchChatRequest): { topicSeed: string; history: string; request: string } {
   const users = (input.conversationHistory ?? []).filter((m) => m.role === "user" && typeof m.content === "string").map((m) => m.content as string);
   const topicSeed = (users[0] ?? input.message).slice(0, 200);
-  const history = [...users, input.message].map((m) => m.trim()).filter(Boolean).slice(-6).map((m) => `- ${m.slice(0, 300)}`).join("\n");
+  // The attachment block (links, names, excerpts) rides separately: the 300-char cut applies to the request text only.
+  const at = input.message.indexOf(ATTACHMENT_BLOCK_MARKER);
+  const current = at < 0 ? input.message : input.message.slice(0, at);
+  const block = at < 0 ? "" : input.message.slice(at).trim();
+  const history = [...users, current].map((m) => m.trim()).filter(Boolean).slice(-6).map((m) => `- ${m.slice(0, 300)}`).join("\n");
   const parts = webResearchGatherParts(input.classroom, input.title, topicSeed);
-  return { topicSeed, history, request: `${parts.request}\nA felhasználó kérései (a téma ezekből, legelső a fő téma):\n${history}` };
+  return { topicSeed, history, request: `${parts.request}\nA felhasználó kérései (a téma ezekből, legelső a fő téma):\n${history}${block ? `\n\n${block}` : ""}` };
 }
 export function gptGatherCheckpointInput(input: WebResearchChatRequest, model: string) {
   const { request } = gptGatherRequest(input);
-  return { model, request, contract: "web-gather-gpt-3", sourceFilter: TEACHING_SOURCE_FILTER };
+  const key = { model, request, contract: "web-gather-gpt-3", sourceFilter: TEACHING_SOURCE_FILTER };
+  const { files, links } = input.attachments ?? {};
+  if (!files?.length && !links?.length) return key;
+  // A név és a kivonat azonos maradhat. A kulcs csak lenyomatot kap, a fájlokat nem másoljuk bele.
+  const hash = createHash("sha256").update(JSON.stringify(links ?? []));
+  for (const file of files ?? []) {
+    hash.update(JSON.stringify([file.name, file.kind, file.content.length])).update(file.content);
+  }
+  return { ...key, attachmentHash: hash.digest("hex") };
 }
 
 /**
@@ -189,7 +210,7 @@ export async function gatherWebSourcesGpt(input: WebResearchChatRequest, opts: {
   return workflowCheckpoint("web-gather-gpt", gptGatherCheckpointInput(input, opts.model), async () => {
     opts.onEvent?.({ type: "status", message: `Forrásgyűjtés (${opts.model}): keresés az interneten…` });
     const search = async (user: string) => {
-      const response = await (opts.search ?? openAiWebSearch)({ model: opts.model, system, user, signal: opts.signal });
+      const response = await (opts.search ?? openAiWebSearch)({ model: opts.model, system, user, attachments: input.attachments, signal: opts.signal });
       await workflowUsage({ input_tokens: response.usage?.input_tokens, output_tokens: response.usage?.output_tokens });
       return candidateUrls(response.output);
     };
