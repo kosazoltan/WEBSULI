@@ -1,0 +1,29 @@
+# CEL: grouped Dependabot SECURITY updates only (docs/security/FUGGOSEG-BIZTONSAGI-UTMUTATO.md 5) — no PR flood.
+# TRIGGER: GitHub Dependabot security updates (repo setting), grouped per ecosystem into one PR.
+#   Version updates are disabled (open-pull-requests-limit: 0); other dependency bumps go through local agents.
+# BECSULT_KOLTSEG: a few grouped security PRs/month x one cheap PR-CI run (~4 min) = a few dozen min/month.
+# FELELOS: owner approved 2026-12-03 (form): security only, weekly, one grouped PR per ecosystem, max 2 open.
+#   Note: GitHub raises security PRs when an advisory appears (not on the weekly schedule); the weekly schedule
+#   and the PR limit govern version updates, which are switched off here.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /source
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [dependencies, security]
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [dependencies, security]
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
