@@ -8,7 +8,8 @@
  * J2 (átvilágítás 2026-10-16): a gyakorlóbank csomagjai, a lektorálás körei és a kulcsmentes ellenőrzések ugyanazzal a modellpárral, de
  * FRISS, célzott beszélgetésben futnak (önálló kérés; a lektor független a gyártás menetétől). J3: futásonkénti telemetria a jobon.
  */
-import { finalPracticeReport, practiceQuotaEnabled } from "../../../shared/practice-policy";
+import { isDeepStrictEqual } from "node:util";
+import { finalPracticeReport,practiceQuotaEnabled } from "../../../shared/practice-policy";
 import { lessonSchema, modelLessonSchema, type Lesson } from "../../../shared/lesson-schema";
 import { newTryProblems } from "../../../shared/try-scoring";
 import { seedFrom } from "../../../shared/seeded";
@@ -23,6 +24,7 @@ import { OPEN_ANSWER_RULES_HU, OPEN_ANSWER_RULES_VERSION } from "../../../shared
 import { checkVerbatim, relocateQuote } from "../verbatim";
 import { checkCoverageGate, visualCoverage, withVisualCoverage, type MapConcept } from "../coverage";
 import { ownerInstructionPromptBlock } from "../../../shared/owner-instruction";
+import { lessonScopeConceptProblem, lessonScopeOf, lessonScopeSourceLines } from "../../../shared/lesson-split";
 import { animatorKindPlan, buildAuthorPrompt, buildAnimatorPrompt, buildLektorPrompt, buildPedagoguePrompt, checkAnimatorResult, lessonIdsSubsetOfMap, outlineCoversMap, outlineSchema, parseLektorResponse, type OwnerContext } from "../step-io";
 import { autofixOutline, autofixOutlineVisuals, autofixOutlineWorld } from "../tools/outline-autofix";
 import { applyVisualPatch, onlyRequestedVisuals } from "../visual-patch";
@@ -52,7 +54,7 @@ import { roleSkillBlock } from "../role-skills";
 import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, workflowSkillPrompt } from "../../workflows/engine";
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
-import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
+import { SINGLE_RUN_EFFORT, wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
 import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
@@ -64,6 +66,7 @@ import { varietyGate } from "../gates/variety-gate";
 import { lessonOpenerEnabled } from "../lesson-opener-flag";
 import { releaseGate, releaseTtsCheck, rulesFingerprint, scrubSourceReferences } from "../gates/release-gate";
 import { authenticFetchedNote, authenticFetchNote, missingWorks, namedWorkRefs, storedFetchedTexts, type FetchOutcome, type WorkRef } from "../gates/authentic-fetch";
+import { stripSourceAttributions } from "../source-attribution";
 import { applyQuoteRepair, attachedAuthenticText, AUTHENTIC_TEXT_MISSING_NOTE, corpusTextsFor, distinctAuthenticTexts, isLiteratureLesson, parseQuoteRepair, quoteGate, quoteGateMode, quoteGateNote,
   quoteRepairRequest, quoteRepairTargets, type QuoteGateMode } from "../gates/quote-gate";
 import { sourceVisualsEnabled } from "../source-visuals-flag";
@@ -226,12 +229,9 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
 
-/**
- * Spec 2026-11-02-ellenorzes-effort-ab: az ellenőrzés-állomás (válaszkulcs-teszt, kvíz vak előszűrő) efforja a
- * STUDIO_CHECK_EFFORT env-ből: "low" → low, minden más (hiányzó, üres, elgépelt) → a mai "medium" (biztonságos default).
- */
-export function checkEffort(env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
-  return env.STUDIO_CHECK_EFFORT?.trim().toLowerCase() === "low" ? "low" : "medium";
+/** Az ellenőrző fordulók azonos effortot kapnak a gyártással, a régi A/B kapcsolótól függetlenül. */
+export function checkEffort(_env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
+  return SINGLE_RUN_EFFORT;
 }
 
 /** Az állomás-futtató függősége: a beszélgetés, a napló és (ha van) a telemetria gyűjtője. */
@@ -457,6 +457,9 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
   // Funkciókapcsoló (alapból KI): KI állapotban a kérés a leltárt nem kéri, a válasz `visuals` mezője — ha a modell kéretlenül adná —
   // feldolgozatlan marad, a térképre üres leltár megy, és a leltár számlálói, naplósorai nem keletkeznek.
   const visualsOn = deps.sourceVisuals ?? sourceVisualsEnabled();
+  // Review #832: an approved split part builds the map of ITS topic only (structured scope of the sub-request) — the plan and the
+  // coverage gate measure on this map, so the part is neither failed for nor "repaired" towards another part's topic.
+  const scope = lessonScopeOf(instruction);
   const request: TurnBlock[] = [
     ...files.map((file): TurnBlock => ({ type: "source", file })),
     text([
@@ -467,7 +470,7 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       '{"title": string, "subject": string (magyar tantárgynév), "classroom": 0-12 egész, "transcript": string (a forrás teljes, betűhű átirata),',
       ' "concepts": [{"id": string (rövid, egyedi), "term": string, "definition": string (a forrás alapján), "quote": string (SZÓ SZERINT az átiratból),',
       '  "type": string, "examWeight": "core" | "supporting" | "extra", "relatedIds": string[]}]}',
-      "A forrás minden tanítandó fogalma szerepeljen; a quote betűre egyezzen az átirat egy részével.",
+      scope ? [...lessonScopeSourceLines(scope), "A quote betűre egyezzen az átirat egy részével."].join(" ") : "A forrás minden tanítandó fogalma szerepeljen; a quote betűre egyezzen az átirat egy részével.",
       // TG-P2a: a pontozási / adminisztratív szöveg nem fogalom (a validátor `adminConceptProblem`-mel méri).
       SOURCE_SCOPE_RULE,
       files.some((f) => realSourceText(f)) ? "A szöveges (vagy már kinyert szövegű) forrásfájlnál a program a VALÓDI szöveget használja mércének: az idézet abból legyen, betűre." : "",
@@ -477,6 +480,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       ].join("\n") : "",
       // D1H-2 (review #596): a photo + crop szerződés csak a képkapcsolóval; KI állapotban a korábbi kérés változatlan.
       visualsOn ? sourceVisualsContract(sourceImagesEnabled()) : "",
+      // Review #832: the visual inventory is scoped too — only items of this part's topic (checked below by their concept links).
+      visualsOn && scope ? "HATÓKÖR a vizuális leltárra is: CSAK a tudásbankba felvett fogalmakhoz tartozó tételt adj (conceptIds kötelezően kitöltve); a forrás többi témájának táblázatai, szabálydobozai, ábrái ebben a leckében nem szerepelnek." : "",
     ].filter(Boolean).join("\n")),
   ];
   const names = files.map((f) => f.name);
@@ -529,6 +534,8 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
       if (!verbatim.ok) problems.push(`${c.id}: a quote nem szó szerint szerepel a(z) ${sourceFile} átiratában: „${quote.slice(0, 120)}”.`);
       const admin = adminConceptProblem({ id: c.id, term: c.term, definition: c.definition, quote });
       if (admin) { problems.push(admin); continue; }
+      const outOfScope = lessonScopeConceptProblem({ id: c.id, term: c.term }, scope);
+      if (outOfScope) { problems.push(outOfScope); continue; }
       checked.push({ sourceFile, id: c.id, term: c.term, definition: c.definition, quote, type: typeof c.type === "string" ? c.type : "concept", examWeight: weight,
         relatedIds: Array.isArray(c.relatedIds) ? c.relatedIds.filter((r): r is string => typeof r === "string") : [], verbatimOk: verbatim.ok });
     }
@@ -561,7 +568,11 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
     for (const r of removedConceptRefs) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${r.id} — törölt, nem létező fogalom-hivatkozás: ${r.conceptIds.join(", ")}`);
     if (visualsMissing) deps.log?.("[EGYFUTÁS] Vizuális leltár: a válaszban nincs `visuals` tömb — a futás üres leltárral megy tovább.");
     for (const d of dropped) deps.log?.(`[EGYFUTÁS] Vizuális leltár: kihagyott tétel${d.id ? ` (${d.id})` : ""} — ${d.reason}`);
-    return { ok: true, value: { ...accepted, visuals } };
+    // Review #832: in a scoped part an item with no link to an accepted concept belongs to another part's topic — dropped here, so the
+    // inventory contract and the source coverage gate measure this part's topic only.
+    const scoped = scope ? visuals.filter((v) => v.conceptIds.length > 0) : visuals;
+    if (scoped.length < visuals.length) deps.log?.(`[EGYFUTÁS] Vizuális leltár: ${visuals.length - scoped.length} tétel a részlecke fogalmaihoz nem kötődik — más téma, kihagyva.`);
+    return { ok: true, value: { ...accepted, visuals: scoped } };
   });
 }
 
@@ -694,6 +705,30 @@ export function answerKeyArchiveEntry(t: { id: string; q: string; sample: string
  */
 type ArchiveTaskFields = { sample?: string; required?: string[][]; bonus?: string[][]; minWords?: number; needsSentence?: boolean;
   requiredPhrases?: string[][]; requiredOrder?: string[][]; requiredDistinct?: unknown[] };
+/**
+ * KIADAS-FORRASUTALAS-2 (R7): a kiadás előtti tisztítás a véglegesített archívum UTÁN fut — az archív bejegyzés kérdése és mintája
+ * a végleges (tisztított) feladatéhoz igazodik, azonosító szerint. Változatlan feladatnál a bejegyzés ugyanaz az objektum.
+ */
+export function syncAnswerKeyArchive<E extends { id?: unknown; q: string } & Record<string, unknown>>(entries: ReadonlyArray<E>, tasks: ReadonlyArray<{ id: string; sectionIndex?: number; q: string } & ArchiveTaskFields>): E[] {
+  // Review #884: a kulcs szekció + azonosító (különböző szekciók feladatai azonos azonosítót kaphatnak).
+  const keyOf = (section: unknown, id: string) => JSON.stringify([typeof section === "number" ? section : null, id]);
+  const byKey = new Map(tasks.map((t) => [keyOf(t.sectionIndex, t.id), t]));
+  return entries.map((e) => {
+    const t = typeof e.id === "string" ? byKey.get(keyOf(e.sectionIndex, e.id)) : undefined;
+    if (!t) return e;
+    const out: Record<string, unknown> = { ...e, q: t.q };
+    // Review #884: a VÉGLEGES feladat minden pontozási mezője átkerül; a már nem létező minta (sample) kikerül az archívumból.
+    if (t.sample !== undefined) out.sample = t.sample; else delete out.sample;
+    if (Array.isArray(t.required)) {
+      Object.assign(out, { required: t.required, bonus: t.bonus ?? [], minWords: t.minWords, needsSentence: t.needsSentence });
+      for (const key of ["requiredPhrases", "requiredOrder", "requiredDistinct"] as const) {
+        const value = t[key];
+        if (Array.isArray(value) && value.length) out[key] = value; else delete out[key];
+      }
+    }
+    return isDeepStrictEqual(out, e) ? e : (out as E);
+  });
+}
 export function finalizeAnswerKeyArchive(entries: ReadonlyArray<{ sectionIndex: number; q: string } & Record<string, unknown>>, tasks: ReadonlyArray<{ id: string; sectionIndex: number; q: string } & ArchiveTaskFields>) {
   const byKey = new Map(tasks.map((t) => [JSON.stringify([t.sectionIndex, t.q]), t]));
   return entries.flatMap((e) => {
@@ -1449,6 +1484,17 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   // 7. Végellenőrzés (ugyanazok a determinisztikus kapuk, mint a régi végkapun) és közzététel.
   await workflowPhase("gate");
   phase("gate", "Végellenőrzés és közzététel…");
+  // STUDIO-KIADASI-KAPU-SZOVEG (docs/specs/2026-12-08-studio-kiadasi-kapu-szovegjavitas.md): the safe source attribution
+  // („a forrás szerint …”) is removed before every final gate — the release gate has no repair round and a resume restarts at the
+  // reviewer, which never touches it (measured: job 92988dd6, 3 identical stops). The release gate below runs unchanged on the
+  // result: any other source reference still stops the run.
+  const attribution = stripSourceAttributions(lesson);
+  if (attribution.fixed.length) {
+    lesson = attribution.lesson;
+    output = { ...output, lesson };
+    log(`[EGYFUTÁS] Végellenőrzés: forrás-hivatkozó bevezető törölve (${attribution.fixed.length}): ${attribution.fixed.slice(0, 10).join(", ")}`);
+    warnings.push(`A végkapu ${attribution.fixed.length} helyen törölte a forrásra hivatkozó bevezetőt („a forrás szerint”).`);
+  }
   // Review #260: a választásos kapu MINDIG a teljes leckén (tanítási check-blokkok is), a nyitott aritmetikai leletekkel együtt.
   const choice = resolveChoiceGate(lesson, openBankFindingFlags(lesson, openFindings));
   if ("error" in choice) throw new SingleRunError("végellenőrzés", [choice.error]);
@@ -1551,6 +1597,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   if (scrubbed.count) {
     publishable = scrubbed.lesson;
     output = { ...output, lesson: publishable };
+    if (Array.isArray(output.answerKeyArchive)) {
+      output = { ...output, answerKeyArchive: syncAnswerKeyArchive(output.answerKeyArchive as Array<{ id?: unknown; q: string } & Record<string, unknown>>, publishable.experience?.tasks ?? []) };
+    }
     log(`[EGYFUTÁS] Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező`);
     warnings.push(`Forrásra utaló fordulat kitisztítva: ${scrubbed.count} mező.`);
   }
@@ -1659,6 +1708,8 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       // A csatolt szöveg elöl: ugyanannak a műnek a korpuszpéldánya kiesik (review #710 — a szerkezet így is mérhető).
       let authentic = distinctAuthenticTexts([...(attached ? [attached] : []), ...corpusTextsFor([...titles, ...refs.map((r) => r.title)]), ...stored]);
       let fetchNote = "";
+      // IDEZET-KAPU-TOBB-MU: works whose fetch failed transiently stay known to the gate — a quote attributed to them is blocking.
+      let unavailable: WorkRef[] = [];
       const wanted = deps.authenticFetcher ? missingWorks(refs, authentic) : [];
       if (wanted.length) {
         phase("gate", "Irodalmi műszöveg beszerzése közkincs-forrásból…");
@@ -1670,6 +1721,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           outcome = { texts: [], skipped: wanted.map((work) => ({ work, reason: "network" as const, detail: error instanceof Error ? error.message.slice(0, 200) : String(error) })) };
         }
         fetchNote = authenticFetchNote(outcome);
+        unavailable = outcome.skipped.filter((s) => s.reason === "network").map((s) => s.work);
         if (outcome.texts.length) {
           output = { ...output, fetchedAuthenticTexts: [...stored, ...outcome.texts] };
           authentic = distinctAuthenticTexts([...authentic, ...outcome.texts]);
@@ -1684,14 +1736,18 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
       if (authentic.length && Array.isArray(output.qualityNotes)) output = { ...output, qualityNotes: (output.qualityNotes as Array<Record<string, unknown>>).filter((n) => n.reason !== "authentic_text_missing") };
       if (!authentic.length) {
         const missing = fetchNote ? `${AUTHENTIC_TEXT_MISSING_NOTE} ${fetchNote}` : AUTHENTIC_TEXT_MISSING_NOTE;
-        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing], metrics: { noAuthentic: 1 } });
+        // A quote attributed to a work whose fetch failed is reported as a quote-specific unverifiable finding as well.
+        const unv = unavailable.length ? quoteGate({ lesson: publishable, authentic, titles, unavailable }) : null;
+        const extra = unv && !unv.ok ? unv.problems : [];
+        telemetry.recordGate({ gate: "quote", mode, ok: false, problems: [missing, ...extra], metrics: { noAuthentic: 1, ...(unv?.metrics.unverifiable ? { unverifiable: unv.metrics.unverifiable } : {}) } });
         log(`[EGYFUTÁS] Irodalmi idézet-kapu (${mode}): irodalmi lecke hiteles műszöveg nélkül.`);
         noteOut("authentic_text_missing", missing);
-        return mode === "enforce" ? [missing] : null;
+        if (unv && !unv.ok) noteOut("quote_gate", quoteGateNote(unv));
+        return mode === "enforce" ? [missing, ...extra] : null;
       }
       // Texts only for works MENTIONED in the lesson (none is the lesson's own work) → strict attribution (genre lessons' examples).
       const attribution = attached || corpusTextsFor(titles, authentic).length ? "default" as const : "strict" as const;
-      let verdict = quoteGate({ lesson: publishable, authentic, attribution });
+      let verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       // A kapunál már megállt job folytatása nem kap újabb javító fordulót (futásonként EGY).
       const stoppedAtQuote = (input.resume?.output as { gateStop?: { gate?: unknown } } | undefined)?.gateStop?.gate === "quote";
       if (!verdict.ok && mode === "enforce" && !stoppedAtQuote) {
@@ -1709,7 +1765,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
           if (error instanceof WorkflowConflict || error instanceof WorkflowWaiting) throw error;
           log(`[EGYFUTÁS] Az idézet-javító forduló elmaradt: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
         }
-        verdict = quoteGate({ lesson: publishable, authentic, attribution });
+        verdict = quoteGate({ lesson: publishable, authentic, attribution, titles, unavailable });
       }
       telemetry.recordGate({ gate: verdict.gate, mode, ok: verdict.ok, problems: verdict.problems, metrics: verdict.metrics });
       output = { ...output, quoteGate: { ok: verdict.ok, mode, metrics: verdict.metrics, badQuotes: [...new Set(verdict.badQuotes.map((b) => b.quote))].slice(0, 40),

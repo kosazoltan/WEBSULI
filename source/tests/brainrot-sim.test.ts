@@ -366,9 +366,9 @@ test("J5b-1 rivális: arany visszajátszás (fix seed) — azonos végállapot",
 });
 
 /* J5b-2 — Visszalopás-párbaj (terv `docs/specs/2026-12-02-j5b2-brainrot-visszalopas.md`): a rivális mellett a párbaj
- * előfordul és megnyerhető (mért 2026-12-02, STEAL_BACK_RANGE 0,5: erős 6/20 menet, 8 párbaj, 8 nyert; átlagos 4/20, 3 nyert). */
+ * az átlagos játékos meneteinek többségében előfordul és megnyerhető. */
 test("J5b-2 visszalopás: az erős és az átlagos játékos menetei közt van párbaj, és a jó válasz visszaszerzi a lényt", () => {
-  for (const [player, minRuns, minWon] of [[SIM_STRONG, 4, 2], [SIM_AVERAGE, 2, 1]] as const) {
+  for (const [player, minRuns, minWon] of [[SIM_STRONG, 4, 2], [SIM_AVERAGE, 11, 1]] as const) {
     const games: ReturnType<typeof createSimGame>[] = [];
     runSimSeeds((o) => {
       const g = createSimGame({ ...o, rival: true });

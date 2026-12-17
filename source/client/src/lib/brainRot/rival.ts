@@ -15,14 +15,14 @@ export const RIVAL_TEMPO_SPAN = 0.2;
 export const RIVAL_REACH = 0.05;
 export const RIVAL_RADIUS = 0.07;
 /** After a steal the rival carries its prey away for this long (world ms) and does not hunt. */
-export const RIVAL_CARRY_MS = 18000;
+export const RIVAL_CARRY_MS = 22_500; // A 90 mp-es alapmenet negyede.
 /** The rival enters after the tutorial stretch (world ms). */
 export const RIVAL_START_MS = 5000;
 /**
  * J5b-2: a steal within this distance (u) of the hunter opens a steal-back duel. The source plan's "≤ 3 units" would be the
  * whole board in today's unit (u = the shorter board side); measured with the sim (`docs/specs/2026-12-02-j5b2-brainrot-visszalopas-vegrehajtas.md`).
  */
-export const STEAL_BACK_RANGE = 0.5;
+export const STEAL_BACK_RANGE = 0.4;
 /** J5b-2: the world slow-motion factor while a steal-back duel question is open (plan J5b 3.: `slowMo: 0.35`). */
 export const STEAL_BACK_SLOW_MO = 0.35;
 
@@ -73,7 +73,7 @@ export function pickRivalTarget<T extends RivalPrey>(rv: Rival, creatures: reado
  * One rival step (world time). Returns the creature it reached this step (now stolen: `caught` incremented, carry pause
  * started) or null. Deterministic: depends only on its inputs.
  */
-export function stepRival<T extends RivalPrey>(rv: Rival, creatures: readonly T[], dtMs: number, band: number, arenaW: number, arenaH: number): T | null {
+export function stepRival<T extends RivalPrey>(rv: Rival, creatures: readonly T[], dtMs: number, band: number, arenaW: number, arenaH: number, canSteal = true): T | null {
   if (!(dtMs > 0)) return null;
   if (rv.carryMs > 0) {
     rv.carryMs = Math.max(0, rv.carryMs - dtMs);
@@ -92,6 +92,8 @@ export function stepRival<T extends RivalPrey>(rv: Rival, creatures: readonly T[
     rv.y = Math.min(arenaH - rv.r, Math.max(rv.r, rv.y + (dy / d) * stepLen));
     if (Math.hypot(target.x - rv.x, target.y - rv.y) > reach) return null;
   }
+  // Keep pursuing while the hunter is busy. Recheck the nearest free prey next step instead of reserving it.
+  if (!canSteal) return null;
   rv.caught += 1;
   rv.carryMs = RIVAL_CARRY_MS;
   return target;

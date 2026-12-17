@@ -90,10 +90,14 @@ test("review #616: 360 px-en a legnagyobb szókereső és a 15 betűs keresztrej
       expect(c.x).toBeGreaterThanOrEqual(outer.x - 0.5);
       expect(c.r).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
     }
+    // Minden cellapárt ellenőrzünk. A több tízezer Playwright-lépés helyett
+    // rácsonként egy állítás sorolja fel az összes ütközést.
+    const overlaps: [number, number][] = [];
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       const overlap = Math.min(a.r, b.r) - Math.max(a.x, b.x) > 0.5 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 0.5;
-      expect(overlap, `${kind}: ${i} és ${j} cella átfed`).toBe(false);
+      if (overlap) overlaps.push([i, j]);
     }
+    expect(overlaps, `${kind} átfedő cellapárjai`).toEqual([]);
   }
 });

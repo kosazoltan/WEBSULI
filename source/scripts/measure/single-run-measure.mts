@@ -1,5 +1,5 @@
 // J3 (docs/specs/2026-10-16-egyfutas-atvilagitas.md): egy egyfutásos gyártás mérése ELEJÉTŐL a közzétételig, EGY eldobható helyi
-// Postgresen (Docker), valódi modellel (Opus 5.5, tartalék GPT-6.1 Sol). Az éles adatbázisból csak OLVAS (a forrásszöveget), oda nem ír.
+// Postgresen (Docker), valódi modellel (GPT-6.3 Astra, tartalék Opus 5.5). Az éles adatbázisból csak OLVAS (a forrásszöveget), oda nem ír.
 // A kimenet a job telemetriája (`output.telemetry`) és a közzétett lecke mérőszámai (`measureLesson`).
 // Futtatás (source/ mappából): npx tsx scripts/measure/single-run-measure.mts <térkép-azonosító eleje | file:útvonal> <címke> [kimeneti mappa]
 // Költség: egy teljes gyártás (mérve 2026-10-16: 3,5–4,9 M bemeneti token, 25–27 perc).
@@ -8,13 +8,14 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
+import { SINGLE_RUN_EFFORT } from "../../server/studio/single-run/conversation";
 import { withReadOnlyDb } from "../lib/read-only-db";
 
 const [target, label, outDir = "."] = process.argv.slice(2);
 if (!target || !label) throw new Error("Használat: single-run-measure.mts <térkép-azonosító eleje | file:útvonal> <címke> [kimeneti mappa]");
 // Spec 2026-11-02-ellenorzes-effort-ab: az A/B ág azonosítása a kimenetben — a KANONIKUS, ténylegesen ható érték
 // (ugyanaz a szabály, mint az engine `checkEffort()`-je; PR #373 review: érvénytelen érték mediumként fut, úgy is jelenjen meg).
-const effectiveCheckEffort = (process.env.STUDIO_CHECK_EFFORT ?? "").trim().toLowerCase() === "low" ? "low" : "medium";
+const effectiveCheckEffort = SINGLE_RUN_EFFORT;
 const out: Record<string, unknown> = { label, target, startedAt: new Date().toISOString(),
   checkEffort: effectiveCheckEffort, checkEffortRaw: (process.env.STUDIO_CHECK_EFFORT ?? "").trim() || null };
 

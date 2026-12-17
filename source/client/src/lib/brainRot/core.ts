@@ -815,7 +815,9 @@ export function createBrainRotCore(opts: { seed: number | string; arenaW?: numbe
       /* ---- rivális (J5b-1): a tanító szakasz után a legközelebbi szabad lényt lopja ---- */
       const rv = st.rival;
       if (rv && st.worldMs > RIVAL_START_MS) {
-        const got = stepRival(rv, st.creatures, dtMs, band, st.arenaW, st.arenaH);
+        // A vadász csak üres kézzel, másik kérdés nélkül tudja visszaszerezni a zsákmányt.
+        const canSteal = !st.carry && !st.duel;
+        const got = stepRival(rv, st.creatures, dtMs, band, st.arenaW, st.arenaH, canSteal);
         if (got) {
           got.active = false;
           emit("rivalSteal", got.x, got.y, got.id, rv.caught);
@@ -1136,6 +1138,7 @@ export type BrainRotQuestionUi = {
   request(reason: "trigger", clockMs: number): QuestionPresentation | null;
   abort(): unknown;
   canAsk(): boolean;
+  view?(): { reveal: unknown };
   active(): QuestionPresentation | null;
   pick(optionIndex: number, clockMs?: number): unknown;
 };
@@ -1227,18 +1230,17 @@ export function createBrainRotDriver(opts: {
     // J5b-2 R2: a pending steal-back duel asks like a carried creature (waits for the reveal; dropped if no question comes).
     const duel = st.duel;
     if (duel && q && st.phase === "play" && duel.questionId < 0) {
-      if (q.active()) return;
+      // A megoldást végigmutatjuk. A kuponba már nem férő párbaj viszont ne tartsa fogva a vadászt.
+      if (q.active() || q.view?.().reveal) return;
+      if (q.request("trigger", clock)) return; // onShow → openDuel
       if (q.canAsk()) {
-        if (q.request("trigger", clock)) return; // `onShow` → `openDuel`
+        // A kérdések közötti szünet vagy üres forrás esetén még várhatunk.
         if (duelAskSince < 0) duelAskSince = clock;
-        else if (clock - duelAskSince >= CARRY_RESOLVE_MS) {
-          q.abort();
-          core.cancelDuel();
-          duelAskSince = -1;
-        }
-        return;
+        if (clock - duelAskSince < CARRY_RESOLVE_MS) return;
+        q.abort();
       }
-      q.request("trigger", clock);
+      core.cancelDuel();
+      duelAskSince = -1;
       return;
     }
     duelAskSince = -1;

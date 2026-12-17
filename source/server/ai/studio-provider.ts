@@ -1,7 +1,7 @@
 import { OpenAIProvider } from "./OpenAIProvider";
 import { OpenRouterProvider } from "./OpenRouterProvider";
 import { ClaudeProvider } from "./ClaudeProvider";
-import { AI_KEY_NAMES, aiKeyStatus, CROSS_FAMILY_FALLBACK_EFFORT, isCrossFamilyFallbackModel, keyNameForModel, providerForModel } from "./models";
+import { AI_KEY_NAMES, aiKeyStatus, CROSS_FAMILY_FALLBACK_EFFORT, LESSON_MODELS, isCrossFamilyFallbackModel, keyNameForModel, providerForModel } from "./models";
 import { AIProviderQuotaError, isQuotaExhausted, type AIMessage, type AIProviderConfig, type AIResponse, type AIStreamChunk, type ChatCallOptions, type IAIProvider } from "./AIProvider";
 import { logger } from "../lib/logger";
 import { recordQuotaFailover } from "./quota-failover-log";
@@ -267,14 +267,14 @@ export function createStudioStepProvider(model: string, step?: string, opts: { f
     });
   }
   const policy = step ? STUDIO_STEP_POLICY[step] : undefined;
-  const fallbackOptions = crossFamilyFallbackOptions(model, opts.fallback);
+  const lessonOptions = crossFamilyFallbackOptions(model, model === LESSON_MODELS.primary || opts.fallback);
   // Tulajdonosi döntés 2026-10-05 (élő próba, job c1f9d12a): mindkét szerzőmodell (Opus 5.5, Qwen 3.8) 24k fölött írt — az első hívás
   // kárba ment, utána 48k-s újrapróba jött. A szerző ezért rögtön 48k kerettel indul (csak a ténylegesen használt token fizetendő).
-  if (step === "author") return createStudioProvider(model, undefined, AUTHOR_MAX_TOKENS, { ...fallbackOptions });
-  if (!policy) return createStudioProvider(model, undefined, undefined, { ...fallbackOptions });
+  if (step === "author") return createStudioProvider(model, undefined, AUTHOR_MAX_TOKENS, { ...lessonOptions });
+  if (!policy) return createStudioProvider(model, undefined, undefined, { ...lessonOptions });
   return createStudioProvider(model, policy.timeoutMs, policy.maxTokens, {
     reasoningEffort: policy.reasoningEffort,
-    ...fallbackOptions,
+    ...lessonOptions,
     ...(policy.jsonMode ? { jsonMode: true } : {}),
     ...(policy.chatEffort && providerForModel(model) === "openai" ? { chatReasoningEffort: true } : {}),
     // Mérve (4. mérés, run a9a4f683 és a regressziós futások): a tartalék bankmodell hívása 364 / 558 / 602 s-ig

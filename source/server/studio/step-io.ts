@@ -414,7 +414,7 @@ export function buildPedagoguePrompt(map: PromptMap, visual?: VisualWorld, owner
     "- Kizárólag a lenti térképen szereplő fogalom-azonosítókat (localId) használd; nem létező, átírt vagy kitalált azonosító tilos.",
     `- Legfeljebb ${OUTLINE_MAX_SECTIONS} fejezet. Minden fejezetben legalább egy fogalom (conceptIds nem üres).`,
     "- A fejezetcímek egyediek; ugyanaz a fogalom ne kapjon két fejezetet — kivéve a záró „A leggyakoribb hibák” és „Ellenőrzés” fejezetet, amely a már tanított fogalmakat ismétli (ez nem duplikáció).",
-    "- A misconceptions minden eleme létező conceptId-hoz kötődjön, és csak a forrás tartalmából levezethető tévhit legyen.",
+    "- A misconceptions minden eleme létező conceptId-hoz kötődjön, és csak a forrás tartalmából levezethető tévhit legyen; a szövege a gyereknek szól, ezért nem hivatkozik a forrásra („a forrás szerint”, „a feltöltött anyag”): a helyes állítást közvetlenül mondja ki.",
     "- A forrás adatait (számok, definíciók, feladatok) nem találod ki, nem egészíted ki és nem „javítod”; ha valami hiányzik a térképről, azt nem tervezed be.",
     `- Az animationSuggestions elemei legfeljebb ${OUTLINE_LIMITS.animationSuggestion} karakteresek, konkrét, a fejezet tanításából rajzolható ábrát neveznek meg.`,
     `- Korlátok (a program a túllépést vágja vagy elhagyja, és a jobban jelzi — ne lépd túl): emoji legfeljebb ${OUTLINE_LIMITS.emoji} karakter; keyPhrases legfeljebb ${OUTLINE_LIMITS.keyPhrases} elem, elemenként ${OUTLINE_LIMITS.keyPhrase} karakter; fejezetcím ${LESSON_TEXT_LIMITS.heading} karakter.`,
@@ -563,7 +563,7 @@ export function buildSchemaRetryUser(zodIssues: string, repair?: { targetSection
 
 /**
  * U4 (B4 `TEACHING_CONTRACT`, H6/H13): a szerző mérhető szabályai a KÓD konstansaiból — a megalapozás pontos szabálya
- * (`grounding.ts`), a hosszkorlátok (`LESSON_TEXT_LIMITS`), a forrás-hivatkozás tilalma (`source-reference.ts`), a program
+ * (`grounding.ts`), a hosszkorlátok (`LESSON_TEXT_LIMITS`), a forrás-hivatkozás tilalma (`source-attribution.ts`, kiadási kapu), a program
  * által beírt mezők. Egy szabály egy helyen: a skill a munkamódot mondja, ez a mércét.
  */
 export const TEACHING_CONTRACT = [
@@ -571,7 +571,7 @@ export const TEACHING_CONTRACT = [
   "1. Címke = állítás: a blokk coversConceptIds azonosítója azt állítja, hogy a blokk LÁTHATÓ szövege tanítja a fogalmat — a fogalom saját szavai (term) a blokk szövegében álljanak. A címke akkor is megalapozott, ha UGYANABBAN a fejezetben egy MÁSIK blokk (bármely fajtájú: explain, example, …) ugyanezt a fogalmat a saját szövegével megalapozza — a kapu fejezetenként így mér. A recap nem kap címkét. A megalapozatlan címkéjű leckét a kapu elutasítja.",
   "2. Csak a térkép fogalmait tanítod, a forrás szintjén: könnyebb anyagot általános tudásból nem helyettesítesz be, más évfolyamra nem hangolsz. A forrásból nem tanítható fogalmat kihagyod — nem találsz ki helyette mást, és nem jelented sehol: a hiányt a program fedettségi kapuja méri.",
   `3. Hosszkorlátok (karakter, a séma számai): fejezetcím ${LESSON_TEXT_LIMITS.heading}; explain.text ${LESSON_TEXT_LIMITS.explain}; example.problem ${LESSON_TEXT_LIMITS.problem}, lépésenként ${LESSON_TEXT_LIMITS.step}, answer ${LESSON_TEXT_LIMITS.answer}; check.question ${LESSON_TEXT_LIMITS.question}, opció ${LESSON_TEXT_LIMITS.option}, visszajelzés ${LESSON_TEXT_LIMITS.feedback}, hint ${LESSON_TEXT_LIMITS.hint}; recap pont ${LESSON_TEXT_LIMITS.bullet}; ábra caption ${LESSON_TEXT_LIMITS.caption}. A túllépés sémahiba (javító kör).`,
-  "4. A gyereknek szóló szöveg nem hivatkozik a forrásra, füzetre, tankönyvre, tananyagra („a forrás szerint”, „szerepel a füzetben”): a tartalmat közvetlenül állítod. (A program a maradékot a bank ELŐTT törli vagy átíratja — ne legyen mit.)",
+  "4. A gyereknek szóló szöveg nem hivatkozik a forrásra, füzetre, tankönyvre, tananyagra („a forrás szerint”, „szerepel a füzetben”): a tartalmat közvetlenül állítod. (A program a bevezető „a forrás szerint” fordulatot a közzététel előtt törli; minden más forrás-hivatkozás megállítja a közzétételt — ne legyen mit.)",
   "5. title, subject, classroom, mapId: a program a saját, forrásból mért értékét írja be — add vissza a vázlat/térkép szerinti értéket, ne találj ki újat; sourceOnly mindig true. Minden check blokkban pontosan annyi feedbackPerOption, ahány opció.",
   "6. Ha gateFeedback érkezik: a felsorolt blokkokat a previousLesson-ben javítod, a lektori jegyzetekkel együtt; a fogalmat látható szövegben tanítod meg — nem rejtett kulcsszót fűzöl hozzá, és nem törlöd a tanítását.",
 ].join("\n");

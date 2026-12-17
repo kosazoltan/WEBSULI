@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { DUEL_ROUNDS, HUMAN_MIN_MS, MAX_LATENCY_SLACK_MS } from "../shared/duel/rules";
+import { DUEL_ROUNDS, HUMAN_MIN_MS, MAX_LATENCY_SLACK_MS, speedBonusFor } from "../shared/duel/rules";
 import { serverEventSchemas } from "../shared/duel/protocol";
+import { MIN_GAME_ANSWER_MS } from "../shared/game-answer-time";
 import {
   DEFAULT_ROOM_TIMING,
   createRoom,
@@ -181,7 +182,13 @@ describe("JM2 room-machine — körök", () => {
     assert.equal(mixed.match!.questions[A]!.grade, 4);
     assert.equal(mixed.match!.questions[B]!.grade, 9);
     assert.notEqual(mixed.match!.questions[A]!.key, mixed.match!.questions[B]!.key);
-    assert.equal(mixed.match!.deadlines[A]! - mixed.match!.openedAtMs, mixed.match!.questions[A]!.windowMs);
+    for (const id of [A, B]) {
+      const open = roundOpenView(mixed, id)!;
+      assert.equal(open.deadlineTs, mixed.match!.deadlines[id]);
+      assert.equal(open.deadlineTs - open.openedAtServerTs, MIN_GAME_ANSWER_MS + MAX_LATENCY_SLACK_MS);
+      assert.equal(open.windowMs, open.deadlineTs - open.openedAtServerTs);
+      assertSchema("round:open", open);
+    }
     assert.equal(roundOpenView(mixed, B)!.prompt, mixed.match!.questions[B]!.prompt);
   });
 
@@ -196,10 +203,48 @@ describe("JM2 room-machine — körök", () => {
     assert.equal(s.match!.answers[A]!.correct, false);
   });
 
+  it("a megnyitó üzenet ráhagyása után 14 999 ms-nál még helyes válasz adható, és már nem jár gyorsasági bónusz", () => {
+    const { s, t } = started();
+    const speedWindowMs = s.match!.questions[A]!.windowMs;
+    const fastResponseMs = Math.round(speedWindowMs * 0.6);
+    const first = ok(s, { type: "answer", playerId: A, round: 1, optionIndex: correctOf(s, A), medianRttMs: 0 }, t + fastResponseMs);
+    const clientRtMs = MIN_GAME_ANSWER_MS - 1;
+    const lastVisibleMs = t + MAX_LATENCY_SLACK_MS + clientRtMs;
+    const ongoing = ok(first, { type: "tick" }, lastVisibleMs);
+    assert.equal(ongoing.phase, "round_open");
+    const answered = ok(ongoing, {
+      type: "answer", playerId: B, round: 1, optionIndex: correctOf(s, B), clientRtMs, medianRttMs: MAX_LATENCY_SLACK_MS,
+    }, lastVisibleMs + MAX_LATENCY_SLACK_MS);
+    assert.equal(answered.phase, "round_reveal", "mindkét saját válasz után azonnal felfed");
+    const rv = revealView(answered, B)!;
+    assert.equal(rv.results.find((r) => r.playerId === B)!.correct, true);
+    assert.equal(rv.results.find((r) => r.playerId === B)!.speedBonus, 0);
+    assert.equal(rv.results.find((r) => r.playerId === A)!.speedBonus, speedBonusFor(fastResponseMs, speedWindowMs));
+    assert.equal(rv.results.find((r) => r.playerId === A)!.damage, 10);
+    assert.equal(answered.match!.duel.stats[B]!.correct, 1);
+  });
+
+  it("a 18 másodperces egyedi ablak megmarad, és ez ütemezi a legkésőbbi zárást", () => {
+    const longWindowMs = 18_000;
+    const longCfg: RoomConfig = {
+      provider(req) {
+        const q = cfg.provider(req);
+        return q && req.grade === 9 ? { ...q, windowMs: longWindowMs } : q;
+      },
+    };
+    const t = T0 + 100 + DEFAULT_ROOM_TIMING.countdownMs;
+    const start = reduceRoom(lobby([[B, 9]], 4), { type: "start", playerId: A }, T0 + 100, longCfg);
+    assert.equal(start.error, undefined);
+    const open = reduceRoom(start.state, { type: "tick" }, t, longCfg).state;
+    assert.equal(roundOpenView(open, B)!.windowMs, longWindowMs);
+    assert.equal(roundOpenView(open, B)!.deadlineTs, t + longWindowMs);
+    assert.equal(nextWakeMs(open, longCfg), t + longWindowMs + DEFAULT_ROOM_TIMING.answerGraceMs);
+  });
+
   it("időtúllépés: a saját ablak + türelmi idő után ROUND_CLOSED, a kör a leghosszabb ablak után zárul, a válaszolatlan 0", () => {
     const { s, t } = started();
-    const win = s.match!.questions[A]!.windowMs;
-    assert.equal(nextWakeMs(s, cfg), t + Math.max(win, s.match!.questions[B]!.windowMs) + DEFAULT_ROOM_TIMING.answerGraceMs);
+    const win = roundOpenView(s, A)!.windowMs;
+    assert.equal(nextWakeMs(s, cfg), t + Math.max(win, roundOpenView(s, B)!.windowMs) + DEFAULT_ROOM_TIMING.answerGraceMs);
     assert.equal(step(s, { type: "answer", playerId: A, round: 1, optionIndex: 0, medianRttMs: 0 }, t + win + DEFAULT_ROOM_TIMING.answerGraceMs + 1).error, "ROUND_CLOSED");
     // A türelmi időn belül beérkező válasz elfogadott, de a gyorsasága az ablakhoz mér (ablakon túli → nem számít helyesnek).
     const late = ok(s, { type: "answer", playerId: A, round: 1, optionIndex: correctOf(s, A), clientRtMs: null, medianRttMs: 0 }, t + win + 100);

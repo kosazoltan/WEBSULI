@@ -117,24 +117,32 @@ test("E7 (review #868): az utolsó kísérlet mentése a megmentett csomagon a v
     wrong: [{ kind: "tevhit", text: task.sample }, { kind: "temaidegen", text: "x" }],
   });
   const keyed: string[] = [];
-  const run = (blocking: boolean) => {
+  const fixes: string[] = [];
+  const run = (blocking: (task: OpenTask) => boolean) => {
     let calls = 0;
     return buildLessonExperience(lesson, [], {
       call: async () => { calls++; return calls === 1 ? first : { tasks: [{ id: "bad-task", q: "Átírt kérdés, minta nélkül?" }] }; },
       answerKeys: async (tasks: OpenTask[]) => {
         keyed.push(...tasks.map((t) => t.id));
-        return new Map(blocking ? tasks.filter((t) => t.id === leaky.id).map((t) => [t.id, cases(t)] as const) : []);
+        return new Map(tasks.filter(blocking).map((t) => [t.id, cases(t)] as const));
       },
+      onToolFix: (tool, list) => { if (tool === "bank-salvage") fixes.push(...list); },
     });
   };
-  await assert.rejects(run(true), (error: unknown) => {
+  // Spec 2026-12-09-studio-salvage-valaszkulcs: the failing task is removed like any named bad item (same rescue budget, full
+  // re-check) — it never reaches the child, and the rest of the packet is kept instead of stopping the production.
+  const rescued = await run((t) => t.id === leaky.id);
+  assert.ok(keyed.includes(leaky.id), "a megmentett csomag feladatai válaszkulcs-tesztet kaptak");
+  assert.equal(rescued.tasks.some((t) => t.q === leaky.q), false, "a túl megengedő rubrikájú feladat nem jut át");
+  assert.match(fixes.join(" "), new RegExp(`válaszkulcs-teszten bukott feladat \\(${leaky.id}\\)`));
+  // More failing tasks than the rescue budget allows: the rescue is refused, the error names the answer-key finding.
+  await assert.rejects(run(() => true), (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    assert.match(message, new RegExp(`${leaky.id}: válaszkulcs-teszt: a hibás`), message);
+    assert.match(message, new RegExp(`${leaky.id}: válaszkulcs-teszt: a hibás`), message.slice(0, 600));
     return true;
   });
-  assert.ok(keyed.includes(leaky.id), "a megmentett csomag feladatai válaszkulcs-tesztet kaptak");
   // Green answer keys: the rescue stands (E4 unchanged).
-  const result = await run(false);
+  const result = await run(() => false);
   assert.equal(result.tasks.some((t) => t.q.endsWith("(hibás)")), false);
 });
 

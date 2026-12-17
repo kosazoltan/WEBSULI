@@ -14,12 +14,15 @@ import { GRADE_09 } from "../../client/src/data/gradeQuizBank/grade-09";
 import { GRADE_10 } from "../../client/src/data/gradeQuizBank/grade-10";
 import { GRADE_11 } from "../../client/src/data/gradeQuizBank/grade-11";
 import { GRADE_12 } from "../../client/src/data/gradeQuizBank/grade-12";
+import type { RtRoomState } from "../../shared/duel/protocol";
 import { measureOverflow, smallFonts, smallTargets } from "./game-mobile-quality";
 
-type Probe = { screen: string; kind: string; conn: string; phase: string; round: number; code: string; players: number; answered: number; winners: number };
+type Probe = { screen: string; kind: string; conn: string; phase: string; round: number; code: string; players: number; answered: number; winners: number; question: RtRoomState["you"]["question"] };
 
 export async function probe(page: Page): Promise<Probe> {
-  return page.evaluate(() => (window as unknown as { __websuliGame?: { probe: () => Probe } }).__websuliGame!.probe());
+  type RawProbe = Omit<Probe, "question"> & { question: string };
+  const raw = await page.evaluate(() => (window as unknown as { __websuliGame?: { probe: () => RawProbe } }).__websuliGame!.probe());
+  return { ...raw, question: JSON.parse(raw.question) };
 }
 
 /** A bank két „leghosszabb” tétele: a leghosszabb kérdés és a leghosszabb válaszlista (a hossz-őr után). */

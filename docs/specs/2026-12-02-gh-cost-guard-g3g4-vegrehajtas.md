@@ -32,7 +32,7 @@ Terv: docs/specs/2026-12-02-gh-cost-guard-g3g4.md
 ## Push-engedély (tulajdonosi döntés 2026-12-02)
 
 1. RED: `gh-cost-guard.test.mjs` — közös `websuli` ügynök alapértelmezés, 10 felett 76 + `PUSH-ENGEDELY-KELL`, engedély-fájl
-   (`engedély: +N push, …` sorok) → keret 10 + ΣN, a dispatch-keret változatlan.
+   (`engedély: +N push, …` sorok) → keret 30 + ΣN, a dispatch-keret változatlan.
 2. Kód: `push-szamlalo.mjs` (`readPermit`, `defaultAgent`, `pushLimitMessage`; `counterCheck` / `counterRecord` `permitDir`-rel).
 3. Lánc (Hermes-agent): `GH_COST_GUARD_AGENT=websuli` minden hívásnál; 76-nál a lánc `PUSH-ENGEDELY-KELL` sort ír.
 

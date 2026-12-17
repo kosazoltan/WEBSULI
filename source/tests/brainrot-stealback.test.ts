@@ -3,7 +3,12 @@ import test from "node:test";
 
 import { SIM_STEP_MS } from "../client/src/game-engine/play/loop";
 import type { QuestionPresentation } from "../client/src/game-engine/play/types";
-import { BRAIN_ROT_SLOW_MO, createBrainRotCore, createBrainRotDriver, type BrainRotCore, type BrainRotEvent, type BrainRotQuestionUi } from "../client/src/lib/brainRot/core";
+import { createRng } from "../shared/game-rng";
+import { bankPlayQuestion, createPlayerQuestionDirector } from "../client/src/game-engine/play/questionDirector";
+import { createReviewQueue } from "../client/src/game-engine/play/reviewQueue";
+import { createQuestionUi } from "../client/src/game-engine/play/questionUi";
+import { baseWindowMs, paceBrainRotDirector } from "../client/src/lib/brainRot/pacing";
+import { BRAIN_ROT_GAME_ID, BRAIN_ROT_SLOW_MO, brainRotDirectorConfig, createBrainRotCore, createBrainRotDriver, type BrainRotCore, type BrainRotEvent, type BrainRotQuestionUi } from "../client/src/lib/brainRot/core";
 import { RIVAL_START_MS, STEAL_BACK_RANGE, STEAL_BACK_SLOW_MO } from "../client/src/lib/brainRot/rival";
 
 /**
@@ -37,7 +42,7 @@ function stealNear(core: BrainRotCore, playerDist: number): void {
   st.player.x = 0.5;
   st.player.y = 0.9 - playerDist;
   // a többi szabad lény messze (ne a vadász kapja el, ne a rivális válassza)
-  for (const o of st.creatures) if (o !== c && o.active) o.active = false;
+  for (const o of st.creatures) if (o !== c && o.active && o.state === "free") o.active = false;
   events(core);
   core.step(DT, 0.5);
 }
@@ -64,8 +69,16 @@ test("R1: kérdés nélküli menetben (directCatch) és lényt vivő vadásznál
   assert.equal(direct.state().duel, null);
   const carrying = createBrainRotCore({ seed: 3, rival: true });
   carrying.forceCatch();
+  carrying.openCages(4, 17);
   stealNear(carrying, STEAL_BACK_RANGE * 0.5);
   assert.equal(carrying.state().duel, null);
+  assert.equal(carrying.state().cagesOpen, true);
+  assert.equal(carrying.state().cageQuestionId, 17);
+  assert.equal(carrying.state().rival!.caught, 0);
+  carrying.applyOutcome("correct", 0);
+  carrying.step(DT, 0.5);
+  assert.equal(carrying.state().rival!.caught, 1);
+  assert.ok(carrying.state().duel, "a közeli lopás megvárta a ketrec lezárását");
 });
 
 test("R3 + R5: a párbaj nem nyit ketrecet; jó válasz → a lény a játékosé (stealBack), rossz → a riválisé marad", () => {
@@ -103,6 +116,24 @@ test("R6: párbaj alatt a vadász nem kap el lényt", () => {
   const core = createBrainRotCore({ seed: 5, rival: true });
   stealNear(core, STEAL_BACK_RANGE * 0.5);
   assert.equal(core.canCatch(), false);
+});
+
+test("R12: a rivális a párbaj végén csak az akkor elérhető szabad lényt lophatja el", () => {
+  const core = createBrainRotCore({ seed: 3, rival: true });
+  core.forceDuel();
+  core.openDuel(23);
+  stealNear(core, STEAL_BACK_RANGE * 0.5);
+  const st = core.state();
+  assert.equal(st.duel?.questionId, 23);
+  assert.equal(st.rival!.caught, 1, "csak az eredeti párbaj zsákmánya");
+  const prey = st.creatures.find((c) => c.active && c.state === "free")!;
+  prey.x = 0.1;
+  core.applyDuelOutcome("wrong");
+  core.step(DT, 0.5);
+  assert.equal(st.duel, null);
+  assert.equal(st.rival!.caught, 1);
+  assert.equal(prey.active, true);
+  assert.ok(st.rival!.x < 0.5, "a rivális követi az eltávolodott lényt");
 });
 
 function fakeUi() {
@@ -160,4 +191,77 @@ test("R7: a hash tartalmazza a párbaj állapotát", () => {
   const h = a.hash();
   a.openDuel(4);
   assert.notEqual(a.hash(), h);
+});
+
+function playerDuel(seconds: number) {
+  const base = createPlayerQuestionDirector({
+    config: brainRotDirectorConfig(7),
+    provider: {
+      couponOnly: false, material: () => null, restore: () => null,
+      fresh: () => bankPlayQuestion(BRAIN_ROT_GAME_ID, { id: "duel", prompt: "1 + 1?", options: ["2", "3", "4", "5"], correctIndex: 0 }),
+    },
+    review: createReviewQueue(null), rng: createRng(7), startBand: 0.5,
+  });
+  const director = paceBrainRotDirector(base, { grade: () => 7 });
+  let remaining = seconds;
+  const ui = createQuestionUi({
+    director: () => director,
+    couponSeconds: () => remaining,
+    onView: () => {},
+    onShow: p => driver.core.openDuel(p.id),
+    onOutcome: o => driver.core.applyDuelOutcome(o.result),
+  });
+  const driver: ReturnType<typeof createBrainRotDriver> = createBrainRotDriver({ seed: 7, questions: ui, band: () => 0.5, rival: true, questionRoundMs: baseWindowMs });
+  driver.core.forceDuel();
+  driver.resolve();
+  return { driver, director, ui, setRemaining: (s: number) => { remaining = s; } };
+}
+
+test("R9: a párbaj a szünet után is elfogadja a választ 14 999 ms-nál, a teljes ablak végén lejár", () => {
+  for (const answer of [true, false]) {
+    const { driver, ui } = playerDuel(18);
+    const p = ui.active();
+    assert.ok(p);
+    assert.equal(driver.core.state().duel?.questionId, p.id);
+    driver.frame(p.startedAtSimMs, false);
+    driver.frame(3000, true);
+    driver.frame(14_999, false);
+    assert.equal(ui.active()?.id, p.id);
+    if (answer) {
+      assert.equal(ui.pick(p.options.findIndex(o => o.correct), driver.clockMs())?.result, "correct");
+      assert.equal(driver.core.state().caught, 1);
+    } else {
+      driver.frame(p.windowMs - 15_000, false);
+      assert.equal(ui.active()?.id, p.id);
+      driver.frame(1, false);
+      assert.equal(ui.view().lastOutcome?.result, "timeout");
+      assert.equal(driver.core.state().caught, 0);
+    }
+  }
+});
+
+test("R10: a kuponba nem férő párbaj elmarad, a lopás megmarad és a vadász újra foghat", () => {
+  for (const seconds of [16, 17]) {
+    const { driver, director, ui } = playerDuel(seconds);
+    assert.equal(ui.active(), null);
+    assert.equal(director.stats(0).asked, 0);
+    assert.equal(driver.core.state().duel, null);
+    assert.equal(driver.core.state().rival?.caught, 1);
+    assert.equal(driver.core.canCatch(), true);
+  }
+});
+
+test("R10: a következő párbaj kuponhiány miatt sem vághatja le az előző megoldás kijelzését", () => {
+  const { driver, ui, setRemaining } = playerDuel(18);
+  const p = ui.active()!;
+  ui.pick(p.options.findIndex(o => !o.correct), driver.clockMs());
+  setRemaining(10);
+  driver.core.forceDuel();
+  driver.frame(20, false);
+  driver.frame(1799, false);
+  assert.ok(ui.view().reveal);
+  driver.frame(300, false);
+  assert.equal(ui.view().reveal, null);
+  assert.equal(driver.core.state().duel, null);
+  assert.equal(driver.core.canCatch(), true);
 });

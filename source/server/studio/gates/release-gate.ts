@@ -13,7 +13,7 @@ import { hasPreparedAudio, ttsAudioHash } from "../../../shared/tts-audio-key";
 import { registerGate, type GateInput, type GateResult } from "./types";
 
 /** A nem megjelenő (gépi) mezők: ezek szövege nem kerül a gyerek elé, a mintakeresés kihagyja. */
-const MACHINE_KEYS = new Set([
+export const MACHINE_KEYS = new Set([
   "kind", "animKind", "id", "localId", "conceptId", "conceptIds", "tryKind", "lang", "language", "shape", "src", "href", "url", "imageId",
   "sourceId", "assetId", "hash", "mapId", "variety", "openingForm", "marker", "sourceVisualId", "covers", "role", "voice", "audioId", "icon",
   "color", "unit", "format", "layout", "type", "mode", "key", "slug", "version", "sourceHash", "contentHash", "svg", "credit", "sourceUrl",
@@ -42,13 +42,17 @@ export type TextHit = { pattern: string; path: string; sample: string };
  */
 // Review #875: a „szerint” után betű nem állhat („a forrás szerinti …” nem attribúció).
 const NOT_LETTER = "(?![\\p{L}\\p{N}])";
-const ATTR_START = new RegExp(`^(\\s*)a forrás szerint${NOT_LETTER},?\\s*(\\p{L})`, "iu");
-const ATTR_AFTER_SENTENCE = new RegExp(`([.!?]\\s+)a forrás szerint${NOT_LETTER},?\\s*(\\p{L})`, "giu");
+// KIADAS-FORRASUTALAS-2 (R5): a fordulat után gondolatjel és kiemelés (`**`, `*`, `_`) is állhat — a következő betű nagybetűs lesz.
+const AFTER_ATTR = `,?\\s*(?:[—–-]\\s*)?(\\*{1,2}|_)?(\\p{L})`;
+const ATTR_START = new RegExp(`^(\\s*)a forrás szerint${NOT_LETTER}${AFTER_ATTR}`, "iu");
+const ATTR_AFTER_SENTENCE = new RegExp(`([.!?]\\s+)a forrás szerint${NOT_LETTER}${AFTER_ATTR}`, "giu");
 // Review #875: a fordulat előtti ÉS utáni vessző / gondolatjel is elmegy („Ez, a forrás szerint — fontos” → „Ez fontos”).
 const ATTR_INLINE = new RegExp(`\\s*[,—–-]?\\s*\\ba forrás szerint${NOT_LETTER}\\s*[,—–-]?\\s*`, "giu");
-const UPLOADED = /\b(a|A) feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)(\p{L}*)/gu;
+// KIADAS-FORRASUTALAS-2 (R1): kis/nagybetű-független (mint a kapu); a „feltöltött” szó nagybetűje a „Tananyag”-ra száll.
+const UPLOADED = /\b(a) (feltöltött) (?:anyag|forrás|dokumentum|fájl|tananyag)(\p{L}*)/giu;
 /** Review #875: a toldalék a „tananyag” tőhöz igazítva (forrást / fájlt → tananyagot, forrással / fájllal → tananyaggal). */
-function tananyagSuffix(suffix: string): string {
+function tananyagSuffix(raw: string): string {
+  const suffix = raw.toLowerCase();
   if (suffix === "t") return "ot";
   const assim = /^(?:s|l|m)(al|el)$/u.exec(suffix);
   if (assim) return "gal";
@@ -57,13 +61,47 @@ function tananyagSuffix(suffix: string): string {
 }
 // Review #875: a nyers URL nem nyeli el a záró `**`-t.
 const URL_PAREN = /\s*\(\s*https?:\/\/[^\s)*]+\s*\)/giu;
-const URL_BARE = /\s*https?:\/\/[^\s*]+?(?=[.,;:!?)*]*(?:\s|$))/giu;
+// KIADAS-FORRASUTALAS-2 (R2): kódként (`…`), csúcsos zárójelben (<…>) és markdown-linkként ([szöveg](…)) írt URL; a csillag az
+// URL-en belül is lehet (a záró `**` a lusta illesztés miatt kimarad).
+const URL_MD_LINK_START = /\[([^\]\n]+)\]\(\s*https?:\/\//giu;
+/** Review #884: a link célja kiegyensúlyozott zárójeleket és opcionális címet ("…") tartalmazhat; csak a szöveg (címke) marad.
+ *  Review #884 (3. kör): az idézeten BELÜL kezdődő link érintetlen — az idézet szövege nem változhat, és a benne lévő URL-t a kiadási
+ *  kapu (raw-url) utasítja el. */
+function stripMdLinks(s: string): string {
+  const quoted = [...s.matchAll(QUOTED_ALL)].map((q) => [q.index, q.index + q[0].length] as const);
+  let out = "";
+  let last = 0;
+  URL_MD_LINK_START.lastIndex = 0;
+  for (let m = URL_MD_LINK_START.exec(s); m; m = URL_MD_LINK_START.exec(s)) {
+    const at = m.index;
+    if (quoted.some(([a, b]) => at > a && at < b)) continue;
+    let i = m.index + m[0].length;
+    let depth = 1;
+    let inQuote = false;
+    for (; i < s.length && depth > 0; i++) {
+      const c = s[i];
+      if (c === '"') inQuote = !inQuote;
+      else if (!inQuote && c === "(") depth++;
+      else if (!inQuote && c === ")") depth--;
+    }
+    if (depth > 0) continue; // nincs záró zárójel: nem link, a többi minta kezeli
+    out += s.slice(last, m.index) + m[1];
+    last = i;
+    URL_MD_LINK_START.lastIndex = i;
+  }
+  return out + s.slice(last);
+}
+const URL_CODE = /\s*`\s*https?:\/\/[^`\s]+\s*`/giu;
+const URL_ANGLE = /\s*<\s*https?:\/\/[^>\s]+\s*>/giu;
+const URL_BARE = /\s*https?:\/\/\S+?(?=[.,;:!?)*]*(?:\s|$))/giu;
 function scrubPlain(s: string): string {
   return s
-    .replace(ATTR_START, (_m, sp: string, c: string) => sp + c.toUpperCase())
-    .replace(ATTR_AFTER_SENTENCE, (_m, p: string, c: string) => p + c.toUpperCase())
+    .replace(ATTR_START, (_m, sp: string, em: string | undefined, c: string) => sp + (em ?? "") + c.toUpperCase())
+    .replace(ATTR_AFTER_SENTENCE, (_m, p: string, em: string | undefined, c: string) => p + (em ?? "") + c.toUpperCase())
     .replace(ATTR_INLINE, " ")
-    .replace(UPLOADED, (_m, a: string, suffix: string) => `${a} tananyag${tananyagSuffix(suffix)}`)
+    .replace(UPLOADED, (_m, a: string, f: string, suffix: string) => `${a} ${f[0] === "F" ? "Tananyag" : "tananyag"}${tananyagSuffix(suffix)}`)
+    .replace(URL_CODE, "")
+    .replace(URL_ANGLE, "")
     .replace(URL_PAREN, "")
     .replace(URL_BARE, "")
     .replace(/\*\*\s*\*\*/gu, "")
@@ -71,27 +109,43 @@ function scrubPlain(s: string): string {
     .replace(/ +([.,;:!?])/gu, "$1");
 }
 // Review #875: az idézőjelek („…”, "…") közötti szöveg érintetlen — az irodalmi idézet-kapu a hiteles szöveggel vetette össze.
-const QUOTED = /([„“"][^„”"“]*[”"“])/u;
+// KIADAS-FORRASUTALAS-2 (R4): a külső idézet a nyitó „ jeltől a következő „ előtti UTOLSÓ zárójelig tart (mohó), így a beágyazott /
+// vegyes idézőjel („… "…" …”, „… »…« …”) is az idézet része marad.
+// Review #884: nem mohó — a külső „…” az ELSŐ záró ” -ig tart; közben csak KIEGYENSÚLYOZOTT beágyazott pár ("…", “…”, »…«) szerepelhet,
+// így két külön idézet közötti szöveg nem válik idézetté.
+// Review #884 (2. kör): beágyazott „…”, »…« és több soros "…" is védett (egyenes idézőjel sortörésen át is).
+export const QUOTED = /(„(?:[^„”“"»]|"[^"]*"|“[^“”„]*”|»[^«]*«|„[^„”“"»]*”)*[”“]|“[^“„]*”|»[^«]*«|"[^"]*")/u;
 function scrubText(s: string): string {
-  const out = s.split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
-  // Review #875: ha a mező csak a fordulatból / URL-ből állt, az eredeti marad (a kiadási kapu jelzi, nem üres mező kerül ki).
-  return out.trim() ? out : s;
+  // A link-cím ("…") idézőjel-szerű: a linkeket az idézet-szétvágás ELŐTT, egészben kell kezelni (az idézetben a nyers URL úgyis kapu-hiba).
+  const out = stripMdLinks(s).split(QUOTED).map((part, i) => (i % 2 === 1 ? part : scrubPlain(part))).join("");
+  // Review #875 + R6: ha a mezőből csak írásjel / szóköz maradna, az eredeti marad (a kiadási kapu jelzi, nem üres mező kerül ki).
+  return /[\p{L}\p{N}]/u.test(out) ? out : s;
+}
+/** R3: az idézeten BELÜLI „a forrás szerint” / „a feltöltött …” idézett szöveg (a tisztító sem nyúl hozzá) — azonos hosszú kitakarás. */
+const QUOTED_ALL = new RegExp(QUOTED.source, "gu");
+const SOURCE_PHRASE = /\ba forrás szerint\b|\ba feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)/giu;
+function maskQuotedSourcePhrases(s: string): string {
+  return s.replace(QUOTED_ALL, (q) => q.replace(SOURCE_PHRASE, (m) => " ".repeat(m.length)));
 }
 
 
 const SCRUB_NEEDED = /forrás szerint|feltöltött (?:anyag|forrás|dokumentum|fájl|tananyag)|https?:\/\//iu;
 export function scrubSourceReferences<T>(lesson: T): { lesson: T; count: number } {
   let count = 0;
-  const walk = (value: unknown): unknown => {
+  // KIADAS-FORRASUTALAS-2 (R8): előkészített hangú nyelvnél a szószedet hangja a gyártott szöveghez készült — a szószedet nem tisztul.
+  const language = (lesson as { experience?: { language?: unknown } } | null)?.experience?.language;
+  const keepGlossary = typeof language === "string" && hasPreparedAudio(language);
+  const walk = (value: unknown, key?: string): unknown => {
+    if (keepGlossary && key === "glossary") return value;
     if (typeof value === "string") {
       if (!SCRUB_NEEDED.test(value)) return value;
       const next = scrubText(value);
       if (next !== value) count++;
       return next;
     }
-    if (Array.isArray(value)) return value.map(walk);
+    if (Array.isArray(value)) return value.map((v) => walk(v));
     if (value && typeof value === "object") {
-      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, MACHINE_KEYS.has(k) ? v : walk(v)]));
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, MACHINE_KEYS.has(k) ? v : walk(v, k)]));
     }
     return value;
   };
@@ -104,7 +158,7 @@ export function forbiddenTextHits(value: unknown, path = "lesson", inTry = false
   if (typeof value === "string") {
     const hits: TextHit[] = [];
     for (const p of FORBIDDEN_PATTERNS) {
-      const m = p.re.exec(value);
+      const m = p.re.exec(p.id === "source-file" ? maskQuotedSourcePhrases(value) : value);
       if (m) hits.push({ pattern: p.id, path, sample: value.slice(Math.max(0, m.index - 20), m.index + 30) });
     }
     // A szövegmezők markdownt renderelnek (a `**…**` félkövér szándékos) — csak a PÁRATLAN számú `**` (lezáratlan kiemelés) hiba.

@@ -878,6 +878,22 @@ test.describe("vak 3. kör L2 — a csak szilánkokat leölő bomba nem ad comb�
 test.describe("vak 3. kör L6 — az utolsó élet elvesztése megvárja a megoldás-kijelzést", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("az utolsó élet elvesztésekor 14 másodperc után is elfogadja a választ", async ({ page }) => {
+    await page.goto("/games/space-asteroid-quiz");
+    await page.getByTestId("sa-start").click();
+    await page.waitForFunction(() => typeof (window as unknown as { __websuliGame?: unknown }).__websuliGame !== "undefined");
+    await force(page, { noEnemies: true });
+    await force(page, { question: true, questionItem: { ...SHORT_ITEM, id: "last-life-reading" } });
+    await expect(crystals(page)).toHaveCount(4);
+    await closeList(page);
+    await expect(page.getByTestId("sa-crystals")).toHaveAttribute("data-armed", "true");
+    await force(page, { lastLife: true });
+    await page.waitForTimeout(14_000);
+    expect((await probe(page)).questionOpen).toBe(1);
+    await page.locator('[data-testid="sa-crystals"] [data-correct="true"]').first().click();
+    await expect(page.getByTestId("sa-over")).toBeVisible({ timeout: 6_000 });
+  });
+
   test("rossz válasz utáni kijelzés közben elvesztett utolsó élet: az eredmény nem nyílik azonnal; a helyes válasz ≥ 1,8 mp-ig látszik", async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/games/space-asteroid-quiz");

@@ -66,9 +66,9 @@ test("namedWorkRefs: each ref carries its count (wrong-pair exercises name the s
   assert.deepEqual(namedWorkRefs({ text }).map((r) => [r.author, r.title, r.count]), [["Arany János", "Családi kör", 2], ["Petőfi Sándor", "Családi kör", 1]]);
 });
 
-test("wikisourceProvider: a title already resolved for another author is not searched again (deliberately wrong pair)", async () => {
+test("wikisourceProvider: a title already resolved for a MORE OFTEN named author is not searched again (deliberately wrong pair)", async () => {
   const { api, calls } = mockApi();
-  const results = await wikisourceProvider(api).fetchWorks([{ author: "Arany János", title: "Családi kör" }, { author: "Petőfi Sándor", title: "Családi kör" }]);
+  const results = await wikisourceProvider(api).fetchWorks([{ author: "Arany János", title: "Családi kör", count: 2 }, { author: "Petőfi Sándor", title: "Családi kör", count: 1 }]);
   assert.ok("text" in (results.get("arany jános|családi kör") ?? {}));
   assert.deepEqual(results.get("petőfi sándor|családi kör"), { error: "not_found" });
   assert.equal(calls.filter((c) => c.list === "search").length, 0, JSON.stringify(calls));
@@ -363,4 +363,12 @@ test("review #862: missingWorks — a same-title work of another author named as
   assert.deepEqual(missingWorks(both, stored).map((w) => w.author), ["Arany János"]);
   const wrongPair: WorkRef[] = [{ ...PETOFI_MAGYAR, count: 3 }, { author: "Arany János", title: "Magyar vagyok", count: 1 }];
   assert.deepEqual(missingWorks(wrongPair, stored), [], "named less often than the known author → deliberately wrong pair");
+});
+
+test("IDEZET-KAPU-TOBB-MU (3): a same-title work of another author named as OFTEN is still searched after the first direct hit", async () => {
+  const { api, calls } = mockApi();
+  const results = await wikisourceProvider(api).fetchWorks([{ author: "Arany János", title: "Családi kör", count: 1 }, { author: "Petőfi Sándor", title: "Családi kör", count: 1 }]);
+  assert.ok("text" in (results.get("arany jános|családi kör") ?? {}));
+  assert.deepEqual(calls.filter((c) => c.list === "search").map((c) => c.srsearch), ["\"Családi kör\" Petőfi Sándor"]);
+  assert.deepEqual(results.get("petőfi sándor|családi kör"), { error: "not_found" }, "searched, no matching page");
 });
