@@ -43,3 +43,7 @@ szerint szeletelünk. Ez az első szelet a többi alapja: a rivális entitás n�
 
 ## Nem cél
 Visszalopás, Arany lény, fordulók, Tolvajkirály (J5b-2..4). A rivális ketrecei / bázisa nincs (a lény eltűnik).
+
+## A rivális a visszalopás bevezetése után (2026-12-17, #806)
+
+A szabad lény követése és az elvétele két külön lépés. Ha a vadász lényt visz vagy éppen párbajozik, a rivális követheti a célt, de várnia kell az elvétellel. Amint a játékos felszabadul, az akkor elérhető lény és az aktuális távolság számít. A rossz ketrecből elszökött lény továbbra is a rivális zsákmánya. Szabad lopás után a rivális 22,5 másodpercnyi világidőn át viszi a lényt. A visszaszerzés és a 0,4 egységes távolság feltételeit a [párbaj terve](2026-12-02-j5b2-brainrot-visszalopas.md) rögzíti.
