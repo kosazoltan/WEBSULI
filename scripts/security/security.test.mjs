@@ -42,6 +42,19 @@ test('trivy gate: a .trivyignore.yaml rule needs a statement and an unexpired ex
   assert.equal(ignoreFileProblems('vulnerabilities:\n  - id: CVE-2\n', '2026-12-03').length, 2, 'no statement, no expiry');
 });
 
+test('trivy gate: field order and YAML layout cannot hide exceptions', () => {
+  const check = (rules) => ignoreFileProblems(rules, '2026-12-17');
+  assert.deepEqual(check("vulnerabilities:\n- statement: >-\n    Waiting for a fix\n  expired_at: '2027-01-01'\n  id: CVE-1\n"), []);
+  assert.ok(check('vulnerabilities: [{statement: pending, id: CVE-2}]').length);
+  assert.ok(check('vulnerabilities: [{expired_at: 2027-02-29, id: CVE-3, statement: pending}]').length);
+  assert.ok(check('vulnerabilities: [{expired_at: 2027-03-01, id: CVE-4, statement: " "}]').length);
+  assert.ok(check('vulnerabilities:\n- statement: pending\n  id: CVE-5\n  expired_at: 2026-01-01').length);
+  assert.ok(check('vulnerabilities: [{id: CVE-6, id: CVE-7, statement: reason, expired_at: 2027-01-01}]').length);
+  assert.ok(check('vulnerabilities: [').length);
+  assert.ok(check('vulnerabilities: {id: CVE-8}').length);
+  assert.ok(check('vulnerabilities: [null]').length);
+});
+
 const semver = (() => { try { return createRequire(join(root, 'source', 'package.json'))('semver'); } catch { return null; } })();
 
 test('overrides: nested and selector keys flatten to package names with their parent chain', () => {
@@ -117,4 +130,101 @@ test('prevention wiring: trivy + overrides jobs in gate:full, trivy step in gate
   assert.equal((dep.match(/^\s+open-pull-requests-limit: 0$/gm) || []).length, 2, 'version updates must stay disabled');
   assert.ok(!/applies-to: version-updates/.test(dep), 'no version-update group');
   assert.ok(existsSync(join(root, 'docs', 'security', 'FUGGOSEG-BIZTONSAGI-UTMUTATO.md')));
+});
+
+const { mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { withExportedTree } = await import('./lib.mjs');
+const { dailyScan } = await import('./daily-scan.mjs');
+
+function securityOutput(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'websuli-export-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function fakeGit(cmd, args, { env }) {
+  assert.equal(cmd, 'git');
+  if (args[0] === 'rev-parse') return { code: 0, stdout: 'a'.repeat(40) };
+  const { GIT_INDEX_FILE: index, GIT_WORK_TREE: src } = env;
+  assert.equal(dirname(index), dirname(src));
+  assert.deepEqual(readdirSync(src), [], 'checkout starts empty');
+  if (args[0] === 'read-tree') writeFileSync(index, 'private', { flag: 'wx' });
+  else {
+    assert.equal(args[0], 'checkout-index');
+    assert.equal(readFileSync(index, 'utf8'), 'private');
+    writeFileSync(join(src, 'entry'), 'tracked');
+  }
+  return { code: 0 };
+}
+
+test('security export: nested exports leave earlier trees and indexes intact', (t) => {
+  const dir = securityOutput(t);
+  const old = ['src', `.work-${process.pid}`, '.export-existing'];
+  for (const name of old) {
+    mkdirSync(join(dir, name));
+    writeFileSync(join(dir, name, 'entry'), 'other tree');
+    writeFileSync(join(dir, name + '.index'), 'other index');
+  }
+  withExportedTree(root, 'HEAD', dir, (first) => {
+    withExportedTree(root, 'HEAD', dir, (second) => {
+      assert.notEqual(first.scratch, second.scratch);
+      assert.equal(readFileSync(join(second.src, 'entry'), 'utf8'), 'tracked');
+    }, fakeGit);
+    assert.equal(readFileSync(join(first.src, 'entry'), 'utf8'), 'tracked');
+    assert.equal(readFileSync(join(first.scratch, 'index'), 'utf8'), 'private');
+  }, fakeGit);
+  assert.equal(readdirSync(dir).length, old.length * 2);
+  for (const name of old) {
+    assert.equal(readFileSync(join(dir, name, 'entry'), 'utf8'), 'other tree');
+    assert.equal(readFileSync(join(dir, name + '.index'), 'utf8'), 'other index');
+  }
+});
+
+test('security export: clean partial trees, locks and indexes after failures at any stage', (t) => {
+  const dir = securityOutput(t);
+  for (const fail of ['read-tree', 'checkout-index', 'consumer']) {
+    const exec = (cmd, args, opts) => {
+      const result = fakeGit(cmd, args, opts);
+      if (args[0] !== fail) return result;
+      writeFileSync(opts.env.GIT_INDEX_FILE + '.lock', 'partial');
+      return { code: 1, stderr: fail };
+    };
+    assert.throws(() => withExportedTree(root, 'HEAD', dir, () => { throw new Error('consumer'); }, exec), new RegExp(fail));
+    assert.deepEqual(readdirSync(dir), []);
+  }
+});
+
+test('daily scan: cached findings persist, failed forced rerun cannot reuse old gitleaks or clean verdict', (t) => {
+  const dir = securityOutput(t);
+  const opts = { dir, date: '2026-12-17', ref: 'HEAD', noFetch: true };
+  const scan = (leaks) => dailyScan({ ...opts, force: true }, (cmd, args, options) => {
+    if (args[0] === '--version') return { code: 0 };
+    if (cmd === 'git') return fakeGit(cmd, args, options);
+    if (cmd === 'trivy') return { code: 0, stdout: '{"Results":[]}' };
+    if (cmd === 'osv-scanner') return { code: 0, stdout: '{"results":[]}' };
+    if (cmd === 'gitleaks') {
+      if (leaks) writeFileSync(args[args.indexOf('--report-path') + 1], JSON.stringify(leaks));
+      return { code: leaks?.length ? 1 : 0 };
+    }
+    return { code: 0, stdout: '{"metadata":{"vulnerabilities":{"high":0,"critical":0,"total":0}}}' };
+  });
+  let calls = 0;
+  const cached = () => dailyScan(opts, () => { calls++; throw new Error('unexpected scan'); });
+  assert.equal(scan([{}]), 1);
+  assert.equal(cached(), 1);
+  const summary = join(dir, 'summary.json');
+  const previous = JSON.parse(readFileSync(summary, 'utf8'));
+  writeFileSync(summary, JSON.stringify({ ...previous, reasons: [] }));
+  assert.equal(cached(), 1, 'a stale reasons list cannot hide a nonzero finding count');
+  assert.equal(scan([]), 0);
+  assert.equal(cached(), 0);
+  assert.equal(scan(null), 2);
+  assert.equal(cached(), 2);
+  for (const malformed of ['{', '{}', '{"reasons":[]}']) {
+    writeFileSync(join(dir, 'summary.json'), malformed);
+    assert.equal(cached(), 2);
+  }
+  assert.equal(calls, 0);
+  assert.ok(!readdirSync(dir).some((name) => name.startsWith('.export-')));
 });

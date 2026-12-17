@@ -6,6 +6,7 @@
 // Exit: 0 = no fixable HIGH/CRITICAL, 1 = findings (blocks), 2 = environment error (trivy missing / no JSON).
 // Suppression only for advisories without a fixed version (--ignore-unfixed already drops those); a `.trivyignore.yaml`
 // entry needs `statement` + `expired_at` (checked here).
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,16 +34,27 @@ export function findings(report) {
   return out;
 }
 
-/** `.trivyignore.yaml` rules without statement / expiry, or already expired (text check, no YAML dependency). */
+// Parse complete YAML records so field order, comments and multiline values cannot hide missing metadata.
 export function ignoreFileProblems(text, today = new Date().toISOString().slice(0, 10)) {
+  let sections;
+  try {
+    const { parse } = createRequire(join(root, 'source', 'package.json'))('yaml');
+    sections = parse(text, { maxAliasCount: 0, uniqueKeys: true });
+  } catch {
+    return ['invalid YAML or missing YAML parser'];
+  }
+  if (!sections || typeof sections !== 'object' || Array.isArray(sections)) return ['expected a mapping of exception lists'];
   const problems = [];
-  const blocks = text.split(/\n\s*-\s+id:\s*/).slice(1);
-  for (const b of blocks) {
-    const id = b.split(/\s/)[0];
-    const exp = /expired_at:\s*"?(\d{4}-\d{2}-\d{2})/.exec(b)?.[1];
-    if (!/statement:\s*\S/.test(b)) problems.push(`${id}: no statement (reason)`);
-    if (!exp) problems.push(`${id}: no expired_at`);
-    else if (exp < today) problems.push(`${id}: expired on ${exp}`);
+  for (const [section, rules] of Object.entries(sections)) {
+    if (!Array.isArray(rules)) { problems.push(section + ': expected a list'); continue; }
+    for (const rule of rules) {
+      if (typeof rule?.id !== 'string' || !rule.id.trim()) { problems.push(section + ': missing id'); continue; }
+      const { id, statement, expired_at: exp } = rule;
+      if (typeof statement !== 'string' || !statement.trim()) problems.push(id + ': no statement (reason)');
+      if (typeof exp !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || !Number.isFinite(Date.parse(exp)) ||
+          new Date(exp).toISOString().slice(0, 10) !== exp) problems.push(id + ': missing or invalid expired_at');
+      else if (exp < today) problems.push(id + ': expired on ' + exp);
+    }
   }
   return problems;
 }

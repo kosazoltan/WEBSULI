@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // CycloneDX SBOM per release (docs/security/FUGGOSEG-BIZTONSAGI-UTMUTATO.md 5). Cheap, no CI: exports the given commit with
-// `git archive` and runs `npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx` on its source/ lockfile — what the
+// a private index and runs `npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx` on its source/ lockfile — what the
 // deployed server installs. Default ref: the commit the live API reports (/api/health `revision`), else origin/main.
 //   node scripts/security/sbom.mjs [--ref <sha|ref>] [--live] [--out D:/tmp/sbom]
 // Output: <out>/websuli-<sha12>.cdx.json (+ an index line in <out>/index.tsv). Exit 0 ok, 2 environment error.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NPM, defaultOutRoot, exportTree, run } from './lib.mjs';
+import { NPM, defaultOutRoot, run, withExportedTree } from './lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
@@ -36,12 +36,13 @@ if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(proce
   }
   ref ||= 'origin/main';
   const out = arg('--out', defaultOutRoot('sbom'));
-  mkdirSync(out, { recursive: true });
-  const work = join(out, `.work-${process.pid}`);
-  let sha;
-  try { sha = exportTree(root, ref, work); } catch (e) { console.error(`sbom: ${e.message}`); process.exit(2); }
-  const r = run(NPM, ['sbom', '--package-lock-only', '--omit=dev', '--sbom-format', 'cyclonedx', '--sbom-type', 'application'], { cwd: join(work, 'source') });
-  rmSync(work, { recursive: true, force: true });
+  let sha, r;
+  try {
+    ({ sha, r } = withExportedTree(root, ref, out, ({ sha, src }) => ({
+      sha, r: run(NPM, ['sbom', '--package-lock-only', '--omit=dev', '--sbom-format', 'cyclonedx', '--sbom-type', 'application'], { cwd: join(src, 'source') }),
+    })));
+  } catch (e) { console.error(`sbom: ${e.message}`); process.exit(2); }
+  if (r.code !== 0) { console.error(`sbom: npm sbom failed (exit ${r.code}): ${r.stderr.slice(0, 300)}`); process.exit(2); }
   let doc;
   try { doc = JSON.parse(r.stdout); } catch { console.error(`sbom: npm sbom produced no JSON (exit ${r.code}): ${r.stderr.slice(0, 300)}`); process.exit(2); }
   const st = sbomStats(doc);

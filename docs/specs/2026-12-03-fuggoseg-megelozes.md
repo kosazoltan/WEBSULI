@@ -39,3 +39,9 @@ mostani lockján (18 HIGH + 2 CRITICAL) bukna.
 - osv-scanner: 85 sebezhetőség 33 csomagban, 1 ökoszisztéma (npm); más lockfile (Python, Go, Docker) nincs a repóban.
 - npm audit: teljes fa 48 (17 high, 2 critical), `--omit=dev` 24 (12 high, 2 critical).
 - gitleaks (történet): 23 — 11 ellenőrzött hamis (tárolókulcs-nevek, tesztfixture-ök), 12 SEC-01 (2025-12/2026-01).
+
+## A felülvizsgálat elfogadási feltételei (2026-12-17)
+
+- Az ellenőrző olvassa a teljes YAML-dokumentumot. A hibás szerkezet, a hiányzó azonosító, az üres indok és a hiányzó, érvénytelen vagy lejárt dátum a mezők sorrendjétől függetlenül állítsa meg a kiadást.
+- Az SBOM és a napi vizsgálat saját, új ideiglenes könyvtárral és külön Git-indexszel dolgozzon. Hibánál is csak a saját példányát távolítsa el.
+- A napi eredmény ismételt lekérése őrizze meg a hibát. A félbemaradt vizsgálat vagy hiányos jelentés környezeti hiba. A kényszerített ismétlés kezdetétől a korábbi siker nem igazolja az új futást.
