@@ -358,6 +358,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
   let bombMs = 0;
   let bombReady = false;
   let questionOpen = false;
+  let defeatPending = false;
   let interMs = 0;
   let turretMs = 0;
   let spawnedInWave = 0;
@@ -482,7 +483,10 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       st.breaches += 1;
       setShield(st.shield - 1);
       emit("breach", TOWER.x, TOWER.y, st.shield, r.kind);
-      if (st.shield <= 0) lose();
+      if (st.shield <= 0) {
+        if (questionOpen) defeatPending = true;
+        else lose();
+      }
     }
   }
 
@@ -593,6 +597,10 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
     running: () => st.phase === "play" || st.phase === "intermission" || st.phase === "boss",
     step(dtMs, intensity, ctx) {
       if (!api.running() || !(dtMs > 0)) return;
+      if (defeatPending) {
+        if (!ctx?.questionOpen) lose();
+        return;
+      }
       st.worldMs += dtMs;
       questionOpen = !!ctx?.questionOpen;
       if (st.phase === "boss") {
@@ -621,7 +629,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       }
       for (const r of raiders) {
         if (r.alive) updateRaider(r, dtMs);
-        if (st.phase === "lost") return;
+        if (st.phase === "lost" || defeatPending) return;
       }
       // Automata ágyú (3. erő-szinttől).
       const every = turretIntervalMs(st.power);
@@ -661,7 +669,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       }
     },
     shoot(id) {
-      if (!api.running()) return false;
+      if (defeatPending || !api.running()) return false;
       const r = raiders[id];
       if (!r || !r.alive) return false;
       const x = r.x;
@@ -692,7 +700,8 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       return best;
     },
     applyOutcome(result, speed, kind = "normal") {
-      if (!api.running() || result === "aborted") return;
+      // A sáv még kiértékeli a választ. A már elvesztett pályán nem jár pajzs vagy főellenfél-találat.
+      if (!api.running() || defeatPending || result === "aborted") return;
       if (kind === "bomb") {
         // Becslő-bomba: bónusz — a jó becslés minden fosztogatót eltüntet; a rossz nem büntet (a kombó sem törik).
         if (result === "correct") {
@@ -778,6 +787,7 @@ export function createTowerCore(opts: { seed: number | string }): TowerCore {
       return ex * ex + ey * ey <= 1;
     },
     hitBossCore() {
+      if (defeatPending) return false;
       const b = st.boss;
       if (!b || b.defeated || b.t < BOSS_ENTER_MS) return false;
       if (b.kind === "zero") {

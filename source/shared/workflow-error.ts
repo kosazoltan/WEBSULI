@@ -5,7 +5,8 @@
  */
 export type WorkflowErrorDescription = { summary: string; details?: string };
 
-type Issue = { code?: unknown; path?: unknown; maximum?: unknown; minimum?: unknown; type?: unknown; message?: unknown };
+// zod 3 names the checked value's kind `type`, zod 4 `origin` (SEC-04b-4, review #797) — both are read.
+type Issue = { code?: unknown; path?: unknown; maximum?: unknown; minimum?: unknown; type?: unknown; origin?: unknown; message?: unknown };
 
 const FIELD_LABELS: Record<string, string> = {
   glossary: "A szójegyzék", methods: "A módszerek listája", tasks: "A feladatok listája", quiz: "A kvízkérdések listája",
@@ -25,7 +26,7 @@ function fieldLabel(path: unknown[]): string {
 
 function describeIssue(issue: Issue): string {
   const label = fieldLabel(Array.isArray(issue.path) ? issue.path : []);
-  const unit = issue.type === "string" ? "karakter" : "elem";
+  const unit = (issue.origin ?? issue.type) === "string" ? "karakter" : "elem";
   if (issue.code === "too_big" && typeof issue.maximum === "number") return `${label} túl hosszú: legfeljebb ${issue.maximum} ${unit} lehet.`;
   if (issue.code === "too_small" && typeof issue.minimum === "number") return `${label} túl rövid: legalább ${issue.minimum} ${unit} kell.`;
   if (issue.code === "invalid_type") return `${label}: hiányzó vagy hibás típusú érték.`;

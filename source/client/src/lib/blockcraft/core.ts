@@ -455,6 +455,8 @@ export type RuneMineOptions = {
   seed: number | string;
   /** A kérdés-sáv (null: kérdés nélküli mód). Getter, mert a lap horga renderenként új objektumot ad. */
   questions: () => RuneQuestions | null;
+  /** A játékfelület visszajelzése a láthatóan éles gombokról. A szimulátorban nincs képernyő. */
+  armedVisible?: (presentationId: number) => boolean;
   /** Egy fix lépés (ms) játékos-mozgása: a lapon voxel-fizika, a szimulációban rácson járó bot. */
   movePlayer: (dtMs: number) => void;
   player: () => Vec3;
@@ -534,6 +536,7 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
   let events: RuneMineEvent[] = [];
   let aimed: MineTarget | null = null;
   let clock = 0;
+  let waitingForHud = false;
   let real = 0;
   let checkAcc = 0;
   /** A pálya kezdete (kérdés-óra) és az utolsó felfedezés — a felfedezés célrése ettől számít. */
@@ -650,14 +653,14 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     if (vGet(st.world, at.x, at.y, at.z) !== RUNE_ORE) return false;
     // Review #484 (core.ts:645, L2): az elutasított érintés elfogyasztja a tartást — a fix lépésű hurok később NEM nyit
     // kérdést új lenyomás nélkül (a gyerek szándékosan, újra érinti meg az ércet).
-    const reject = () => {
+    const cancelMiningPress = () => {
       st.mining.pressing = false;
       st.mining.pressMs = 0;
       return false;
     };
-    if (st.lock && !st.lock.resolved) return reject(); // egyszerre egy zár
+    if (st.lock && !st.lock.resolved) return cancelMiningPress(); // egyszerre egy zár
     const q = opts.questions();
-    if (q && (q.finished() || !q.canAsk())) return reject();
+    if (q && (q.finished() || !q.canAsk())) return cancelMiningPress();
     // Saját másolat csak tényleges érintéskor (a tartás minden lépésben hívja — a hurokban nincs foglalás, review #484 L4).
     const ore = { x: at.x, y: at.y, z: at.z };
     if (!q) {
@@ -668,12 +671,13 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     const p = q.request("trigger", clock); // siker esetén a noteShow (onShow) köti a zárhoz, szinkron
     st.pendingOre = null;
     if (p) return true;
+    if (!q.canAsk()) return cancelMiningPress(); // A kérdés időkerete nem fért bele. Ez nem üres bank.
     const gapOk = st.lastStartMs === null || clock - st.lastStartMs >= opts.minGapMs;
     if (gapOk) {
       breakRune(ore, "free");
       return true;
     }
-    return reject();
+    return cancelMiningPress();
   }
 
   function clearResolvedLock(): void {
@@ -834,6 +838,7 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
         armedAt: clock + RUNE_ARM_MS,
         resolved: null,
       };
+      waitingForHud = !!opts.armedVisible;
       emit({ type: "runeOpen", ore, presentationId: p.id });
     },
     applyOutcome(o, p) {
@@ -851,7 +856,17 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     frame(realDtMs, paused) {
       const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
       real += dt;
-      if (!paused) clock += dt;
+      if (!paused) {
+        const lock = st.lock;
+        if (waitingForHud && lock && !lock.resolved && clock + dt >= lock.armedAt) {
+          // A HUD késése és a megjelenés előtti képkocka ne fogyassza az olvasási időt.
+          // A 400 ms-os érintésvédelem letelt, a mag már fogad választ.
+          clock = lock.armedAt;
+          if (opts.armedVisible?.(lock.presentationId)) waitingForHud = false;
+        } else {
+          clock += dt;
+        }
+      }
       const q = opts.questions();
       if (q && !paused) {
         // Menetvég a frame ELŐTT (J0c): nyitott kérdés „megszakítva”, a futó megoldás-kijelzés kifut.

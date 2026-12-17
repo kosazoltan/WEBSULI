@@ -365,6 +365,7 @@ export default function DuelOnline() {
           code: snap.state?.code ?? "",
           players: snap.state?.players.length ?? 0,
           answered: snap.state?.you.answeredOptionIndex ?? -1,
+          question: JSON.stringify(snap.state?.you.question ?? null),
           winners: snap.state?.result ? snap.state.result.winners.length : 0,
         }),
       }),
@@ -1108,7 +1109,7 @@ function MatchView(props: {
             state={reveal ? "reveal" : chosen !== null ? "locked" : "open"}
             chosenIndex={chosen}
             correctIndex={reveal ? reveal.correctIndex : null}
-            onPick={pick}
+            onPick={snap.conn === "open" ? pick : undefined}
             lockedText={`Rögzítve ✓ Várjuk ${isBot ? "a gépet" : rival?.nickname ? `őt: ${rival.nickname}` : "a többieket"}…`}
             banner={shownQ.tiebreak ? <p className="dm-tiebreak" data-testid="duel-tiebreak">⚡ Döntő kérdés! Holtverseny — ez dönthet.</p> : null}
             footer={

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realExec } from '../qa/gates/lib.mjs';
@@ -12,7 +12,7 @@ import {
 } from './gh-cost-guard/lib.mjs';
 import { bodyComplete, evidenceStep, openPr, slotStep, writeBodySection } from './gh-cost-guard/pre-pr.mjs';
 import { prSection, SPEC as E1_SPEC } from '../qa/gate-evidence.mjs';
-import { approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
+import { G4_REPORT_FILES, approvalStep, costGuardMergeSteps, g43CacheUsable, haltStep, keepGateReports, runFullGate, simulateMerge } from './gh-cost-guard/pre-merge.mjs';
 import {
   ciFailOk, ciFailRecord, counterCheck, counterRecord, defaultAgent, pushLimitMessage, readPermit,
 } from './gh-cost-guard/push-szamlalo.mjs';
@@ -173,11 +173,11 @@ test('G4.5: workflow / migration / auth / money / deploy need the owner label', 
   assert.equal(approvalStep({ exec: () => ({ code: 1, stdout: '', stderr: 'net' }), root: '.', n: 7 }).status, 'FAIL');
 });
 
-test('G2.8 / R7: push ≤ 10/day/repo/agent → 76; dispatch ≤ 5/day/repo → 77', () => {
+test('G2.8 / R7: push ≤ 30/day/repo/agent (owner 2026-12-04; was 20) → 76; dispatch ≤ 5/day/repo → 77', () => {
   const dir = tmp();
-  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' }).code, 0);
   const r = counterRecord({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd' });
-  assert.equal(r.code, 76); assert.equal(r.count, 10);
+  assert.equal(r.code, 76); assert.equal(r.count, 30);
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'y', day: 'd' }).code, 0, 'other agent');
   assert.equal(counterCheck({ dir, kind: 'push', repo: 'o/r', agent: 'x', day: 'd2' }).code, 0, 'next day');
   for (let i = 0; i < 5; i += 1) counterRecord({ dir, kind: 'dispatch', repo: 'o/r', agent: `a${i}`, day: 'd' });
@@ -259,23 +259,35 @@ test('G4.3 cache: the same merge result is not re-run; a failed prerequisite ski
   assert.deepEqual(s.map((x) => x.status), ['PASS', 'PASS', 'SKIP']);
 });
 
-test('G2.8 owner decision: shared websuli push budget; over 10 only with a written owner permit (limit 10 + N)', () => {
+test('G2.8 owner decision: shared websuli push budget; over 30 only with a written owner permit (limit 30 + N)', () => {
   const dir = tmp(); const permitDir = tmp();
   const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
-  for (let i = 0; i < 10; i += 1) assert.equal(counterRecord(base).code, 0);
+  for (let i = 0; i < 30; i += 1) assert.equal(counterRecord(base).code, 0);
   const blocked = counterCheck(base);
-  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 10); assert.equal(blocked.permit, 0);
-  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 10\/10 /);
+  assert.equal(blocked.code, 76); assert.equal(blocked.limit, 30); assert.equal(blocked.permit, 0);
+  assert.match(pushLimitMessage({ ...blocked, kind: 'push', who: 'o/r / websuli', day: 'd', permitDir }), /^PUSH-ENGEDELY-KELL: 30\/30 /);
   assert.equal(readPermit({ permitDir, day: 'd' }), 0, 'no file = no permit');
   writeFileSync(join(permitDir, 'd.txt'), 'engedély: +2 push, tulajdonos űrlap 2026-12-02 21:10\nmegjegyzés: nem számít\nengedély: +1 push, tulajdonos űrlap 21:30\n');
   assert.equal(readPermit({ permitDir, day: 'd' }), 3);
   const allowed = counterCheck(base);
-  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 13);
+  assert.equal(allowed.code, 0); assert.equal(allowed.limit, 33);
   for (let i = 0; i < 3; i += 1) assert.equal(counterRecord(base).code, 0);
   assert.equal(counterRecord(base).code, 76, 'the permit is used up');
-  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 10, 'a permit is per day');
+  assert.equal(counterCheck({ ...base, day: 'd2' }).limit, 30, 'a permit is per day');
   for (let i = 0; i < 5; i += 1) counterRecord({ ...base, kind: 'dispatch' });
   assert.equal(counterCheck({ ...base, kind: 'dispatch' }).code, 77, 'the permit does not raise the dispatch limit');
+});
+
+test('review #887: counterRecord is serialised by a lock (held lock blocks, stale lock is reclaimed, lock released)', () => {
+  const dir = tmp(); const permitDir = tmp();
+  const base = { dir, kind: 'push', repo: 'o/r', agent: 'websuli', day: 'd', permitDir };
+  mkdirSync(join(dir, '.record.lock'));
+  assert.throws(() => counterRecord({ ...base, lock: { timeoutMs: 80 } }), /lock timeout/);
+  assert.equal(counterCheck(base).count, 0, 'nothing recorded while the lock is held');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, '.record.lock'), old, old);
+  assert.equal(counterRecord(base).count, 1, 'stale lock reclaimed');
+  assert.equal(existsSync(join(dir, '.record.lock')), false, 'lock released');
 });
 
 test('G2.8 owner decision: the default push agent for WEBSULI is the shared "websuli"', () => {
@@ -356,12 +368,110 @@ test('G43-ERINTETT-E2E: runFullGate passes --e2e-erintett to gate:full; GH_COST_
   assert.ok(!runWith('teljes').includes('--e2e-erintett'));
 });
 
+// G43-NAPLO (docs/specs/2026-12-13-g43-naplo.md): #834 12-13 — "gate:full kilépési kód 1" with no name / log of the failing
+// sub-gate; the temp worktree cleanup took the output. The step note names the FAIL rows and the full output is kept.
+test('G43-NAPLO: a failing gate:full keeps its output in .gate/g43-gate-full.log and names the FAIL rows in the note', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n-'));
+  const out = ['> gate:full', 'FAIL unit-tests       256.7 s (exit 1)', 'PASS lint                10.0 s', ''].join('\n');
+  const r = runFullGate({ exec: (_c, args) => (args[1] === 'gate:full' ? { code: 1, stdout: out, stderr: 'warn' } : { code: 0 }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.match(r.note, /npm run gate:full kilépési kód 1/);
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
+  assert.doesNotMatch(r.note, /lint/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /unit-tests/);
+  assert.match(log, /warn/);
+  assert.ok(G4_REPORT_FILES.includes('g43-gate-full.log') && G4_REPORT_FILES.includes('g43-gate-evidence.log'));
+});
+
+// Review #895: redaction, terminal controls, symlinked log path, reported write failures.
+test('G43-NAPLO (review #895): log and note are redacted, control chars stripped, a symlinked log is not followed, write failure is reported', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n2-'));
+  const target = join(wt, 'victim.txt');
+  writeFileSync(target, 'keep');
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  let linked = true;
+  try { symlinkSync(target, join(wt, '.gate', 'g43-gate-full.log'), 'file'); } catch { linked = false; }
+  const out = 'FAIL unit-tests \u001b]0;pwn\u0007 owner@example.com x\n';
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.note, /owner@example\.com/);
+  assert.ok(![...r.note].some((c) => c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159)));
+  assert.doesNotMatch(readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8'), /owner@example\.com/);
+  if (linked) assert.equal(readFileSync(target, 'utf8'), 'keep');
+  // unwritable log directory: .gate is a file → the failure is reported, the gate result stays FAIL
+  const wt2 = mkdtempSync(join(tmpdir(), 'g43n3-'));
+  writeFileSync(join(wt2, '.gate'), 'x');
+  const r2 = runFullGate({ exec: () => ({ code: 1, stdout: 'FAIL a b', stderr: '' }), wt: wt2, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.equal(r2.ok, false);
+  assert.match(r2.note, /nem írható/);
+});
+
+// Review #895 (codex + vercel): output over REDACT_CAP lost its beginning (capTail) — an early FAIL row vanished from both the
+// retained log and the note. The whole output is redacted in line chunks; secrets anywhere in it are still masked.
+test('G43-NAPLO (review #895): an output over 8 KiB keeps its early FAIL row and every line, still redacted', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n4-'));
+  const filler = Array.from({ length: 200 }, (_, i) => `PASS step-${i}        1.0 s  owner${i}@example.com`).join('\n');
+  const out = ['FAIL unit-tests       256.7 s (exit 1)', 'auth: Bearer', 'abcdefghijklmnop1234', filler, 'vége'].join('\n');
+  assert.ok(out.length > 8 * 1024);
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests 256\.7 s/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.match(log, /FAIL unit-tests/);
+  assert.match(log, /step-0 /);
+  assert.match(log, /vége/);
+  assert.doesNotMatch(log, /@example\.com/);
+  assert.doesNotMatch(log, /abcdefghijklmnop1234/);
+});
+
+test('G43-NAPLO (review #895 P1): Bearer, blank lines, then the credential across a chunk boundary is still masked', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g43n5-'));
+  const out = `${'x '.repeat(4088)}\nBearer\n\n   \nzyxwvutsrqponmlk9876\nFAIL unit-tests 1.0 s`;
+  const r = runFullGate({ exec: () => ({ code: 1, stdout: out, stderr: '' }), wt, mergeResultSha: 'a'.repeat(40), headSha: 'b'.repeat(40) });
+  assert.match(r.note, /FAIL unit-tests/);
+  const log = readFileSync(join(wt, '.gate', 'g43-gate-full.log'), 'utf8');
+  assert.doesNotMatch(log, /zyxwvutsrqponmlk9876/);
+  assert.match(log, /Bearer <token>/);
+});
+
 test('G43-ERINTETT-E2E (review #871): an affected-scope G4 cache entry does not satisfy GH_COST_GUARD_G43_E2E=teljes', () => {
   const ev = (scope) => ({ checks: [{ name: 'e2e', ok: true, ...(scope ? { e2eScope: scope } : {}) }] });
   assert.equal(g43CacheUsable(ev('erintett'), {}), true);
   assert.equal(g43CacheUsable(ev('erintett'), { GH_COST_GUARD_G43_E2E: 'teljes' }), false);
   assert.equal(g43CacheUsable(ev('teljes'), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
   assert.equal(g43CacheUsable(ev(null), { GH_COST_GUARD_G43_E2E: 'teljes' }), true);
+});
+
+// G4-TAKARITAS-SZUK (docs/specs/2026-12-10-g4-takaritas-szuk.md): measured #815 — an EPERM from the temp worktree cleanup
+// replaced the G4.3 result, and the G4 report was lost with the deleted worktree.
+test('G4-TAKARITAS-SZUK: a failing cleanup keeps the G4.3 result and adds a cleanup WARN', () => {
+  const r = repo();
+  writeFileSync(join(r.d, 'b.txt'), 'main\n'); r.g('commit', '-qam', 'main moved');
+  const eperm = () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); };
+  const exec = (cmd, args, o) => (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove' ? { code: 1, stdout: '', stderr: 'locked' } : realExec(cmd, args, o));
+  const s = simulateMerge({ exec, root: r.d, n: 5, headSha: r.head, base: 'main', mode: 'strict', fsx: { rmSync: eperm },
+    runGate: ({ mergeResultSha }) => ({ ok: null, ev: ev({ head_sha: r.head, gate: 'G4', merge_result_sha: mergeResultSha, timestamp_utc: new Date().toISOString() }) }) });
+  const g43 = s.find((x) => x.name.startsWith('G4.3'));
+  assert.equal(g43.status, 'PASS');
+  const w = s.find((x) => x.name === 'G4 temp-munkafa takarítása');
+  assert.ok(w, 'cleanup WARN present'); assert.equal(w.status, 'WARN'); assert.match(w.note, /EPERM/);
+  realExec('git', ['worktree', 'remove', '--force', w.note.split('maradt: ')[1] ?? ''], { cwd: r.d });
+  rmSync(w.note.split('maradt: ')[1] ?? '', { recursive: true, force: true });
+  realExec('git', ['worktree', 'prune'], { cwd: r.d });
+});
+
+test('G4-TAKARITAS-SZUK: keepGateReports copies the existing G4 reports and never throws', () => {
+  const wt = mkdtempSync(join(tmpdir(), 'g4keep-'));
+  mkdirSync(join(wt, '.gate'), { recursive: true });
+  writeFileSync(join(wt, '.gate', 'e2e-summary.txt'), 'gate:e2e FAIL flaky=1');
+  writeFileSync(join(wt, '.gate', 'e2e-results.json'), '{}');
+  const dest = join(mkdtempSync(join(tmpdir(), 'g4dest-')), 'sha1');
+  assert.deepEqual(keepGateReports({ wt, dest }), ['e2e-summary.txt', 'e2e-results.json']);
+  assert.match(readFileSync(join(dest, 'e2e-summary.txt'), 'utf8'), /flaky=1/);
+  const boom = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); };
+  const errors = [];
+  assert.deepEqual(keepGateReports({ wt, dest, fs: { copyFileSync: boom }, errors }), []);
+  assert.equal(errors.length, 2); assert.match(errors[0], /EPERM/);
 });
 
 // PRE-PR-READY-SORREND (docs/specs/2026-12-10-pre-pr-ready-sorrend.md): measured #872 — draft open + `gh pr ready` seconds later

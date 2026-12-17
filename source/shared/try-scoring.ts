@@ -11,6 +11,7 @@
  * Ítélet: pont = max → „teljes”; 0 < pont < max → „részleges”; 0 → „rossz”.
  */
 import { wordGridProblems } from "./word-grid";
+import { fillBlankSpecProblems } from "./fill-blank-math";
 export const V2_TRY_KINDS = ["trueFalseSeries", "highlight", "categorize", "numberLine", "estimate"] as const;
 export type V2TryKind = (typeof V2_TRY_KINDS)[number];
 /** V3a: kártyaformák és döntés–következmény (a `try` keretben; pontozás csak a döntésnél: legjobb = 1, más = 0). */
@@ -211,13 +212,24 @@ type TryHost = { sections: Array<{ blocks: Array<{ kind: string; tryKind?: strin
  */
 export function newTryProblems(before: TryHost | null, after: TryHost): string[] {
   const key = (b: { tryKind?: string; spec?: unknown }) => `${b.tryKind}|${JSON.stringify(b.spec ?? null)}`;
-  const old = new Set((before?.sections ?? []).flatMap((s) => s.blocks.filter((b) => b.kind === "try").map(key)));
-  return after.sections.flatMap((s, si) => s.blocks.flatMap((b, bi) =>
-    b.kind === "try" && !old.has(key(b)) ? generatedTryProblems(b.tryKind ?? "", b.spec).map((m) => `sections.${si}.blocks.${bi}.spec: ${m}`) : []));
+  // Occurrence counts, not a plain set: an added identical copy of an old block is still a NEW block and must be checked.
+  const old = new Map<string, number>();
+  for (const s of before?.sections ?? []) for (const b of s.blocks) if (b.kind === "try") old.set(key(b), (old.get(key(b)) ?? 0) + 1);
+  return after.sections.flatMap((s, si) => s.blocks.flatMap((b, bi) => {
+    if (b.kind !== "try") return [];
+    const left = old.get(key(b)) ?? 0;
+    if (left > 0) { old.set(key(b), left - 1); return []; }
+    return generatedTryProblems(b.tryKind ?? "", b.spec).map((m) => `sections.${si}.blocks.${bi}.spec: ${m}`);
+  }));
 }
 
 export function generatedTryProblems(kind: string, spec: unknown): string[] {
   // Review #612: leírás nélkül csak „Becsüld meg:” és egy csúszka látszana — nem derülne ki, mit kell megbecsülni.
   if (kind === "estimate" && !readEstimate(spec).prompt) return ["A becsléshez leírás (prompt) kell: mit kell megbecsülni."];
+  // MOBIL-KIEG-KETERTELMU: a blank in an equation whose other side is "?" is not computable, and a key must satisfy its equation.
+  if (kind === "fillBlank" && spec && typeof spec === "object") {
+    const { text, answers } = spec as { text?: unknown; answers?: unknown };
+    if (typeof text === "string" && Array.isArray(answers)) return fillBlankSpecProblems(text, answers.filter((a): a is string => typeof a === "string"));
+  }
   return [];
 }
