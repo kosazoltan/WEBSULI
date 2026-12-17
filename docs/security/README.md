@@ -16,9 +16,10 @@ megvalósítás. Minden szkript helyben fut, CI-percet nem használ (GH-COST-GUA
 ## trivy-kapu
 `scripts/security/trivy-gate.mjs` = `trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` a repó
 saját fáján; kihagyja a `.claude/` (ügynök-munkafák) és a `node_modules` mappákat — a fő checkout gyökerén e nélkül a 80+
-munkafa lockja is beleszámít (mérve 2026-12-03: 3492 HIGH / 158 CRITICAL a valós 18 / 2 helyett). Elnyomás csak javított
-verzió nélküli tételre (`--ignore-unfixed` ezeket eleve kihagyja); ha mégis kell, `.trivyignore.yaml` `statement` +
-`expired_at` mezővel — a kapu a hiányzót / lejártat bukatja.
+munkafa lockja is beleszámít (mérve 2026-12-03: 3492 HIGH / 158 CRITICAL a valós 18 / 2 helyett).
+A napi vizsgálat és a kiadási kapu is üres `--ignorefile=` beállítást használ. A javítható találatokat nem lehet kivétellistával elrejteni.
+A kapu elutasítja a sima `.trivyignore` fájlt. A javított verzió nélküli tételeket a `--ignore-unfixed` szűri ki.
+Ezek dokumentálásához a `.trivyignore.yaml` minden tételénél kötelező az indoklás és az érvényes lejárat.
 
 ## npm audit kivétellista
 `scripts/qa/audit-exceptions.json`: csak NEVESÍTETT csomag + minden advisory-azonosító, lejárattal. Az útmutató 0.4 pontja

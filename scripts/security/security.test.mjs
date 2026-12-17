@@ -20,6 +20,7 @@ test('trivy gate: fixable HIGH/CRITICAL only, worktrees and node_modules skipped
     assert.ok(a.join(' ').includes(`--skip-dirs ${d}`), d);
   }
   assert.equal(a.at(-1), '.');
+  assert.ok(a.includes('--ignorefile='), 'neither local nor daily scans may load implicit suppressions');
 });
 
 test('trivy gate: findings from the JSON report; missing trivy is an environment error (exit 2 path)', () => {
@@ -227,4 +228,16 @@ test('daily scan: cached findings persist, failed forced rerun cannot reuse old 
   }
   assert.equal(calls, 0);
   assert.ok(!readdirSync(dir).some((name) => name.startsWith('.export-')));
+});
+
+test('trivy gate: a plain ignore file blocks the gate, including alongside valid YAML', async (t) => {
+  const { ignorePolicyProblems } = await import('./trivy-gate.mjs');
+  const dir = securityOutput(t);
+  assert.deepEqual(ignorePolicyProblems(dir), []);
+  writeFileSync(join(dir, '.trivyignore'), 'EXAMPLE-TEST\n');
+  assert.match(ignorePolicyProblems(dir).join(' '), /\.trivyignore /);
+  writeFileSync(join(dir, '.trivyignore.yaml'), 'vulnerabilities: []\n');
+  assert.equal(ignorePolicyProblems(dir).length, 1);
+  writeFileSync(join(dir, '.trivyignore.yaml'), 'vulnerabilities: [{id: TEST}]\n');
+  assert.equal(ignorePolicyProblems(dir).length, 3);
 });
