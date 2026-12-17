@@ -1,12 +1,13 @@
 import { withLessonTypography } from "@shared/lesson-typography";
-import { useEffect, useState } from "react";
-import { Globe, Loader2, CheckCircle2, Eye, Link2, AlertTriangle, RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Globe, Loader2, CheckCircle2, Eye, Link2, AlertTriangle, RotateCcw, Paperclip, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -20,11 +21,44 @@ import { useToast } from "@/hooks/use-toast";
 import { CLASSROOMS, DEFAULT_CLASSROOM } from "@shared/classrooms";
 import { webReviewWarningLabel, type WebResearchJob } from "@shared/web-research-job";
 import { type WebSource } from "@shared/web-research-stream";
+import { ATTACHMENT_LIMITS, webResearchAttachmentsSchema, type WebResearchAttachments } from "@shared/web-research-attachments";
 import { logger } from "@/lib/logger";
 import { WorkflowMonitor } from "./WorkflowMonitor";
+import { downscaleImage } from "./SourceUploadForm";
 
-type PendingResearch = { id: string; message: string; classroom: number; title?: string; conversationHistory?: ChatMessage[] };
+/** `hasAttachments`: the start carried attachments (their contents are memory-only) — a reload must not restart without them. */
+type PendingResearch = { id: string; message: string; classroom: number; title?: string; conversationHistory?: ChatMessage[]; hasAttachments?: boolean };
 const STORAGE_KEY = "websuli:web-research:pending";
+/* WEB-GYARTAS-MELLEKLET (docs/specs/2026-12-11-web-gyartas-melleklet.md, R5): the attached photos / documents are read like the
+   upload form does (text files as text, the rest as a data URL); their contents stay in memory only — never in localStorage. */
+type AttachedFile = NonNullable<WebResearchAttachments["files"]>[number];
+const ATTACH_MAX_BYTES = 8 * 1024 * 1024;
+const ATTACH_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const ATTACH_ACCEPT = "image/jpeg,image/png,image/gif,image/webp,.pdf,.docx,.txt,.md,.mht,.mhtml";
+function attachmentKind(file: File): AttachedFile["kind"] | null {
+  const ext = file.name.toLowerCase().split(".").pop() ?? "";
+  // Only the types the search model and the Studio reader both accept (others would fail the run).
+  if (file.type.startsWith("image/")) return ATTACH_IMAGE_TYPES.has(file.type) ? "image" : null;
+  if (ext === "pdf") return "pdf";
+  if (ext === "docx") return "docx";
+  if (ext === "mht" || ext === "mhtml") return "mht";
+  if (ext === "txt" || ext === "md" || file.type.startsWith("text/")) return "text";
+  return null;
+}
+function readAttachment(file: File, kind: AttachedFile["kind"]): Promise<AttachedFile> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error("read"));
+    // Photos are downscaled like the upload form does (longest edge 1600 px, JPEG).
+    reader.onload = () => {
+      const content = String(reader.result ?? "");
+      if (kind !== "image" || file.type === "image/gif") return resolve({ name: file.name, kind, content });
+      void downscaleImage(content).then((scaled) => resolve({ name: file.name, kind, content: scaled }));
+    };
+    if (kind === "text") reader.readAsText(file); else reader.readAsDataURL(file);
+  });
+}
+const linksOf = (text: string) => text.split(/\s+/).map((l) => l.trim()).filter(Boolean);
 function storedResearch(): PendingResearch | null {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -57,6 +91,15 @@ export function WebResearchAgentPanel() {
   const [canResume, setCanResume] = useState(false);
 
   const [pending, setPending] = useState<PendingResearch | null>(storedResearch);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [linksText, setLinksText] = useState("");
+  // Number of file picks still being read / resized: starting the run is blocked meanwhile, so no attachment is silently dropped.
+  const [readingCount, setReadingCount] = useState(0);
+  // Mirror of `attachedFiles` for async reads: every change is applied to the latest list, never to a captured snapshot.
+  const attachedRef = useRef<AttachedFile[]>([]);
+  const updateAttached = (next: AttachedFile[]) => { attachedRef.current = next; setAttachedFiles(next); };
+  // The start request (and its same-key retry) carries the attachments of THIS page session; a reload follows the run by id.
+  const attachmentsRef = useRef<{ id: string; attachments: WebResearchAttachments } | null>(null);
 
   useEffect(() => {
     if (!pending) return;
@@ -75,7 +118,16 @@ export function WebResearchAgentPanel() {
           // Review #317: az elengedett futás („Új készítés”) indítását a válasz után sem küldjük el.
           if (disposed) return;
           // A lost start response is retried with the SAME key and input, never a new AI run.
-          job = await apiRequest<WebResearchJob>("POST", "/api/studio/web-research/jobs", pending, { timeout: 15_000 });
+          const held = attachmentsRef.current?.id === pending.id ? attachmentsRef.current.attachments : undefined;
+          // The attachment contents are memory-only: after a reload the run is NOT restarted without them.
+          if (pending.hasAttachments && !held) {
+            forgetResearch(pending.id);
+            setFailure("A csatolmányok az újratöltéssel elvesztek, ezért a készítés nem indult el. Csatold újra a fájlokat / linkeket, és indítsd újra.");
+            setIsLoading(false);
+            return;
+          }
+          const { hasAttachments: _flag, ...body } = pending;
+          job = await apiRequest<WebResearchJob>("POST", "/api/studio/web-research/jobs", { ...body, ...(held ? { attachments: held } : {}) }, { timeout: 30_000 });
         }
         if (disposed) return;
         if (job.state === "ready" && !job.error) {
@@ -148,10 +200,18 @@ export function WebResearchAgentPanel() {
   }, [pending]);
 
   const handleSend = async (message: string) => {
-    if (isLoading || isSaving) return;
+    if (isLoading || isSaving || readingCount > 0) return;
     setFailure(null); setSavedId(null); setGeneratedHtml(""); setSources([]); setWarnings([]); setCanResume(false);
+    const links = linksOf(linksText);
+    const attachments: WebResearchAttachments = { ...(links.length ? { links } : {}), ...(attachedFiles.length ? { files: attachedFiles } : {}) };
+    const checked = webResearchAttachmentsSchema.safeParse(attachments);
+    if (!checked.success) {
+      setFailure(`A csatolmány nem küldhető: ${checked.error.issues[0]?.message ?? "érvénytelen"} (legfeljebb ${ATTACHMENT_LIMITS.links} http(s) link és ${ATTACHMENT_LIMITS.files} fájl).`);
+      return;
+    }
     const request: PendingResearch = { id: crypto.randomUUID(), message, classroom, ...(title.trim() ? { title: title.trim() } : {}),
-      ...(messages.length ? { conversationHistory: messages.slice(-50) } : {}) };
+      ...(messages.length ? { conversationHistory: messages.slice(-50) } : {}), ...(links.length || attachedFiles.length ? { hasAttachments: true } : {}) };
+    attachmentsRef.current = links.length || attachedFiles.length ? { id: request.id, attachments } : null;
     rememberResearch(request);
     setIsLoading(true);
     setPending(request);
@@ -168,6 +228,28 @@ export function WebResearchAgentPanel() {
     setPending(null);
     setMessages([]); setGeneratedHtml(""); setSavedId(null); setFailure(null); setCanResume(false);
     setSources([]); setWarnings([]); setStatus(null); setIsLoading(false); setTitle("");
+    updateAttached([]); setLinksText(""); attachmentsRef.current = null;
+  };
+
+  const addAttachments = async (list: FileList | null) => {
+    const picked = Array.from(list ?? []);
+    const skipped: string[] = [];
+    setReadingCount((n) => n + 1);
+    try {
+      for (const file of picked) {
+        const kind = attachmentKind(file);
+        const current = attachedRef.current;
+        if (!kind || file.size > ATTACH_MAX_BYTES || current.length >= ATTACHMENT_LIMITS.files || current.some((f) => f.name === file.name)) { skipped.push(file.name); continue; }
+        try {
+          const read = await readAttachment(file, kind);
+          // Applied to the LATEST list (another pick / a removal may have happened while this read was pending).
+          const latest = attachedRef.current;
+          if (latest.length >= ATTACHMENT_LIMITS.files || latest.some((f) => f.name === read.name)) { skipped.push(file.name); continue; }
+          updateAttached([...latest, read]);
+        } catch { skipped.push(file.name); }
+      }
+    } finally { setReadingCount((n) => n - 1); }
+    if (skipped.length) toast({ title: "Kimaradt csatolmány", description: `${skipped.join(", ")} — fénykép, PDF, DOCX, TXT/MD vagy MHT, legfeljebb 8 MB és ${ATTACHMENT_LIMITS.files} fájl.`, variant: "destructive" });
   };
 
   const handleSave = async () => {
@@ -240,6 +322,42 @@ export function WebResearchAgentPanel() {
             />
           </div>
         </div>
+        <div className="space-y-2 rounded-md border p-3" data-testid="web-research-attachments">
+          <Label htmlFor="web-research-attach-files" className="flex items-center gap-1"><Paperclip className="w-4 h-4" />Fénykép, dokumentum, link a kereséshez (nem kötelező)</Label>
+          <Input
+            id="web-research-attach-files"
+            type="file"
+            multiple
+            accept={ATTACH_ACCEPT}
+            disabled={isLoading || isSaving || attachedFiles.length >= ATTACHMENT_LIMITS.files}
+            onChange={(e) => { void addAttachments(e.target.files); e.target.value = ""; }}
+            className="min-h-11"
+            data-testid="web-research-attach-files"
+          />
+          {attachedFiles.length > 0 && (
+            <ul className="flex flex-wrap gap-2" aria-label="Csatolt fájlok">
+              {attachedFiles.map((f) => (
+                <li key={f.name}>
+                  <Badge variant="secondary" className="gap-1">
+                    {f.name}
+                    <button type="button" aria-label={`${f.name} eltávolítása`} disabled={isLoading || isSaving}
+                      onClick={() => updateAttached(attachedRef.current.filter((x) => x.name !== f.name))}><X className="w-3 h-3" /></button>
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Label htmlFor="web-research-links">Linkek (soronként egy)</Label>
+          <Textarea
+            id="web-research-links"
+            rows={2}
+            disabled={isLoading || isSaving}
+            value={linksText}
+            onChange={(e) => setLinksText(e.target.value)}
+            placeholder="https://… (a program ezeket is letölti, és ezekből indulva keres)"
+            data-testid="web-research-links"
+          />
+        </div>
         <Badge variant="outline" className="text-xs">Tananyag · Módszerek · Feladatok · Kvíz</Badge>
         {/* min-h: fekvő telefonon (844×390) a dvh-alapú magasság nem fér el a fejléc és az 5 soros mező mellett (review #390). */}
         <div className="h-[min(560px,72dvh)] min-h-[460px] sm:h-[min(480px,62dvh)]">
@@ -248,7 +366,7 @@ export function WebResearchAgentPanel() {
             description="Pl.: Keress 5. osztályos törtes tananyagot, és készíts belőle interaktív HTML-t"
             messages={messages}
             onSendMessage={handleSend}
-            isLoading={isLoading || isSaving}
+            isLoading={isLoading || isSaving || readingCount > 0}
             placeholder="Pl.: Keress tananyagot 5. osztályos törtekhez, és készítsd el"
             aiName="Tananyagkészítő"
             aiIcon={<Globe className="w-5 h-5 text-primary" />}

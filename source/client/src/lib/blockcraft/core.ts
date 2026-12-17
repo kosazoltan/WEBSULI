@@ -455,6 +455,8 @@ export type RuneMineOptions = {
   seed: number | string;
   /** A kérdés-sáv (null: kérdés nélküli mód). Getter, mert a lap horga renderenként új objektumot ad. */
   questions: () => RuneQuestions | null;
+  /** A játékfelület visszajelzése a láthatóan éles gombokról. A szimulátorban nincs képernyő. */
+  armedVisible?: (presentationId: number) => boolean;
   /** Egy fix lépés (ms) játékos-mozgása: a lapon voxel-fizika, a szimulációban rácson járó bot. */
   movePlayer: (dtMs: number) => void;
   player: () => Vec3;
@@ -534,6 +536,7 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
   let events: RuneMineEvent[] = [];
   let aimed: MineTarget | null = null;
   let clock = 0;
+  let waitingForHud = false;
   let real = 0;
   let checkAcc = 0;
   /** A pálya kezdete (kérdés-óra) és az utolsó felfedezés — a felfedezés célrése ettől számít. */
@@ -835,6 +838,7 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
         armedAt: clock + RUNE_ARM_MS,
         resolved: null,
       };
+      waitingForHud = !!opts.armedVisible;
       emit({ type: "runeOpen", ore, presentationId: p.id });
     },
     applyOutcome(o, p) {
@@ -852,7 +856,17 @@ export function createRuneMine(opts: RuneMineOptions): RuneMine {
     frame(realDtMs, paused) {
       const dt = Number.isFinite(realDtMs) && realDtMs > 0 ? realDtMs : 0;
       real += dt;
-      if (!paused) clock += dt;
+      if (!paused) {
+        const lock = st.lock;
+        if (waitingForHud && lock && !lock.resolved && clock + dt >= lock.armedAt) {
+          // A HUD késése és a megjelenés előtti képkocka ne fogyassza az olvasási időt.
+          // A 400 ms-os érintésvédelem letelt, a mag már fogad választ.
+          clock = lock.armedAt;
+          if (opts.armedVisible?.(lock.presentationId)) waitingForHud = false;
+        } else {
+          clock += dt;
+        }
+      }
       const q = opts.questions();
       if (q && !paused) {
         // Menetvég a frame ELŐTT (J0c): nyitott kérdés „megszakítva”, a futó megoldás-kijelzés kifut.
