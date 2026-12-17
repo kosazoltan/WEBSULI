@@ -33,3 +33,9 @@ A választott hangolással a rivális minden menetben lop, a gyengébb játékos
 - `node --import tsx --test tests/brainrot-{rival,sim,core,pacing,physics,tuning}.test.ts` → 98 pass, 0 fail.
 - `npx tsc --noEmit -p .` → 0; `npm run check:test` → 0; eslint a változott fájlokra → tiszta.
 - Helyi e2e `brainrot-play` (`nehez.sh`, `--workers=1`) → 22 passed (benne az új J5b-1 eset).
+
+## A rivális ismételt mérése a 15 másodperces kérdésekkel (2026-12-17, #806)
+
+A fenti 18 másodperces beállítás a párbaj nélküli változatra vonatkozik. A párbajjal és a hosszabb olvasási idővel a gyengébb játékos 20 menetből kettőt nyert. A rivális a 79 szabad lopásból 67 alkalommal akkor ért célba, amikor a játékos már lényt vitt.
+
+A 22,5 másodperces vivési idővel és a szabad kéz megvárásával a gyengébb játékos 7/20, majd további 14/80 menetet nyert. Az átlagos játékos 12/20, majd 47/80 menetben párbajozott. A módosított rivális és a párbaj közös ellenőrzésén 115 egységteszt sikerült. A négy játékostípus adatait és a próbák sorrendjét a [párbaj mérési naplója](2026-12-02-j5b2-brainrot-visszalopas-vegrehajtas.md) tartalmazza.
