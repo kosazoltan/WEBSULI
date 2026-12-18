@@ -1064,7 +1064,9 @@ export default function TsunamiEscapeEnglish() {
       for (const g of loadedGradeItems()) prompts.push(g.prompt);
       prompt = prompts.sort((a, b) => b.length - a.length || a.localeCompare(b))[0] ?? prompt;
     }
-    return { id: "test-long-answers", prompt, options: top, correctIndex: 0, subject: "english" };
+    // A teszt ismételt mintája önálló kérés. A director a már feltett kulcsot szándékosan kihagyja.
+    forcedSeqRef.current += 1;
+    return { id: `test-long-answers-${forcedSeqRef.current}`, prompt, options: top, correctIndex: 0, subject: "english" };
   };
 
   const provider = useMemo<QuestionProvider>(

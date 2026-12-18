@@ -1,6 +1,6 @@
 /**
  * KISFILM-AOEDE-UJRAHANG (docs/specs/2026-12-01-kisfilm-aoede-ujrahang.md): a `--since` után készült KÉSZ kódos kisfilmek hangja
- * újra Gemini/Aoede-del — a forgatókönyv marad (`revoiceCodeClip`, szöveghívás nincs). Soros, a kisfilm-zár alatt, folytatható
+ * újra Gemini/Aoede-del — a forgatókönyv marad (`revoiceCodeClip`, szöveghívás csak 110 mp fölötti rövidítéshez). Soros, a kisfilm-zár alatt, folytatható
  * (<out>/kesz.json), az első hibánál megáll (nincs csendes tartalékhang). A régi hang árva lesz; a meglévő árva-takarítás viszi el.
  *
  * Használat (élő DB, kulcsok környezetből):
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       if (!section) return { problem: "a fejezet már nem jogosult" };
       const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
       const input = { title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: id, sectionIndex: idx, theme };
-      const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), deps!, dbClipStore.putMedia);
+      const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), { ...deps!, chatBudgetUsd: opt.cap - summary.totalUsd - revoiceMaxUsd() }, dbClipStore.putMedia);
       const usd = codeClipCostUsd(result.stats);
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
       // KISFILM-KLIP-HANG-TAROLAS: the re-voiced row stores its new voice (set on the row so the upsert below stays as it is).

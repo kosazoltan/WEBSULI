@@ -114,6 +114,9 @@ async function settleBestOf3(page: Page, label: string, water: number | null): P
       );
       if (shortest > 20) break;
     }
+    const labels = await quiz.locator(".play-question-label").allTextContents();
+    expect(labels).toHaveLength(4);
+    expect(Math.min(...labels.map((v) => v.trim().length))).toBeGreaterThan(20);
     await expect(quiz).toHaveAttribute("data-layout", "settled", { timeout: 3_000 });
     const ms = await read();
     all.push(ms);
@@ -123,6 +126,33 @@ async function settleBestOf3(page: Page, label: string, water: number | null): P
   const measured = all.filter((v): v is number => v !== null);
   return measured.length ? Math.min(...measured) : null;
 }
+
+test.describe("A hosszú mérőminta megismétlése", () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  test("70 %-os víznél másodszorra is ugyanaz a négy hosszú válasz érkezik", async ({ page }) => {
+    await page.goto("/games/tsunami-english?seed=29&difficulty=easy");
+    await page.getByTestId("button-tsunami-start").tap();
+    await expect(page.getByTestId("tsunami-touch-controls")).toBeVisible();
+    const quiz = page.getByTestId("ts-quiz");
+    const sample = async () => {
+      await openQuestion(page, { water: 70 });
+      await openQuestion(page, { question: true, longAnswers: true, longPrompt: true });
+      await expect(quiz).toHaveAttribute("data-armed", "true", { timeout: 10_000 });
+      const labels = await quiz.locator(".play-question-label").allTextContents();
+      expect(labels).toHaveLength(4);
+      expect(Math.min(...labels.map((v) => v.trim().length))).toBeGreaterThan(20);
+      return labels.sort();
+    };
+    const first = await sample();
+    await quiz.locator('[data-correct="true"]').first().tap();
+    await expect(quiz).toHaveCount(0, { timeout: 15_000 });
+    expect(await sample()).toEqual(first);
+    const answered = (await probe(page)).questionsAnswered;
+    expect(answered).toBe(1);
+    await quiz.locator('[data-correct="true"]').first().tap();
+    await expect.poll(async () => (await probe(page)).questionsAnswered).toBe(answered + 1);
+  });
+});
 
 const SHORT_ANSWERS = ["cat", "dog", "sun", "map"];
 
@@ -566,9 +596,10 @@ for (const viewport of [
         }
         if (sh.portrait && water === null) expect(sh.house, "álló nézetben a menedék-ház nyitott (fenti) kérdésnél sincs takarva").toBeNull();
         await shot(page, `tsunami-${viewport.width}x${viewport.height}-${water === null ? "long" : `long-${water}`}.jpg`);
-        // A gomb érintése azonnali válasz.
+        // Az időmérés újranyitásai is válaszoltak. Ez a koppintás pontosan egy további választ ad.
+        const beforeTap = (await probe(page)).questionsAnswered;
         await page.locator('[data-testid="ts-question"] [data-correct="true"]').first().tap();
-        await expect.poll(async () => (await probe(page)).questionsAnswered).toBe(1);
+        await expect.poll(async () => (await probe(page)).questionsAnswered).toBe(beforeTap + 1);
       });
     }
   });
