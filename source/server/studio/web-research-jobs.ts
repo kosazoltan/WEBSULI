@@ -2,6 +2,7 @@ import { LESSON_METHOD_VERSION } from "../../shared/lesson-experience";
 import type { WebResearchJob } from "../../shared/web-research-job";
 import type { WebResearchChatRequest } from "./web-research-agent";
 import { decideWebResearchResult } from "./web-research-agent";
+import { searchInputOf } from "../../shared/web-research-attachments";
 import { type ResearchArtifact, type ResearchObserver, WebResearchFailure, hasSavedResearchTurn } from "./web-research-runner";
 import { readHtmlLessonData } from "../../shared/lesson-html-data";
 import { verifyLessonMethodHtml } from "../improve/verify-lesson-method";
@@ -217,7 +218,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
         else if (artifact) {
           try { checkedResearchArtifact(artifact); job.canResume = true; }
           catch { /* An invalid saved artifact cannot be recovered by republishing it. */ }
-        } else job.canResume = hasSavedResearchTurn(tracked, job.input) || !!job.studioRunId;
+        } else job.canResume = hasSavedResearchTurn(tracked, searchInputOf(job.input)) || !!job.studioRunId;
       }
     }
     return job;

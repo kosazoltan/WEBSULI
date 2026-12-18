@@ -191,7 +191,9 @@ test("közös meghajtó (C-52): lépés-indexhez kötött bemenettel eltérő k�
 });
 
 // SPEC-VÁLTOZÁS (review #484 H1): a bot terepen jár és bányászik, a zár élesítéssel nyílik — új lenyomat.
-const GOLDEN_42 = "won|4|7|37|3|1042|4|1|4a002bdc";
+// SPEC-VÁLTOZÁS (FLAKE-BLOCK-CRAFT-REAL-TOUCH 12-13): a spawn nem lehet fa koronáján — a 42-es seed egyik pályáján a bot
+// máshol indul, ezért új lenyomat (a determinizmus-ellenőrzés változatlan).
+const GOLDEN_42 = "won|4|7|40|6|1508|7|1|4a002bdc";
 
 test("M5 (review #484, a közös #483-szabállyal): kupon módban 3 / 5 / 8 tételes leckével sem fogy el a kérdés — nincs kérdés nélküli zár, nincs közvetlen ismétlés, csak a lecke tételei", () => {
   for (const size of [3, 5, 8]) {

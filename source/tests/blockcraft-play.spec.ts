@@ -408,10 +408,26 @@ test("L7 (review #484, viselkedés): az utolsó rúnazár az időkeret utolsó m
   // Fordítva: a zár nyitva, válasz nincs → a pálya lejár.
   await page.reload();
   await startGame(page);
+  // A lap saját óráján mérünk, hogy a tesztvezérlő késése ne növelje az eredményt.
+  await page.evaluate(() => {
+    let start: number | undefined;
+    const watch = new MutationObserver(() => {
+      const active = document.querySelector('.bc-rune[data-armed="true"]') && document.querySelector('.play-question[data-state="open"]');
+      if (active) start ??= performance.now();
+      else if (start !== undefined) {
+        document.documentElement.dataset.runeAnswerMs = String(performance.now() - start);
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-armed", "data-state"] });
+  });
   await openLock(page);
   await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame!.forceState({ runesLeft: 1, timeLeft: 1 }));
   await ciLag();
+  await page.waitForTimeout(2000);
+  expect((await probe(page)).questionOpen).toBe(1);
   await expect.poll(async () => (await probe(page)).phase, { timeout: 20_000 }).toBe("over");
+  expect(await page.evaluate(() => Number(document.documentElement.dataset.runeAnswerMs))).toBeGreaterThanOrEqual(15_000);
 });
 
 test.describe("844x390 fekvő", () => {
@@ -528,6 +544,9 @@ for (const size of [3, 5, 8]) {
       let data: unknown = [];
       if (p === "/api/auth/user") data = null;
       if (p.includes("sync-eligibility")) data = { eligible: false };
+      // Új kuponazonosítónál a kliens a már elindított kupon idejét is a /start válaszából veszi.
+      if (p === "/api/csrf-token") data = { csrfToken: "fixture-token" };
+      if (p === "/api/lessons/coupons/coupon-e2e/start") data = { remainingSeconds: 600 };
       if (p.endsWith("/coupons/active")) {
         data = { coupon: { id: "coupon-e2e", lessonId: "lecke-e2e", sectionIdx: -1, minutes: 10, remainingSeconds: 600, started: true } };
       }
@@ -536,6 +555,7 @@ for (const size of [3, 5, 8]) {
     });
     await startGame(page);
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("coupon-hud")).toContainText(/\d+:[0-5]\d/);
     // FLAKE-BC-M5: the coupon rule (lesson items only) applies once the lesson is LOADED — until then the game deliberately asks
     // from the regular source. Wait for the lesson to reach the bank before the first rune lock (the coupon HUD shows earlier).
     await expect.poll(async () => (await probe(page)).couponOnly, { timeout: 15_000, message: "coupon mode is live (lesson in the bank)" }).toBe(1);

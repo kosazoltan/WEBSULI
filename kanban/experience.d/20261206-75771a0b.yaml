@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-75771a0b"
+    status: fixed
+    date: "2026-12-06"
+    observed: "Élő mobil végigjárás (9 út, 4 évfolyam, 390/360): 0 blokkoló/súlyos; a vendég tanuló minden lecke után elveszti az évfolyamszűrőt, és minden lecke fejlécében hibás »a 58-ből« áll"
+    fix: "MOBIL-SZURO-MEGORZES (sessionStorage szűrő) és MOBIL-SZAM-NEVELO (shared/hu-number huOutOf) ágon, TDD; további leletek MOBIL-* tételként"
+    rule: "Tanulói út ellenőrzése élőben mobil emulációval (walk.cjs minta: lépésenként képernyőkép, takarás, <44 px, médiaállapot, pontszám = jó válaszok); szám elé névelőt/ragot csak huOutOf-fal írj"

@@ -1,3 +1,4 @@
+import { LESSON_ROUTER_MODELS } from "./ai/models";
 import { execFile } from "node:child_process";
 import { createWriteStream, readdirSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -10,6 +11,9 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
+import { clipAltVoice } from "../shared/clip-style";
+import { OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, OPENAI_TTS_MODEL, mp3Concat, openRouterTtsBody } from "./lesson-clips-tts";
+import type { ClipForeignLang } from "../shared/clip-lang";
 import { GEMINI_NO_AUDIO_ATTEMPTS, GEMINI_TTS_URL, GeminiNoAudioError, OPENAI_TTS_URL, clipTtsOrder, geminiBillingQuota, clipTtsSettings, elevenLabsCredits, elevenLabsQuota, ELEVENLABS_DEFAULT_USD_PER_CREDIT, geminiPcm, geminiTtsBody, mp3Tempo, openAiTtsBody, pcmToMp3, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
@@ -36,7 +40,7 @@ export function providerJson<T>(what: string, text: string): T {
  * A kisfilm-gyártás valódi szolgáltatói (docs/specs/2026-11-10-fejezet-kisfilmek-v2-p1p2-vegrehajtas.md, D2–D6). A kulcsok csak a
  * kérés fejlécében élnek: naplóba, hibaüzenetbe nem kerülnek.
  */
-export const CLIP_TEXT_MODEL = "anthropic/claude-haiku-5.5";
+export const CLIP_TEXT_MODEL = LESSON_ROUTER_MODELS[0];
 /**
  * A mozgókép-modell (docs/specs/2026-11-22-kisfilm-videomodell.md): a korábbi `bytedance/seedance-1-5-pro`-t az OpenRouter
  * megszüntette (élesben 404, 2026-11-22). Mérve 5 mp-re: 480p 0,177 USD, 720p 0,381 USD; a lejátszó 960 px-es képén a kettő
@@ -159,7 +163,9 @@ export function clipWordTimings(json: unknown): Array<{ w: string; t: number }> 
 }
 const VIDEO_POLL_MS = 6000, VIDEO_TIMEOUT_MS = 6 * 60_000;
 
-export type ClipKeys = { openRouter: string; openAi?: string; gemini?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution; tts?: ClipTtsSettings };
+export type ClipKeys = { openRouter: string; openAi?: string; gemini?: string; elevenLabs?: string; ffmpeg?: string; videoModel?: string; videoResolution?: ClipVideoResolution; tts?: ClipTtsSettings;
+  /** KISFILM-NYELVI-NATIV-HANG: native ElevenLabs voice id per language code (`LESSON_CLIP_NATIVE_VOICE_EN` / `_DE` / `_FR`) — overrides the default. */
+  nativeVoices?: Partial<Record<string, string>> };
 export function clipKeys(env: Record<string, string | undefined> = process.env): ClipKeys | null {
   const openRouter = env.OPENROUTER_API_KEY?.trim();
   if (!openRouter) return null;
@@ -172,7 +178,14 @@ export function clipKeys(env: Record<string, string | undefined> = process.env):
     videoModel: clipVideoModel(env),
     videoResolution: clipVideoResolution(env),
     tts: clipTtsSettings(env),
+    // only when set: the key record of an env without native-voice overrides is unchanged
+    ...nativeVoicesFromEnv(env),
   };
+}
+function nativeVoicesFromEnv(env: Record<string, string | undefined>): { nativeVoices?: Partial<Record<string, string>> } {
+  const out: Partial<Record<string, string>> = {};
+  for (const code of ["en", "de", "fr"]) { const id = env[`LESSON_CLIP_NATIVE_VOICE_${code.toUpperCase()}`]?.trim(); if (id && /^[A-Za-z0-9]{8,40}$/.test(id)) out[code] = id; }
+  return Object.keys(out).length ? { nativeVoices: out } : {};
 }
 
 /**
@@ -227,6 +240,9 @@ export function limiter(limit: number): <T>(work: () => Promise<T>) => Promise<T
   };
 }
 const elevenLabsQueue = limiter(ELEVENLABS_PARALLEL);
+/** KISFILM-HANG-TERMESZETES: at most 2 OpenRouter ElevenLabs voice requests at a time (the measured sample ran with 2). */
+export const OPENROUTER_TTS_PARALLEL = 2;
+const openRouterTtsQueue = limiter(OPENROUTER_TTS_PARALLEL);
 /** Egyszerre legfeljebb ennyi Gemini-hangkérés (lassú: ~11 s / kérés, mérve 2026-11-29 a hangmintán). */
 export const GEMINI_TTS_PARALLEL = 2;
 const geminiQueue = limiter(GEMINI_TTS_PARALLEL);
@@ -416,9 +432,7 @@ export type ClipTtsOptions = {
   billingAbort?: boolean;
 };
 
-/** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
 export const CLIP_CHAT_MAX_TOKENS = 8000;
-export const CLIP_CHAT_REASONING_MAX_TOKENS = 1500;
 export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
@@ -430,18 +444,21 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number, reasoningMax?: number): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, ...(reasoningMax ? { reasoning: { max_tokens: reasoningMax } } : {}), temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
-    const choice = providerJson<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text).choices?.[0];
+    const reply = providerJson<{ usage?: { cost?: unknown }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text);
+    // A hibás vagy üres forgatókönyv is lehet fizetős. A nulla érvényes díj.
+    const cost = reply?.usage?.cost;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) reportCost?.(cost);
+    const choice = reply?.choices?.[0];
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
-    return choice?.message?.content ?? "";
+    return typeof choice?.message?.content === "string" ? choice.message.content : "";
   };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
-    // K5b (mért): a gondolkodási tokenek az 5000-es keretből 4556-ot vittek el (finish_reason=length) — korlátozott gondolkodás + 8000.
-    // A gondolkodási keret CSAK a forgatókönyv-hívásé (review #728: a 900-as képkapunál az Anthropic-korlát miatt érvénytelen lenne).
-    chat: (system, user) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, CLIP_CHAT_REASONING_MAX_TOKENS),
+    // A forgatókönyv és a képkapu ugyanazt az effortot kapja, külön kimeneti kerettel.
+    chat: (system, user, reportCost?: (usd: number) => void) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, reportCost),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -457,8 +474,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       if (!img?.b64_json || !/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error("kép: üres vagy nem képtípusú válasz");
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
-    check: (image, scene) =>
-      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
+    check: (image, scene, reportCost) =>
+      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900, reportCost)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {
@@ -487,7 +504,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
   const tts = keys.tts ?? clipTtsSettings({});
   // KISFILM-ELEVENLABS-KOLTSEG: `LESSON_CLIP_TTS_FALLBACK=off` → only the primary provider (no silent fallback voice).
-  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs }, tts.fallback !== false);
+  const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true }, tts.fallback !== false);
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
   const toMp3 = ttsOpt.toMp3 ?? ((pcm: Buffer, rate: number) => pcmToMp3(pcm, rate, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
   /** Egy hangkérés teljes kerete az újrapróbákkal együtt (review #691: próbánként új 60 s-os időkorlát percekig tarthatta a jelenetet). */
@@ -534,6 +551,17 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
     } };
   }
+  // KISFILM-HANG-TERMESZETES: ElevenLabs Eleven v4 Turbo via OpenRouter (the OpenRouter key, no daily cap) — the grade voice and,
+  // as a separate chain step (so KISFILM-HANG-EGYSEG sees a Csaba + Vera film as mixed), the other narrator. Price by characters.
+  const openRouterSpeak = (pick: (voice: Parameters<NonNullable<ClipDeps["speech"]>>[1]) => { id: string }, label: string): NonNullable<ClipDeps["speech"]> => async (text, voice) => {
+    const budget = signal(TTS_BUDGET_MS);
+    const res = await openRouterTtsQueue(() => fetchPatiently(() => fetch(OPENROUTER_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: orHeaders, body: openRouterTtsBody(text, pick(voice).id) }), retryWaitMs, RETRY_TRANSIENT));
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail(label, res.status); }
+    const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+    return Object.assign(bytes, { usd: (text.length * OPENROUTER_TTS_USD_PER_MCHAR) / 1_000_000 });
+  };
+  speakers["openrouter-elevenlabs"] = { voice: (name) => name, speak: openRouterSpeak((voice) => voice, "openrouter-elevenlabs-hang") };
+  speakers["openrouter-elevenlabs-alt"] = { voice: (name) => (name === "Vera" ? "Csaba" : "Vera"), speak: openRouterSpeak((voice) => clipAltVoice(voice), "openrouter-elevenlabs-alt-hang") };
   if (keys.elevenLabs) {
     const key = keys.elevenLabs;
     speakers.elevenlabs = { voice: (fallback) => fallback, speak: async (text, voice) => {
@@ -584,7 +612,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
         if (!mp3DurationMs(bytes)) throw new Error(`${step.name}-hang: üres vagy nem mp3 válasz`);
         // Jelenetenként naplózva, melyik szolgáltató adta a hangot (élő ellenőrzés: Render-napló `hang: gemini/Aoede`).
         logger.info(`[lesson-clips] hang: ${step.name}/${step.voice(voice.name)} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
-        return Object.assign(bytes, { tts: step.name });
+        // KISFILM-KLIP-HANG-TAROLAS: the voice name too (e.g. gemini/Aoede, elevenlabs/Vera) — it is stored with the clip.
+        return Object.assign(bytes, { tts: step.name, ttsVoice: step.voice(voice.name) });
       } catch (error) {
         if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
         last = error;
@@ -602,6 +631,54 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     }
     throw last;
   };
+  // KISFILM-NYELVI-NATIV-HANG: the NATIVE chain for a foreign segment of a language lesson — OpenRouter ElevenLabs native voice →
+  // OpenAI with the language's voice and native-speaker instructions → direct ElevenLabs (key) native voice. Never a Hungarian
+  // narrator (Csaba / Vera / Aoede / the Hungarian-instructed nova): with no native voice the step fails.
+  const nativeId = (lang: ClipForeignLang) => keys.nativeVoices?.[lang.code] ?? lang.nativeVoice?.id;
+  const nativeChain: Array<{ name: string; label: (lang: ClipForeignLang) => string; ok: (lang: ClipForeignLang) => boolean; speak: (text: string, lang: ClipForeignLang) => Promise<Buffer & { usd?: number }> }> = [
+    { name: "openrouter-elevenlabs-native", label: (lang) => `${keys.nativeVoices?.[lang.code] ?? lang.nativeVoice?.name}`, ok: (lang) => !!nativeId(lang), speak: async (text, lang) => {
+      const budget = signal(TTS_BUDGET_MS);
+      const res = await openRouterTtsQueue(() => fetchPatiently(() => fetch(OPENROUTER_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: orHeaders, body: openRouterTtsBody(text, nativeId(lang)!) }), retryWaitMs, RETRY_TRANSIENT));
+      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("natív-hang", res.status); }
+      const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      return Object.assign(bytes, { usd: (text.length * OPENROUTER_TTS_USD_PER_MCHAR) / 1_000_000 });
+    } },
+    { name: "openai-native", label: (lang) => lang.openAiVoice, ok: () => !!keys.openAi, speak: async (text, lang) => {
+      const budget = signal(TTS_BUDGET_MS);
+      const body = JSON.stringify({ model: OPENAI_TTS_MODEL, voice: lang.openAiVoice, input: text, instructions: lang.openAiInstructions, response_format: "mp3" });
+      const res = await fetchPatiently(() => fetch(OPENAI_TTS_URL, { method: "POST", redirect: "error", signal: AbortSignal.any([budget, AbortSignal.timeout(60_000)]), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body }), retryWaitMs, RETRY_TRANSIENT);
+      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("openai-natív-hang", res.status); }
+      return readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+    } },
+    { name: "elevenlabs-native", label: (lang) => `${nativeId(lang)}`, ok: (lang) => !!keys.elevenLabs && !!nativeId(lang), speak: async (text, lang) => {
+      const res = await elevenLabsQueue(() => fetchPatiently(() => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${nativeId(lang)}?output_format=${CLIP_AUDIO_FORMAT}`, { method: "POST", signal: signal(60_000), headers: { "xi-api-key": keys.elevenLabs!, "Content-Type": "application/json" }, body: JSON.stringify({ text, model_id: "eleven_multilingual_v2", language_code: lang.code }) }), retryWaitMs, RETRY_TRANSIENT));
+      if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw fail("elevenlabs-natív-hang", res.status); }
+      // Same metering as the Hungarian ElevenLabs branch: credits (header or per-character) × configured unit price.
+      const credits = elevenLabsCredits(text, "eleven_multilingual_v2", res.headers.get("character-cost"));
+      const bytes = await readLimitedBytes(res, CLIP_RESPONSE_LIMITS.audio);
+      return Object.assign(bytes, { credits, usd: credits * (tts.elevenLabsUsdPerCredit ?? ELEVENLABS_DEFAULT_USD_PER_CREDIT) });
+    } },
+  ];
+  deps.foreignSpeech = async (text, lang) => {
+    let last: unknown = new Error(`natív hang (${lang.locale}): nincs natív hangszolgáltató — idegen szöveget magyar hang nem olvashat`);
+    const steps = nativeChain.filter((step) => step.ok(lang));
+    for (const [i, step] of steps.entries()) {
+      const started = Date.now();
+      try {
+        const bytes = await step.speak(text, lang);
+        if (!mp3DurationMs(bytes)) throw new Error(`${step.name}: üres vagy nem mp3 válasz`);
+        logger.info(`[lesson-clips] natív hang: ${step.name}/${step.label(lang)} ${lang.locale} (${mp3DurationMs(bytes)} ms hang, ${Date.now() - started} ms kérés, ${text.length} karakter)`);
+        // KISFILM-NYELVI-UJRAHANG: the native voice name too — stored as `|<lang>=<provider>/<voice>` (KISFILM-KLIP-HANG-TAROLAS).
+        return Object.assign(bytes, { tts: step.name, ttsVoice: step.label(lang) });
+      } catch (error) {
+        if (error instanceof ClipAbortError || shutdown.signal.aborted) throw error;
+        last = error;
+        logger.warn(`[lesson-clips] a(z) ${step.name} natív hang (${lang.locale}) nem készült el${i < steps.length - 1 ? ", a következő natív hang jön" : ""}: ${clipLogDetail(error).slice(0, 160)}`);
+      }
+    }
+    throw last;
+  };
+  deps.concat = (parts) => mp3Concat(parts, { ffmpeg: keys.ffmpeg, signal: shutdown.signal });
   if (keys.openAi) {
     const key = keys.openAi;
     // Hangkapu: FÜGGETLEN beszédfelismerő (a jóváhagyott hangokat hibátlanul, a rosszakat rosszul írja vissza — spec 9e).
@@ -639,5 +716,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   // KISFILM-KODBOL K3: tempó-igazítás (ffmpeg atempo) a 75 mp-es kódos kisfilmhez.
   deps.tempo = guarded((mp3: Buffer, factor: number) => mp3Tempo(mp3, factor, { ffmpeg: keys.ffmpeg, signal: shutdown.signal }));
   if (deps.timings) deps.timings = guarded(deps.timings);
+  if (deps.foreignSpeech) deps.foreignSpeech = guarded(deps.foreignSpeech);
+  if (deps.concat) deps.concat = guarded(deps.concat);
   return deps;
 }

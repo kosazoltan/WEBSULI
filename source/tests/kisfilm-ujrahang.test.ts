@@ -70,6 +70,20 @@ test("KISFILM-AOEDE-UJRAHANG: a voice failure returns problems (the stored clip 
   assert.match(r.problems.join(" "), /402/);
 });
 
+test("KISFILM-NYELVI: a media-save failure after paid synthesis returns problems WITH the stats (the spend can be booked)", async () => {
+  const { input, clip } = await novaClip();
+  const r = await revoiceCodeClip(clip, input, clipBandFor(6), deps("aoede"), async () => { throw new Error("db: media full"); });
+  assert.ok("problems" in r, "no throw");
+  assert.match(r.problems.join(" "), /media full/);
+  assert.ok(r.stats.speeches > 0, "the paid speeches are in the stats");
+});
+
+test("KISFILM-NYELVI: the audit script rejects a non-finite / negative --cap in every paid mode", () => {
+  const src = readFileSync(new URL("../scripts/kisfilm-nyelvi-audit.mts", import.meta.url), "utf8");
+  assert.match(src, /!Number\.isFinite\(opt\.cap\) \|\| opt\.cap < 0/);
+  assert.ok(src.indexOf("Number.isFinite(opt.cap)") < src.indexOf("if (opt.repairMarks)"), "checked before the first paid mode");
+});
+
 test("KISFILM-AOEDE-UJRAHANG: the script filters by --since, works under the clip lock and stops on the first failure", () => {
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /--since/);

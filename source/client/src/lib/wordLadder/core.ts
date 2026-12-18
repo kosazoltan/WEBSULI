@@ -16,6 +16,7 @@
  * J2b ráépül: `rocks` (hulló kövek), `ropeCharges` (kötél-turbó), a Szélsas főellenfél a `phase` mellé — a mezők már itt
  * vannak, a J2a nem tölti őket.
  */
+import type { LadderTempo } from "./pacing";
 import { comboBreak, comboCorrect, createCombo, type ComboState } from "../../game-engine/play/combo";
 
 /** A rivális tempó-ingadozásához elég a seedelt RNG `next`-je (`createRng(seed)` vagy bármely [0, 1) forrás). */
@@ -178,14 +179,17 @@ function checkWin(state: LadderState): void {
  * Egy szimulációs lépés (fix 1/60 s a hívótól; KSZ-4). A rivális mászik, a kábulat fogy. `intensity` a director
  * áramlat-kimenete (0..1). A hívó a szünetben nem hívja.
  */
-export function step(state: LadderState, dtMs: number, intensity: number, rng: LadderRandom): void {
+export function step(state: LadderState, dtMs: number, intensity: number, rng: LadderRandom, questionTempo: LadderTempo | null = null): void {
   if (state.phase !== "play" || !(dtMs > 0)) return;
   state.timeMs += dtMs;
   state.stunMs = Math.max(0, state.stunMs - dtMs);
   const r = state.rival;
   // A tanító szakaszban (első 30 mp) a rivális nem érhet fel (K.4/25: halál nélkül).
+  // A célba érés a válasz vagy az idő lejárta után lehetséges, az előjelzés alatt sem veszítünk.
   const cap = state.timeMs < RIVAL_WARMUP_MS ? state.targetRung - 1 : state.targetRung;
-  r.pos = Math.min(cap, r.pos + (rivalSpeed(state, intensity) * dtMs) / 1000);
+  // Gyors módban a korábban lejáró válaszok is pontot érhetnek. A szabad fogás tempója változatlan.
+  const pace = questionTempo === "fast" ? 1.05 : 1;
+  r.pos = Math.min(cap, r.pos + (rivalSpeed(state, intensity) * dtMs * pace) / 1000);
   const shown = Math.floor(r.pos + 1e-9);
   if (shown !== r.rung) {
     r.rung = shown;
@@ -193,7 +197,7 @@ export function step(state: LadderState, dtMs: number, intensity: number, rng: L
     state.events.push({ kind: "rival-climb", to: shown });
     updateLeader(state);
   }
-  if (r.pos >= state.targetRung) {
+  if (r.pos >= state.targetRung && !questionTempo) {
     state.phase = "lost";
     state.events.push({ kind: "lost", missing: Math.max(1, state.targetRung - state.rung) });
   }

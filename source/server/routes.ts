@@ -6,7 +6,7 @@ import { createServer, type Server } from "http";
 import { gunzipSync } from "node:zlib";
 import express from "express";
 import { csrfSync } from "csrf-sync";
-import { storage } from "./storage";
+import { publicMaterial, storage } from "./storage";
 import { registerAdminUserRoutes } from "./admin-users";
 import { buildDatabaseInfo } from "./admin-db-info";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
@@ -38,6 +38,8 @@ import { getMaterialPreviewUrl, getBaseUrl } from "./utils/config";
 import { triggerEventBackup } from "./autoBackup";
 import { getHtmlFilesCache } from "./cache/HtmlFilesCache";
 import { MATERIAL_ID_PATTERN, MaterialClassroomError, setMaterialClassroom, setMaterialClassroomTx } from "./material-classroom";
+import { setMaterialSubjectOverride } from "./material-subject";
+import { registerMaterialSubjectRoutes } from "./material-subject-routes";
 import { enforceOriginAllowlist } from "./lib/origin-guard";
 import { logger } from "./lib/logger";
 import rateLimit from "express-rate-limit";
@@ -107,6 +109,7 @@ import { vapidSubject } from "./lib/vapid-subject";
 import { normalizeFingerprint, normalizeMaterialIdBatch } from "./lib/public-input";
 import { hasHtmlLessonData } from "../shared/lesson-html-data";
 import { extractClassroomFromTitle } from "@shared/classrooms";
+import { allowViewportZoom } from "./material-viewport";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -177,7 +180,8 @@ const bulkMoveSchema = z.object({
 // IMPORTANT: Detects full HTML documents and only injects helper scripts without wrapper duplication
 function wrapHtmlWithResponsiveContainer(storedHtml: string): string {
   // Régi anyagok eredménye (docs/specs/2026-10-17-regi-anyag-eredmeny.md): a location-értékadás az elfogón át megy
-  const userHtml = rewriteLocationAssignments(storedHtml).html;
+  // MOBIL-KOZMETIKAI-KOR (C3b): an uploaded page's own viewport meta must not forbid pinch-zoom on a phone.
+  const userHtml = allowViewportZoom(rewriteLocationAssignments(storedHtml).html);
   // Check if user HTML is already a complete HTML document
   // More robust detection: DOCTYPE OR (<html> AND <body> tags both present)
   const hasDoctype = /<!DOCTYPE\s+html/i.test(userHtml);
@@ -878,10 +882,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     // Continue anyway but log warning
   }
 
-  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (Opus 5.5, tartalék GPT-6.1 Sol) — a régi szerző/lektor családőr megszűnt.
+  // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egy beszélgetésben fut (GPT-6.3 Astra, tartalék Opus 5.5) — a régi szerző/lektor családőr megszűnt.
   if (!isOpenRouterConfigured()) {
     logger.warn(
-      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.1 Solhoz.',
+      '[AI] OPENROUTER_API_KEY nincs beállítva — az OpenAI-kvóta kimerülésekor nincs OpenRouter-tartalékút a GPT-6.3 Astrához.',
     );
   }
 
@@ -1707,12 +1711,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           createdAt: htmlFiles.createdAt,
         })
         .from(htmlFiles)
-        .where(
-          or(
-            ilike(htmlFiles.title, searchPattern),
-            ilike(htmlFiles.description, searchPattern)
-          )
-        )
+        .where(and(publicMaterial, or(
+          ilike(htmlFiles.title, searchPattern),
+          ilike(htmlFiles.description, searchPattern)
+        )))
         .orderBy(desc(htmlFiles.createdAt))
         .limit(50);
 
@@ -1731,7 +1733,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).json({ message: "File not found" });
       }
-      res.json(file);
+      // ADMIN-TARGY-FELULIRAS: who set the subject override is admin audit data, not public.
+      const { subjectOverrideBy: _overrideBy, ...publicFile } = file;
+      res.json(publicFile);
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
       res.status(500).json({ message: err.message });
@@ -1910,6 +1914,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ADMIN-ONLY route - Update material
   // #1986: külön tananyagcsoportok (6-osztályos gimnáziumi felvételi) — saját csoportok és admin-tagság.
   registerTrackRoutes(app, { pool: dbPool, invalidateFiles: invalidateHtmlFilesCache });
+  // ADMIN-TARGY-FELULIRAS (docs/specs/2026-12-07-admin-targy-feluliras.md): stored card-subject override (admin, audit, cache emptied).
+  registerMaterialSubjectRoutes(app, { guard: isAuthenticatedAdmin, save: setMaterialSubjectOverride, invalidateFiles: invalidateHtmlFilesCache });
 
   app.patch("/api/html-files/:id", isAuthenticatedAdmin, async (req: Request, res) => {
     try {
@@ -2837,7 +2843,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   adminRouter.get("/backups/export", async (req: Request, res) => {
     try {
       const userEmail = req.user?.email || "admin";
-      const allFiles = await storage.getAllHtmlFiles();
+      const allFiles = await storage.getAllHtmlFiles({ includeUnpublished: true });
 
       const backupData = {
         version: "1.0",
@@ -3812,8 +3818,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Material not found" });
       }
 
-      const archiver = (await import("archiver")).default;
-      const archive = archiver("zip", { zlib: { level: 9 } });
+      const { ZipArchive } = await import("archiver");
+      const archive = new ZipArchive({ zlib: { level: 9 } });
 
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="${file.title.replace(/[^a-z0-9]/gi, '_')}.zip"`);
@@ -3844,7 +3850,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // cache-elt sitemap-be (host-header injection) — konfigurált bázis-URL
       const baseUrl = getBaseUrl();
 
-      // Get all materials (no isDraft field in schema - all are published)
+      // Only link to materials that can be opened.
       const materials = await storage.getAllHtmlFiles();
 
       // Build sitemap XML
@@ -3887,11 +3893,11 @@ ${materials.map((material) => `  <url>
     try {
       logger.info('[ADMIN] Source code download requested');
 
-      const archiver = (await import("archiver")).default;
+      const { ZipArchive } = await import("archiver");
       const fs = await import("fs/promises");
       const path = await import("path");
 
-      const archive = archiver("zip", {
+      const archive = new ZipArchive({
         zlib: { level: 6 } // Good compression but faster than 9
       });
 

@@ -9,7 +9,7 @@ import type { GameMobileCase } from "./support/game-mobile-quality";
 
 /**
  * JK (docs/specs/2026-11-26-jatek-kezesseg.md): mind az öt joystickos játékban a joystick ÉS minden akció- / segédgomb a választott
- * kézhez kerül. Jobbkezes (alap): a joystick a bal, a gombok a jobb képernyőfélen; balkezes: fordítva. A preferencia közös
+ * kézhez kerül. Jobbkezes (alap): a joystick a jobb, a gombok a bal képernyőfélen; balkezes: fordítva. A preferencia közös
  * (`websuli.game.hand`), a kezdőképernyő választója állítja.
  */
 test.use({ serviceWorkers: "block" });
@@ -80,11 +80,19 @@ async function openQuestionIfNeeded(page: Page, c: GameMobileCase): Promise<void
 async function expectSides(page: Page, c: GameMobileCase, hand: "left" | "right"): Promise<void> {
   // A vezérlők elrendezése (és a méretezés) egy-két képkocka alatt áll be.
   await expect.poll(async () => (await measureSides(page, c.touchControlsTestId!)).joystick !== null, { timeout: 10_000 }).toBe(true);
+  const pause = page.getByTestId("game-pause");
+  await expect(pause).toBeVisible();
+  const pauseX = await pause.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return (rect.left + rect.width / 2) / window.innerWidth;
+  });
+  expect(hand === "right" ? pauseX < 0.5 : pauseX > 0.5, c.id + ": szünet a gombok oldalán").toBe(true);
   await openQuestionIfNeeded(page, c);
   const s = await measureSides(page, c.touchControlsTestId!);
   const mid = s.width / 2;
-  const onStickSide = (x: number) => (hand === "right" ? x < mid : x > mid);
-  expect(onStickSide(s.joystick!), `${c.id}: a joystick (${Math.round(s.joystick!)} px) a ${hand === "right" ? "bal" : "jobb"} oldalon`).toBe(true);
+  // JATEK-VEZERLO-OLDALCSERE (tulajdonos #380): jobbkezesnél a joystick JOBBRA, minden gomb balra; balkezesnél tükrözve.
+  const onStickSide = (x: number) => (hand === "right" ? x > mid : x < mid);
+  expect(onStickSide(s.joystick!), `${c.id}: a joystick (${Math.round(s.joystick!)} px) a ${hand === "right" ? "jobb" : "bal"} oldalon`).toBe(true);
   // Minden játékban legalább egy akciógomb (a Brainrotban a nyitott kérdés szünetgombja) mérve van.
   expect(s.buttons.length, `${c.id}: van akciógomb`).toBeGreaterThan(0);
   for (const b of s.buttons) {
@@ -104,12 +112,12 @@ for (const c of GAMES) {
     test.describe(`${c.id} — ${v.name} ${v.width}×${v.height}`, () => {
       test.use({ viewport: { width: v.width, height: v.height } });
 
-      test("jobbkezes (alap): joystick balra, minden akciógomb jobbra", async ({ page }) => {
+      test("jobbkezes (alap): joystick jobbra, minden akciógomb balra", async ({ page }) => {
         await startGame(page, c);
         await expectSides(page, c, "right");
       });
 
-      test("balkezes (tárolt közös preferencia): joystick jobbra, minden akciógomb balra", async ({ page }) => {
+      test("balkezes (tárolt közös preferencia): joystick balra, minden akciógomb jobbra", async ({ page }) => {
         await page.addInitScript(() => localStorage.setItem("websuli.game.hand", "left"));
         await startGame(page, c);
         await expectSides(page, c, "left");
@@ -134,6 +142,16 @@ test.describe("közös preferencia a kezdőképernyő választójával", () => {
 
     await startGame(page, tsunami);
     await expectSides(page, tsunami, "left");
+    await page.reload();
+    await expect(startLocator(page, tsunami)).toBeVisible();
+    const right = page.getByTestId("game-hand-right");
+    if (!(await right.isVisible())) await page.locator("[data-game-start] summary").first().tap();
+    await expect(page.getByTestId("game-hand-left")).toHaveAttribute("aria-pressed", "true");
+    await right.tap();
+    await expect(right).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => localStorage.getItem("websuli.game.hand"))).toBe("right");
+    await startGame(page, spaceAsteroid);
+    await expectSides(page, spaceAsteroid, "right");
   });
 
   test("a Tornádó kezdőképernyőjén is választható: a játék beállítása és a közös preferencia együtt frissül", async ({ page }) => {
@@ -240,4 +258,21 @@ for (const v of VIEWS.filter((x) => x.width < x.height).concat([{ name: "kis ál
       if (v.width === 360) expect(report.belowRunes, "a 360×640-es eset az alsó kősávot használja").toBe(true);
     });
   });
+}
+
+for (const hand of ["right", "left"] as const) {
+  for (const [game, pauseId] of [[spaceAsteroid, "sa-quiz-pause"], [tsunami, "ts-quiz-pause"]] as const) {
+    test(`kérdésfejléc szünete – ${game.id} – ${hand}`, async ({ page }) => {
+      await page.addInitScript(side => localStorage.setItem("websuli.game.hand", side), hand);
+      await startGame(page, game);
+      await page.evaluate(patch => (window as unknown as GameTestWindow).__websuliGame!.forceState(patch), game.quizForce!);
+      const pause = page.getByTestId(pauseId);
+      await expect(pause).toBeVisible();
+      const x = await pause.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return (r.left + r.width / 2) / window.innerWidth;
+      });
+      expect(hand === "right" ? x < 0.5 : x > 0.5, `${pauseId} x=${x}`).toBe(true);
+    });
+  }
 }

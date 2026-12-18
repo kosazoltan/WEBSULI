@@ -7,7 +7,7 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const detectors: Array<[SkillCode, RegExp]> = [
   ["prompt_injection", /prompt.?injekció|prompt.?injection|utasítás.?felülírás/i],
   ["concept_reference", /ismeretlen fogalom|fogalom.{0,30}azonosító|unknown.{0,20}(concept|id)|nem szerepel a térképen/i],
-  ["bank_cardinality", /Array must contain|bank.{0,30}(méret|hiány|csomag)|methods=|tasks=|quiz=|legalább (15|45|75)|minimum (15|45|75)|Hiányzó módszer|kapukérdés/i],
+  ["bank_cardinality", /Array must contain|Too small: expected array|bank.{0,30}(méret|hiány|csomag)|methods=|tasks=|quiz=|legalább (15|45|75)|minimum (15|45|75)|Hiányzó módszer|kapukérdés/i],
   ["sample_score", /mintaválasz|minWords|szinonimacsoport/i],
   ["duplicate_question", /ismétlődő kérdés|duplicate/i],
   ["oral_written", /oral|written|szóbeli/i],
@@ -19,7 +19,7 @@ const detectors: Array<[SkillCode, RegExp]> = [
   ["citations", /forrás.{0,80}hivatkozás|kattintható hivatkozás/i],
   ["typography", /ékezet|betűtípus|font|Unicode/i],
   ["repair_scope", /nem érintett tétel|nem módosítható|nem törölhet|javítás csak egyedi|Javítás hatóköre|célzott tanításjavítás/i],
-  ["schema", /érvényes JSON|nincs JSON|nem adott tantárgyat|alakilag hibás|séma|Invalid (type|enum)|Required/i],
+  ["schema", /érvényes JSON|nincs JSON|nem adott tantárgyat|alakilag hibás|séma|Invalid (type|enum|input|option)|Required/i],
 ];
 export function knownFinding(code: SkillCode, step: string): SkillFinding {
   return { code, step, fingerprint: digest(`${SKILL_METHOD_VERSION}:${code}`) };
