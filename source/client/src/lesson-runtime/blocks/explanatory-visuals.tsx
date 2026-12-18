@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
+import { logger } from "@/lib/logger";
 
 import {
   moonLitPath,
@@ -574,10 +575,13 @@ export function RichNumberLineAnim({ params, caption }: AnimProps) {
  * Spec 2026-09-24 (2. szelet): a modell SVG-rajza. A szerver beillesztéskor már megtisztította; a kliens
  * a megjelenítés előtt UGYANAZZAL a tisztítóval újra lefuttatja (mélységi védelem) — ami nem megy át,
  * az nem jelenik meg.
+ * ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md): megjelenítési módban — a 4,5:1 alatti felirat
+ * színe igazodik (a színezet marad) az elrejtés helyett; ami így sem jeleníthető meg, rejtett marad, de naplózva.
  */
 export function IllustrationAnim({ params, caption }: AnimProps) {
   // A tisztítás + kontraszt-őr nagy rajznál ~100 ms is lehet: csak az SVG változásakor fut újra.
-  const check = useMemo(() => sanitizeIllustration(params.svg), [params.svg]);
+  const check = useMemo(() => sanitizeIllustration(params.svg, { display: true }), [params.svg]);
+  useEffect(() => { if (!check.ok) logger.warn("[illustration] hidden:", check.problems.join("; ")); }, [check]);
   if (!check.ok) return null;
   return (
     <figure className={FRAME} data-anim="illustration">

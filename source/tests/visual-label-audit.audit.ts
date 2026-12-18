@@ -21,6 +21,11 @@ const SHOT_IDS = new Set(process.env.VISUAL_AUDIT_SHOT_IDS ? readFileSync(proces
 // A forgatható 3D-jelenet (WebGL-vászon) és a kivágott forráskép (bitkép) nem SVG-felirat — külön mérés tárgya.
 const SKIP = new Set(["scene3d", "sourceImage"]);
 const CHUNK = 40;
+// A dokumentált szigorúbb illusztrációmérés (4,5:1) se futhasson véletlenül az alapértékkel.
+const MIN_CONTRAST = Number(process.env.VISUAL_AUDIT_MIN_CONTRAST ?? 3);
+if (!Number.isFinite(MIN_CONTRAST) || MIN_CONTRAST < 3 || MIN_CONTRAST > 21) {
+  throw new Error("VISUAL_AUDIT_MIN_CONTRAST: 3 és 21 közötti kontrasztarány szükséges.");
+}
 
 const items: Item[] = IN ? (JSON.parse(readFileSync(IN, "utf8")) as Item[]).filter((i) => !SKIP.has(i.anim_kind) && (!KINDS || KINDS.includes(i.anim_kind))) : [];
 const idOf = (i: Item) => `${i.lesson_id.slice(0, 8)}-s${i.section_idx}-b${i.block_idx}`;
@@ -45,7 +50,7 @@ for (const width of WIDTHS) {
       await page.goto("/__lesson-runtime-probe?visual-audit=1");
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="lesson-section-"]').length === n, chunk.length, { timeout: 60_000 });
       await page.evaluate(() => document.fonts.ready);
-      const reports: FigureLabelReport[] = await page.evaluate(measureFigureLabels, { minPx: 11, minContrast: 3 });
+      const reports: FigureLabelReport[] = await page.evaluate(measureFigureLabels, { minPx: 11, minContrast: MIN_CONTRAST });
       for (const r of reports) {
         const item = chunk[r.section];
         const id = idOf(item);

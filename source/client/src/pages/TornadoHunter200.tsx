@@ -299,7 +299,7 @@ export default function TornadoHunter200() {
   const [newlyUnlocked, setNewlyUnlocked] = useState<Achievement[]>([]);
   /** Teszt-kampó jelzők (növekvő sorszám): a PlayScreen csak a változásra reagál, újraindításkor nem. */
   const [forceResult, setForceResult] = useState(0);
-  const [forceQuiz, setForceQuiz] = useState<{ n: number; medium: boolean }>({ n: 0, medium: false });
+  const [forceQuiz, setForceQuiz] = useState<{ n: number; answers?: "medium" | "long" }>({ n: 0 });
   /** J7a teszt-kampó: a játékos a tölcsértől ennyi km-re kerül (a mérési sávba állításhoz); `n` a jelző sorszáma. */
   const [forceNear, setForceNear] = useState<{ n: number; km: number }>({ n: 0, km: 0 });
   /** J7b teszt-kampó: azonnali elágazás (`long`: a bank leghosszabb válaszaival — a tábla-beférés mérése). */
@@ -344,7 +344,7 @@ export default function TornadoHunter200() {
         // K.2: a `question: true` azonnal kérdést nyit; a `phase: "quiz"` ennek kompatibilis álneve (terv 9.).
         if (patch.phase === "quiz" || patch.question === true) {
           setScreen("play");
-          setForceQuiz((cur) => ({ n: cur.n + 1, medium: patch.answers === "medium" }));
+          setForceQuiz((cur) => ({ n: cur.n + 1, answers: patch.answers === "medium" || patch.answers === "long" ? patch.answers : undefined }));
         }
         const junction = (patch as { junction?: unknown }).junction;
         if (junction === true || junction === "long") {
@@ -364,7 +364,7 @@ export default function TornadoHunter200() {
   useEffect(() => {
     if (screen !== "play") {
       setForceResult(0);
-      setForceQuiz({ n: 0, medium: false });
+      setForceQuiz({ n: 0 });
       setForceNear({ n: 0, km: 0 });
       setForceJunction({ n: 0, long: false });
       setPlayState("playing");
@@ -1354,7 +1354,7 @@ function PlayScreen(props: {
   forceResult: number;
   /** Teszt-kampó (növekvő sorszám): > 0 és változik → kvíz feldobása (M9/M10 rossz válasz). */
   /** K.2 teszt-kampó: azonnali turbó-kérdés; `medium`: a KAPU-WIN mérő-tétele (közepes hosszú címkék). */
-  forceQuiz: { n: number; medium: boolean };
+  forceQuiz: { n: number; answers?: "medium" | "long" };
   /** J7a teszt-kampó: `n` > 0 és változik → a játékos `km` távolságra kerül a tölcsértől. */
   forceNear: { n: number; km: number };
   /** J7b teszt-kampó: `n` > 0 és változik → azonnali elágazás; `long` → a leghosszabb válaszú teszt-tétel. */
@@ -2357,7 +2357,8 @@ function PlayScreen(props: {
   // K.2: `forceState({ question: true })` / `phase: "quiz"` → azonnali kérdés (turbó-kérdés, gomb-mód).
   useEffect(() => {
     if (props.forceQuiz.n <= 0 || finishedRef.current) return;
-    if (props.forceQuiz.medium) forcedQuizRef.current = MEDIUM_ANSWER_FIXTURE;
+    if (props.forceQuiz.answers === "medium") forcedQuizRef.current = MEDIUM_ANSWER_FIXTURE;
+    if (props.forceQuiz.answers === "long") forcedQuizRef.current = LONG_ANSWER_FIXTURE;
     driverRef.current?.core.forceTurbo();
   }, [props.forceQuiz.n]);
   useEffect(() => {
@@ -3102,9 +3103,19 @@ function PlayScreen(props: {
   .play-question[data-testid="tornado-quiz"][data-mode="buttons"] { justify-content: flex-start; }
   .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-cols="2"] .play-question-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-cols="2"] .play-question-col[data-side="right"] > :only-child { grid-column: auto; }
-  /* KAPU-WIN: ha a címkék a 3 oszlopot túlcsordulják (data-option-fit=1), 2 oszlop (2 + 1) — egy oszlopban a gombsor a járműig érne. */
-  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-option-fit="1"] .play-question-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-option-fit="1"] .play-question-col[data-side="right"] > :only-child { grid-column: 1 / -1; }
+  /* Both the initial width estimate and the measured overflow can request a single column.
+     Keep the third answer on its own row so all three stay above the road. */
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-cols="1"] .play-question-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-cols="1"] .play-question-col[data-side="right"] > :only-child { grid-column: 1 / -1; }
+}
+@media (orientation: portrait) and (max-height: 740px) {
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] { gap: 5px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] .play-question-card { padding-block: 4px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] .play-question-head { min-height: 26px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] .play-question-options { gap: 5px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] .play-question-option { min-height: 48px; padding: 3px 6px; gap: 5px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"][data-cols="1"] .play-question-option { font-size: 15px; }
+  .play-question[data-testid="tornado-quiz"][data-mode="buttons"][data-count="3"] .play-question-key { width: 23px; height: 23px; }
 }`}</style>
       {/* Teljes képernyős 3D jelenet: a HUD és a vezérlők áttetszően fölötte (mobiljáték-elrendezés). */}
       <div className="absolute inset-0 bg-black">
