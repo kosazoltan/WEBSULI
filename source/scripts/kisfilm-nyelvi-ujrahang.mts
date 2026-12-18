@@ -28,7 +28,7 @@ function args() {
   const get = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
   return {
     dry: a.includes("--dry"), write: a.includes("--write"), local: get("--local"), cap: Number(get("--cap") ?? 15), max: Number(get("--max") ?? Infinity),
-    only: get("--only"), fixes: !a.includes("--no-fixes"), audit: get("--audit") ?? "D:/tmp/kisfilm-nyelvi/audit.json", out: get("--out") ?? "D:/tmp/kisfilm-nyelvi",
+    only: get("--only"), again: a.includes("--again"), fixes: !a.includes("--no-fixes"), audit: get("--audit") ?? "D:/tmp/kisfilm-nyelvi/audit.json", out: get("--out") ?? "D:/tmp/kisfilm-nyelvi",
   };
 }
 
@@ -38,6 +38,9 @@ async function main(): Promise<void> {
   if ([opt.dry, opt.write, !!opt.local].filter(Boolean).length !== 1) { console.error("Pontosan egy mód: --dry | --local <mappa> | --write"); process.exit(2); }
   const audit = JSON.parse(readFileSync(opt.audit, "utf8")) as { clips: Record<string, AuditClip> };
   const plans = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const p = planRevoice(c, { fixes: opt.fixes }); return p ? [{ clip: c, plan: p }] : []; });
+  // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS (owner 12-12): `--again` re-voices the already native clips with the merged + trimmed join,
+  // the most fragmented first (most foreign units), so a cost cap stops at the least gaining ones.
+  if (opt.again) plans.sort((x, y) => y.plan.foreignUnits - x.plan.foreignUnits);
   // nyelvkapu (owner rule 2026-12-05, accent ban): a clip whose texts would give a voice the wrong language has no plan — listed here.
   const gated = Object.values(audit.clips).filter((c) => !opt.only || c.key.startsWith(opt.only)).flatMap((c) => { const g = c.error ? [] : revoiceLangGate(c, { fixes: opt.fixes }); return g.length ? [{ key: c.key, g }] : []; });
   if (gated.length) {
@@ -81,9 +84,10 @@ async function main(): Promise<void> {
     if (state.done.includes(plan.key)) continue;
     if (n >= opt.max) { state.stoppedBy = `--max ${opt.max}`; break; }
     // worst case: every speech check retried CLIP_SPEECH_ATTEMPTS times, and a text fix falls back to a second full attempt
-    if (state.totalUsd + (plan.fixes ? 2 : 1) * CLIP_SPEECH_ATTEMPTS * plan.estimateUsd > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
+    const voiceReserve = CLIP_SPEECH_ATTEMPTS * plan.estimateUsd;
+    if (state.totalUsd + (plan.fixes ? 2 : 1) * voiceReserve > opt.cap) { state.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
     const lang = clipForeignLang(a.subject)!;
-    const run = async (signal?: AbortSignal): Promise<{ problem?: string; usd: number; ms?: number; skipped?: string }> => {
+    const run = async (signal?: AbortSignal): Promise<{ problem?: string; usd: number; ms?: number; skipped?: string; stopped?: string }> => {
       const lessonRow = await dbClipStore.lesson(a.lessonId);
       const parsed = lessonRow ? lessonSchema.safeParse(lessonRow.json) : null;
       if (!parsed?.success) return { problem: "a lecke nem olvasható", usd: 0 };
@@ -98,29 +102,32 @@ async function main(): Promise<void> {
       const code = codeClipSchema.safeParse(row.clip);
       if (code.success) {
         // a pending text fix still needs the re-voice: the native mark proves only the voice language, not that the new fix is applied
-        if (!plan.fixes && code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
+        if (!opt.again && !plan.fixes && code.data.steps.some((s) => s.langSpans?.length && s.audio)) return { skipped: "már natív szegmenses", usd: 0 };
         // the audit's texts must be the clip's current narration (never old narration next to new visuals): a changed clip needs a new audit
         if (!sameNarration(a.texts, code.data.steps.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const section = eligibleSections(lesson).find((s) => s.sectionIndex === a.sectionIndex);
         if (!section) return { problem: "a fejezet már nem jogosult", usd: 0 };
         const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
         const input = { title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: a.lessonId, sectionIndex: a.sectionIndex, theme };
-        const attempt = async (texts: string[]) => {
+        const attempt = async (texts: string[], reserveFallback = false) => {
           const steps = code.data.steps.map((s, i) => {
             const p = parseLangMarks(texts[i], lang.code);
             if ("error" in p) throw new Error(`${i + 1}. lépés: ${p.error}`);
             const { langSpans: _old, ...rest } = s;
             return { ...rest, say: p.say, ...(p.spans.length ? { langSpans: p.spans } : {}) };
           });
-          return revoiceCodeClip({ ...code.data, steps }, input, clipBandFor(lesson.classroom), deps, putMedia, only);
+          const chatBudgetUsd = opt.cap - state.totalUsd - usd - (reserveFallback ? 2 : 1) * voiceReserve;
+          return revoiceCodeClip({ ...code.data, steps }, input, clipBandFor(lesson.classroom), { ...deps, chatBudgetUsd }, putMedia, only);
         };
-        let result = await attempt(plan.texts);
+        let result = await attempt(plan.texts, !!plan.fixes);
         usd += codeClipCostUsd(result.stats);
         if (!("clip" in result) && plan.fixes) {
+          if (result.stopped || state.totalUsd + usd + voiceReserve > opt.cap) return { stopped: result.stopped ? result.problems.join(" | ") : "költségplafon", usd };
           console.log(`[nyelvi-ujrahang] ${plan.key}: a javított szöveg nem ment át (${result.problems.join(" | ").slice(0, 200)}) — az eredeti szöveg natív szegmensekkel`);
           result = await attempt(a.texts.map((t, i) => a.marked[i] ?? t));
           usd += codeClipCostUsd(result.stats);
         }
+        if (!("clip" in result) && result.stopped) return { stopped: result.problems.join(" | "), usd };
         if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
         newClip = result.clip; ms = result.stats.ms; voice = result.voice;
         oldAudio = code.data.steps.flatMap((s) => (s.audio ? [s.audio] : [])); newAudio = result.clip.steps.flatMap((s) => (s.audio ? [s.audio] : []));
@@ -128,7 +135,7 @@ async function main(): Promise<void> {
         const video = clip2Schema.safeParse(row.clip);
         if (!video.success) return { problem: "a kisfilm nem olvasható", usd: 0 };
         // idempotency marker of a video clip: the stored voice label has a native part once the re-voice was written
-        if (!plan.fixes && clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
+        if (!opt.again && !plan.fixes && clipVoiceHasNative(row.voice)) return { skipped: "már natív hangú (tárolt hangcímke)", usd: 0 };
         if (!sameNarration(a.texts, video.data.scenes.map((s) => s.say))) return { problem: "a kisfilm szövege az audit óta megváltozott — új audit kell", usd: 0 };
         const result = await revoiceVideoClipNative(video.data, plan.texts, clipVoiceForClassroom(lesson.classroom), lang, deps, putMedia, only);
         usd += codeClipCostUsd({ chats: 0, speeches: result.stats.speeches, hears: result.stats.speeches, timings: 0, ttsUsd: result.stats.ttsUsd });
@@ -163,6 +170,7 @@ async function main(): Promise<void> {
     n++;
     delete state.pending; // the spend is booked just below, in the same save
     state.totalUsd = Math.round((state.totalUsd + outcome.usd) * 10000) / 10000;
+    if (outcome.stopped) { state.stoppedBy = outcome.stopped; save(); break; }
     if (outcome.skipped) { state.done.push(plan.key); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: kihagyva (${outcome.skipped})`); continue; }
     if (outcome.problem) { state.failed.push({ key: plan.key, problem: outcome.problem }); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: HIBA ${outcome.problem}`); continue; }
     state.done.push(plan.key);

@@ -102,10 +102,10 @@ test("javító kör: hibás (bővebb mezős / hiányos ívű) válasz után a ja
   assert.ok("problems" in r2 && r2.stats.chats === 3 && always.calls.speech.length === 0);
 });
 
-test("75 mp fölött a kisfilm nem készül el", async () => {
+test("110 mp fölött (tulajdonosi utasítás #394) a kisfilm nem készül el", async () => {
   const l = lesson6();
-  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), async (_k, _m, b) => mediaId(b));
-  assert.ok("problems" in r && r.problems.some((p) => p.includes("75 mp")));
+  const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: 6, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(6), fakeDeps({ audioMs: () => 16000, tempo: undefined }), async (_k, _m, b) => mediaId(b));
+  assert.ok("problems" in r && r.problems.some((p) => p.includes("110 mp")));
 });
 
 test("75 mp fölött a hang gyorsul (atempo ≤ 1,18), a szóidők skálázódnak; a gyorsított kisfilm elkészül", async () => {
@@ -208,7 +208,7 @@ test("médiakeret: csak a végleges (tempózott) hang kerül a tárba; a bukott 
   assert.equal(stored.length, ok.clip.steps.length);
   assert.ok(stored.every((x) => x === "tempo:"), String(stored));
   stored.length = 0;
-  const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 9000, tempo: undefined }), put);
+  const bad = await makeChapterCodeClip(input, clipBandFor(6), fakeDeps({ audioMs: () => 16000, tempo: undefined }), put); // > 110 s (#394)
   assert.ok("problems" in bad);
   assert.equal(stored.length, 0);
 });

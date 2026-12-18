@@ -1,4 +1,4 @@
-import { visualItems, codeClipDraftSchema, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
+import { visualItems, codeClipDraftSchema, codeClipMaxMs, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { clipVoiceForClassroom } from "../shared/clip-style";
 import { spokenHu } from "../shared/hu-numbers";
@@ -50,7 +50,7 @@ export function codeChatReserveUsd(system = "", user = ""): number {
  * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
  */
 export const CODE_CLIP_UNIT_USD = { chat: codeChatReserveUsd(), speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
-type CodeClipDeps = ClipDeps & { chatBudgetUsd?: number };
+type CodeClipDeps = ClipDeps & { chatBudgetUsd?: number; canRepeatVoice?: (spentCredits: number) => boolean };
 /** `ttsUsd` / `ttsCredits`: the metered fee of per-character providers (ElevenLabs), summed over every voice call (KISFILM-ELEVENLABS-KOLTSEG). */
 export type CodeChapterStats = { chats: number; chatUsd?: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number; ttsCredits?: number };
 /** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
@@ -285,24 +285,40 @@ export async function shortenCodeSays(draft: CodeClipDraft, limits: readonly num
 tartalom, ugyanazok a számok számjeggyel (új tény, új szám nem lehet), az ábrán szereplő kulcsszavak maradjanak. A kimondott szám hosszabb,
 mint a számjegye — ahol lehet, kevesebb számot mondj ki. Válaszod KIZÁRÓLAG: {"say":["…", …]} pontosan ${draft.steps.length} elemmel, ugyanebben a sorrendben.${code ? ` A [${code}]…[/${code}] jelölést tartsd meg.` : ""}
 ${list}`;
-  logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés)`);
-  let answer: string;
-  // #754 review: the call is optional — a provider error / timeout keeps the already valid original script (only shutdown aborts).
-  try { answer = await deps.chat(SHORTEN_SYSTEM, ask); }
-  catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a rövidítő kör nem érhető el, az eredeti szöveg marad: ${clipLogDetail(error)}`); return null; }
-  // #754 review: a reply in the full-script format (`steps[].say`) is accepted too.
-  const parsed = parseJsonObject(answer) as { say?: unknown; steps?: unknown } | null;
-  const said = parsed?.say;
-  const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
-  if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return null;
-  const unmarked = (reply as string[]).map((r) => (code ? parseLangMarks(r, code) : { say: r.trim(), spans: [] }));
-  if (unmarked.some((u) => "error" in u)) return null;
-  const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
-  if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return null;
-  // nyelvkapu: the shortening may not bring in a new language-gate error (an unmarked foreign word, Hungarian inside a mark).
-  if (code && gateCount(shorter, code) > gateCount(draft, code)) return null;
-  if (!codeClipDraftSchema.safeParse(shorter).success || codeClipProblems(shorter, family, input.source, input.heading).length) return null;
-  return shorter;
+  // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (measured 12-12 on 14 clips): the rejections were an unparsable reply (0/N texts) or a
+  // dropped language mark (nyelvkapu 0 → N). A second round gets the rejection reason as feedback.
+  const check = (answer: string): { shorter: CodeClipDraft } | { why: string } => {
+    // #754 review: a reply in the full-script format (`steps[].say`) is accepted too.
+    const parsed = parseJsonObject(answer) as { say?: unknown; steps?: unknown } | null;
+    const said = parsed?.say;
+    const reply: unknown[] = Array.isArray(said) ? said : rawSays(parsed).map((s) => s.say);
+    if (reply.length !== draft.steps.length || !reply.every((x) => typeof x === "string")) return { why: `formátum (${reply.length}/${draft.steps.length} szöveg; a válasz eleje: ${answer.slice(0, 120).replace(/\s+/g, " ")})` };
+    const unmarked = (reply as string[]).map((r) => (code ? parseLangMarks(r, code) : { say: r.trim(), spans: [] }));
+    const bad = unmarked.find((u) => "error" in u) as { error: string } | undefined;
+    if (bad) return { why: `nyelvi jelölés: ${bad.error}` };
+    const shorter = { ...draft, steps: draft.steps.map((s, i) => { const u = unmarked[i] as { say: string; spans: NonNullable<CodeClipStep["langSpans"]> }; const { langSpans: _old, ...rest } = s; return { ...rest, say: u.say, ...(u.spans.length ? { langSpans: u.spans } : {}) }; }) };
+    if (shorter.steps.some((s, i) => s.say.length > draft.steps[i].say.length)) return { why: "egy szöveg hosszabb lett" };
+    // nyelvkapu: the shortening may not bring in a new language-gate error (an unmarked foreign word, Hungarian inside a mark).
+    if (code && gateCount(shorter, code) > gateCount(draft, code)) return { why: `nyelvkapu ${gateCount(draft, code)} → ${gateCount(shorter, code)}: ${codeDraftLangGate(shorter, code).flatMap((g, i) => g.map((x) => `${i + 1}. ${x}`)).slice(0, 4).join(" | ")}` };
+    const schema = codeClipDraftSchema.safeParse(shorter);
+    if (!schema.success) return { why: `séma: ${schema.error.issues.slice(0, 3).map((x) => `${x.path.join(".")}: ${x.message}`).join(" | ")}` };
+    const problems = codeClipProblems(shorter, family, input.source, input.heading);
+    if (problems.length) return { why: `ellenőrző: ${problems.slice(0, 3).join(" | ")}` };
+    return { shorter };
+  };
+  let feedback = "";
+  for (let round = 1; round <= 2; round++) {
+    logger.info(`[lesson-clips] kódos forgatókönyv rövidítő kör (${draft.steps.length} lépés, ${round}. próba)`);
+    let answer: string;
+    // #754 review: the call is optional — a provider error / timeout keeps the already valid original script (only shutdown aborts).
+    try { answer = await deps.chat(SHORTEN_SYSTEM, ask + feedback); }
+    catch (error) { if (error instanceof ClipAbortError) throw error; logger.warn(`[lesson-clips] a rövidítő kör nem érhető el, az eredeti szöveg marad: ${clipLogDetail(error)}`); return null; }
+    const r = check(answer);
+    if ("shorter" in r) return r.shorter;
+    logger.info(`[lesson-clips] a rövidítés elutasítva (${round}. próba): ${r.why.slice(0, 400)}`);
+    feedback = `\n\nAz előző válaszod NEM volt elfogadható: ${r.why.slice(0, 400)}\nJavítsd: KIZÁRÓLAG {"say":[…]} JSON, pontosan ${draft.steps.length} szöveggel${code ? `, és MINDEN idegen nyelvű szó [${code}]…[/${code}] jelölésben maradjon, magyar szó a jelölésen belül nem lehet` : ""}.`;
+  }
+  return null;
 }
 
 /** nyelvkapu: the gate problems of every step of a draft (its marked narration, with the clip's own term list). */
@@ -366,23 +382,37 @@ export type CodeClipInput = ClipInput & { lessonId: string; sectionIndex: number
  * Egy fejezet kódos kisfilmje. Hang nélkül (nincs hangszolgáltató) a lépések a felirat-időzítéssel mennek; ha van hangszolgáltató,
  * de egy lépés hangja nem készül el, a fejezet sikertelen (a kódos kisfilm narrációja kötelező — tulajdonosi elv: Aoede).
  */
-export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, opts: { fitNarration?: boolean } = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats; voice: string | null } | { problems: string[]; stats: CodeChapterStats }> {
+/** `fitNarration: false`: the stored script is not shortened BEFORE the voice (re-voice); `shortenChat`: the text model of the post-voice
+ * shortening (a separate provider can be injected for tests); `lengthRetry: false`: no post-voice shortening (the retry pass). */
+export type CodeClipOpts = { fitNarration?: boolean; shortenChat?: ClipDeps["chat"]; lengthRetry?: boolean };
+function emptyCodeStats(): CodeChapterStats {
+  return { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
+}
+export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, opts: CodeClipOpts = {}): Promise<{ clip: CodeClip; stats: CodeChapterStats; voice: string | null } | { problems: string[]; stats: CodeChapterStats; stopped?: boolean }> {
+  return makeCodePass(input, band, deps, putMedia, opts, emptyCodeStats());
+}
+
+// Mindkét hangfelvétel ugyanazt a számlálót használja. Az eredeti szolgáltatókat adjuk át,
+// így a második körben sem kerül kétszer mérő a hangszolgáltató köré.
+async function makeCodePass(input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, opts: CodeClipOpts & { storedAnswer?: string }, stats: CodeChapterStats): ReturnType<typeof makeChapterCodeClip> {
   const family = codeClipFamily(input.classroom);
-  const stats: CodeChapterStats = { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 };
+  const plainDeps = deps;
   // A díj mindig az adott híváshoz tartozik, beleértve a rövidítő és az újrajelölő köröket.
-  const chat = { chat: async (system: string, user: string) => {
+  const meteredChat = (ask: ClipDeps["chat"]) => ({ chat: async (system: string, user: string) => {
     const spent = stats.chatUsd ?? 0;
     const reserve = codeChatReserveUsd(system, user);
-    if (deps.chatBudgetUsd !== undefined && spent + reserve > deps.chatBudgetUsd) {
+    // A következő hangfelvétel tartalékát a hívó már levonta. Az első kör hangja tényleges kiadás.
+    const voiceUsd = codeClipCostUsd({ ...stats, chats: 0, chatUsd: 0 });
+    if (deps.chatBudgetUsd !== undefined && voiceUsd + spent + reserve > deps.chatBudgetUsd) {
       const stop = new ClipAbortError("költségplafon a következő forgatókönyv-hívás előtt");
       stop.partialStats = stats;
       throw stop;
     }
     let cost: number | undefined;
     try {
-      const answer = await deps.chat(system, user, (usd) => { cost = usd; });
+      const answer = await ask(system, user, (usd) => { cost = usd; });
       cost ??= reserve;
-      if (deps.chatBudgetUsd !== undefined && spent + cost > deps.chatBudgetUsd) throw new ClipAbortError("költségplafon a forgatókönyv-hívás után");
+      if (deps.chatBudgetUsd !== undefined && voiceUsd + spent + cost > deps.chatBudgetUsd) throw new ClipAbortError("költségplafon a forgatókönyv-hívás után");
       return answer;
     } catch (error) {
       if (error instanceof ClipAbortError) error.partialStats = stats;
@@ -393,7 +423,9 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
         stats.chatUsd = spent + cost;
       }
     }
-  } };
+  } });
+  // A tárolt vagy már rövidített JSON visszaolvasása helyi művelet.
+  const chat = opts.storedAnswer !== undefined ? { chat: async () => opts.storedAnswer! } : meteredChat(plainDeps.chat);
   // KISFILM-ELEVENLABS-KOLTSEG: every voice call (gate retries and the unifyVoice re-record included) adds its metered fee.
   // Both chains are metered at the call (the Hungarian `speech` and the native `foreignSpeech`): each provider call is added once here.
   const meter = (bytes: { usd?: number; credits?: number }) => {
@@ -502,6 +534,24 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
     return { problems: [`hang: ${clipLogDetail(error)}`], stats };
   }
   stats.ms = steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
+  // KISFILM-HOSSZ-UTOLAGOS-ROVIDITES (owner 12-12): still over 110 s after the tempo (native segments are slower than the estimate) →
+  // the narration is shortened once and the chapter voiced again with the same counters.
+  if (stats.ms > codeClipMaxMs({ steps }) && deps.speech && opts.lengthRetry !== false) {
+    if (plainDeps.canRepeatVoice && !plainDeps.canRepeatVoice(stats.ttsCredits ?? 0)) {
+      const stop = new ClipAbortError("ElevenLabs-kreditkeret a második hangfelvétel előtt");
+      stop.partialStats = stats;
+      throw stop;
+    }
+    const ask = opts.shortenChat ?? plainDeps.chat;
+    const ratio = Math.min(0.95, (0.95 * CODE_CLIP_TARGET_MS) / stats.ms);
+    const shorter = await shortenCodeSays(draft, draft.steps.map((s) => Math.floor(s.say.length * ratio)), family, input, meteredChat(ask));
+    logger.info(`[lesson-clips] kódos kisfilm ${Math.round(stats.ms / 1000)} s a hang után: ${shorter ? "rövidítve, újra hangosítva" : "a rövidítés nem sikerült, a 110 s-os hiba marad"}`);
+    if (shorter) {
+      stats.ms = 0;
+      delete stats.tempo;
+      return makeCodePass(input, band, plainDeps, putMedia, { fitNarration: false, lengthRetry: false, storedAnswer: JSON.stringify(shorter) }, stats);
+    }
+  }
   // Csak érvényes kisfilm hangja kerül a tárba (a bukott fejezet nem fogyaszt médiakeretet).
   const draftClip = codeClipSchema.safeParse({ v: 3, kind: "code", band, family, variant: variant.id, title: draft.title, steps: steps.map(({ tts: _tts, ...s }) => s) });
   // a failing media save returns the stats too: the synthesis is already paid and the caller must book it
@@ -517,7 +567,7 @@ export async function makeChapterCodeClip(input: CodeClipInput, band: DesignThem
   return { clip: clip.data, stats, voice: voices.label(steps) };
 }
 
-/** KISFILM-AOEDE-UJRAHANG: a kész kódos kisfilm tárolt forgatókönyve vázlat-válaszként (újrahangoláskor nincs szöveghívás). */
+/** KISFILM-AOEDE-UJRAHANG: a kész kódos kisfilm tárolt forgatókönyve helyi vázlat-válaszként. */
 export function codeClipDraftAnswer(clip: CodeClip): string {
   return JSON.stringify({ title: clip.title, steps: clip.steps.map(({ audio: _audio, ms: _ms, words: _words, ...step }) => step) });
 }
@@ -525,16 +575,23 @@ export function codeClipDraftAnswer(clip: CodeClip): string {
 /**
  * KISFILM-AOEDE-UJRAHANG (mérve 12-01: a pótlás 43 kisfilmje a Nova-tartalékhangon készült, Gemini 402): a forgatókönyv marad,
  * CSAK a hang készül újra a megadott szolgáltatóval (alap: gemini → Aoede) a gyártás saját útján (hangkapu, egységesítés, tempó,
- * szóidők). A tárolt forgatókönyv a „modellválasz”, így szöveghívás nem történik (a költségben sem szerepel).
+ * szóidők). A tárolt forgatókönyv olvasása ingyenes. Csak a 110 mp feletti hang utólagos rövidítése hív szövegmodellt.
  */
-export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: ClipDeps, putMedia: PutMedia, only = "gemini"): ReturnType<typeof makeChapterCodeClip> {
+export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, only = "gemini"): ReturnType<typeof makeChapterCodeClip> {
+  const stats = emptyCodeStats();
   const speech = deps.speech;
-  if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats: { chats: 0, speeches: 0, hears: 0, timings: 0, audio: 0, audioRetries: 0, audioImperfect: 0, bytes: 0, ms: 0 } };
+  if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats };
   const answer = codeClipDraftAnswer(clip);
   // #735 review: the stored look stays — the stored band drives the voice style, and band / family / variant / fallback video
   // of the stored clip are kept (a theme change since then must not swap the graphics or orphan the fallback media)
-  const result = await makeChapterCodeClip(input, clip.band ?? band, { ...deps, chat: async (_s, _u, reportCost) => { reportCost?.(0); return answer; }, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }) }, putMedia, { fitNarration: false });
-  result.stats.chats = 0;
+  const result = await makeCodePass(input, clip.band ?? band, {
+    ...deps, speech: (text, voice, opts) => speech(text, voice, { ...opts, only }),
+  }, putMedia, { fitNarration: false, storedAnswer: answer }, stats).catch((error) => {
+    // A költségplafonos parancsoknak a leállításkor már kifizetett díjat is menteniük kell.
+    if (!(error instanceof ClipAbortError) || deps.chatBudgetUsd === undefined) throw error;
+    return { problems: [error.message], stats, stopped: true };
+  });
+
   if (!("clip" in result)) return result;
   return { ...result, clip: { ...result.clip, band: clip.band, family: clip.family, variant: clip.variant, ...(clip.fallback ? { fallback: clip.fallback } : {}) } };
 }
