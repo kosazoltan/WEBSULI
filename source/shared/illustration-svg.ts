@@ -89,7 +89,7 @@ const withoutPaper = (svg: string) => svg.replace(PAPER_MARKUP, "");
  * Ezért az SVG saját papírt kap (idempotensen), minden `currentColor` a papír tintája lesz, és a
  * kontraszt-őr a feliratokat a ténylegesen mögöttük lévő színhez igazítja.
  */
-function makeThemeIndependent(root: Element, viewBox: number[]): string[] {
+function makeThemeIndependent(root: Element, viewBox: number[], originalInks?: WeakMap<Element, string>): string[] {
   const dependent = themeDependentTexts(root);
   for (const old of Array.from(root.querySelectorAll(`#${PAPER_ID}`))) old.remove();
   for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
@@ -104,7 +104,7 @@ function makeThemeIndependent(root: Element, viewBox: number[]): string[] {
   paper.setAttribute("d", `M${vx} ${vy}h${vw}v${vh}h${-vw}z`);
   paper.setAttribute("fill", ILLUSTRATION_PAPER.background);
   root.insertBefore(paper, root.firstChild);
-  const fixed = enforceIllustrationContrast(root, ILLUSTRATION_PAPER);
+  const fixed = enforceIllustrationContrast(root, ILLUSTRATION_PAPER, originalInks);
   return [...new Set([...dependent, ...fixed])];
 }
 
@@ -161,11 +161,12 @@ export function sanitizeIllustration(raw: unknown, opts: IllustrationOptions = {
   root.removeAttribute("height");
   root.setAttribute("role", "img");
   if (opts.display) fitDisplayLabels(root, vb[2]);
-  const contrastFixes = makeThemeIndependent(root, vb);
+  const originalInks = opts.display ? new WeakMap<Element, string>() : undefined;
+  const contrastFixes = makeThemeIndependent(root, vb, originalInks);
   // Utómérés: csak akkor ok, ha a javítás után MINDEN felirat ≥ 4,5:1 és a helye számolható.
   let after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
   if (after.length && opts.display) {
-    for (const t of rescueIllustrationContrast(root, ILLUSTRATION_PAPER)) if (!contrastFixes.includes(t)) contrastFixes.push(t);
+    for (const t of rescueIllustrationContrast(root, ILLUSTRATION_PAPER, originalInks)) if (!contrastFixes.includes(t)) contrastFixes.push(t);
     after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
   }
   if (after.length) return { ok: false, problems: after };

@@ -616,11 +616,13 @@ function repaintText(el: Element, color: string, root: Element): void {
  * halványított csoport miatt így sem elég, a felirat kikerül a csoportból. Visszaadja a javított feliratokat.
  * Az eredményt a hívó az `illustrationTextProblems`-szel UTÓMÉRI — csak az számít sikernek.
  */
-export function enforceIllustrationContrast(root: Element, paper: Surface = ILLUSTRATION_PAPER): string[] {
+export function enforceIllustrationContrast(root: Element, paper: Surface = ILLUSTRATION_PAPER, originalInks?: WeakMap<Element, string>): string[] {
   const fixed: string[] = [];
   // Két kör: a kiemelt felirat a festési sorrend végére kerül, ott más lehet a háttere — újramérjük.
   for (let round = 0; round < 2; round++) {
     for (const t of measureRoot(root, paper)) {
+      // Preserve the first measured paint, including inherited colours, before the strict pass replaces it.
+      if (round === 0) originalInks?.set(t.el, t.color);
       if (t.ratio >= MIN_TEXT_CONTRAST) continue;
       repaintText(t.el, readableOn(t.bg), root);
       if (!fixed.includes(t.text)) fixed.push(t.text);
@@ -648,13 +650,13 @@ export function enforceIllustrationContrast(root: Element, paper: Surface = ILLU
  * against what is really painted under them. Already readable labels are untouched. Returns the adjusted label texts; the caller
  * re-measures with `illustrationTextProblems`, which stays the only success criterion.
  */
-export function rescueIllustrationContrast(root: Element, paper: Surface = ILLUSTRATION_PAPER): string[] {
+export function rescueIllustrationContrast(root: Element, paper: Surface = ILLUSTRATION_PAPER, originalInks?: WeakMap<Element, string>): string[] {
   const fixed: string[] = [];
   // Two rounds, as in the strict guard: a label lifted out of a faded group lands at the end of the paint order — re-measured.
   for (let round = 0; round < 2; round++) {
     for (const t of measureRoot(root, paper)) {
       if (t.ratio >= MIN_TEXT_CONTRAST) continue;
-      const color = adjustLightnessForContrast(t.color, t.bg);
+      const color = adjustLightnessForContrast(originalInks?.get(t.el) ?? t.color, t.bg);
       if (!color) continue;
       repaintText(t.el, color, root);
       if (!fixed.includes(t.text)) fixed.push(t.text);

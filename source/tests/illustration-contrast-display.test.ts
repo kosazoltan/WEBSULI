@@ -63,6 +63,23 @@ test("the 15 live cases: display mode shows them, every label >= 4.5:1 on both t
   }
 });
 
+test("review #911: display rescue uses the original blues and reds after both strict passes", () => {
+  const bg = "#b5651d";
+  const colors = ["#3b82c4", "#ef4444"];
+  const svg = `<svg viewBox="0 0 400 180"><rect width="400" height="180" fill="${bg}"/>` +
+    colors.map((fill, i) => `<text x="${40 + i * 200}" y="90" font-size="24" fill="${fill}">${i ? "Piros" : "Kék"}</text>`).join("") + "</svg>";
+  assert.equal(sanitizeIllustration(svg).ok, false);
+  const shown = sanitizeIllustration(svg, { display: true });
+  assert.ok(shown.ok);
+  const inks = measureIllustrationText(shown.svg, LIGHT).map(t => t.color);
+  assert.notEqual(inks[0], inks[1]);
+  assert.deepEqual(inks, colors.map(color => colourApi().adjustLightnessForContrast(color, bg)));
+  assert.ok(minRatio(shown.svg) >= MIN_TEXT_CONTRAST);
+  const again = sanitizeIllustration(shown.svg, { display: true });
+  assert.ok(again.ok);
+  assert.equal(again.svg, shown.svg);
+});
+
 const sanitizeIllustrationLabels = (svg: string) => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()).filter(Boolean);
 
 test("display mode keeps today's behaviour for a non-contrast rejection (unsupported label position)", () => {
