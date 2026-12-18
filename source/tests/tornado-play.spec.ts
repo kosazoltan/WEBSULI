@@ -464,11 +464,13 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
   test.describe(`J7b K3 ${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
-    test("K3: álló nézetben a turbó-kérdés kártyája és gombjai nem takarják a járművet és az előtte lévő utat", async ({ page }, testInfo) => {
+    for (const answers of ["bank", "long"] as const) test(`K3: ${answers} – álló nézetben a turbó-kérdés kártyája és gombjai nem takarják a járművet és az előtte lévő utat`, async ({ page }, testInfo) => {
       await startPlaying(page);
-      await page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.forceState({ question: true }));
+      await page.evaluate((kind) => (window as unknown as GameWindow).__websuliGame!.forceState(kind === "long" ? { question: true, answers: "long" } : { question: true }), answers);
       await expect(page.getByTestId("tornado-quiz")).toHaveAttribute("data-mode", "buttons");
       await page.waitForTimeout(500);
+      const labels = page.locator('[data-testid="tornado-quiz"] .play-question-label');
+      if (answers === "long") expect((await labels.allTextContents()).sort()).toEqual(["maradj a helyeden fedezékben", "If I were there, I would help.", "az oldalfelező merőlegesek"].sort());
       const car = (await page.evaluate(() => (window as unknown as GameWindow).__websuliTornado!.getVehicleScreenBox()))!;
       expect(car.bottom - car.top, "a jármű látszik a képen").toBeGreaterThan(20);
       // A jármű karosszériája és előtte 1,5 járműhossznyi út (vetítve; legalább 48 px) szabad.
@@ -482,8 +484,9 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
         }),
       );
       expect(opts.length).toBe(3);
+      expect(await labels.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1))).toBe(true);
       for (const [i, o] of opts.entries()) {
-        expect(overlaps(o, clear), `a(z) ${i + 1}. gomb (${Math.round(o.top)}–${Math.round(o.bottom)}) a járművet / az utat takarja`).toBe(false);
+        expect(overlaps(o, clear), `a(z) ${i + 1}. gomb (${Math.round(o.top)}–${Math.round(o.bottom)}) a járművet / az utat takarja (${Math.round(clear.top)}–${Math.round(clear.bottom)})`).toBe(false);
         expect(o.bottom - o.top, "a gomb érintési célja ≥ 48 px").toBeGreaterThanOrEqual(48);
         expect(o.right).toBeLessThanOrEqual(viewport.width + 1);
       }
