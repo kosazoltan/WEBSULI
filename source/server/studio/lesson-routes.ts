@@ -1,5 +1,5 @@
 import express, { type Request, type Response } from "express";
-import { desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "../db";
@@ -49,19 +49,14 @@ lessonPublicRouter.get("/by-file/:htmlFileId", asyncRoute(async (req: Request, r
     .select({
       id: lessons.id,
       json: lessons.json,
-      publishedAt: lessons.publishedAt,
       version: lessons.version,
     })
     .from(lessons)
-    .where(eq(lessons.htmlFileId, req.params.htmlFileId))
-    .orderBy(desc(lessons.version))
+    .where(and(eq(lessons.htmlFileId, req.params.htmlFileId), isNotNull(lessons.publishedAt)))
+    .orderBy(desc(lessons.version), desc(lessons.publishedAt), desc(lessons.id))
     .limit(1);
 
   if (!row) return res.status(404).json({ message: "Ehhez a tananyaghoz nincs lecke." });
-
-  if (!row.publishedAt) {
-    return res.status(404).json({ message: "Ez a lecke még nincs publikálva." });
-  }
 
   const parsed = lessonSchema.safeParse(row.json);
   if (!parsed.success) {

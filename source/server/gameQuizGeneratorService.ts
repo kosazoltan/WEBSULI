@@ -1,5 +1,5 @@
 /**
- * AI-alapú kvíz-generáló szolgáltatás (Claude / Anthropic).
+ * AI-alapú kvíz-generáló szolgáltatás.
  *
  * Egy meglévő tananyagból (`htmlFiles`) automatikusan kvíz-tételeket gyárt,
  * és beilleszti a `gameQuizItems` táblába. A generált tételek:
@@ -17,9 +17,9 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "./db";
 import { gameQuizItems, htmlFiles, lessons } from "@shared/schema";
 import { canonicalLessonQuiz, type CanonicalQuizRow } from "./studio/canonical-quiz-bank";
-import { crossFamilyFallback, resolveLegacyModel } from "./ai/models";
+import { effortFor, LESSON_MODELS } from "./ai/models";
 import { logger } from "./lib/logger";
-import { createStudioProvider, crossFamilyFallbackOptions, studioModelReady } from "./ai/studio-provider";
+import { createStudioProvider, studioModelReady } from "./ai/studio-provider";
 import { withSupportSkill } from "./studio/support-skills";
 import { cachedSystem } from "./ai/prompt-cache";
 import { collectQuizBank, type GeneratedQuizItem } from "./gameQuizValidation";
@@ -27,12 +27,8 @@ import { teachableQuizSource } from "./gameQuizSource";
 import { classifyQuizItem } from "../shared/practice-policy";
 import { PRACTICE_BANK_RULE } from "../shared/practice-rules";
 import { runToolWorkflow } from "./workflows/tool-run";
-import { workflowFence, workflowPhase } from "./workflows/engine";
+import { WorkflowConflict, workflowFence, workflowPhase } from "./workflows/engine";
 
-const ANTHROPIC_API_KEY = process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY;
-const ANTHROPIC_BASE_URL = process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL;
-/** Central routing (LS-0d): the model id lives in ai/models.ts, not here. */
-const ANTHROPIC_MODEL = resolveLegacyModel("quizGenerator");
 const ALIBI_GAME_ID = "space-asteroid-quiz";
 
 export type { GeneratedQuizItem } from "./gameQuizValidation";
@@ -135,8 +131,8 @@ export async function generateMaterialQuiz(
     return { materialId, materialTitle: "", inserted: 0, skipped: 0,
       errors: ["Elégtelen tanítható tartalom (csak fejléc / pontozás) — nincs modellhívás, a meglévő kvízek változatlanok maradtak."] };
   }
-  if (!ANTHROPIC_API_KEY) {
-    throw new Error("Anthropic API kulcs nincs konfigurálva (AI_INTEGRATIONS_ANTHROPIC_API_KEY hiányzik).");
+  if (!Object.values(LESSON_MODELS).some(model => studioModelReady(model))) {
+    throw new Error("AI API kulcs nincs konfigurálva.");
   }
   const safeCount = Math.max(3, Math.min(20, Math.floor(count)));
 
@@ -164,13 +160,8 @@ export async function generateMaterialQuiz(
   // A tartalomhiányt a munkafolyamat előtt már kiszűrtük; ha közben a tananyag kiürült, a futás hibával áll meg (a régi készlet marad).
   if (!source) throw new Error("Elégtelen tanítható tartalom (a tananyag a kérés közben változott) — a meglévő kvízek változatlanok maradtak.");
 
-  // 3. Claude hívás
+  // 3. Kvíztételek generálása
   await workflowPhase("author");
-  const client = new Anthropic({
-    apiKey: ANTHROPIC_API_KEY,
-    baseURL: ANTHROPIC_BASE_URL || undefined,
-    timeout: 90_000,
-  });
   const userPromptFor = (n: number, note: string) => `Tananyag címe: ${material.title}
 Osztály: ${material.classroom ?? "?"}
 
@@ -179,37 +170,9 @@ ${source.text}
 ${note ? `\nPÓTLÁS: ${note}\n` : ""}
 Generálj pontosan ${n} db kvíz-tételt a fenti tananyag legfontosabb tudásmagjából. Csak a JSON tömböt add vissza.`;
 
-  // Spec 2026-10-14-tartalek-b-szelet (B3) + review #219: a Claude-hívás szolgáltatói VAGY kimeneti hibájánál (csonka, nem JSON,
-  // nem tömb) egyszer az ellentétes családú tartalék (GPT-6.1 Sol, medium), ugyanazzal a rendszer- és felhasználói prompttal.
-  const fallbackModel = crossFamilyFallback(ANTHROPIC_MODEL);
-  // TG-P5a: első kérés + legfeljebb egy célzott pótlás (collectQuizBank) — mindkettő ugyanazzal a tartalékos úttal.
   const ask = async (n: number, note: string): Promise<unknown[]> => {
-  const userPrompt = userPromptFor(n, note);
-  // Token-limit a kért darabszámhoz méretezve — 4096 fix limit 15-20 tételnél csonkolta a JSON-t. ~300 token / tétel + buffer.
-  const maxTokens = Math.min(8192, 1024 + n * 350);
-  return quizItemsWithFallback(
-    async () => {
-      const response = await client.messages.create({
-        model: ANTHROPIC_MODEL,
-        max_tokens: maxTokens,
-        system: cachedSystem(withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT)), // Spec 2026-10-03-gpt61-sol-kv-cache
-        messages: [{ role: "user", content: userPrompt }],
-      });
-      if (response.stop_reason === "max_tokens") throw new Error("A Claude-válasz elérte a hosszkorlátot.");
-      const block = response.content[0];
-      if (!block || block.type !== "text") throw new Error("Claude nem adott szöveges választ.");
-      return block.text;
-    },
-    fallbackModel && studioModelReady(fallbackModel) ? async () => {
-      const response = await createStudioProvider(fallbackModel, 90_000, maxTokens, crossFamilyFallbackOptions(fallbackModel, true)).chat([
-        { role: "system", content: withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT) },
-        { role: "user", content: userPrompt },
-      ]);
-      if (response.finishReason === "length") throw new Error("A tartalék modell válasza elérte a hosszkorlátot.");
-      return response.content ?? "";
-    } : undefined,
-    (error) => logger.warn(`[QUIZ-GEN] ${ANTHROPIC_MODEL} hibázott (${error instanceof Error ? error.message.slice(0, 200) : String(error)}) → tartalék: ${fallbackModel}`),
-  );
+    const maxTokens = Math.min(8192, 1024 + n * 350);
+    return requestQuizItems(userPromptFor(n, note), maxTokens);
   };
   const bank = await collectQuizBank(safeCount, ask);
   await workflowPhase("gate");
@@ -273,6 +236,45 @@ Generálj pontosan ${n} db kvíz-tételt a fenti tananyag legfontosabb tudásmag
   });
 }
 
+/** Mindkét hívás és a célzott pótlás is ugyanazt a promptot és keretet kapja. */
+export async function requestQuizItems(userPrompt: string, maxTokens: number): Promise<unknown[]> {
+  await workflowFence(db);
+  const { primary, fallback } = LESSON_MODELS;
+  const effort = effortFor("quizGenerator");
+  return quizItemsWithFallback(
+    async () => {
+      const provider = createStudioProvider(primary, 90_000, maxTokens, { reasoningEffort: effort, chatReasoningEffort: true });
+      const response = await provider.chat([
+        { role: "system", content: withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT) },
+        { role: "user", content: userPrompt },
+      ]);
+      if (response.finishReason === "length") throw new Error("Az elsődleges modell válasza elérte a hosszkorlátot.");
+      return response.content ?? "";
+    },
+    studioModelReady(fallback) ? async () => {
+      await workflowFence(db);
+      const client = new Anthropic({
+        apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
+        baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL || undefined,
+        timeout: 90_000,
+      });
+      const response = await client.messages.create({
+        model: fallback,
+        max_tokens: maxTokens,
+        thinking: { type: "adaptive" },
+        output_config: { effort },
+        system: cachedSystem(withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT)),
+        messages: [{ role: "user", content: userPrompt }],
+      });
+      if (response.stop_reason === "max_tokens") throw new Error("A Claude-válasz elérte a hosszkorlátot.");
+      const block = response.content.find(part => part.type === "text");
+      if (!block) throw new Error("Claude nem adott szöveges választ.");
+      return block.text;
+    } : undefined,
+    (error) => logger.warn(`[QUIZ-GEN] ${primary} hibázott (${error instanceof Error ? error.message.slice(0, 200) : String(error)}) → tartalék: ${fallback}`),
+  );
+}
+
 /** Review #219: a modellválasz kvíz-tömbbé (kerítés és körítő szöveg nélkül); hibás / nem tömb / üres → hiba. */
 export function parseQuizJsonArray(text: string): unknown[] {
   let raw = text.trim().replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
@@ -302,7 +304,7 @@ export async function quizItemsWithFallback(
   try {
     return parseQuizJsonArray(await primary());
   } catch (error) {
-    if (!fallback) throw error;
+    if (!fallback || error instanceof WorkflowConflict || (error instanceof Error && error.name === "AbortError")) throw error;
     onFallback?.(error);
     return parseQuizJsonArray(await fallback());
   }

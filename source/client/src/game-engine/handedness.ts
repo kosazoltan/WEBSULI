@@ -1,12 +1,14 @@
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useState } from "react";
 
 /**
  * JK (docs/specs/2026-11-26-jatek-kezesseg.md): közös kezesség-preferencia minden joystickos játéknak. Jobbkezes (alap): a joystick
- * balra, az akció- / segédgombok jobbra; balkezes: fordítva. Tárolóhiba esetén alapérték; egy régi, játékonkénti kulcs csak
+ * JOBBRA, az akció- / segédgombok balra (JATEK-VEZERLO-OLDALCSERE, tulajdonos #380); balkezes: fordítva. Tárolóhiba esetén alapérték; egy régi, játékonkénti kulcs csak
  * tartalék (ha a közös még nincs beállítva), az írás mindkettőbe megy.
  */
 export const GAME_HAND_KEY = "websuli.game.hand";
 export type Hand = "left" | "right";
+// A dokumentum törzsébe portálozott kérdés is a saját játékának beállítását kapja.
+export const JoystickSideContext = createContext<Hand | undefined>(undefined);
 type ReadStore = { getItem: (key: string) => string | null };
 type WriteStore = ReadStore & { setItem: (key: string, value: string) => void };
 
@@ -68,13 +70,13 @@ export function useHandedness(legacyKey?: string): [Hand, (hand: Hand) => void] 
 }
 
 /**
- * Two-thumb touch control: camera look may only start on the side OPPOSITE the joystick. Right-handed (default): the joystick
- * owns the left 40% of the canvas, look starts on the right 60%; left-handed: mirrored (look on the left 60%). `x` is relative to
+ * Two-thumb touch control: camera look may only start on the side OPPOSITE the joystick. Right-handed (default; JATEK-VEZERLO-OLDALCSERE,
+ * owner #380): the joystick owns the RIGHT 40% of the canvas, look starts on the left 60%; left-handed: mirrored. `x` is relative to
  * the canvas, `width` is the canvas width (unknown width → always look).
  */
 export const LOOK_ZONE_JOYSTICK_SHARE = 0.4;
 export function isLookZone(x: number, width: number, hand: Hand): boolean {
   if (width <= 0) return true;
-  const fromJoystickEdge = hand === "left" ? width - x : x;
+  const fromJoystickEdge = hand === "right" ? width - x : x;
   return fromJoystickEdge >= width * LOOK_ZONE_JOYSTICK_SHARE;
 }

@@ -90,6 +90,8 @@ test("review #616: 360 px-en a legnagyobb szókereső és a 15 betűs keresztrej
     // WORD-GRID-E2E-LASSU: one expect per check over every cell / cell pair (21,392 single expects took 8 s idle, 30–50 s
     // under the heavy E2E load). Same 0.5 px conditions (tests/cell-layout.test.ts); the message lists every offender.
     expect(cellsOutside(boxes, outer), `${kind}: a blokkon kívül lógó cellák (blokk ${outer.x}–${outer.x + outer.width})`).toEqual([]);
+    // Minden cellapárt ellenőrzünk. A több tízezer Playwright-lépés helyett
+    // rácsonként egy állítás sorolja fel az összes ütközést.
     expect(overlappingPairs(boxes), `${kind}: átfedő cellapárok`).toEqual([]);
   }
 });

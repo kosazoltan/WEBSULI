@@ -36,7 +36,7 @@ for (const [width, height] of [[390, 844], [1366, 900]]) {
     await page.goto("/preview/arbiter-fixture");
     await page.getByRole("tab", { name: "Feladatok", exact: true }).click();
     const panel = page.getByRole("tabpanel", { name: "Feladatok", exact: true });
-    await expect(panel).toContainText("A nem teljes pontos válaszokat egy mesterséges intelligencia is átnézi.");
+    await expect(panel).toContainText("A nem teljesen pontos válaszokat egy mesterséges intelligencia is átnézi.");
     const first = panel.locator("[data-task-id]").first();
     await first.locator("textarea").fill(OWN_WORDS);
     // Review #242 (P1): több függő válasznál sincs duplikált kérés (az ítéletek egymás után érkeznek).
@@ -75,7 +75,7 @@ for (const [width, height] of [[390, 844], [1366, 900]]) {
     await page.route("**/dev/arbiter-html", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
     await page.goto("/dev/arbiter-html");
     const tasks = page.getByRole("region", { name: "Pontozott szöveges feladatok" });
-    await expect(tasks).toContainText("a nem teljes pontos válaszokat egy mesterséges intelligencia is átnézi");
+    await expect(tasks).toContainText("a nem teljesen pontos válaszokat egy mesterséges intelligencia is átnézi");
     const taskId = (await tasks.locator("textarea").first().getAttribute("aria-label"))!;
     await tasks.locator("textarea").first().fill(OWN_WORDS);
     await tasks.getByRole("button", { name: "Kiértékelés", exact: true }).click();

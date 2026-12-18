@@ -25,7 +25,9 @@ test("az üdvözlő kártya és a játékrács nem a régi cikcakkos glass-card 
 
 test("admin: a lista „Mind”-del nyit, az üdvözlés a fiók nevével, az ajánló évfolyam nélkül, sorozat és évfolyamválasztó nélkül", () => {
   const list = read("client/src/components/UserFileList.tsx");
-  assert.match(list, /useState<number \| null>\(\(\) => \(!isAdmin && hasGrade\(learnerGrade\)/);
+  // MOBIL-SZURO-MEGORZES: admin never restores a saved filter; the initial grade is the restored one, else the learner grade (non-admin only).
+  assert.match(list, /restoredFilter = \(\) => \(isAdmin \? null : restorableHomeFilter\(/);
+  assert.match(list, /useState<number \| null>\(\(\) => \{\s*const restored = restoredFilter\(\);\s*if \(restored\) return restored\.classroom;\s*return !isAdmin && hasGrade\(learnerGrade\) \? learnerGrade : null;/);
   assert.match(list, /if \(isAdmin\) \{[\s\S]*?setSelectedClassroom\(null\);/);
   const welcome = read("client/src/components/WelcomeCard.tsx");
   // review #389: adminnál a böngészőben tárolt (gyerek)név sem tartalék; a bélyegkép sikeres újratöltéskor újra látszik

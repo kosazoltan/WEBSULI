@@ -107,14 +107,14 @@ studioRouter.get("/ai-status", async (_req: Request, res: Response) => {
   res.json({
     keys,
     legacyTasks: (Object.keys(LEGACY_MODELS) as (keyof typeof LEGACY_MODELS)[]).map((task) => {
-      const value: string | readonly string[] = LEGACY_MODELS[task];
+      const model = resolveLegacyModel(task);
       return {
         task,
-        model: resolveLegacyModel(task),
-        fallbacks: Array.isArray(value) ? value.slice(1) : [],
+        model,
+        fallbacks: [LESSON_MODELS.fallback],
         effort: effortFor(task) ?? null,
         requiredKey: requiredKeyFor(task),
-        ready: keys[providerForModel(resolveLegacyModel(task))].configured,
+        ready: keys[providerForModel(model)].configured || keys[providerForModel(LESSON_MODELS.fallback)].configured,
       };
     }),
     // docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás modellpárja (egy beszélgetés; a tartalék a teljes átirattal viszi tovább).

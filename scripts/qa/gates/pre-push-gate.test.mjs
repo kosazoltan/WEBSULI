@@ -145,3 +145,9 @@ test('pushUnitTests: törölt (vagy átnevezett) kódfájlnál a teljes készlet
   assert.match(r.reason, /törölt kódfájl/);
   assert.equal(pushUnitTests({ changed: ['docs/a.md'], testFiles, readTest: () => '', cfg, deleted: ['docs/regi.md'] }).mode, 'targeted', 'törölt dokumentáció: marad célzott');
 });
+
+test('Review #878: törölt .mts / .cts forrás is teljes készletet indít', () => {
+  for (const f of ['source/server/regi.mts', 'source/server/regi.cts']) {
+    assert.equal(pushUnitTests({ changed: ['docs/a.md'], testFiles: [], readTest: () => '', cfg: {}, deleted: [f] }).mode, 'full', f);
+  }
+});

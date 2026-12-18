@@ -42,8 +42,10 @@ export type DuelAnswer = {
   correct: boolean;
   /** Az `acceptedTimeMs().acceptedMs`; `null`, ha a játékos nem válaszolt az ablakon belül. */
   acceptedMs: number | null;
-  /** A játékos SAJÁT válaszablaka ebben a körben (a saját évfolyamához igazítva). */
+  /** A játékos tényleges válaszablaka ebben a körben. */
   windowMs: number;
+  /** A gyorsasági bónusz alapideje, ha eltér a tényleges ablaktól. */
+  speedWindowMs?: number;
 };
 
 export type DuelRoundOutcome = {
@@ -147,7 +149,7 @@ export function scoreRound(answers: readonly DuelAnswer[], alive: readonly strin
   }
   const others = alive.length - 1;
   for (const a of scoring) {
-    const bonus = speedBonusFor(a.acceptedMs, a.windowMs);
+    const bonus = speedBonusFor(a.acceptedMs, a.speedWindowMs ?? a.windowMs);
     speedBonus[a.playerId] = bonus;
     if (others <= 0) continue;
     const share = ceilTenth((DUEL_BASE_DAMAGE + bonus) / others);
