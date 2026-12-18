@@ -103,7 +103,6 @@ export function measureFigureLabels(options: FigureLabelOptions): FigureLabelRep
           report.minPx = report.minPx === null ? px : Math.min(report.minPx, px);
           if (px < options.minPx - 0.05) report.small.push(`${(el.textContent ?? "").trim().slice(0, 40)} (${px.toFixed(1)} px)`);
         }
-        const before = svgRuns.length;
         const n = text.getNumberOfChars();
         const content = text.textContent ?? "";
         let run: Run | null = null;
@@ -127,16 +126,24 @@ export function measureFigureLabels(options: FigureLabelOptions): FigureLabelRep
         flush();
         owner++;
         report.svgTexts++;
-        // Contrast: the text paint against what is painted under the middle of its first run.
-        const first = svgRuns.length > before ? svgRuns[before] : undefined;
-        const fill = paintOf(text);
-        if (first && fill) {
-          const cx = (first.l + first.r) / 2, cy = (first.t + first.b) / 2;
-          const under = document.elementsFromPoint(cx, cy).filter((e) => e !== text && !text.contains(e) && e.namespaceURI === "http://www.w3.org/2000/svg" && /^(rect|circle|ellipse|path|polygon)$/.test(e.localName) && svg.contains(e));
-          let base = htmlBackground(svg);
-          for (const shape of under.reverse()) { const pnt = paintOf(shape); if (pnt) base = blend(pnt, base); }
-          const ratio = contrast(blend(fill, base), base);
-          if (ratio < options.minContrast) report.lowContrast.push(`${(text.textContent ?? "").trim().slice(0, 40)} (${ratio.toFixed(2)})`);
+        // A parent may have no ink of its own. Sample each painted text node at its actual position.
+        for (const el of [text, ...text.querySelectorAll<SVGTSpanElement>("tspan")]) {
+          const fill = paintOf(el);
+          if (!fill) continue;
+          for (const node of el.childNodes) {
+            const label = node.textContent?.trim();
+            if (node.nodeType !== Node.TEXT_NODE || !label) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = range.getBoundingClientRect();
+            if (!box.width || !box.height) continue;
+            const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+            const under = document.elementsFromPoint(cx, cy).filter((e) => e !== text && !text.contains(e) && e.namespaceURI === "http://www.w3.org/2000/svg" && /^(rect|circle|ellipse|path|polygon)$/.test(e.localName) && svg.contains(e));
+            let base = htmlBackground(svg);
+            for (const shape of under.reverse()) { const pnt = paintOf(shape); if (pnt) base = blend(pnt, base); }
+            const ratio = contrast(blend(fill, base), base);
+            if (ratio < options.minContrast) report.lowContrast.push(`${label.slice(0, 40)} (${ratio.toFixed(2)})`);
+          }
         }
       }
       for (const r of svgRuns) {

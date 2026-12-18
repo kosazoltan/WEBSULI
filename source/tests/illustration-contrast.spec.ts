@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { measureFigureLabels } from "./helpers/figure-label-geometry";
 
 /**
  * ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md): two affected published lessons' illustrations
@@ -50,3 +51,14 @@ for (const mode of ["light", "dark"] as const) {
     await page.screenshot({ path: `test-results/illustration-contrast/probe-360-${mode}.png`, fullPage: true });
   });
 }
+
+test("contrast follows each painted digit, including a light digit in a dark row", async ({ page }) => {
+  await page.setContent(`<section data-testid="lesson-section-0"><figure><svg width="300" height="120">
+    <rect width="300" height="120" fill="white"/>
+    <text y="40" fill="#aaa"><tspan x="30" fill="black">4</tspan><tspan x="90" fill="black">2</tspan></text>
+    <text y="80" fill="black">6<tspan x="90" fill="#aaa">7</tspan>8</text>
+  </svg></figure></section>`);
+  const [report] = await page.evaluate(measureFigureLabels, { minPx: 11, minContrast: 4.5 });
+  expect(report.svgTexts).toBe(2);
+  expect(report.lowContrast).toEqual([expect.stringMatching(/^7 \(/)]);
+});

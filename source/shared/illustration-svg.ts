@@ -160,6 +160,7 @@ export function sanitizeIllustration(raw: unknown, opts: IllustrationOptions = {
   root.removeAttribute("width");
   root.removeAttribute("height");
   root.setAttribute("role", "img");
+  if (opts.display) fitDisplayLabels(root, vb[2]);
   const contrastFixes = makeThemeIndependent(root, vb);
   // Utómérés: csak akkor ok, ha a javítás után MINDEN felirat ≥ 4,5:1 és a helye számolható.
   let after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
@@ -198,6 +199,38 @@ export function ungroundedLabels(labels: string[], corpus: string): string[] {
 /** Telefonos tartalomszélesség (375 px-es nézetben mérve: 317 px) és a legkisebb olvasható betű. */
 const PHONE_WIDTH_PX = 317;
 const MIN_FONT_PX = 11.5;
+
+/**
+ * A 360 px-es nézetben a keret és a kártya után 290 px marad a rajznak.
+ * Kis igazítást engedünk (legfeljebb 10% nagyítás). Külön SVG-szövegekből rakott
+ * számsornál egy számjegyre a térköz legfeljebb 1/0,75-szöröse jut betűméretként.
+ * Csak közös koordináta-rendszerben, eltolás nélküli, egyszerű feliratokat mérünk.
+ */
+function fitDisplayLabels(root: Element, width: number) {
+  if (root.hasAttribute("transform") || root.hasAttribute("text-anchor")) return;
+  const min = Math.ceil(MIN_FONT_PX * width / 290);
+  const digits = new Map<number, Array<{ el: Element; x: number; size: number }>>();
+  for (const el of Array.from(root.children)) {
+    if (el.localName !== "text" || el.childElementCount || ["transform", "dx", "dy", "rotate", "text-anchor"].some(a => el.hasAttribute(a))) continue;
+    const size = Number(el.getAttribute("font-size"));
+    if (!(size > 0) || !Number.isFinite(size)) continue;
+    if (size < min && min <= size * 1.1) el.setAttribute("font-size", String(min));
+    if (!/^\d$/.test(el.textContent ?? "") || !el.hasAttribute("x") || !el.hasAttribute("y")) continue;
+    const x = Number(el.getAttribute("x")), y = Number(el.getAttribute("y"));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const row = digits.get(y) ?? [];
+    row.push({ el, x, size });
+    digits.set(y, row);
+  }
+  for (const row of digits.values()) {
+    row.sort((a, b) => a.x - b.x);
+    row.forEach(({ el, x, size }, i) => {
+      const gap = Math.min(x - (row[i - 1]?.x ?? -Infinity), (row[i + 1]?.x ?? Infinity) - x);
+      const cap = Math.floor(gap / 0.75);
+      if (cap >= min && cap < size) el.setAttribute("font-size", String(cap));
+    });
+  }
+}
 
 type Box = { text: string; x0: number; x1: number; y0: number; y1: number };
 
