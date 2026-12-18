@@ -89,7 +89,7 @@ import { splitBankItemsByTier } from "@/lib/mergeGameQuizBank";
 import type { FourChoiceQuiz, GameQuizBankResponse } from "@/types/gameQuiz";
 import QuizFeedbackCard from "@/game-engine/QuizFeedbackCard";
 import TsunamiScene3D, { SHELTER_TOP_LANDSCAPE, SHELTER_TOP_PORTRAIT, SHELTER_X, type TsunamiLive } from "@/game-engine/scenes/TsunamiScene3D";
-import { paceTsunamiDirector } from "@/lib/tsunami/pacing";
+import { paceTsunamiDirector, tsunamiFrameMs } from "@/lib/tsunami/pacing";
 import { edgeLimitPct } from "@/lib/tsunami/edge";
 import { dampShift, isShiftSettled } from "@/lib/tsunami/shift";
 import { buildFeedback, type FeedbackCard } from "@/game-engine/feedback";
@@ -531,12 +531,6 @@ function winTargetFor(d: GameDifficulty): number {
  * menedéke (a kép 82 %-a) mindig a víz fölött marad; a víz így alatta törik meg.
  */
 const WATER_VIEW_SCALE = 0.8;
-/**
- * The layout-settle clock steps with the game's per-frame cap (5 fixed steps of 1/60 s — the fixed loop's own cap, #114): the
- * "settled within 600 ms" rule is measured in the time the game actually runs, not wall time. Under load (long frames) the whole
- * game slows evenly, so a wall-clock measure counted frame latency the player never sees as lost game time.
- */
-const LAYOUT_FRAME_CAP_MS = (5 * 1000) / 60;
 /** A figura testének fél szélessége a képen (px) — a kérdés-sáv takarás-döntéséhez (a figura nem egy pont). */
 const FIGURE_HALF_WIDTH_PX = 26;
 /** A figura magassága a képen (px, a talpától a feje fölé) — ennyi helyet kap a kérdés-sáv alatt / fölött. */
@@ -1427,9 +1421,8 @@ export default function TsunamiEscapeEnglish() {
     const tick = (now: number) => {
       // Review #426: egy már ütemezett, elavult képkocka (régi futás) se futtassa tovább a kört.
       if (phaseNowRef.current !== "play" || runIdRef.current !== runId) return;
-      const dt = last === null ? 0 : Math.min(250, Math.max(0, now - last));
+      const dt = tsunamiFrameMs(last, now);
       last = now;
-      layoutClockRef.current += Math.min(LAYOUT_FRAME_CAP_MS, dt);
       fpsAcc += dt;
       fpsFrames += 1;
       if (fpsAcc >= 500) {
@@ -1438,6 +1431,7 @@ export default function TsunamiEscapeEnglish() {
         fpsFrames = 0;
       }
       const isPaused = pausedNowRef.current || whyOpenRef.current;
+      if (!isPaused) layoutClockRef.current += dt;
       const driver = driverRef.current!;
       const core = driver.core;
       const keys = keysRef.current;
@@ -1747,7 +1741,7 @@ export default function TsunamiEscapeEnglish() {
    * kérdés fent áll; ha a felső felében, lent (a vezérlők fölött) — így a gombok sosem takarják a figurát.
    */
   const shownAtRef = useRef(0);
-  /** Game-time clock for the layout-settle measure (capped frame time, see LAYOUT_FRAME_CAP_MS). */
+  /** Az aktív képkockák ideje, a meghajtónak átadott dt alapján. */
   const layoutClockRef = useRef(0);
   const quizPlaceRef = useRef<"top" | "bottom">("top");
   const placedForRef = useRef<number | null>(null);

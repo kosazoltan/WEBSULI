@@ -6,7 +6,8 @@ import { createRng } from "../shared/game-rng";
 import { bankPlayQuestion, createPlayerQuestionDirector } from "../client/src/game-engine/play/questionDirector";
 import { createQuestionUi } from "../client/src/game-engine/play/questionUi";
 import { createReviewQueue } from "../client/src/game-engine/play/reviewQueue";
-import { paceTsunamiDirector, tsunamiWindowMs } from "../client/src/lib/tsunami/pacing";
+import { createFixedLoop } from "../client/src/game-engine/play/loop";
+import { paceTsunamiDirector, tsunamiFrameMs, tsunamiWindowMs } from "../client/src/lib/tsunami/pacing";
 import { ANSWER_ARM_MS, WATER_LOSE, createTsunamiDriver, tsunamiDirectorConfig } from "../client/src/lib/tsunami/water";
 
 // A kapus pálya helyett a víz és a négy válaszgomb mellett mérjük a #906 válaszidejét.
@@ -86,4 +87,22 @@ test("Kuponnál a végleges olvasási idő és a megjelenítési tartalék is f�
     }
   }
   assert.equal(tsunamiWindowMs(short, ["a", "b", "c", "d"], 4, 45_000), 45_000);
+});
+
+test("Lassú képkockán az elrendezés órája is a fix hurok teljes idejét számolja", () => {
+  const loop = createFixedLoop(() => {});
+  loop.frame(0);
+  let measured = 0;
+  let now = 0;
+  for (const gap of [...Array<number>(8).fill(125), 900]) {
+    const frame = tsunamiFrameMs(now, now + gap);
+    now += gap;
+    loop.frame(now);
+    measured += frame;
+    // A páratlan 125 ms-os képkocka fél lépést még az akkumulátorban hagy.
+    if (now >= 1000) assert.equal(measured, Math.round(loop.simTimeMs()));
+  }
+  assert.equal(measured, 1250);
+  assert.equal(tsunamiFrameMs(null, 500), 0);
+  assert.equal(tsunamiFrameMs(200, 150), 0);
 });

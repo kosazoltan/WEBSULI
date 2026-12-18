@@ -70,3 +70,8 @@ export function paceTsunamiDirector(base: QuestionDirector, opts: { grade: () =>
     active: () => pace(base.active()),
   };
 }
+
+/** Az elrendezésmérő és a meghajtó ugyanazt a képkockaidőt kapja. */
+export function tsunamiFrameMs(last: number | null, now: number): number {
+  return last === null ? 0 : Math.min(250, Math.max(0, now - last));
+}
