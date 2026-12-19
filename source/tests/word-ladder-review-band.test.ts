@@ -4,7 +4,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { ladderTiersFromBank } from "../client/src/data/wordLadder/banks";
 import { WORD_LADDER_EN } from "../client/src/data/wordLadder/en";
-import { ladderReviewStepMap, reviewKeyFitsBand } from "../client/src/lib/wordLadder/review";
+import { VOCAB_EN } from "../client/src/data/vocabBank/vocab-en";
+import { ladderReviewStepMap, reviewKeyFitsBand, withVocabularySteps } from "../client/src/lib/wordLadder/review";
 import { ladderGradeWindow, ladderStepBuckets, windowLadderSteps } from "../client/src/lib/wordLadderGrading";
 
 /*
@@ -26,8 +27,23 @@ test("review #768: a restored bank item above the grade band is skipped; in-band
   assert.equal(reviewKeyFitsBand(`bank:${GAME}:nincs-ilyen`, stepByKey, win3), true, "unknown keys keep the old behaviour");
 });
 
+test("review #913: the complete vocabulary, not a sampled run, gates old reviews", () => {
+  const high = "vocab:en:en4-work-001";
+  const win3 = ladderGradeWindow(3);
+  assert.equal(reviewKeyFitsBand(high, stepByKey, win3), false, "no ungraded vocabulary while loading");
+  const map = withVocabularySteps(stepByKey, "en", VOCAB_EN);
+  assert.equal(map.get(high), 13);
+  assert.equal(reviewKeyFitsBand(high, map, win3), false);
+  assert.equal(reviewKeyFitsBand(high, map, ladderGradeWindow(12)), true);
+  assert.equal(reviewKeyFitsBand("vocab:en:en0-animals-046", map, win3), true);
+  assert.equal(reviewKeyFitsBand("vocab:en:removed", map, win3), false);
+  assert.equal(reviewKeyFitsBand("mat:lesson-1", map, win3), true);
+  assert.equal(map.size, stepByKey.size + VOCAB_EN.length);
+});
+
 test("review #768: the page's restore() applies the band filter", () => {
   const page = readFileSync(fileURLToPath(new URL("../client/src/pages/WordLadderHuEn.tsx", import.meta.url)), "utf8");
   const restore = page.slice(page.indexOf("restore: (it) => {"), page.indexOf("restore: (it) => {") + 1200);
   assert.match(restore, /reviewKeyFitsBand\(/);
+  assert.match(page, /withVocabularySteps\(manualSteps, lang, vocabMeanings\?\.values\(\)/);
 });

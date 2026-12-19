@@ -98,7 +98,7 @@ import {
 import { generateVocabQuestion, type VocabQuestionType } from "@/game-engine/vocab/questionGenerator";
 import { ladderFocusFor, manualFocusIndex } from "@/lib/wordLadder/focus";
 import type { VocabEntry } from "@/data/vocabBank/types";
-import { createRunWordGuard, ladderReviewStepMap, ownsReviewKey, reviewKeyFitsBand } from "@/lib/wordLadder/review";
+import { createRunWordGuard, ladderReviewStepMap, ownsReviewKey, reviewKeyFitsBand, withVocabularySteps } from "@/lib/wordLadder/review";
 import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import { loadUnlockedLevel, unlockNextLevel } from "@/game-engine/gradeLevels";
 import { detectLookTier } from "@/game-engine/three-look/tier";
@@ -119,7 +119,7 @@ import {
   type GameScreenState,
 } from "@/game-engine/mobile";
 import { createSeenHistory, externalKey, safeLocalStorage, useVocabQuizSource } from "@/game-engine/vocab";
-import { mergeVocabTiers, VOCAB_POOL_PER_LEVEL, vocabIdOfLadderItem, type VocabMeaning } from "@/lib/wordLadderVocab";
+import { mergeVocabTiers, VOCAB_POOL_PER_LEVEL, vocabIdOfLadderItem } from "@/lib/wordLadderVocab";
 import { loadVocabBank } from "@/data/vocabBank/loader";
 import {
   InlineQuestion,
@@ -477,14 +477,14 @@ export default function WordLadderHuEn() {
     return () => clearTimeout(timer);
   }, [vocab, lang, runSeq]);
   /** A bejegyzések két nyelvi alakja (term, hu): ütközés-szűrés, felolvasás (a betöltő gyorsítótáraz). */
-  const [vocabMeanings, setVocabMeanings] = useState<Map<string, VocabMeaning> | null>(null);
+  const [vocabMeanings, setVocabMeanings] = useState<Map<string, VocabEntry> | null>(null);
   useEffect(() => {
     setVocabMeanings(null);
     if (!vocab) return;
     let cancelled = false;
     loadVocabBank(lang).then(
       (entries) => {
-        if (!cancelled) setVocabMeanings(new Map(entries.map((e) => [e.id, { term: e.term, hu: e.hu }])));
+        if (!cancelled) setVocabMeanings(new Map(entries.map((e) => [e.id, e])));
         // Csak teszt-kampós buildben: a `?wlItems=vocab:<bejegyzés>:<típus>` tételekhez (olvashatósági e2e).
         if (!cancelled && GAME_TEST_HOOKS_ENABLED) vocabEntriesRef.current = entries;
       },
@@ -512,16 +512,14 @@ export default function WordLadderHuEn() {
   const stepBuckets = useMemo(() => ladderStepBuckets(allTiers, lang), [allTiers, lang]);
   const stepBucketsRef = useRef(stepBuckets);
   stepBucketsRef.current = stepBuckets;
-  /** Review #768: the ladder step of every graded item by its review key — restored reviews obey the grade band too. */
-  const reviewStepByKey = useMemo(
-    () =>
-      ladderReviewStepMap(stepBuckets, (item) => {
-        const vocabId = vocabIdOfLadderItem(String(item.id ?? ""));
-        if (vocabId) return `vocab:${lang}:${vocabId}`;
-        return item.id === undefined ? null : `bank:${WORD_LADDER_GAME_ID}:${String(item.id)}`;
-      }),
-    [stepBuckets, lang],
-  );
+  // A restored word may not be in this run's filtered, capped sample. Grade it from the full language bank.
+  const reviewStepByKey = useMemo(() => {
+    const manualSteps = ladderReviewStepMap(stepBuckets, (item) => {
+      if (item.id === undefined || vocabIdOfLadderItem(String(item.id))) return null;
+      return `bank:${WORD_LADDER_GAME_ID}:${String(item.id)}`;
+    });
+    return withVocabularySteps(manualSteps, lang, vocabMeanings?.values() ?? []);
+  }, [stepBuckets, lang, vocabMeanings]);
   const reviewStepByKeyRef = useRef(reviewStepByKey);
   reviewStepByKeyRef.current = reviewStepByKey;
 
