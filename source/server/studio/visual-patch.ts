@@ -24,7 +24,7 @@ const visualSchema = z.object({
   after: z.number().int().min(-1).optional(),
   replace: z.number().int().min(0).optional(),
   animKind: z.enum(ANIM_KINDS),
-  params: z.record(z.unknown()),
+  params: z.record(z.string(), z.unknown()),
   caption: z.string().trim().min(1).max(500),
   coversConceptIds: z.array(z.string().trim().min(1).max(64)).min(1),
   /** Spec 2026-11-18 (S1b / SK1): az ábra által megjelenített forrás-vizuális tétel azonosítója; a hibás alak elmarad. */

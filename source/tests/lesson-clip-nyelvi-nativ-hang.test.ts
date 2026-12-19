@@ -101,26 +101,26 @@ const EN_DRAFT = {
     { role: "terms", say: "A szokásokat így mondjuk: [en]I play football[/en]. Ez azt jelenti: focizom.", visual: { kind: "statement", text: "I play football." } },
     { role: "rule", say: "Harmadik személyben az ige végére s kerül: [en]she plays[/en].", visual: { kind: "compare", left: "I play", right: "she plays" } },
     { role: "why", say: "A [en]he[/en], [en]she[/en] és [en]it[/en] után az ige mindig jelzi a személyt egy s betűvel.", visual: { kind: "steps", items: ["he / she / it", "ige + s"] } },
-    { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "statement", text: "She plays tennis." } },
+    { role: "example", say: "Például: [en]She plays tennis[/en]. Kérdésben: [en]Does she play?[/en]", visual: { kind: "compare", left: "She plays tennis.", right: "Does she play?" } },
     { role: "mistake", say: "Gyakori hiba: [en]she play[/en]. Helyesen: [en]She plays tennis[/en].", visual: { kind: "mistake", wrong: "She play tennis.", right: "She plays tennis." } },
     { role: "recap", say: "Szokásra [en]Present Simple[/en], harmadik személyben s a végén.", visual: { kind: "recap", bullets: ["Szokás: Present Simple", "he / she / it: ige + s"] } },
   ],
 } satisfies CodeClipDraft;
 
-function langDeps(log: { hu: string[]; huVoices: string[]; foreign: Array<{ text: string; locale: string }>; concat: Array<Array<{ tag: string; tempo?: number; padMs?: number }>>; system: string[] }, draft: unknown = EN_DRAFT): ClipDeps {
+function langDeps(log: { hu: string[]; huVoices: string[]; foreign: Array<{ text: string; locale: string }>; concat: Array<Array<{ tag: string; tempo?: number; padMs?: number; trim?: boolean }>>; system: string[] }, draft: unknown = EN_DRAFT): ClipDeps {
   return {
     chat: async (system) => { log.system.push(system); return JSON.stringify(draft); },
     image: async () => { throw new Error("no image"); }, check: async () => { throw new Error("no check"); }, still: async () => { throw new Error("no still"); },
     speech: async (text, voice) => { log.hu.push(text); log.huVoices.push(voice.id); return Object.assign(mp3("HU"), { tts: "openrouter-elevenlabs", usd: text.length * 40 / 1e6 }); },
     foreignSpeech: async (text, lang) => { log.foreign.push({ text, locale: lang.locale }); return Object.assign(mp3("EN"), { tts: "openrouter-elevenlabs-native", usd: text.length * 40 / 1e6 }); },
-    concat: async (parts) => { log.concat.push(parts.map((p) => ({ tag: p.bytes.toString("latin1", 8, 10), tempo: p.tempo, padMs: p.padMs }))); return mp3("MX", 80); },
+    concat: async (parts) => { log.concat.push(parts.map((p) => ({ tag: p.bytes.toString("latin1", 8, 10), tempo: p.tempo, padMs: p.padMs, trim: p.trim }))); return mp3("MX", 80); },
     audioMs: () => 6200,
   };
 }
 const input = (subject: string) => ({ title: "Present Simple", subject, classroom: 6, heading: "Present Simple", source: EN_SOURCE, animateIndexes: [], lessonId: "x", sectionIndex: 0 });
 
 test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu), English segments → native en-US voice, articulated and joined", async () => {
-  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
+  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number; trim?: boolean }>>, system: [] as string[] };
   const r = await makeChapterCodeClip(input("Angol nyelv"), clipBandFor(6), langDeps(log), async (_k, _m, b) => createHash("md5").update(b).digest("hex"));
   assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : null));
   if (!("clip" in r)) return;
@@ -128,12 +128,15 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   // the Hungarian narrator never gets an English segment or a mark
   for (const t of log.hu) { assert.doesNotMatch(t, /\[\/?en\]|apple|plays|football|Present Simple/i, t); }
   assert.ok(log.huVoices.every((id) => id === CLIP_VOICE_CSABA.id), "grade 6 → Csaba for Hungarian");
-  assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "he.", "she.", "it.", "She plays tennis.", "Does she play?", "she play.", "She plays tennis.", "Present Simple."].sort());
+  // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: "[en]he[/en], [en]she[/en]" (only punctuation between) is ONE native call
+  assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "he, she.", "it.", "She plays tennis.", "Does she play?", "she play.", "She plays tennis.", "Present Simple."].sort());
   assert.ok(log.foreign.every((f) => f.locale === "en-US"));
   // joined: foreign parts slower and padded
   const firstJoin = log.concat[0];
   assert.ok(firstJoin.some((p) => p.tag === "EN" && p.tempo === EN.tempo && p.padMs === EN.gapMs), JSON.stringify(firstJoin));
   assert.ok(firstJoin.some((p) => p.tag === "HU" && p.tempo === undefined), JSON.stringify(firstJoin));
+  // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: every joined part loses its own leading/trailing TTS silence
+  assert.ok(log.concat.every((join) => join.every((p) => p.trim === true)), JSON.stringify(log.concat[0]));
   // the stored step: plain say (subtitle), spans kept
   const hook = r.clip.steps[0];
   assert.equal(hook.say, "Mit csinálsz minden nap? Erre való a Present Simple igeidő.");
@@ -144,7 +147,7 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
 });
 
 test("language lesson cost (PR #882): the fee of the Hungarian AND the native calls is in ttsUsd, each call once", async () => {
-  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
+  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number; trim?: boolean }>>, system: [] as string[] };
   const r = await makeChapterCodeClip(input("Angol nyelv"), clipBandFor(6), langDeps(log), async (_k, _m, b) => createHash("md5").update(b).digest("hex"));
   assert.ok("clip" in r);
   const expected = [...log.hu, ...log.foreign.map((f) => f.text)].reduce((n, t) => n + t.length * 40 / 1e6, 0);
@@ -153,7 +156,7 @@ test("language lesson cost (PR #882): the fee of the Hungarian AND the native ca
 });
 
 test("non-language lesson: no change — the plain base prompt, one Hungarian request per step, no native voice", async () => {
-  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
+  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number; trim?: boolean }>>, system: [] as string[] };
   const plain = { ...EN_DRAFT, steps: EN_DRAFT.steps.map((s) => ({ ...s, say: stripLangMarks(s.say) })) };
   const r = await makeChapterCodeClip(input("Informatika"), clipBandFor(6), langDeps(log, plain), async (_k, _m, b) => createHash("md5").update(b).digest("hex"));
   assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : null));
@@ -165,7 +168,7 @@ test("non-language lesson: no change — the plain base prompt, one Hungarian re
 });
 
 test("a broken mark in a language lesson is a repair-round problem, not a guess", async () => {
-  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number }>>, system: [] as string[] };
+  const log = { hu: [] as string[], huVoices: [] as string[], foreign: [] as Array<{ text: string; locale: string }>, concat: [] as Array<Array<{ tag: string; tempo?: number; padMs?: number; trim?: boolean }>>, system: [] as string[] };
   const broken = { ...EN_DRAFT, steps: EN_DRAFT.steps.map((s, i) => (i === 1 ? { ...s, say: "A szokásokat így mondjuk: [en]I play football. Ez azt jelenti: focizom." } : s)) };
   const r = await makeChapterCodeClip(input("Angol nyelv"), clipBandFor(6), langDeps(log, broken), async () => "0".repeat(32));
   assert.ok("problems" in r);
@@ -243,6 +246,15 @@ test("native voice override from env, per language", () => {
   const k = clipKeys({ OPENROUTER_API_KEY: "x", LESSON_CLIP_NATIVE_VOICE_EN: "customUsVoice123", LESSON_CLIP_NATIVE_VOICE_DE: "germanVoice456" });
   assert.equal(k?.nativeVoices?.en, "customUsVoice123");
   assert.equal(k?.nativeVoices?.de, "germanVoice456");
+});
+
+test("mp3 join: a trim part loses its leading AND trailing silence before tempo/pad (KISFILM-NYELVI-SZEGMENS-OSSZEVONAS)", () => {
+  const args = MP3_CONCAT_ARGS(["a.mp3", "b.mp3"], "ki.mp3", [{ trim: true }, { trim: true, tempo: 0.9, padMs: 300 }]);
+  const filter = args[args.indexOf("-filter_complex") + 1];
+  assert.match(filter, /\[0:a\][^;]*silenceremove=[^;]*areverse[^;]*silenceremove=[^;]*areverse/);
+  assert.match(filter, /\[1:a\][^;]*silenceremove[^;]*areverse[^;]*atempo=0\.900[^;]*adelay=300/);
+  const plain = MP3_CONCAT_ARGS(["a.mp3"], "ki.mp3", [{}]);
+  assert.doesNotMatch(plain[plain.indexOf("-filter_complex") + 1], /silenceremove/);
 });
 
 test("mp3 join: foreign parts get atempo + pause before/after, everything resampled to one mono stream", () => {

@@ -11,7 +11,8 @@ import { z } from "zod";
  * egy külön hívás oldja meg a lecke ismerete nélkül; a lektor ezt független bizonyítékként kapja.
  */
 
-export const BLIND_SOLVER_MODEL = "claude-opus-5-5";
+import { LESSON_MODELS } from "../ai/models";
+export const BLIND_SOLVER_MODEL = LESSON_MODELS.primary;
 export const NOT_ENOUGH = "NINCS ELÉG ADAT";
 
 export const BLIND_SOLVER_SYSTEM = [

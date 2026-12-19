@@ -1,3 +1,4 @@
+import { LESSON_ROUTER_MODELS } from "./ai/models";
 import { execFile } from "node:child_process";
 import { createWriteStream, readdirSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -39,7 +40,7 @@ export function providerJson<T>(what: string, text: string): T {
  * A kisfilm-gyártás valódi szolgáltatói (docs/specs/2026-11-10-fejezet-kisfilmek-v2-p1p2-vegrehajtas.md, D2–D6). A kulcsok csak a
  * kérés fejlécében élnek: naplóba, hibaüzenetbe nem kerülnek.
  */
-export const CLIP_TEXT_MODEL = "anthropic/claude-haiku-5.5";
+export const CLIP_TEXT_MODEL = LESSON_ROUTER_MODELS[0];
 /**
  * A mozgókép-modell (docs/specs/2026-11-22-kisfilm-videomodell.md): a korábbi `bytedance/seedance-1-5-pro`-t az OpenRouter
  * megszüntette (élesben 404, 2026-11-22). Mérve 5 mp-re: 480p 0,177 USD, 720p 0,381 USD; a lejátszó 960 px-es képén a kettő
@@ -431,9 +432,7 @@ export type ClipTtsOptions = {
   billingAbort?: boolean;
 };
 
-/** A kisfilm-forgatókönyv hívásának kimeneti kerete és benne a gondolkodási keret (K5b: a gondolkodás nem csonkolhatja a JSON-t). */
 export const CLIP_CHAT_MAX_TOKENS = 8000;
-export const CLIP_CHAT_REASONING_MAX_TOKENS = 1500;
 export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
@@ -445,18 +444,21 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number, reasoningMax?: number): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ model: CLIP_TEXT_MODEL, max_tokens: maxTokens, ...(reasoningMax ? { reasoning: { max_tokens: reasoningMax } } : {}), temperature: 0.4, messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
-    const choice = providerJson<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text).choices?.[0];
+    const reply = providerJson<{ usage?: { cost?: unknown }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text);
+    // A hibás vagy üres forgatókönyv is lehet fizetős. A nulla érvényes díj.
+    const cost = reply?.usage?.cost;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) reportCost?.(cost);
+    const choice = reply?.choices?.[0];
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
-    return choice?.message?.content ?? "";
+    return typeof choice?.message?.content === "string" ? choice.message.content : "";
   };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
-    // K5b (mért): a gondolkodási tokenek az 5000-es keretből 4556-ot vittek el (finish_reason=length) — korlátozott gondolkodás + 8000.
-    // A gondolkodási keret CSAK a forgatókönyv-hívásé (review #728: a 900-as képkapunál az Anthropic-korlát miatt érvénytelen lenne).
-    chat: (system, user) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, CLIP_CHAT_REASONING_MAX_TOKENS),
+    // A forgatókönyv és a képkapu ugyanazt az effortot kapja, külön kimeneti kerettel.
+    chat: (system, user, reportCost?: (usd: number) => void) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, reportCost),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -472,8 +474,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       if (!img?.b64_json || !/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error("kép: üres vagy nem képtípusú válasz");
       return { bytes: Buffer.from(img.b64_json, "base64"), mime };
     },
-    check: (image, scene) =>
-      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900)),
+    check: (image, scene, reportCost) =>
+      frameQaVerdict(() => orChat(CLIP_FRAME_QA_SYSTEM, [{ type: "text", text: `Planned scene: ${scene}` }, { type: "image_url", image_url: { url: dataUrl(image) } }], 900, reportCost)),
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {

@@ -1,3 +1,6 @@
+import type { VocabEntry } from "../../data/vocabBank/types";
+import { vocabEntryStep } from "../wordLadderGrading";
+
 /**
  * Szólétra — melyik ismétlési tétel „a miénk” (végrehajtás J2a 4.; J0b 11. eltérés: az ismétlési sor KÖZÖS a hét
  * játékban, az idegen tételt a provider `null`-lal utasítja el, és a director a menetre átugorja).
@@ -45,3 +48,35 @@ export function createRunWordGuard<Q>() {
   };
 }
 
+/**
+ * Review #768 (szintezés): the ladder step of every graded item, by its review key (first occurrence wins). `keyOf`
+ * returns the director key of an item (`vocab:<lang>:<id>` / `bank:<gameId>:<id>`), or `null` to leave it out.
+ */
+export function ladderReviewStepMap<T>(buckets: readonly (readonly T[])[], keyOf: (item: T) => string | null): Map<string, number> {
+  const out = new Map<string, number>();
+  buckets.forEach((bucket, step) => {
+    for (const item of bucket) {
+      const key = keyOf(item);
+      if (key !== null && !out.has(key)) out.set(key, step);
+    }
+  });
+  return out;
+}
+
+/** Attach all loaded words, including entries not selected by this run. */
+export function withVocabularySteps(manual: ReadonlyMap<string, number>, lang: string, entries: Iterable<VocabEntry>): Map<string, number> {
+  const all = new Map(manual);
+  for (const entry of entries) all.set(`vocab:${lang}:${entry.id}`, vocabEntryStep(entry));
+  return all;
+}
+
+/**
+ * Review #768: a restored review (manual bank / word bank) must lie in the run's grade band — the stored grade alone
+ * let an item missed under the old, unbanded rules return above the band. A key outside the graded bank (material,
+ * unknown manual) keeps the old behaviour. Ungraded vocabulary waits for a verified bank entry. `false` = skip for this run (the director keeps it in the queue).
+ */
+export function reviewKeyFitsBand(key: string, stepByKey: ReadonlyMap<string, number>, win: { minStep: number; maxStep: number }): boolean {
+  const step = stepByKey.get(key);
+  if (step === undefined && key.startsWith("vocab:")) return false;
+  return step === undefined || (step >= win.minStep && step <= win.maxStep);
+}

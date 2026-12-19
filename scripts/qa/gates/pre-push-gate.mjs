@@ -221,10 +221,11 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
     return { ...d, detail: d.status === STATUS.FAIL ? `${r.stdout}\n${r.stderr}` : '' };
   });
 
-  if (changed.some((f) => f.startsWith('scripts/qa/'))) {
+  if (changed.some((f) => f.startsWith('scripts/qa/') || f.startsWith('scripts/security/'))) {
     // Review J13: a scripts/qa saját tesztjei a push előtt is (a CI „Háromfázisú rend” jobja futtatja őket).
     await gate.step('scripts/qa saját tesztjei', () => {
       const files = ['', 'gates', 'hooks'].flatMap((sub) => listFiles(join(root, 'scripts', 'qa', sub), /\.test\.mjs$/).map((f) => `scripts/qa/${sub ? `${sub}/` : ''}${f}`));
+      files.push(...listFiles(join(root, 'scripts', 'security'), /\.test\.mjs$/).map((f) => `scripts/security/${f}`));
       const r = exec(node, ['--test', ...files], { cwd: root });
       writeLog(ctx.evDir, 'pre-push-gate', 'qa-tests', `${r.stdout}\n${r.stderr}`);
       return cmdResult(r, `${files.length} fájl`);

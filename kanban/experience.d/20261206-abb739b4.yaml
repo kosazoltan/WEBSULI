@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-abb739b4"
+    status: fixed
+    date: "2026-12-06"
+    observed: "lesson-word-grid 360 px E2E 21k expect miatt határon (12,4 s medián, terhelés alatt timeout); a 12-04-i wg616 javítás audit-bukás után 2 napig nem jutott PR-ig"
+    fix: "cell-layout segéd + ellenőrzésenként 1 expect (fix/word-grid-e2e-lassu)"
+    rule: "nagy elemszámú páronkénti ellenőrzést gyűjts és egy expecttel állíts; bukott lánc azonos javítását előbb a feladat-DB-ben keresd, mielőtt újraírod"

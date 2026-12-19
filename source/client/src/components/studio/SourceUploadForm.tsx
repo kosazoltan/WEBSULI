@@ -71,7 +71,7 @@ function readFileFor(file: File): Promise<string> {
  * 0.85): az OCR-nek bőven elég, a vision-hívás töredék tokenből megvan, és a
  * kérés is kisebb. A döntési számok a shared/studio-ui.ts-ben, unit-tesztelve.
  */
-function downscaleImage(dataUrl: string): Promise<string> {
+export function downscaleImage(dataUrl: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onerror = () => resolve(dataUrl); // nem dekódolható: eredeti megy

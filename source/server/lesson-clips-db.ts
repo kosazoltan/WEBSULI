@@ -26,7 +26,7 @@ const query = (statement: SQL) => withClipStatementTimeout((tx) => tx.execute(st
 const CLIP_PRUNE_BATCH = 200, CLIP_PRUNE_MAX_BATCHES = 50;
 
 const toLesson = (r: Record<string, unknown>): ClipLesson => ({
-  id: String(r.id), json: r.json,
+  id: String(r.id), json: r.json, ...(r.studio_video === true ? { studioVideo: true } : {}),
   publishedAt: r.published_at instanceof Date ? r.published_at : typeof r.published_at === "string" ? new Date(r.published_at) : null,
 });
 
@@ -37,13 +37,16 @@ export async function loadClipMedia(id: string): Promise<ClipMedia | null> {
   return row && typeof row.mime === "string" && Buffer.isBuffer(row.bytes) ? { mime: row.mime, bytes: row.bytes } : null;
 }
 
+// The worker and the pending endpoint must see the same first-publication decision.
+const clipLessonFields = sql`id, published_at, json, (version = 1 AND coverage->'studioVideo' = 'true'::jsonb) AS studio_video`;
+
 export const dbClipStore: ClipStore = {
   async lesson(id) {
-    const { rows } = await query(sql`SELECT id, published_at, json FROM lessons WHERE id = ${id}`);
+    const { rows } = await query(sql`SELECT ${clipLessonFields} FROM lessons WHERE id = ${id}`);
     return rows[0] ? toLesson(rows[0] as Record<string, unknown>) : null;
   },
   async freshLessons(days) {
-    const { rows } = await query(sql`SELECT id, published_at, json FROM lessons
+    const { rows } = await query(sql`SELECT ${clipLessonFields} FROM lessons
       WHERE published_at IS NOT NULL AND published_at >= (now() AT TIME ZONE 'utc') - make_interval(days => ${days})
       ORDER BY published_at DESC LIMIT 100`);
     return (rows as Array<Record<string, unknown>>).map(toLesson);

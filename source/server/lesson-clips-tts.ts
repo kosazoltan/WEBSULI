@@ -185,10 +185,14 @@ export async function mp3Tempo(mp3: Buffer, factor: number, opt: { ffmpeg?: stri
  * KISFILM-NYELVI-NATIV-HANG: the segment mp3s of one step joined into one mono 44.1 kHz mp3 (like the tempo output). A native
  * foreign part is slowed (`tempo`, atempo) and padded with `padMs` silence before and after ("tagolva").
  */
-export type Mp3Part = { tempo?: number; padMs?: number };
+/** `trim`: cut the part's own leading/trailing TTS silence (KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: 75 of 96 fragments of one clip were
+ *  ≤ 9 characters yet 0.7–1.0 s long — mostly silence). */
+export type Mp3Part = { tempo?: number; padMs?: number; trim?: boolean };
+const TRIM_EDGE = "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB";
 export const MP3_CONCAT_ARGS = (inputs: readonly string[], output: string, parts: readonly Mp3Part[]): string[] => {
   const chains = parts.map((p, i) => {
     const f = ["aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=mono"];
+    if (p.trim) f.push(TRIM_EDGE, "areverse", TRIM_EDGE, "areverse");
     if (p.tempo && p.tempo !== 1) f.push(`atempo=${p.tempo.toFixed(3)}`);
     if (p.padMs) f.push(`adelay=${Math.round(p.padMs)}`, `apad=pad_dur=${(p.padMs / 1000).toFixed(3)}`);
     return `[${i}:a]${f.join(",")}[a${i}]`;

@@ -327,12 +327,14 @@ function wrapOnline(rt: import("@/lib/rt/rtClient").RtConnection, opts: OnlineSe
   const offsets: number[] = [];
   let giveUp: ReturnType<typeof setTimeout> | null = null;
   const giveUpMs = opts.reconnectGiveUpMs ?? 60_000;
+  let awaitingSnapshot = false;
 
   const syncConn = () => {
-    const conn: DuelConn = rt.status === "closed" ? "closed" : rt.status === "reconnecting" ? "reconnecting" : "open";
+    const online = typeof window === "undefined" || window.navigator.onLine !== false;
+    const conn: DuelConn = rt.status === "closed" ? "closed" : rt.status === "open" && online && !awaitingSnapshot ? "open" : "reconnecting";
     if (conn === "reconnecting" && !giveUp) {
       giveUp = setTimeout(() => {
-        if (rt.status !== "open") {
+        if (store.get().conn === "reconnecting") {
           rt.close();
           store.set({ conn: "closed", closedCode: "RECONNECT_TIMEOUT" });
         }
@@ -346,6 +348,18 @@ function wrapOnline(rt: import("@/lib/rt/rtClient").RtConnection, opts: OnlineSe
     if (conn === "closed") storeSeat(null);
   };
 
+  const onDisconnect = () => {
+    awaitingSnapshot = true;
+    syncConn();
+  };
+
+  const onOffline = () => {
+    onDisconnect();
+    // Az Engine.IO nem figyeli az offline eseményt localhoston. A függő pollt lezárjuk,
+    // a Socket.IO folytatási tokennel újracsatlakozik, ahogy egy váratlan szállítási hibánál.
+    if (rt.status === "open" && rt.resumeToken) rt.socket.io.engine?.transport.close();
+  };
+
   const remember = () => {
     const code = rt.state?.code;
     if (rt.resumeToken && code && rt.status !== "closed") storeSeat({ code, token: rt.resumeToken, at: Date.now() });
@@ -356,6 +370,10 @@ function wrapOnline(rt: import("@/lib/rt/rtClient").RtConnection, opts: OnlineSe
     offsets.push(s.serverTs - Date.now());
     if (offsets.length > 5) offsets.shift();
     store.set({ state: s, clockOffsetMs: Math.max(...offsets) });
+    if (awaitingSnapshot && rt.socket.connected) {
+      awaitingSnapshot = false;
+      syncConn();
+    }
   });
   if (rt.state) {
     offsets.push(rt.state.serverTs - Date.now());
@@ -365,10 +383,15 @@ function wrapOnline(rt: import("@/lib/rt/rtClient").RtConnection, opts: OnlineSe
   // A tárolt hely „frissessége” (újratöltéskor a 60 s-os helymegtartáson belül vagyunk-e) csendes váróteremben is.
   const keepFresh = setInterval(remember, 15_000);
   const offNotice = rt.on("notice", (n) => store.set({ notice: { code: n.code, at: Date.now() } }));
-  rt.socket.on("disconnect", syncConn);
+  rt.socket.on("disconnect", onDisconnect);
   rt.socket.on("connect", syncConn);
   rt.socket.on("connect_error", syncConn);
   rt.socket.io.on("reconnect_attempt", syncConn);
+  if (typeof window !== "undefined") {
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", syncConn);
+    if (window.navigator.onLine === false) onOffline();
+  }
 
   return {
     kind: "online",
@@ -388,6 +411,14 @@ function wrapOnline(rt: import("@/lib/rt/rtClient").RtConnection, opts: OnlineSe
       clearInterval(keepFresh);
       offState();
       offNotice();
+      rt.socket.off("disconnect", onDisconnect);
+      rt.socket.off("connect", syncConn);
+      rt.socket.off("connect_error", syncConn);
+      rt.socket.io.off("reconnect_attempt", syncConn);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("offline", onOffline);
+        window.removeEventListener("online", syncConn);
+      }
       if (giveUp) clearTimeout(giveUp);
       rt.close();
     },

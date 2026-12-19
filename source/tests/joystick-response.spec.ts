@@ -77,7 +77,9 @@ const rate = (key: string) => (prev: Frame, cur: Frame) => {
 
 const GAMES: GameSpec[] = [
   {
-    case: tornado,
+    // A mozgó útjelzők mellett az ismétlő és a horgonykérdés is megszakítja
+    // a mérést. Ezek a közös, álló gombsorban válaszolhatók meg.
+    case: { ...tornado, quizScope: `:is(${tornado.quizScope}, [data-testid="tornado-quiz"][data-mode="buttons"])` },
     probe: "tornado",
     viewport: { width: 844, height: 390 },
     dy: -0.5,

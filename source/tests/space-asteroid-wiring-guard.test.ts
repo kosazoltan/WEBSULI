@@ -204,7 +204,9 @@ test("review #486: a lövedékek geometriája és anyaga közös (nem lövésenk
 test("review #486 (CI): a shader-előmelegítés csak a KHR_parallel_shader_compile kiterjesztéssel hívja a compileAsync-ot, különben szinkron compile; a törlés mindkét ágon", () => {
   assert.match(code, /renderer\.extensions\.has\("KHR_parallel_shader_compile"\)/);
   assert.match(code, /void renderer\.compileAsync\(scene, camera\)\.then\(cleanup, cleanup\);/);
-  assert.match(code, /renderer\.compile\(scene, camera\);[\s\S]{0,80}window\.setTimeout\(cleanup, 1500\)/);
+  // review #834: the sync branch calls `cleanup()` directly — `cleanup` itself waits WARM_DRAW_DELAY_MS (no second delay stacked)
+  assert.match(code, /renderer\.compile\(scene, camera\);[\s\S]{0,40}finally \{\s*cleanup\(\);/);
+  assert.match(code, /warmTimer = window\.setTimeout\(\(\) => \{[\s\S]{0,300}\}, WARM_DRAW_DELAY_MS\)/);
   assert.equal(code.split("compileAsync(").length - 1, 1, "a compileAsync egyetlen, feltételes hívás");
 });
 

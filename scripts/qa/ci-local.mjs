@@ -3,13 +3,18 @@
 // independent jobs in parallel (dependency graph), prints PASS/FAIL + time per job, and binds the evidence to the commit
 // SHA and the tree hash. Posts the `ci-local` commit status only when every job passed on a clean, unchanged tree.
 //
-//   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b] [--e2e-erintett]
+//   npm run gate:full [-- --jobs 4] [--workers 6] [--no-fix] [--no-status] [--out-dir D:/tmp/ci-local] [--only a,b] [--e2e-erintett] [--all-legs]
+// FULL-FAILFAST (docs/specs/2026-12-09-gate-full-failfast.md): the first FAIL stops the run — legs not started yet are NOT RUN
+// (never PASS), running legs finish their current step; `--all-legs` runs every leg. Exit: 0 PASS, 1 test FAIL, 2 environment
+// FAIL, 70 hung job, 75 no nehez.sh slot in time (3 = eslint --fix changed files, unchanged).
 // Run record: .gate/full-run.json (+ D:/tmp/ci-local/<sha>.json); `npm run gate:evidence` turns it into .gate/evidence.json (E1).
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHangGuard, ENV_HANG, minutesEnv, superviseChild } from './hang-guard.mjs';
+export { ENV_HANG };
 import { digest } from './gate-evidence.mjs';
 import { holdNehez, nehezFlag, NEHEZ_SH } from './gate-e2e.mjs';
 import { lockInheritance, lockPath, repoSlug, waitMinutes } from './repo-lock.mjs';
@@ -85,15 +90,18 @@ export function nehezSlotPolicy({ env = process.env, nehezSh = NEHEZ_SH, inherit
  * or an unknown policy (`take: null`) — fails the job: it never runs unguarded and never waits on its own wrapper.
  */
 export async function withNehezSlot(fn, { env = process.env, take = true, reason = '', id = 'job', log = console.log, nehezSh = NEHEZ_SH, flagDir,
-  hold = holdNehez, waitMs = waitMinutes(env, ['CI_LOCAL_NEHEZ_WAIT_MIN', 'GATE_E2E_LOCK_WAIT_MIN'], 600) * 60e3 } = {}) {
-  if (take === null) { log(`ci-local ${id}: job not run — ${reason || 'nehez.sh slot policy unknown'}`); return false; }
+  hold = holdNehez, waitMs = waitMinutes(env, ['CI_LOCAL_NEHEZ_WAIT_MIN', 'GATE_E2E_LOCK_WAIT_MIN'], 600) * 60e3, signal, onRefuse = () => {} } = {}) {
+  // onRefuse(code): 2 = environment (unknown policy, holder died), 75 = no slot within the wait budget, 'aborted' = fail-fast stop
+  if (take === null) { log(`ci-local ${id}: job not run — ${reason || 'nehez.sh slot policy unknown'}`); onRefuse(2); return false; }
   if (!take) return fn({ ...env });
   const flag = flagDir ? nehezFlag(`${process.pid}-${id}`, flagDir) : nehezFlag(`${process.pid}-${id}`);
   let release;
   try {
-    release = await hold({ env, log, nehezSh, exclusive: false, label: `ci-local ${id}`, waitMs, flag });
+    release = await hold({ env, log, nehezSh, exclusive: false, label: `ci-local ${id}`, waitMs, flag, signal });
   } catch (e) {
+    if (e.aborted) { log(`ci-local ${id}: fail-fast stop — the nehez.sh slot wait ended (waiting holder tree stopped), no step started`); onRefuse('aborted'); return false; }
     log(`ci-local ${id}: nehez.sh slot not taken — job not run (${e.message})`);
+    onRefuse(e.lockTimeout ? 75 : 2);
     return false;
   }
   try { return await fn({ ...env, [NEHEZ_HELD_ENV]: flag }); } finally { release(); }
@@ -119,7 +127,7 @@ export function buildPlan(o) {
   const pKnown = join(work, 'e2e-platform-known.txt');
   const pList = join(work, 'e2e-list.local.json');
   const e2eRun = (args, env = {}, extra = {}) => n(['--import', 'tsx', 'scripts/run-e2e-tests.ts', ...args], 'source', { env, ...extra });
-  return [
+  return orderByMeasured([
     threePhase,
     hygiene,
     { id: 'typecheck', ci: 'Lint & Typecheck (tsc)', needs: [], heavy: true, steps: [
@@ -129,14 +137,18 @@ export function buildPlan(o) {
     { id: 'lint', ci: 'Lint & Typecheck (eslint)', needs: [], steps: [n(['node_modules/eslint/bin/eslint.js', 'client/src', 'server', '--max-warnings', '0'], 'source')] },
     // Owner 2026-12-02: the local gate also watches the warnings outside the enforced scope — they may only go down.
     { id: 'lint-ratchet', ci: '(helyi) ESLint-racsni a teljes source/-ra', needs: [], steps: [n(['scripts/qa/eslint-ratchet.mjs', 'check'])] },
-    // learning-db has a fixed 480 s budget in its harness (measured: 310 s alone, timed out at 494 s next to unit + e2e):
-    // the heavy unit and E2E jobs start only `after` it finished (ordering, not success).
+    // learning-db has a fixed 480 s budget in its harness (measured: 310 s alone, timed out at 494 s next to unit + e2e): it never
+    // runs next to unit-tests / e2e (`after`, ordering, not success). FULL-FAILFAST: the shorter unit-tests (median 172 s) runs
+    // first, learning-db (433 s) after it, the E2E after both.
     { id: 'g1-full-tree', ci: 'G2.1: G1 checks on the PR range', needs: [], steps: [n(['scripts/qa/gate-commit.mjs', '--range', `${base}..HEAD`, '--no-tsc', '--no-lint'])] },
     { id: 'audit', ci: 'G2.6: npm audit --omit=dev high/critical (named, expiring exceptions only)', needs: [], steps: [n(['scripts/qa/audit-gate.mjs'])] },
+    // Dependency guide 5 (docs/security/README.md): fixable HIGH/CRITICAL in any lockfile block the push; trivy missing = exit 2.
+    { id: 'trivy', ci: '(helyi) trivy fs HIGH/CRITICAL --ignore-unfixed (scripts/security/trivy-gate.mjs)', needs: [], steps: [n(['scripts/security/trivy-gate.mjs'])] },
+    { id: 'overrides', ci: '(helyi) npm overrides inventory (scripts/security/overrides-audit.mjs)', needs: [], steps: [n(['--test', 'scripts/security/security.test.mjs']), n(['scripts/security/overrides-audit.mjs'])] },
     { id: 'secrets', ci: 'secret scan (gitleaks) on the PR commits', needs: [], steps: [{ cmd: 'gitleaks', args: ['git', '--log-opts', `${base}..HEAD`, '--redact', '--no-banner'], cwd: 'root' }] },
-    { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], after: ['learning-db'], heavy: true, steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
+    { id: 'unit-tests', ci: 'Unit Tests', needs: ['typecheck'], heavy: true, steps: [n(['--import', 'tsx', '--test', 'tests/*.test.ts'], 'source')] },
     // Owner decision 2026-12-02: 600 s budget; E2E-REPO-ZAR (12-03): under the REPO lock, not the machine-wide nehez.sh lock.
-    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], steps: [repoLocked([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
+    { id: 'learning-db', ci: 'DB integrációs tesztek', needs: ['typecheck'], after: ['unit-tests'], heavy: true, steps: [repoLocked([NODE, '--import', 'tsx', 'scripts/run-learning-db-tests.ts'], 'source')] },
     { id: 'native-arch', ci: 'Natív futás (Windows x64)', needs: [], steps: [
       n(['-e', "if (process.platform !== 'win32' || process.arch !== 'x64') process.exit(1); console.log(process.platform, process.arch)"], 'source'),
       n(['scripts/check-native-arch.mjs'], 'source'),
@@ -150,35 +162,71 @@ export function buildPlan(o) {
       n(['scripts/qa/gate-e2e.mjs', '--workers', String(o.workers || 4), ...(o.e2eErintett ? ['--erintett'] : [])]),
     ] },
     { id: 'e2e-kiegeszito', ci: 'E2E rész (kiegeszito) (gate:e2e --extra)', needs: ['e2e'], steps: [n(['scripts/qa/gate-e2e.mjs', '--extra'])] },
-  ];
+  ]);
 }
 
+// FULL-FAILFAST: measured median of the PASS runs (s; 405 gate:full / gate:gyors run records in D:/tmp/ci-local and
+// D:/tmp/*-gyors, 2026-12-09). The plan order is the start priority of runDag.
+export const MEASURED_MEDIAN_S = { hygiene: 0.1, 'g1-full-tree': 0.2, secrets: 0.5, 'native-arch': 1.1, audit: 2.2, lint: 10.7, 'lint-ratchet': 20.7,
+  'three-phase': 49.2, typecheck: 54.0, build: 34.6, 'unit-tests': 171.7, 'learning-db': 433.4, e2e: 978.7, 'e2e-kiegeszito': 364.7 };
+
+/** Legs without dependencies first (cheapest first), then the dependent legs: the shortest ready one next (topological order). */
+export function orderByMeasured(plan, median = MEASURED_MEDIAN_S) {
+  const cost = (j) => median[j.id] ?? Number.MAX_SAFE_INTEGER;
+  const deps = (j) => [...j.needs, ...(j.after || [])].filter((d) => plan.some((x) => x.id === d));
+  const free = plan.filter((j) => !deps(j).length).sort((a, b) => cost(a) - cost(b));
+  const out = [...free];
+  const left = plan.filter((j) => deps(j).length);
+  while (left.length) {
+    const ready = left.filter((j) => deps(j).every((d) => out.some((x) => x.id === d)));
+    const next = (ready.length ? ready : left).reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    out.push(next);
+    left.splice(left.indexOf(next), 1);
+  }
+  return out;
+}
+
+export const NOT_RUN = 'NOT RUN';
+
 /**
- * Dependency-graph scheduler: at most `limit` jobs at once; a failed/skipped `needs` job skips its dependents;
+ * Dependency-graph scheduler: at most `limit` jobs at once; a failed/skipped `needs` job skips its dependents (transitively);
  * `after` only orders (waits for the job to finish, whatever its result).
+ * FULL-FAILFAST (`failFast: true`, the gate:full default): after the first FAIL no job starts — every pending job that is not a
+ * dependent of the failure is NOT RUN; running jobs get `signal` aborted, finish their current step and start no new one (a job
+ * returns NOT_RUN when it stopped before its last step). Nothing is killed mid-step: the steps' own cleanup (Postgres container,
+ * E2E lock / port / process tree) must run.
  */
-export async function runDag(jobs, { limit = 4, onDone = () => {} } = {}) {
+export async function runDag(jobs, { limit = 4, onDone = () => {}, failFast = false } = {}) {
   const results = {};
   const pending = new Map(jobs.map((j) => [j.id, j]));
   const running = new Map();
+  const stop = new AbortController();
+  let firstFail = null;
+  const settle = (id, r) => { results[id] = r; pending.delete(id); onDone(id, r); };
   for (;;) {
-    for (const [id, j] of pending) {
-      const bad = j.needs.find((d) => results[d] && results[d].status !== 'PASS');
-      if (bad) {
-        results[id] = { status: 'SKIP', ms: 0, reason: `needs ${bad}` };
-        pending.delete(id);
-        onDone(id, results[id]);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [id, j] of pending) {
+        const bad = j.needs.find((d) => results[d] && (['FAIL', 'ENV-HANG', 'SKIP'].includes(results[d].status)));
+        const notRun = j.needs.find((d) => results[d]?.status === NOT_RUN);
+        if (bad) settle(id, { status: 'SKIP', ms: 0, reason: `needs ${bad}` });
+        else if (notRun) settle(id, { status: NOT_RUN, ms: 0, reason: `needs ${notRun} (${NOT_RUN})` });
+        else continue;
+        changed = true;
       }
     }
+    if (firstFail) for (const id of [...pending.keys()]) settle(id, { status: NOT_RUN, ms: 0, reason: `fail-fast: ${firstFail} ${results[firstFail].status} (--all-legs runs every leg)` });
     for (const [id, j] of pending) {
       if (running.size >= limit) break;
       if (!j.needs.every((d) => results[d]?.status === 'PASS')) continue;
       if (!(j.after || []).every((d) => results[d] || !jobs.some((x) => x.id === d))) continue;
       pending.delete(id);
       const t0 = Date.now();
-      running.set(id, Promise.resolve().then(() => j.run()).catch(() => false).then((ok) => {
-        results[id] = { status: ok ? 'PASS' : 'FAIL', ms: Date.now() - t0 };
+      running.set(id, Promise.resolve().then(() => j.run({ signal: stop.signal })).catch(() => false).then((ok) => {
+        const status = ok === true ? 'PASS' : ok === NOT_RUN || ok === 'ENV-HANG' ? ok : 'FAIL';
+        results[id] = { status, ms: Date.now() - t0, ...(status === NOT_RUN ? { reason: `fail-fast: stopped after ${firstFail} ${results[firstFail].status}` } : {}) };
         running.delete(id);
+        if ((status === 'FAIL' || status === 'ENV-HANG') && failFast && !firstFail) { firstFail = id; stop.abort(); }
         onDone(id, results[id]);
       }));
     }
@@ -186,6 +234,34 @@ export async function runDag(jobs, { limit = 4, onDone = () => {} } = {}) {
     await Promise.race(running.values());
   }
   return results;
+}
+
+/** Runs the steps in order; a stop signal ends the job BEFORE its next step (the running step is never killed). */
+export async function runSteps(steps, { exec, signal } = {}) {
+  let exit = 0;
+  for (const step of steps) {
+    if (signal?.aborted) return { exit, stopped: true };
+    const code = await exec(step);
+    if (code === ENV_HANG || (code !== 0 && !step.allowFail)) { exit = code || 1; break; }
+  }
+  return { exit, stopped: false };
+}
+
+/** gate:full exit: 0 every leg PASS; 1 a test FAIL; 70 hung job; 2 only environment FAILs (leg exit 2); 75 only no-slot FAILs; else 1. */
+export function gateExitCode(jobs) {
+  const list = Object.values(jobs || {});
+  if (list.length && list.every((j) => j.status === 'PASS')) return 0;
+  const failed = list.filter((j) => j.status === 'FAIL');
+  if (failed.some((j) => j.exit !== 2 && j.exit !== 75)) return 1;
+  if (list.some((j) => j.status === 'ENV-HANG')) return ENV_HANG;
+  if (failed.some((j) => j.exit === 2)) return 2;
+  if (failed.length) return 75;
+  return 1;
+}
+
+/** runDag options from the gate:full argv: `--jobs N` (4), `--all-legs` turns fail-fast off. */
+export function dagOptions(argv) {
+  return { limit: Number(arg(argv, '--jobs', 4)), failFast: !argv.includes('--all-legs') };
 }
 
 export function evidence({ sha, tree, branch, base, mode, startedAt, ms, cleanAfter, results, plan = [] }) {
@@ -278,7 +354,33 @@ function git(args) {
   }
 }
 
-function runStep(step, log, baseEnv) {
+const E2E_JOBS = new Set(['e2e', 'e2e-kiegeszito']);
+
+/**
+ * Per-job hang guard limits: silence CI_LOCAL_SILENCE_MIN (default 20) — e2e jobs CI_LOCAL_E2E_SILENCE_MIN (default 45: gate:e2e
+ * prints only once per part, and a part may run up to its 30 min hard limit; CI-LOCAL-JOB-HANG-OR measured the same) — and
+ * wall CI_LOCAL_JOB_WALL_MIN (default 240; measured longest e2e job incl. lock waits 134 min). 0 = off.
+ */
+export function jobGuardLimits(env = process.env, id = '') {
+  const silenceMs = E2E_JOBS.has(id) ? minutesEnv(env, 'CI_LOCAL_E2E_SILENCE_MIN', 45) : minutesEnv(env, 'CI_LOCAL_SILENCE_MIN', 20);
+  return { silenceMs, wallMs: minutesEnv(env, 'CI_LOCAL_JOB_WALL_MIN', 240) };
+}
+
+/** A hung e2e job has no valid report: drop .gate/e2e-results.json so the known-E2E filter (Hermes ismert-e2e-szuro) cannot
+ * judge an older run's report (CI-LOCAL-JOB-HANG-OR). Returns true when a file was removed. */
+export function clearStaleE2eReport(id, dir = root) {
+  if (!E2E_JOBS.has(id)) return false;
+  const f = join(dir, '.gate', 'e2e-results.json');
+  if (!existsSync(f)) return false;
+  rmSync(f, { force: true });
+  return true;
+}
+
+/**
+ * Runs one step; resolves its exit code. With `guard` (createHangGuard) a step that stays silent / overruns the job's run
+ * budget is killed as a tree and resolves ENV_HANG (70).
+ */
+export function runStep(step, log, baseEnv, { guard, pollMs = 5000 } = {}) {
   return new Promise((res) => {
     if (step.ifNonEmpty) {
       let size = 0;
@@ -289,16 +391,30 @@ function runStep(step, log, baseEnv) {
     const env = { ...baseEnv, ...(step.env || {}) };
     const label = step.shell || [step.cmd === NODE ? 'node' : step.cmd, ...step.args].join(' ');
     log.write(`\n$ ${label}\n`);
+    const detached = process.platform !== 'win32';
     const child = step.shell
-      ? spawn(step.shell, { cwd, env, shell: true, windowsHide: true })
-      : spawn(step.cmd, step.args, { cwd, env, windowsHide: true });
+      ? spawn(step.shell, { cwd, env, shell: true, windowsHide: true, detached })
+      : spawn(step.cmd, step.args, { cwd, env, windowsHide: true, detached });
     const out = step.stdoutTo ? createWriteStream(step.stdoutTo) : null;
-    child.stdout.on('data', (d) => (out ? out.write(d) : log.write(d)));
-    child.stderr.on('data', (d) => log.write(d));
-    child.on('error', (e) => { log.write(`spawn error: ${e.message}\n`); res(1); });
+    let settled = false;
+    child.stdout.on('data', (d) => { if (!settled) (out ? out.write(d) : log.write(d)); });
+    child.stderr.on('data', (d) => { if (!settled) log.write(d); });
+    // FULL-FAILFAST: the step settles once. A spawn error (command missing) is an environment FAIL (2); the child's late
+    // 'close' after it must not write into the job log the job has already ended (ERR_STREAM_WRITE_AFTER_END crashed the gate).
+    const finish = (code) => { if (settled) return; settled = true; if (out) out.end(() => res(code)); else res(code); };
+    if (guard) {
+      superviseChild(child, { guard, pollMs, log: (l) => log.write(`${l}\n`) }).then(({ code, error }) => {
+        const exit = error ? 2 : code;
+        log.write(`[exit ${exit}]\n`);
+        finish(exit);
+      });
+      return;
+    }
+    child.on('error', (e) => { if (!settled) log.write(`spawn error: ${e.message}\n`); finish(2); });
     child.on('close', (code) => {
+      if (settled) return;
       log.write(`[exit ${code}]\n`);
-      if (out) out.end(() => res(code ?? 1)); else res(code ?? 1);
+      finish(code ?? 1);
     });
   });
 }
@@ -391,26 +507,39 @@ async function main(argv) {
   const extra = {};
   const slotPolicy = plan.some((j) => j.heavy) ? nehezSlotPolicy({ env: baseEnv }) : { take: false, reason: 'no heavy job' };
   console.log(`ci-local: heavy jobs (${plan.filter((j) => j.heavy).map((j) => j.id).join(', ') || '—'}): ${slotPolicy.reason}`);
-  const jobs = plan.map((j) => ({ ...j, run: async () => {
+  const jobs = plan.map((j) => ({ ...j, run: async ({ signal } = {}) => {
     const logFile = join(work, `${j.id}.log`);
     const log = createWriteStream(logFile);
     let exit = 0;
-    const runSteps = async (env) => {
-      for (const step of j.steps) {
-        const code = await runStep(step, log, env);
-        if (code !== 0 && !step.allowFail) { exit = code || 1; break; }
-      }
-      return exit === 0;
+    let stopped = false;
+    const steps = async (env) => {
+      const guard = createHangGuard(jobGuardLimits(env, j.id));
+      const r = await runSteps(j.steps, { signal, exec: (step) => runStep(step, log, env, { guard }) });
+      ({ exit, stopped } = r);
+      if (stopped) log.write(`\nci-local ${j.id}: fail-fast stop — the remaining steps were not started\n`);
+      return exit === 0 && !stopped;
     };
     if (j.heavy) {
-      const ok = await withNehezSlot(runSteps, { env: baseEnv, take: slotPolicy.take, reason: slotPolicy.reason, id: j.id, log: (l) => { console.log(l); log.write(`${l}\n`); } });
-      if (!ok && exit === 0) exit = 2; // slot not granted (environment)
-    } else await runSteps(baseEnv);
+      let refused = null;
+      const ok = await withNehezSlot(steps, { env: baseEnv, take: slotPolicy.take, reason: slotPolicy.reason, id: j.id, signal, onRefuse: (c) => { refused = c; },
+        log: (l) => { console.log(l); log.write(`${l}\n`); } });
+      if (!ok && exit === 0 && !stopped) {
+        if (refused === 'aborted') stopped = true; // fail-fast stopped the slot wait
+        else exit = refused ?? 2; // 75: no slot within the wait budget; 2: environment
+      }
+    } else await steps(baseEnv);
     await new Promise((r) => log.end(r));
-    extra[j.id] = { exit, counts: jobCounts(j.id, logFile, work) };
-    return exit === 0;
+    if (exit === ENV_HANG) {
+      clearStaleE2eReport(j.id);
+      extra[j.id] = { exit };
+      return 'ENV-HANG';
+    }
+    extra[j.id] = { exit, counts: stopped ? undefined : jobCounts(j.id, logFile, work) };
+    return stopped ? NOT_RUN : exit === 0;
   } }));
-  const results = await runDag(jobs, { limit: Number(arg(argv, '--jobs', 4)), onDone: (id, r) => {
+  const dag = dagOptions(argv);
+  console.log(`ci-local: ${dag.failFast ? 'fail-fast (the first FAIL stops the run; --all-legs runs every leg)' : '--all-legs: every leg runs'}`);
+  const results = await runDag(jobs, { ...dag, onDone: (id, r) => {
     console.log(`${r.status.padEnd(4)} ${id.padEnd(15)} ${(r.ms / 1000).toFixed(1).padStart(7)} s${r.reason ? ` (${r.reason})` : ''}`);
   } });
   const cleanAfter = git(['status', '--porcelain']) === '' && git(['rev-parse', 'HEAD']) === sha && git(['rev-parse', 'HEAD^{tree}']) === tree;
@@ -422,7 +551,7 @@ async function main(argv) {
   // Run record for `npm run gate:evidence` (E1): per job status, exit, ms, command and counts; digest-sealed.
   const record = { tool: 'gate:full', sha, tree, base, startedAt: ev.startedAt, finishedAt: new Date().toISOString(), cleanAfter, only: only || null, jobs: {} };
   for (const [id, r] of Object.entries(results)) {
-    record.jobs[id] = { status: r.status, exit: r.status === 'SKIP' ? 1 : (extra[id]?.exit ?? (r.status === 'PASS' ? 0 : 1)), ms: r.ms, cmd: (ev.jobs[id]?.steps || []).join(' && '), counts: extra[id]?.counts };
+    record.jobs[id] = { status: r.status, exit: r.status === 'SKIP' || r.status === NOT_RUN ? 1 : (extra[id]?.exit ?? (r.status === 'PASS' ? 0 : 1)), ms: r.ms, cmd: (ev.jobs[id]?.steps || []).join(' && '), counts: extra[id]?.counts };
   }
   record.run_digest = digest(record);
   mkdirSync(join(root, '.gate'), { recursive: true });
@@ -437,7 +566,11 @@ async function main(argv) {
       console.log('commit status NOT posted (gh api failed — is the commit pushed?)');
     }
   }
-  return ev.allPass ? 0 : 1;
+  const code = gateExitCode(record.jobs);
+  const notRun = Object.values(results).filter((r) => r.status === NOT_RUN).length;
+  if (notRun) console.log(`fail-fast: ${notRun} leg(s) NOT RUN — missing evidence, not PASS (--all-legs runs every leg)`);
+  console.log(`gate:full exit ${code} (0 PASS, 1 test FAIL, 2 environment FAIL, 70 hung job, 75 no nehez.sh slot in time)`);
+  return code;
 }
 
 if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {

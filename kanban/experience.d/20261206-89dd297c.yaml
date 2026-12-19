@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-89dd297c"
+    status: fixed
+    date: "2026-12-06"
+    observed: "mobil érintési célok: 33×24 px évfolyam-chipek, név nélküli megosztás-gomb a leckefejlécben (élő mérés 360×640)"
+    fix: "egy .touch-target osztály 640 px alatt min 44×44 px (min-* felülírja a kisebb h-*-t), aria-label a megosztásra; a PDF /preview link replace-átváltással a PDF.js-nézőre"
+    rule: "mobil vezérlő = touch-target osztály + elérhető név; PDF soha nem sandboxolt iframe-ben"

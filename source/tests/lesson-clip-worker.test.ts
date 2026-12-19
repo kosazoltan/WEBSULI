@@ -5,7 +5,7 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource, type Clip2 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
-  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
+  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode, usesCodeForLesson,
   CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipDbDate, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
   type ClipDeps, type ClipLesson, type ClipRow, type ClipStore,
 } from "../server/lesson-clips";
@@ -124,7 +124,7 @@ test("egy fejezet kisfilmje: jelenetenként kezdőkép, a korosztály hangja, a 
   assert.deepEqual(clip.scenes.map((s) => s.shot), Array.from({ length: n }, (_, i) => i));
   assert.ok(clip.scenes.every((s) => s.audio && s.video && s.ms === 6400 && s.camera === "still"));
   assert.equal(clip.scenes[0].overlay?.kind, "title");
-  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, speeches: n, ttsUsd: Array.from({ length: n }).reduce((sum: number) => sum + 0.002, 0), bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
+  assert.deepEqual(stats, { images: n, imageRetries: 0, imageCalls: n, imageRewrites: 0, imageFallbacks: 0, audio: n, audioRetries: 0, audioImperfect: 0, videos: n, videoFailures: 0, videoSeconds: 7 * n, chats: 1, checks: n, languageUsd: (480 + 76 * n) / 1000, speeches: n, ttsUsd: Array.from({ length: n }).reduce((sum: number) => sum + 0.002, 0), bytes: [...media.values()].reduce((s, m) => s + m.size, 0) });
   assert.deepEqual([...media.values()].map((m) => m.mime).sort(), [...Array(n).fill("audio/mpeg"), ...Array(n).fill("image/webp"), ...Array(n).fill("video/mp4")]);
   // A képbrief viszi a sáv stílusát és a tiltásokat; a hang a sáv hangja; a mozgókép 6,4 mp-es hanghoz 7 mp.
   assert.ok(deps.calls.image.every((p) => p.includes(STYLE.imageStyle) && /no text, letters, digits/i.test(p)));
@@ -881,4 +881,31 @@ test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakí
   assert.equal(clipDbDate("nem dátum"), null);
   assert.equal(clipDbDate(null), null);
   assert.equal(clipDbDate(undefined), null);
+});
+
+test("Új Stúdió-lecke videót kap a kódos alapmód mellett is, korábbi leckét nem állít át", async () => {
+  const fresh = { ...makeLesson("fresh"), studioVideo: true };
+  const existing = makeLesson("old");
+  assert.equal(usesCodeForLesson(existing, "Matematika", "code"), true);
+  assert.equal(usesCodeForLesson(existing, "Matematika", "hybrid"), true);
+  assert.equal(usesCodeForLesson(fresh, "Matematika", "hybrid"), false);
+  const { store, rows } = memoryStore([fresh]);
+  const opts = { ...OPTS, genMode: "code" as const };
+  const deps = fakeDeps();
+  const systems: string[] = [];
+  const chat = deps.chat;
+  deps.chat = (system, user) => { systems.push(system); return chat(system, user); };
+  assert.equal(await runClipRound(store, deps, "idle", opts), null);
+  assert.equal((await runClipRound(store, deps, "auto", { ...opts, dailyLimit: 0 }))?.made, 0);
+  assert.equal(deps.calls.chat.length, 0);
+  const result = await runClipRound(store, deps, "auto", opts);
+  assert.equal(result?.made, 2);
+  assert.equal(result?.videos, 2 * STYLE.narration.scenes[0]);
+  assert.ok(systems.some(s => s.includes("A mozgás mutassa meg a megoldás lépéseit")));
+  const calls = deps.calls.video.length;
+  assert.equal(calls, result?.videos);
+  assert.equal((await lessonClipsResponse(store, "fresh", "auto", NOW))?.pending, false);
+  assert.equal((await runClipRound(store, deps, "auto", opts))?.made, 0);
+  assert.equal(deps.calls.video.length, calls);
+  assert.ok(rows.every(r => r.status === "ready" && (r.clip as Clip2).v === 2));
 });
