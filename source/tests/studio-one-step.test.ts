@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   decideOneStepAction,
   parseOneStepRequest,
+  parseOneStepSplitRequest,
+  studioUploadTarget,
 } from "../server/studio/one-step";
 
 /**
@@ -58,4 +60,18 @@ test("decideOneStepAction: hiba és kész állapot megáll; vázlat nélküli pa
 // Audit 2026-09-05 (szelet A): a kapu determinisztikus lépés, a driver átmegy rajta.
 test("decideOneStepAction: gate lépésen → continue (a determinisztikus kapu a driverben fut le)", () => {
   assert.equal(decideOneStepAction({ step: "gate", status: "ok", output: { lesson: {} } }), "continue");
+});
+
+test("#915: az újragyártás egyes és bontott feltöltésnél sem kapcsol fizetős videóra", () => {
+  const files = [{ name: "a.txt", kind: "text", content: "A szár szállít." }];
+  const lessons = [{ instructions: "A gyökér" }, { instructions: "A szár" }];
+  for (const forceNew of [undefined, false, true]) {
+    const input = { files, forceNew, newStudioVideo: true };
+    const single = parseOneStepRequest(input);
+    const split = parseOneStepSplitRequest({ ...input, lessons });
+    assert.ok(single.ok && split.ok);
+    for (const request of [single.data, split.data]) {
+      assert.equal(studioUploadTarget(request), forceNew ? undefined : "newStudio");
+    }
+  }
 });

@@ -108,3 +108,21 @@ test("I/O-leltár: a példányok közötti zár nem blokkol — foglalt zárnál
   assert.equal(await first, "első");
   assert.equal(await dbClipStore.exclusive(async () => "harmadik"), "harmadik", "a zár felszabadult");
 });
+
+test("A videójelölést csak az első változaton látja a kisfilmvégpont és a gyártási sor", async () => {
+  const mapId = "studio-video-map";
+  await db.insert(knowledgeMaps).values({ id: mapId, title: "Videójelölés", subject: "matematika", classroom: 7, sourceFiles: [], inputHash: "studio-video-integration-only" });
+  for (const [id, version, coverage] of [
+    ["studio-video-new", 1, { studioVideo: true }],
+    ["studio-video-repaired", 2, { studioVideo: true }],
+    ["studio-video-old", 1, null],
+    ["studio-video-invalid", 1, { studioVideo: "true" }],
+  ] as const) {
+    await db.insert(lessons).values({ id, mapId, json: fusionFixture(), version, coverage, publishedAt: new Date() });
+    const direct = await dbClipStore.lesson(id);
+    const queued = (await dbClipStore.freshLessons(3)).find(l => l.id === id);
+    assert.ok(direct && queued);
+    assert.equal(direct.studioVideo === true, id === "studio-video-new");
+    assert.equal(queued.studioVideo, direct.studioVideo);
+  }
+});

@@ -5,7 +5,7 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource, type Clip2 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_PROMPT_VERSION, clipBandFor } from "../shared/clip-style";
 import {
-  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode,
+  CLIP_CATCHUP_DAYS, CLIP_CLAIM_TTL_MS, CLIP_MAX_ATTEMPTS, CLIP_ORPHAN_GRACE_MS, CLIP_PARALLEL, CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, clipDailyLimit, clipMediaBudgetBytes, clipSourceHash, clipSystemPrompt, clipTodo, clipsMode, usesCodeForLesson,
   CLIP_SPEECH_ATTEMPTS, ClipAbortError, clipDbDate, clipLogDetail, eligibleSections, lessonClipsResponse, makeChapterClip, runClipRound, servableClips, speakChecked, speechDistance,
   type ClipDeps, type ClipLesson, type ClipRow, type ClipStore,
 } from "../server/lesson-clips";
@@ -881,4 +881,31 @@ test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakí
   assert.equal(clipDbDate("nem dátum"), null);
   assert.equal(clipDbDate(null), null);
   assert.equal(clipDbDate(undefined), null);
+});
+
+test("Új Stúdió-lecke videót kap a kódos alapmód mellett is, korábbi leckét nem állít át", async () => {
+  const fresh = { ...makeLesson("fresh"), studioVideo: true };
+  const existing = makeLesson("old");
+  assert.equal(usesCodeForLesson(existing, "Matematika", "code"), true);
+  assert.equal(usesCodeForLesson(existing, "Matematika", "hybrid"), true);
+  assert.equal(usesCodeForLesson(fresh, "Matematika", "hybrid"), false);
+  const { store, rows } = memoryStore([fresh]);
+  const opts = { ...OPTS, genMode: "code" as const };
+  const deps = fakeDeps();
+  const systems: string[] = [];
+  const chat = deps.chat;
+  deps.chat = (system, user) => { systems.push(system); return chat(system, user); };
+  assert.equal(await runClipRound(store, deps, "idle", opts), null);
+  assert.equal((await runClipRound(store, deps, "auto", { ...opts, dailyLimit: 0 }))?.made, 0);
+  assert.equal(deps.calls.chat.length, 0);
+  const result = await runClipRound(store, deps, "auto", opts);
+  assert.equal(result?.made, 2);
+  assert.equal(result?.videos, 2 * STYLE.narration.scenes[0]);
+  assert.ok(systems.some(s => s.includes("A mozgás mutassa meg a megoldás lépéseit")));
+  const calls = deps.calls.video.length;
+  assert.equal(calls, result?.videos);
+  assert.equal((await lessonClipsResponse(store, "fresh", "auto", NOW))?.pending, false);
+  assert.equal((await runClipRound(store, deps, "auto", opts))?.made, 0);
+  assert.equal(deps.calls.video.length, calls);
+  assert.ok(rows.every(r => r.status === "ready" && (r.clip as Clip2).v === 2));
 });

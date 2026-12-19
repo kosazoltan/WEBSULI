@@ -159,3 +159,17 @@ test("existing map without a grade in the request → unchanged (no stop)", asyn
   const result = await runSingleLesson({ files: [], mapId: "m1", ownerId: "u1" }, run.deps);
   assert.equal(result.htmlFileId, "html1");
 });
+
+test("Csak az új stúdióindítás videós, régi anyag átalakítása nem", async () => {
+  for (const [options, expected] of [
+    [{ newStudioVideo: true }, true],
+    [{}, false],
+    [{ newStudioVideo: true, targetHtmlFileId: "legacy", targetBaseline: "original" }, false],
+  ] as const) {
+    const run = harness(scriptedClient(3));
+    await runSingleLesson({ files: FILES, ownerId: "u1", ...options }, run.deps);
+    const published = run.published() as { newStudioVideo?: boolean } | undefined;
+    assert.ok(published);
+    assert.equal(published.newStudioVideo === true, expected);
+  }
+});

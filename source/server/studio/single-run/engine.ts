@@ -581,7 +581,7 @@ export async function readSourceStation(deps: StationDeps, files: ExtractorFile[
  * indítás) — a tudásbank-állomás kimarad, a fogalomazonosítók stabilak; `approvedOutline`: a tanár által jóváhagyott vázlat (a
  * terv-állomás ezt veszi át, nem kér új tervet).
  */
-export type SingleRunInput = { files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; mapId?: string; approvedOutline?: unknown;
+export type SingleRunInput = { newStudioVideo?: boolean; files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; mapId?: string; approvedOutline?: unknown;
   /** Spec 2026-10-20-regi-anyag-studio-atalakitas: a régi anyag, amely helyben lesz ez a lecke (a job kimenetében is — a folytatás ismeri). */
   targetHtmlFileId?: string;
   /** A régi anyag tartalmának lenyomata az indításkor — a publikálás csak változatlan anyagot cserél (review #349). */
@@ -858,7 +858,9 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
   deps.onJob?.(jobId, mapId);
   // J5: folytatásnál a mentett kimenet megmarad (a helyreállítási jelzők és a régi pillanatképek nélkül); a job újra fut.
   const { recoveryState: _recovery, remanufacturedAs: _remade, singleRun: _run, telemetry: _telemetry, ...kept } = input.resume?.output ?? {};
-  let output: Record<string, unknown> = { ...kept, ...(varietyOn ? { lessonVariety: true } : {}), ...(instruction ? { ownerInstruction: instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
+  // Only a new admin request can opt in. A resume keeps the original server decision.
+  const newStudioVideo = input.resume ? kept.newStudioVideo === true : input.newStudioVideo === true && !input.targetHtmlFileId;
+  let output: Record<string, unknown> = { ...kept, ...(newStudioVideo ? { newStudioVideo: true } : {}), ...(varietyOn ? { lessonVariety: true } : {}), ...(instruction ? { ownerInstruction: instruction } : {}), ...(input.authenticText ? { authenticText: input.authenticText } : {}), ...(input.targetHtmlFileId ? { targetHtmlFileId: input.targetHtmlFileId, targetBaseline: input.targetBaseline } : {}), ...(corrections.length ? { sourceCorrections: corrections } : {}) };
   const resumeStep = { plan: "pedagogue", author: "author", animator: "animator", bank: "animator", lektor: "lektor", bankRepair: "lektor" } as const;
   // A mentett bank (és benne az ábrák) már kész: a lektorálás vagy a félkész lektori bankjavítás folytatódik.
   const pastBank = resumed?.stage === "lektor" || resumed?.stage === "bankRepair";
@@ -1645,6 +1647,7 @@ async function runSingleLessonScoped(input: SingleRunInput, deps: SingleRunDeps,
     lessonId, mapId, title: publishable.title, classroom: publishable.classroom,
     ...(askedClassroom !== undefined ? { explicitClassroom: true } : {}),
     // S1b: a fedettség-kimenet (`lessons.coverage`) a vizuális tételeket is számolja — leltár nélkül a kulcs elmarad.
+    ...(newStudioVideo && !output.targetHtmlFileId ? { newStudioVideo: true } : {}),
     coverage: withVisualCoverage(coverage.coverage, publishable, visuals),
     quizItems: exportQuizItemsForPublish(publishable, lessonId, conceptIdResolver(concepts)),
     ...(typeof output.targetHtmlFileId === "string" ? { targetHtmlFileId: output.targetHtmlFileId, ...(typeof output.targetBaseline === "string" ? { targetBaseline: output.targetBaseline } : {}) } : {}),
