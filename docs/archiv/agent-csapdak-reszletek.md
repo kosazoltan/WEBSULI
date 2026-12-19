@@ -1296,3 +1296,26 @@ Forrás: J7b Tornádó útelágazás, vak ellenőrzés K1 (`source/tests/tornado
   DejaVu-betű) nem igazolódott.
 - **Szabály:** előbb A/B a mainen azonos terheléssel és betűvel; igazolatlan javítást nem szállítunk (az ágat töröltük). A nem
   érintett PR bukó jobja mérés után újrafuttatható (`gh run rerun --failed`); a teszt önálló feladat (`FLAKE-BC-K1K2`).
+
+## C-SZL-2 — Fizetős LLM-válasz elvesztése: csonkolt kimenet, nyers mentés nélkül (2026-11-22, ideiglenes sorszám)
+
+- **Tünet:** a Szólétra S3 próbakörében (szóbank-generálás, OpenRouter `anthropic/claude-sonnet-5.5`) mindhárom első hívás
+  „a válaszban nincs JSON-tömb” hibával állt le: a kimenet pontosan a `max_tokens`-nél (2300) ért véget. A három kifizetett
+  válasz (mért 0,149 USD a `usage.cost` szerint) elveszett, mert a szkript csak a feldolgozott JSON-t írta ki.
+- **Gyökérok:** a modell alapból gondolkodik; a gondolkodási tokenek a `completion_tokens`-be számítanak, így a
+  „bejegyzésenként 120 token” keret a gondolkodással együtt kevés volt; a nyers választ a szkript nem mentette.
+- **Megelőzés (beépítve: `source/scripts/vocab-bank-generate.ts`):** a nyers válasz a feldolgozás ELŐTT fájlba kerül; a sor a
+  `finish_reason`-t és a `reasoning_tokens`-t is kiírja; `reasoning: { effort: "low" }`; `max_tokens` = 250 × darab + 2000.
+  Fizetős hívásnál előbb EGY hívás, az eredmény ellenőrzése, csak utána a többi nyelv.
+- **Ismétlés (TÖRVÉNY):** ugyanebben a futásban a C-SZL-1 2. szabályát (scratch-mérőszkript `.mts`) is megszegtem — a
+  csapdafájlt a munka előtt nem olvastam el. **Szabály:** új szelet előtt a saját sorozat (`C-SZL-*`) csapdáit el kell olvasni.
+
+- **Tünet 2 (szűrés):** (a) a generátor szűrője a `vocabBankProblems`-t futtatta, de a külön tesztben élő tartalmatlan-szabályt
+  (`vocab-bank-cognates.test.ts`) nem — 35 „pizza = pizza” típusú tétel került be; (b) a vak megoldó után törölt tételek a
+  tartalék-jelöltekből a következő pótláskor visszakerültek. **Szabály 2:** generált tartalom szűrője a bank MINDEN őr-tesztjének
+  szabályát futtassa (előbb `grep` a `tests/<bank>-*.test.ts`-re); az elbírált, elvetett tételek tiltólistára (`apply --deny`).
+  (c) a vak kör utáni kézi javítást (új példamondat) a validátor futtatása nélkül küldtem újra vakon — a `de0-school-048` új
+  mondata nem tartalmazta a term-et. **Szabály 3:** minden kézi javítás után ELŐBB `tests/vocab-bank-validate.test.ts`, csak
+  utána fizetős vak kör.
+
+Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra-szintezes-vegrehajtas.md` 10–11. lépés). Rokon: C-SZL-1.

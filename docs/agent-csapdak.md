@@ -108,6 +108,8 @@ Elég ezt az indexet beolvasni; a részletet (tünet, gyökérok, parancsok) csa
 - **C-05** — Tulajdonosi direktíva egy körben: repó-vezérlőfájl + projektmemória (+ globális CLAUDE.md, ha minden repóra szól).
 - **C-22** — Tulajdonosi vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcserénél szóhatáros keresés.
 
+- **C-SZL-2** — Generáláskor a nyers választ feldolgozás előtt kell menteni. Javítás után ellenőrizni kell a szóbankot.
+
 ## Részletek
 
 A C-01…C-102 bejegyzések teljes szövege (tünet, gyökérok, parancsok) változatlanul: [`docs/archiv/agent-csapdak-reszletek.md`](archiv/agent-csapdak-reszletek.md)

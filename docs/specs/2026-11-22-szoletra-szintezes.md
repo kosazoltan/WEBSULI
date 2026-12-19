@@ -1,5 +1,7 @@
 # Spec: Szólétra — évfolyamhoz és tudáshoz igazított szintezés, osztályozott szó- és kifejezésbank
 
+> **2026-12-17. Az S2 és az elkészült S3 integrációját a 18. szakasz írja le. Az alábbi állapot a korábbi S1 fejre vonatkozik.**
+>
 > Dátum: 2026-11-22 · Szerző: Claude (fejlesztő alügynök) · Állapot: **S1 végrehajtva ezen az ágon (PR-1, `feat/szoletra-szintezes-1`;
 > a lap még NEM hívja a modult); S2 (bekötés, A9, az új választós A10) a `feat/szoletra-szintezes-2` ágon (PR-2); S3 keretre vár.**
 > Ellenőrzés: `docs/specs/2026-11-22-szoletra-szintezes-vegrehajtas.md` „Mért számok” (fejenként jelölve).
@@ -244,7 +246,7 @@ fr kifejezés:   0   0  77   0  71 216   0  30 178   0  21 155   1  32 113
 A kifejezések nagyobb része a szint 2. alfokára esik, de az 1–4. szinten az 1. alfokon is van (pl. en 4. fokozat 155); a 0.
 alfokon gyakorlatilag nincs (0–1 tétel). Az A4: fokozatonként ≥ 20 tétel, 0. alfok ≥ 20 szó, 2. alfok ≥ 20 kifejezés.
 
-## 12. S3 — sűrűbb kezdő A1 anyag nyelvenként (fizetős generálás; KERET-JÓVÁHAGYÁSRA VÁR, végrehajtani TILOS addig)
+## 12. S3 — sűrűbb kezdő A1 anyag nyelvenként (fizetős generálás; a 2026-11-22-i, legfeljebb 25 USD keretű kör lezárult)
 
 **Cél:** a 3–4. évfolyam belépő fokozatain (0–1. fokozat) nyelvenként legalább 300 egyes szó.
 
@@ -385,3 +387,16 @@ készlet-indexszel (O6/L2), alfok-sorrend felcserélve (O6/L4, S7), pont-alapú 
 - **Felülíró tábla:** a `LADDER_STEP_OVERRIDES[String(item.id)]` az örökölt tulajdonságokat (`constructor`, `toString`,
   `__proto__`) is találatnak vette. Javítás: csak saját kulcs (`Object.hasOwn`) és csak 0–14 közötti egész érték. Teszt (C2):
   ezekkel az azonosítókkal a fokozat azonos a szokásos azonosítóéval, a vödrözés nem dob.
+
+## 18. Az S2 és az elkészült A1 szóbank egyesítése (2026-12-17)
+
+A 2e3ee3873 főág 15–17. szakasz szerinti mércéje marad érvényben. Az S2 a szóbanki tétel tényleges célnyelvi
+alakját használja. Az évfolyam sávja a helyreállított ismétlésekre is vonatkozik. Az azon kívül eső ismétlést a
+játék ebben a menetben kihagyja, a sorban megőrzi. Az időzítés, a kupon, a kézbeállítás és a pontozás a főágé marad.
+
+A 459edfbc0 ágról átvett 970 új bejegyzéshez nincs szükség újabb generálásra. A 12. szakasz szerint a kézi és
+a szóbank együtt a 0. és 1. fokozaton is legalább 300 egyes szót adjon nyelvenként. A korábbi mérés a régi
+e2d8c86d besorolást használta. A mostani elfogadáshoz az új mércével kell végigszámolni mind a hat értéket.
+
+Ha az új mérce mellett egy szó hiányzik a 300-hoz, a készletet önálló, példamondatos kezdő szóval pótoljuk.
+A régi bejegyzések azonosítóit és a 0. fokozat ponthatárát változatlanul hagyjuk.
