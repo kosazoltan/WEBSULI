@@ -31,7 +31,22 @@ const POWER_EXPR = `(?:${SIGN}(?=\\d))?(?:${POWER_ATOM})(?:\\s*[${OPS}]\\s*(?:${
 const CHAIN = new RegExp(`(${POWER_EXPR})((?:\\s*=\\s*${POWER_EXPR})+)(?!\\d|[.,]\\d)`, "g");
 const POWER_TERM = new RegExp(`(${NUM})${POWER}`, "g");
 /** Explicit multiplication by 100 in a term („10 / 200 · 100”, „100 · 10 / 200”) — the percent-calculation notation. */
-const TIMES_100 = /(?:[·×*]\s*100(?![\d.,])|(?<![\d.,])100\s*[·×*])/u;
+function times100(term: string): boolean {
+  // CHAIN already validated the term. Keep grouped digits together and require a standalone
+  // factor, never a divisor (1 / 100 * 2), exponent, power base or part of 100 000.
+  const compact = term.replace(/\s/g, "");
+  return /^(?:[-−–]?100[·×*])|[·×*]100(?=$|[·×*:÷/])/u.test(compact);
+}
+
+const INTEGER = String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)`;
+const MODULO_LEFT = new RegExp(`(?<!\\d)(${INTEGER})(\\s*)%$`);
+const MODULO_RIGHT = new RegExp(`^${INTEGER}$`);
+
+function moduloInteger(token: string): number | null {
+  const value = Number(token.replace(/\s/g, ""));
+  return Number.isSafeInteger(value) ? value : null;
+}
+
 const PLAIN_NUMBER = new RegExp(`^${SIGN}?\\s*${NUM}$`);
 
 /** Written decimal places of a lone number term („2,16” → 2, „3” → 0); null when the term is an expression. */
@@ -57,12 +72,13 @@ function matchesAtWrittenDecimals(exact: number, written: number, decimals: numb
  * symmetric spacing around `%` („7 % 3”, code-style „7%3”). Any other `%` right before a chain is mid-expression (null).
  */
 function moduloLeftOperand(prefix: string, gapAfter: string): number | null {
-  const mod = prefix.match(/(\d+)(\s*)%$/);
+  const mod = prefix.match(MODULO_LEFT);
   if (!mod || (mod[2].length > 0) !== (gapAfter.length > 0)) return null;
   const before = prefix.slice(0, prefix.length - mod[0].length);
   if (/[\d.,\p{L}_)\]]$/u.test(before)) return null;
+  if (/\d$/.test(before.trimEnd())) return null;
   if (new RegExp(`[${OPS}=%()[\\]]$`).test(before.trimEnd())) return null;
-  return Number(mod[1]);
+  return moduloInteger(mod[1]);
 }
 
 /**
@@ -112,8 +128,8 @@ export function falseArithmeticClaims(text: string): string[] {
     let modulo: { a: number; b: number } | null = null;
     if (lead === "%") {
       const a = moduloLeftOperand(prefix, text.slice(prefix.length, m.index!));
-      const b = /^\d+$/.test(m[1].trim()) ? Number(m[1].trim()) : 0;
-      if (a === null || b <= 0) continue;
+      const b = MODULO_RIGHT.test(m[1].trim()) ? moduloInteger(m[1].trim()) : null;
+      if (a === null || b === null || b <= 0) continue;
       modulo = { a, b };
     }
     // P-029 S4a (mérve: „CO2 = 44”, „CH4 = 16”, „ΔH1 = −120 kJ/mol”, „Q1 = −200 kJ”): a betűhöz KÖZVETLENÜL tapadó számjegy vegyjel- vagy
@@ -205,7 +221,7 @@ export function falseArithmeticClaims(text: string): string[] {
       // P-029-S4A-SZAZALEK-HAMIS (mért, Render 2026-12-04: „10 / 200 · 100 = 5%-os”): a százalékszámítás írásmódjában
       // („rész / egész · 100 = N%”) N maga a bal oldal értéke — a nyers olvasat csak kifejezett 100-szoros szorzásnál érvényes
       // (a lánc egy korábbi tagjában is: „15 / 695 · 100 = 2,158 = 2,16%”).
-      if (lastPercent && segments.slice(0, i).some((seg) => TIMES_100.test(seg))
+      if (lastPercent && segments.slice(0, i).some(times100)
         && (Math.abs(a - rawPercent) <= 1e-6 || matchesAtWrittenDecimals(a, rawPercent, decimals[i]))) continue;
       // The hundredths reading of „N%” is written with two more decimals than N; an integer result stays strict.
       if (matchesAtWrittenDecimals(a, b, decimals[i] ? decimals[i]! + (lastPercent ? 2 : 0) : null)) continue;

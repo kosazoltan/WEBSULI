@@ -20,6 +20,8 @@ const CORRECT_PERCENT_CLAIMS = [
   "5 / 200 · 100 = 2,5%-os",
   "A kedvezmény 10 / 200 · 100 = 5%-os.",
   "100 · 10 / 200 = 5%",
+  "1 / 100 * 2 = 2%",
+  "1 / 100 * 2 * 100 = 2%",
   "10 / 200 × 100 = 5%",
   // Live DB samples (2026-12-06, read-only).
   "0,1948 · 100 = 19,48%.",
@@ -46,6 +48,11 @@ for (const claim of CORRECT_SUFFIXED_NUMBERS) {
 }
 
 const FALSE_CLAIMS: Array<[string, RegExp]> = [
+  ["1 / 100 * 2 = 0,02%", /helyesen: 0\.02\)/],
+  ["1 : 100 · 2 = 0,02%", /helyesen: 0\.02\)/],
+  ["2 · 100² = 20000%", /helyesen: 20000\)/],
+  ["2 · 100 ^ 2 = 20000%", /helyesen: 20000\)/],
+  ["2 · 100 000 = 200000%", /helyesen: 200000\)/],
   ["10 / 200 · 100 = 6%-os", /helyesen: 5\)/],
   ["10 / 200 · 100 = 6%", /helyesen: 5\)/],
   ["5 / 200 · 100 = 3,5%-os", /helyesen: 2\.5\)/],

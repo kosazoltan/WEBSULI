@@ -62,6 +62,10 @@ const CORRECT_MODULO = [
   "7 % 3 = 1",
   "10 % 4 = 2",
   "7%3 = 1",
+  "1 000 % 3 = 1",
+  "1\u00a0000 % 3 = 1",
+  "1\u202f000 % 3 = 1",
+  "1 001 % 1 000 = 1",
   // Live DB samples (programming lesson, 2026-12-06, read-only).
   "i % 3 kiszámolása: 0 % 3 = 0, 1 % 3 = 1, 2 % 3 = 2, 3 % 3 = 0, 4 % 3 = 1, 5 % 3 = 2, 6 % 3 = 0.",
   "Az i % 2 az i kettővel való osztásának maradéka: 0 % 2 = 0, 1 % 2 = 1, 2 % 2 = 0, 3 % 2 = 1, 4 % 2 = 0, 5 % 2 = 1.",
@@ -79,6 +83,8 @@ for (const claim of CORRECT_MODULO) {
 }
 
 const MODULO_ERRORS: Array<[string, RegExp]> = [
+  ["1 000 % 3 = 0", /^1000 % 3 = 0 \(helyesen: 1\)$/],
+  ["1 001 % 1 000 = 0", /^1001 % 1000 = 0 \(helyesen: 1\)$/],
   ["7 % 3 = 2", /^7 % 3 = 2 \(helyesen: 1\)$/],
   ["10 % 4 = 3", /^10 % 4 = 3 \(helyesen: 2\)$/],
   ["0 % 2 = 0, 1 % 2 = 0", /^1 % 2 = 0 \(helyesen: 1\)$/],
