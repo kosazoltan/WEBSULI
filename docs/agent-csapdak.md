@@ -52,6 +52,10 @@ Elég ezt az indexet beolvasni; a részletet (tünet, gyökérok, parancsok) csa
 - **C-94** — A saját, még be nem olvasztott teszted mércéjét se igazítsd az új implementációhoz; ha nem fér össze, az ütközést jelentsd.
 
 - **C-SZL-1** — Eloszlásra írt küszöböt (vödör-szám, korlát) a teljes mért táblából írj, a terv EARS-pontja előtt; scratch-mérés tsx-szel: `.mts` + `file:///` import.
+- **C-76** — `native-arch` ismert helyi kivétel; a push-kapu piros oka a TÖBBI bukó teszt (részlet: archívum).
+- **C-77** — Takarás-döntés: a figura teste (téglalap), nem pont; mérce és döntés ugyanazt nézze.
+- **C-78** — Menet közbeni lagg: profil (`long-animation-frame`, CDP) előtt ne találgass.
+- **C-79** — A kapu teljes naplója: `.git/websuli-qa-evidence/logs/`; a csomagoló ne vágja le.
 
 ### UI, CSS, mobil
 - **C-07** — Fix magasságú flex-oszlopban minden szinten `min-h-0`; UI-tesztben `elementFromPoint`-takarásvizsgálat 390 px-en is.
