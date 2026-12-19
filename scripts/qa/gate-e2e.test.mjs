@@ -413,6 +413,25 @@ test('#858: gate:e2e clears its log only after both locks are held (a waiting ru
   assert.ok(trunc > main.indexOf('locks = await acquireE2eLocks()'), 'cleared before the locks are held');
 });
 
+test('FULL-FAILFAST: a stopped slot wait (gate:full fail-fast) kills the waiting holder tree and removes the flag; a wait timeout is marked lockTimeout', async () => {
+  const { holdNehez, nehezFlag } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'nehez-abort-'));
+  try {
+    const flag = nehezFlag(79, dir);
+    const killed = [];
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 20);
+    // the holder gets the slot just as we stop: it must not stay behind holding it
+    const kill = (pid) => { killed.push(pid); writeFileSync(flag, 'held 80'); };
+    await assert.rejects(holdNehez({ env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder: () => ({ pid: 4322, exitCode: null }), waitMs: 60_000, pollMs: 5, kill, log: () => {}, signal: ac.signal }),
+      (e) => e.aborted === true && !e.lockTimeout);
+    assert.deepEqual(killed, [4322]);
+    assert.equal(existsSync(flag), false);
+    await assert.rejects(holdNehez({ env: {}, nehezSh: fileURLToPath(import.meta.url), flag, spawnHolder: () => ({ pid: 4323, exitCode: null }), waitMs: 20, pollMs: 5, kill: () => {}, log: () => {} }),
+      (e) => e.lockTimeout === true && e.env === true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('GATE-E2E-EXTRA-DOCS: the docs-only skip runs before the locks; the fallback writes the platform-known list; blocking runs use pInv', () => {
   const src = readFileSync(new URL('./gate-e2e.mjs', import.meta.url), 'utf8');
   const skipAt = src.indexOf('const early = extraPlan');
@@ -452,4 +471,30 @@ test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing li
     writeFileSync(join(dir, 'e2e-quarantine-invert.txt'), '');
     assert.equal(extraPlan({ gate: dir, head: 'def456' }).invert, join(dir, 'e2e-quarantine-invert.txt'), 'R3 quarantine list first (as before)');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// IDOKERET-LOGRASOR (S3, docs/specs/2026-12-07-idokeret-lograsor.md)
+test('S3: a silent E2E part is ENV-HANG 70 (tree killed), not a test FAIL; the 30 min hard limit stays FAIL', async () => {
+  const { classifyExit, silenceLimitMs } = await import('./gate-e2e.mjs');
+  assert.equal(classifyExit({ code: 1, timedOut: false, hang: 'silence', out: '', report: null }), 70);
+  assert.equal(classifyExit({ code: 1, timedOut: true, out: '', report: null }), 1);
+  assert.equal(silenceLimitMs({}), 20 * 60e3);
+  assert.equal(silenceLimitMs({ GATE_E2E_SILENCE_MIN: '3' }), 3 * 60e3);
+});
+
+test('S3: runChild stops a silent child tree with ENV-HANG', { timeout: 60_000 }, async () => {
+  const { runChild } = await import('./gate-e2e.mjs');
+  const d = mkdtempSync(join(tmpdir(), 'gate-e2e-hang-'));
+  try {
+    const r = await runChild(['-e', 'setTimeout(() => {}, 60000)'], process.env, 60_000, join(d, 'log.txt'), { silenceMs: 1500, pollMs: 100, stopContainers: () => {} });
+    assert.equal(r.hang, 'silence');
+    assert.equal(r.timedOut, false);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('S3: gate:e2e writes the [run-start] mark once both locks are held (an outer ci-local guard restarts its run budget)', () => {
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('async function main('));
+  assert.ok(main.indexOf('RUN_START_MARK') > main.indexOf('locks = await acquireE2eLocks()'), 'mark after the locks');
+  assert.ok(main.indexOf('RUN_WAIT_MARK') < main.indexOf('locks = await acquireE2eLocks()') && main.indexOf('RUN_WAIT_MARK') > 0, 'wait mark before the locks');
 });
