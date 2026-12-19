@@ -28,6 +28,7 @@ test("6. döntés: pályaválasztó, pályánkénti létrahossz és sáv, halad�
   // `createLadderStepSession` adja (a régi, csak pályából induló `createLadderLevelSession` helyett).
   assert.match(page, /createLadderStepSession\s*\(/);
   assert.match(page, /windowLadderSteps\s*\(/);
+  assert.doesNotMatch(page, /pickUnseen\(stepBucketsRef\.current/, "üres évfolyamsávból sem váltunk a teljes bankra");
   // SPEC-VÁLTOZÁS 2026-11-22 (terv 16., „KORLÁT ELHAGYÁSA”): bankközi korlát nincs; a szóbanki tételnél a mérce a célnyelvi
   // `term`-et (`VocabQuiz.answerTerm`) kapja, nem a kérdés irányától függő `focus`-t.
   assert.match(page, /ladderStepBuckets\s*\(\s*allTiers\s*,\s*lang\s*\)/);

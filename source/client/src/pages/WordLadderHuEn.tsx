@@ -682,7 +682,7 @@ export default function WordLadderHuEn() {
               break;
             }
           }
-          if (!item) item = pickUnseen(tiers, step, seenRef.current, pickRandom) ?? pickUnseen(stepBucketsRef.current, step, seenRef.current, pickRandom);
+          if (!item) item = pickUnseen(tiers, step, seenRef.current, pickRandom);
           if (!item) return null;
           seenRef.current = [...seenRef.current, { id: String(item.id), prompt: item.prompt }];
           const q = toPlayQuestion(item);

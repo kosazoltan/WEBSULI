@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { VOCAB_DE } from "../client/src/data/vocabBank/vocab-de";
-import { chargeOnce, checkQuestions, quantity, routeCost, vocabRequest, dedupKey, entryLine, existingKeys, isContentless, ledgerTotal, nextIds, screenCandidate, stepOf, worstCaseCost, wouldExceed } from "../scripts/vocab-bank-generate";
+import { checkedAnswers, chargeOnce, checkQuestions, quantity, routeCost, vocabRequest, dedupKey, entryLine, existingKeys, isContentless, ledgerTotal, nextIds, screenCandidate, stepOf, worstCaseCost, wouldExceed } from "../scripts/vocab-bank-generate";
 
 /** Szólétra S3 — keretes szóbank-generátor tiszta részei (hálózat nélkül). Végrehajtás: 2026-11-22-szoletra-szintezes-vegrehajtas.md 10. */
 
@@ -111,4 +111,14 @@ test("tartalmatlan jelölt elutasítva (a cognates-teszt szabálya): der Park = 
   assert.equal(isContentless("das Auto", "autó"), false);
   const base = { topic: "food", pos: "noun", example: "Die Pizza ist heiß.", exampleHu: "A pizza forró." };
   assert.equal(screenCandidate({ ...base, term: "die Pizza", hu: "pizza" }, "de", new Set()).reason, "tartalmatlan");
+});
+
+test("a vak ellenőrzésben minden kérdéshez egyetlen értelmezhető válasz kell", () => {
+  const part = [{ ref: "a" }, { ref: "b" }];
+  const a = { ref: "a", answer: 0, ambiguous: false, ageOk: true, exampleOk: true, note: "" };
+  const b = { ...a, ref: "b", answer: null };
+  assert.deepEqual(checkedAnswers(part, JSON.stringify([b, a])), [b, a]);
+  for (const answers of [[a], [b, b], [a, { ...b, ref: "x" }], [a, { ...b, answer: 4 }], [a, { ...b, ageOk: "false" }]]) {
+    assert.throws(() => checkedAnswers(part, JSON.stringify(answers)));
+  }
 });

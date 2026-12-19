@@ -253,7 +253,10 @@ function main(): void {
     const seed = intArg(args, "seed", 0, 2 ** 31 - 1);
     const canary = args.canary === undefined ? 0 : intArg(args, "canary", 0, 1000);
     const only = typeof args.only === "string" ? new Set(asArray<string>(JSON.parse(readFileSync(args.only, "utf8")), "ids")) : undefined;
-    if (only && ![...only].every(id => BANKS[lang].entries.some(e => e.id === id))) fail("--only: ismeretlen azonosító a listában");
+    if (only) {
+      const known = new Set(BANKS[lang].entries.map(e => e.id));
+      if (![...only].every(id => known.has(id))) fail("--only: ismeretlen azonosító a listában");
+    }
     const { questions, keys, skipped } = blindExport(lang, BANKS[lang].entries, level, seed, canary, only);
     writeFileSync(str(args, "out"), `${JSON.stringify({ lang, level, seed, count: questions.length, items: questions }, null, 1)}\n`, "utf8");
     writeFileSync(str(args, "key-out"), `${JSON.stringify({ lang, level, seed, canary, items: keys }, null, 1)}\n`, "utf8");

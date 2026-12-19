@@ -16,6 +16,7 @@
 import { appendFileSync, unlinkSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import type { BlindAnswer } from "./vocab-bank";
 import { LESSON_ROUTER_MODELS } from "../server/ai/models";
 import { astraCostUsd } from "../shared/astra-price";
 import { VOCAB_TOPICS } from "../client/src/data/vocabBank/topics";
@@ -303,6 +304,19 @@ export function quantity(value: string, field: string, min = 0): number {
   return count;
 }
 
+export function checkedAnswers(questions: unknown[], text: string) {
+  const expected = new Set(questions.map(q => (q as { ref: string }).ref));
+  const answers = parseJsonArray<BlindAnswer>(text);
+  for (const a of answers) {
+    if (!expected.delete(a?.ref) || (a.answer !== null && (!Number.isInteger(a.answer) || a.answer < 0 || a.answer > 3)) ||
+      ![a.ambiguous, a.ageOk, a.exampleOk].every(v => typeof v === "boolean") || typeof a.note !== "string") {
+      throw new Error("Hibás, ismeretlen vagy ismételt megoldás");
+    }
+  }
+  if (expected.size) throw new Error("Hiányos megoldáslista");
+  return answers;
+}
+
 export function checkQuestions(q: { lang: string; items: unknown[] }): VocabLang {
   const lang = langOf({ lang: q.lang });
   if (!Array.isArray(q.items) || !q.items.length) throw new Error("Üres vagy hibás kérdéslista");
@@ -408,7 +422,7 @@ async function main(): Promise<void> {
         ledger: need(a, "ledger"), budget: Number(need(a, "budget-usd")), phase: `solve:${q.lang}:${i / batch + 1}`,
         rawOut: `${need(a, "out")}.raw-${i / batch + 1}.txt`,
       });
-      answers.push(...parseJsonArray(text));
+      answers.push(...checkedAnswers(part, text));
     }
     writeFileSync(need(a, "out"), `${JSON.stringify({ items: answers }, null, 1)}\n`, "utf8");
     process.stdout.write(`válasz: ${answers.length} / ${q.items.length}\n`);
