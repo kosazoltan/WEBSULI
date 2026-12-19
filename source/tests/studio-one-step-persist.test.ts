@@ -157,8 +157,8 @@ test("Az új stúdióvideó csak az admin induló útvonalain kérhető", async 
   const { readFileSync } = await import("node:fs");
   const routes = readFileSync(new URL("../server/studio/lesson-pipeline-routes.ts", import.meta.url), "utf8");
   assert.match(routes, /lessonPipelineRouter\.use\(isAuthenticatedAdmin\)/);
-  assert.match(routes, /startOneStepRun\(parsed\.data, userId, "newStudio"\)/);
-  assert.match(routes, /parts\.map\(\(part\) => startOneStepRun\(.*userId, "newStudio"\)/);
+  assert.match(routes, /startOneStepRun\(parsed\.data, userId, studioUploadTarget\(parsed\.data\)\)/);
+  assert.match(routes, /parts\.map\(\(part\) => startOneStepRun\(.*userId, studioUploadTarget\(parsed\.data\)\)/);
   assert.match(routes, /startMapRun\(req\.params\.mapId, req\.user!\.id, \{ newStudioVideo: true \}\)/);
   assert.match(routes, /runSingleFromMap\([^\n]*extra\.newStudioVideo/);
   assert.match(routes, /target === "newStudio" \? \{ newStudioVideo: true \} : target \? \{ targetHtmlFileId:/);

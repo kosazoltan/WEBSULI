@@ -42,6 +42,11 @@ export const oneStepRequestSchema = z.object({
 
 export type OneStepRequest = z.infer<typeof oneStepRequestSchema>;
 
+/** A forceNew a felületi Újragyártás, bontott leckénél is a korábbi piszkozat helyett indul. */
+export function studioUploadTarget(request: OneStepRequest): "newStudio" | undefined {
+  return request.forceNew ? undefined : "newStudio";
+}
+
 export type ParseResult<T> =
   | { ok: true; data: T }
   | { ok: false; issues: Array<{ path: string; message: string }> };

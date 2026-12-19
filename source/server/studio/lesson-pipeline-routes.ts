@@ -22,7 +22,7 @@ import { COUPON_GAME_IDS, conceptIdResolver, exportQuizItemsFromChecks } from ".
 import { canonicalLessonQuiz } from "./canonical-quiz-bank";
 import { fromMapBody } from "./from-map-body";
 import { outlineSchema } from "./step-io";
-import { decideOneStepAction, parseOneStepRequest, parseOneStepSplitRequest, type OneStepRequest } from "./one-step";
+import { decideOneStepAction, parseOneStepRequest, parseOneStepSplitRequest, studioUploadTarget, type OneStepRequest } from "./one-step";
 import {
   createRun as createRunBase,
   flushRun,
@@ -245,7 +245,7 @@ lessonPipelineRouter.post("/lessons/one-step", async (req: Request, res: Respons
   }
 
   const userId = (req.user as { id?: string } | undefined)?.id;
-  res.status(202).json({ runId: startOneStepRun(parsed.data, userId, "newStudio") });
+  res.status(202).json({ runId: startOneStepRun(parsed.data, userId, studioUploadTarget(parsed.data)) });
 });
 
 /**
@@ -270,7 +270,7 @@ lessonPipelineRouter.post("/lessons/one-step/split",async (req: Request, res: Re
   if (activeRunCount() + parts.length > MAX_CONCURRENT_RUNS) {
     return res.status(429).json({ message: "Most túl sok gyártás fut egyszerre — várd meg, amíg néhány befejeződik, és jóváhagyd újra a bontást." });
   }
-  const runIds = parts.map((part) => startOneStepRun({ ...common, instructions: part.instructions, ...(part.title ? { title: part.title } : {}) }, userId, "newStudio"));
+  const runIds = parts.map((part) => startOneStepRun({ ...common, instructions: part.instructions, ...(part.title ? { title: part.title } : {}) }, userId, studioUploadTarget(parsed.data)));
   if (dedupeKey) startedSplits.set(dedupeKey, { runIds, at: now });
   logger.info(`[STUDIO] Jóváhagyott bontás: ${runIds.length} külön gyártás indult ugyanabból a forrásból.`);
   res.status(202).json({ runIds });
