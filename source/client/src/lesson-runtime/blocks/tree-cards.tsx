@@ -1,4 +1,5 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo } from "react";
+import { logger } from "@/lib/logger";
 
 import { parseVisualParams } from "@shared/lesson-visual-params";
 import { sanitizeIllustration } from "@shared/illustration-svg";
@@ -62,7 +63,9 @@ function CardArt({ svg, label }: { svg: string; label: string }) {
   // Vak kör 1–2 (L2, L6): a rajz saját azonosítói kártyánként névterezve (a tisztító DOM-ján, csak attribútumokon) — két rajz azonos
   // helyi azonosítója (színátmenet, vágóalak) nem ütközik, a rajz felirata érintetlen.
   const uid = useId();
-  const check = useMemo(() => sanitizeIllustration(svg, { idPrefix: `svp${uid}` }), [svg, uid]);
+  // ILLUSZTRACIO-KONTRASZT-REJTES: display mode — a label under 4.5:1 gets a hue-keeping colour instead of hiding the drawing.
+  const check = useMemo(() => sanitizeIllustration(svg, { idPrefix: `svp${uid}`, display: true }), [svg, uid]);
+  useEffect(() => { if (!check.ok) logger.warn("[illustration] hidden:", check.problems.join("; ")); }, [check]);
   if (!check.ok) return null;
   const html = check.svg;
   return (

@@ -2,6 +2,7 @@ import { LessonRuntime } from "./LessonRuntime";
 import type { LessonClipsResponse } from "@shared/lesson-clip";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import type { CouponSession } from "@/game-engine/useCouponSession";
+import { ILLUSTRATION_CONTRAST_FIXTURES } from "@shared/fixtures/illustration-contrast";
 import { lessonSchema, type AnimKind, type Lesson } from "@shared/lesson-schema";
 import { useEffect, useState } from "react";
 import { fusionFixture } from "@shared/fixtures/lesson-fusion";
@@ -154,6 +155,20 @@ const VISUALS_LESSON: Lesson = {
 };
 
 /**
+ * ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md): `?illustration-contrast=1` — two affected
+ * published lessons' illustrations (brick, water and plant fills under white labels) that the renderer used to hide;
+ * tests/illustration-contrast.spec.ts checks that they render with >= 4.5:1 labels.
+ */
+const ILLUSTRATION_CONTRAST_IDS = ["86f9aecf-s0-b2", "9c839a7c-s0-b3"];
+const ILLUSTRATION_CONTRAST_LESSON: Lesson = {
+  ...PROBE_LESSON,
+  title: "Illusztráció-kontraszt próbája",
+  misconceptions: [],
+  sections: ILLUSTRATION_CONTRAST_FIXTURES.filter((fx) => ILLUSTRATION_CONTRAST_IDS.includes(fx.id))
+    .map((fx) => visualSection(fx.heading, "Ábra.", "illustration", { svg: fx.svg }, fx.caption)),
+};
+
+/**
  * TGM S6c-2a (docs/specs/2026-11-29-tgm-s6c2a-sav-abrak.md): `?kinds=1` — a négy leíratlan ábrafajta (tört, térkép, szóépítés,
  * mondatrészek) sávszínű megjelenítője; `?kinds=max` — a szélső tartalom (áltört, egy helyre zsúfolt 8 pont, hosszú szórészek, 8 mondatrész).
  */
@@ -284,6 +299,7 @@ function probeLesson(search: string): Lesson {
   }
   if (q.has("scene3d")) return SCENE3D_LESSON;
   if (q.has("visuals")) return VISUALS_LESSON;
+  if (q.has("illustration-contrast")) return ILLUSTRATION_CONTRAST_LESSON;
   if (q.has("kinds")) return kindsLesson(q.get("kinds") === "max");
   if (q.has("flow")) return flowLesson(q.get("flow") === "max");
   if (q.has("cycle-long")) return CYCLE_LONG_LESSON;

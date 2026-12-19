@@ -155,7 +155,12 @@ async function main(): Promise<void> {
         outcome = await dbClipStore.exclusive(async () => {
           const fresh = clipTodo(lesson, await dbClipStore.rows(id), true, maxAttempts).find((s) => s.sectionIndex === section.sectionIndex);
           if (!fresh) return "kesz" as const;
-          const chapterDeps = { ...deps!, chatBudgetUsd };
+          const canRepeatVoice = (spent: number) => {
+            const next = runCredits + spent + EL_CHAPTER_CREDITS;
+            if (elPlan) return !elevenLabsQuotaStop(elPlan, next);
+            return !elFirst || (opt.elCreditBudget !== undefined && next <= opt.elCreditBudget);
+          };
+          const chapterDeps = { ...deps!, chatBudgetUsd, canRepeatVoice };
           return makeAndStoreCodeClip(dbClipStore, chapterDeps, { lessonId: id, lesson, section: fresh, attempts: fresh.attempts + 1, band: clipBandFor(lesson.classroom), textModel: CLIP_TEXT_MODEL, producer: "backfill" });
         });
         if (!outcome) await new Promise((r) => setTimeout(r, 30_000));

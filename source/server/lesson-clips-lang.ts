@@ -20,7 +20,19 @@ export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps:
     if (!hasLangMarks(text)) return base(text, voice, opts);
     const { foreignSpeech, concat } = deps;
     if (!foreignSpeech || !concat) throw new Error(`natív hang (${lang.locale}): nincs natív hangszolgáltató — idegen szöveget magyar hang nem olvashat`);
-    const segments = langSegments(text).flatMap((s): Array<{ lang: string | null; text: string }> => {
+    // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: two foreign segments of one language with only punctuation / spaces between them
+    // ("[en]he[/en], [en]she[/en]") are ONE native call ("he, she.") — one articulation pause instead of two.
+    const merged: Array<{ lang: string | null; text: string }> = [];
+    for (const s of langSegments(text)) {
+      const prev = merged[merged.length - 1], gap = merged[merged.length - 2];
+      if (s.lang && prev && !prev.lang && gap?.lang === s.lang && !/[\p{L}\p{N}]/u.test(prev.text) && s.text.trim()) {
+        merged.pop();
+        gap.text = `${gap.text.trimEnd()}${prev.text.trim() ? prev.text.trim() + " " : " "}${s.text.trim()}`;
+        continue;
+      }
+      merged.push({ ...s });
+    }
+    const segments = merged.flatMap((s): Array<{ lang: string | null; text: string }> => {
       if (s.lang) return s.text.trim() ? [{ lang: s.lang, text: articulated(s.text, lang.code) }] : [];
       // A Hungarian rest without letters / digits (a lone "." after the foreign phrase) is not spoken.
       const hu = s.text.replace(/^[\s,;:.!?…–-]+/u, "").trim();
@@ -43,7 +55,8 @@ export function nativeSegmentSpeech(base: NonNullable<ClipDeps["speech"]>, deps:
         usd += typeof p.bytes.usd === "number" ? p.bytes.usd : CLIP_UNIT_USD.speech;
       }
     }
-    const joined = await concat(parts.map((p) => (p.foreign ? { bytes: p.bytes, tempo: lang.tempo, padMs: lang.gapMs } : { bytes: p.bytes })));
+    // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: every part loses its own TTS silence; the foreign parts keep the 0.3 s pause (gapMs).
+    const joined = await concat(parts.map((p) => (p.foreign ? { bytes: p.bytes, tempo: lang.tempo, padMs: lang.gapMs, trim: true } : { bytes: p.bytes, trim: true })));
     return Object.assign(joined, { tts: huTag ?? parts.find((p) => p.foreign)?.bytes.tts, usd });
   };
 }
