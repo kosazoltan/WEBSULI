@@ -101,7 +101,7 @@ export function clipDbDate(value: unknown): Date | null {
   const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
-export type ClipLesson = { id: string; publishedAt: Date | null; json: unknown };
+export type ClipLesson = { studioVideo?: boolean; id: string; publishedAt: Date | null; json: unknown };
 /** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
 export type ClipProducer = "server" | "backfill" | "revoice";
 export type PutMedia = (kind: ClipMediaKind, mime: string, bytes: Buffer) => Promise<string>;
@@ -143,6 +143,10 @@ export function servableClips(lesson: Pick<Lesson, "sections">, rows: readonly C
     if (parsed.success) out.push({ sectionIndex: row.sectionIndex, clip: parsed.data });
   }
   return out.sort((a, b) => a.sectionIndex - b.sectionIndex);
+}
+
+export function usesCodeForLesson(lesson: ClipLesson, subject: string, mode: ClipGenMode): boolean {
+  return !lesson.studioVideo && chapterUsesCode(mode, subject);
 }
 
 const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.getTime() - publishedAt.getTime() <= CLIP_FRESH_DAYS * 86_400_000;
@@ -190,7 +194,7 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   // A claimed attempt (durable claim row, `claimed: true`) is a chapter still being generated even if it consumed the last attempt
   // (clipTodo no longer lists it) — the client must keep polling until the final row replaces the claim.
   const claimedInFlight = eligibleSections(parsed).some((e) => rows.some((r) => r.sectionIndex === e.sectionIndex && r.status === "failed" && r.heading === e.heading && r.sourceHash === e.hash && (r.clip as { claimed?: unknown } | null)?.claimed === true && (!r.updatedAt || now.getTime() - r.updatedAt.getTime() < CLIP_CLAIM_TTL_MS)));
-  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, chapterUsesCode(clipGenerationMode(), parsed.subject)).length > 0) };
+  return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, usesCodeForLesson(lesson, parsed.subject, clipGenerationMode())).length > 0) };
 }
 
 /** A külső szolgáltatók. A `speech` és a `video` hiányozhat (nincs kulcs): a kisfilm akkor is elkészül (tartalék hang, állókép). */
@@ -267,7 +271,7 @@ Közös szabályok:
 - Nincs markdown, HTML, webcím.`;
 }
 
-export type ClipInput = { title: string; subject: string; classroom: number; heading: string; source: string; animateIndexes: number[] };
+export type ClipInput = { studioVideo?: boolean; title: string; subject: string; classroom: number; heading: string; source: string; animateIndexes: number[] };
 
 /** Az első `{…}` blokk JSON-ként (a modell néha szöveget is ír köré); hibás válasz: null. */
 function parseJsonObject(text: string): unknown {
@@ -302,7 +306,12 @@ function sayLengthHint(answer: string, band: DesignThemeId): string {
 
 /** A forgatókönyv: egy hívás, bukásnál legfeljebb két javító hívás a hibalistával (és a hosszadatokkal). */
 export async function writeDraft(input: ClipInput, band: DesignThemeId, deps: Pick<ClipDeps, "chat">): Promise<{ draft: ClipDraft } | { problems: string[] }> {
-  const system = clipSystemPrompt(band);
+  const system = clipSystemPrompt(band) + (input.studioVideo ? `
+A kisfilm egyetlen megfigyelhető változást tanítson. Indíts a fejezet egy konkrét kérdésével vagy meglepő helyzetével.
+A mozgás mutassa meg a megoldás lépéseit, majd a következményt. Egy kameraközelítés önmagában nem magyarázat.
+Válts a teljes helyzet és a lényeges részlet között. A fejezethez illően válassz például kísérletet, összehasonlítást vagy rövid történetet.
+A képletet, mennyiséget vagy pontos ábrát a megfelelő pillanatban az overlay mutassa, a mesélő értelmezze a látottakat.
+Záráskor a gyerek a látottak alapján maga is ki tudja mondani, mi történt és miért.` : "");
   const brief = `Évfolyam: ${input.classroom || "felnőtt"}\nTantárgy: ${input.subject}\nA lecke címe: ${input.title}\nA fejezet címe: ${input.heading}\nA fejezet ábrablokkjainak indexei (lessonVisual): ${input.animateIndexes.length ? input.animateIndexes.join(", ") : "nincs ábra — a lessonVisual nem használható"}\n\nA fejezet szövege:\n${input.source.slice(0, 6000)}`;
   let answer = await deps.chat(system, brief);
   let result = checkDraftAnswer(answer, band, input);
@@ -690,7 +699,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
     for (const lesson of await store.freshLessons(CLIP_CATCHUP_DAYS)) {
       const parsed = parseLesson(lesson.json);
       if (!parsed) continue;
-      const code = chapterUsesCode(opts.genMode ?? "video", parsed.subject);
+      const code = usesCodeForLesson(lesson, parsed.subject, opts.genMode ?? "video");
       const todo = clipTodo(parsed, await store.rows(lesson.id), code);
       if (!todo.length) continue;
       if (!today.has(lesson.id)) {
@@ -716,7 +725,7 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
         }
         let result: Awaited<ReturnType<typeof makeChapterClip>>;
         try {
-          result = await makeChapterClip({ title: parsed.title, subject: parsed.subject, classroom: parsed.classroom, heading: section.heading, source: section.source, animateIndexes: animateBlockIndexes(parsed, section.sectionIndex) }, band, deps, store.putMedia);
+          result = await makeChapterClip({ studioVideo: lesson.studioVideo, title: parsed.title, subject: parsed.subject, classroom: parsed.classroom, heading: section.heading, source: section.source, animateIndexes: animateBlockIndexes(parsed, section.sectionIndex) }, band, deps, store.putMedia);
         } catch (error) {
           if (!(error instanceof ClipAbortError)) throw error;
           // A leállítás miatt megszakított fejezet nem kap hibás sort (nem ég el próbálkozás): a következő induláskor újra próbál.
