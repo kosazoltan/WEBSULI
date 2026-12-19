@@ -14,7 +14,7 @@ const { tally, compare, byRule, BASELINE } = await import('./eslint-ratchet.mjs'
 test('full plan covers every ci.yml job with a local equivalent and the dependency graph', () => {
   const plan = buildPlan({ mode: 'full' });
   const ids = plan.map((j) => j.id).sort();
-  assert.deepEqual(ids, ['audit', 'build', 'e2e', 'e2e-kiegeszito', 'g1-full-tree', 'hygiene', 'learning-db', 'lint', 'lint-ratchet', 'native-arch', 'secrets', 'three-phase', 'typecheck', 'unit-tests']);
+  assert.deepEqual(ids, ['audit', 'build', 'e2e', 'e2e-kiegeszito', 'g1-full-tree', 'hygiene', 'learning-db', 'lint', 'lint-ratchet', 'native-arch', 'overrides', 'secrets', 'three-phase', 'trivy', 'typecheck', 'unit-tests']);
   const by = Object.fromEntries(plan.map((j) => [j.id, j]));
   assert.deepEqual(by['unit-tests'].needs, ['typecheck']);
   assert.deepEqual(by['learning-db'].needs, ['typecheck']);
@@ -164,9 +164,9 @@ async function waitUntil(fn, ms = 20_000) {
   while (!fn()) { if (Date.now() - t0 > ms) throw new Error('waitUntil timeout'); await pauseMs(20); }
 }
 
-test('CI-LOCAL-NEHEZ-HELY: typecheck / unit-tests / build are heavy (nehez.sh slot); cheap jobs and the E2E runners are not', () => {
+test('CI-LOCAL-NEHEZ-HELY: typecheck / unit-tests / learning-db / build are heavy (nehez.sh slot); cheap jobs and the E2E runners are not', () => {
   const by = Object.fromEntries(buildPlan({ mode: 'full' }).map((j) => [j.id, j]));
-  for (const id of ['typecheck', 'unit-tests', 'build']) assert.equal(by[id].heavy, true, id);
+  for (const id of ['typecheck', 'unit-tests', 'learning-db', 'build']) assert.equal(by[id].heavy, true, id);
   for (const id of ['hygiene', 'audit', 'secrets', 'native-arch', 'g1-full-tree', 'e2e', 'e2e-kiegeszito']) assert.ok(!by[id].heavy, id);
   // gate:e2e takes the EXCLUSIVE nehez lock itself: a slot around it would deadlock on our own slot
   assert.ok(!by.e2e.heavy && !by['e2e-kiegeszito'].heavy);
@@ -482,7 +482,7 @@ test('FULL-FAILFAST: the gate:full exit code — 0 PASS, 1 test FAIL, 2 environm
 test('FULL-FAILFAST: plan order — legs without dependencies first (measured median ascending), then the dependent legs by measured median; learning-db never overlaps unit-tests / e2e', async () => {
   const plan = buildPlan({ mode: 'full' });
   const ids = plan.map((j) => j.id);
-  assert.deepEqual(ids, ['hygiene', 'g1-full-tree', 'secrets', 'native-arch', 'audit', 'lint', 'lint-ratchet', 'three-phase', 'typecheck',
+  assert.deepEqual(ids, ['hygiene', 'g1-full-tree', 'secrets', 'native-arch', 'audit', 'lint', 'lint-ratchet', 'three-phase', 'typecheck', 'trivy', 'overrides',
     'build', 'unit-tests', 'learning-db', 'e2e', 'e2e-kiegeszito']);
   // simulate the real graph: start order and the learning-db exclusivity
   const log = [];
@@ -551,4 +551,93 @@ test('FULL-FAILFAST: a step whose command cannot start (spawn error, e.g. gitlea
     process.removeListener('uncaughtException', onErr);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('IDOKERET-KOZOS: a hung leg is never a PASS, even with fail-fast and allowFail', async () => {
+  const { runDag, runSteps, gateExitCode, evidence, statusArgs } = await import('./ci-local.mjs');
+  const called = [];
+  const jobs = [
+    { id: 'hung', needs: [], run: async () => 'ENV-HANG' },
+    { id: 'blocked', needs: ['hung'], run: async () => called.push('blocked') },
+    { id: 'later', needs: [], run: async () => called.push('later') },
+  ];
+  const results = await runDag(jobs, { limit: 1, failFast: true });
+  assert.equal(results.hung.status, 'ENV-HANG');
+  assert.equal(results.blocked.status, 'SKIP');
+  assert.equal(results.later.status, 'NOT RUN');
+  assert.deepEqual(called, []);
+  const ev = evidence({ cleanAfter: true, results });
+  assert.equal(ev.allPass, false);
+  assert.equal(statusArgs(ev), null);
+  assert.equal(gateExitCode(results), 70);
+  for (const [exit, expected] of [[1, 1], [2, 70], [75, 70]]) {
+    assert.equal(gateExitCode({ ...results, other: { status: 'FAIL', exit } }), expected);
+  }
+  const r = await runSteps([{ allowFail: true }, {}], { exec: async () => { called.push(70); return 70; } });
+  assert.deepEqual(r, { exit: 70, stopped: false });
+  assert.deepEqual(called, [70]);
+});
+
+test('IDOKERET-KOZOS: unexpected truthy return values cannot turn a job green', async () => {
+  for (const value of ['PASS', 'unknown', 70, {}]) {
+    const { job } = await runDag([{ id: 'job', needs: [], run: async () => value }]);
+    assert.equal(job.status, 'FAIL');
+  }
+});
+
+// IDOKERET-LOGRASOR (S3, docs/specs/2026-12-07-idokeret-lograsor.md): per-job silence guard + wall budget → ENV-HANG 70.
+test('S3: runStep kills a silent step tree and returns ENV-HANG 70 (not FAIL)', { timeout: 60_000 }, async () => {
+  const { runStep, ENV_HANG } = await import('./ci-local.mjs');
+  const { createHangGuard } = await import('./hang-guard.mjs');
+  let text = '';
+  const log = { write: (d) => { text += d; } };
+  const guard = createHangGuard({ silenceMs: 1500, wallMs: 0 });
+  const code = await runStep({ cmd: process.execPath, args: ['-e', 'console.log("start"); setTimeout(() => {}, 60000)'] }, log, process.env, { guard, pollMs: 100 });
+  assert.equal(code, 70);
+  assert.equal(ENV_HANG, 70);
+  assert.match(text, /ENV-HANG/);
+});
+
+test('S3: a hung job is ENV-HANG in the DAG (dependents skipped); exit code FAIL 1 > ENV-HANG 70 > 0', async () => {
+  const { runDag, gateExitCode: exitCode } = await import('./ci-local.mjs');
+  const results = await runDag([
+    { id: 'a', needs: [], run: async () => 'ENV-HANG' },
+    { id: 'b', needs: ['a'], run: async () => true },
+    { id: 'c', needs: [], run: async () => true },
+  ]);
+  assert.equal(results.a.status, 'ENV-HANG');
+  assert.equal(results.b.status, 'SKIP');
+  assert.equal(results.c.status, 'PASS');
+  assert.equal(exitCode(results), 70);
+  assert.equal(exitCode({ ...results, d: { status: 'FAIL' } }), 1);
+  assert.equal(exitCode({ c: results.c }), 0);
+});
+
+test('S3: the job guard is created after the nehez slot and uses CI_LOCAL_SILENCE_MIN / CI_LOCAL_JOB_WALL_MIN (20 / 240 min)', async () => {
+  const { jobGuardLimits } = await import('./ci-local.mjs');
+  assert.deepEqual(jobGuardLimits({}), { silenceMs: 20 * 60e3, wallMs: 240 * 60e3 });
+  assert.deepEqual(jobGuardLimits({ CI_LOCAL_SILENCE_MIN: '5', CI_LOCAL_JOB_WALL_MIN: '0' }), { silenceMs: 5 * 60e3, wallMs: 0 });
+  const src = readFileSync(join(root, 'scripts', 'qa', 'ci-local.mjs'), 'utf8');
+  const body = src.slice(src.indexOf('const steps = async'), src.indexOf('if (j.heavy)'));
+  assert.match(body, /createHangGuard\(/, 'the guard starts inside steps (after withNehezSlot granted the slot)');
+});
+
+test('S3: e2e jobs get a 45 min silence limit (> the 30 min part hard limit: gate:e2e prints only per part)', async () => {
+  const { jobGuardLimits } = await import('./ci-local.mjs');
+  for (const id of ['e2e', 'e2e-kiegeszito']) assert.equal(jobGuardLimits({}, id).silenceMs, 45 * 60e3, id);
+  assert.equal(jobGuardLimits({}, 'unit-tests').silenceMs, 20 * 60e3);
+  assert.equal(jobGuardLimits({ CI_LOCAL_E2E_SILENCE_MIN: '50' }, 'e2e').silenceMs, 50 * 60e3);
+});
+
+test('S3: a hung e2e job leaves no stale .gate/e2e-results.json (the known-E2E filter must not judge an old report)', async () => {
+  const { clearStaleE2eReport } = await import('./ci-local.mjs');
+  const d = mkdtempSync(join(tmpdir(), 'ci-local-hang-'));
+  try {
+    mkdirSync(join(d, '.gate'), { recursive: true });
+    writeFileSync(join(d, '.gate', 'e2e-results.json'), '{}');
+    assert.equal(clearStaleE2eReport('unit-tests', d), false);
+    assert.ok(existsSync(join(d, '.gate', 'e2e-results.json')));
+    assert.equal(clearStaleE2eReport('e2e', d), true);
+    assert.ok(!existsSync(join(d, '.gate', 'e2e-results.json')));
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });

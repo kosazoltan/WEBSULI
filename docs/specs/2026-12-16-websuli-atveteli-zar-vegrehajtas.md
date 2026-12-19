@@ -1,0 +1,5 @@
+# WebSuli átvételi zár végrehajtása
+
+1. A source/tests/hermes-session-relay.test.ts fájlban ideiglenes HERMES_HOME mellett ellenőrizd a friss, hibás, élő, bizonytalan és igazoltan megszűnt tulajdonost. Üres tulajdonosfájllal kerüld el a gateway elérését. A source mappában futtasd a node --import tsx --test tests/hermes-session-relay.test.ts parancsot. A régi kód a foglalt zár mellett is beírja az első tulajdonost, ezért a próba hibát jelez.
+2. A scripts/hermes/session-atvetel.mjs fájlban a bejegyzést tedd a zár mögé, a régi zár eltávolításához követelj szabályos azonosítót, megerősített ESRCH hibát és újraellenőrzött zárat. Futtasd újra a source mappából a node --import tsx --test tests/hermes-session-relay.test.ts parancsot. Elvárt eredmény nulla hiba.
+3. Ellenőrizd a git diff --check origin/main kimenetét és a git diff --stat origin/main fájllistáját. A #891 változtatásain kívül más projektet ne érintsen a javítás.

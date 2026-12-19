@@ -21,6 +21,7 @@ import { isTodaysGameAvailable, markDailyCompleted } from "@/lib/dailyChallenge"
 import AchievementToast from "@/components/AchievementToast";
 import { useCouponSession } from "@/game-engine/useCouponSession";
 import { maybeClaimCouponBonus } from "@/game-engine/claimCouponBonus";
+import { duelClaimsCoupon, duelQuizMode, maxMultiplierAfter } from "@/lib/brainRot/duelUi";
 import { CouponHud, CouponExpiredOverlay } from "@/game-engine/CouponHud";
 import QuizFeedbackCard from "@/game-engine/QuizFeedbackCard";
 import { buildFeedback, type FeedbackCard } from "@/game-engine/feedback";
@@ -492,6 +493,7 @@ export default function BrainRotSteal() {
         request: (reason, c) => qRef.current?.request(reason, c) ?? null,
         abort: () => qRef.current?.abort(),
         canAsk: () => qRef.current?.canAsk() ?? false,
+        view: () => qRef.current.view(),
         active: () => qRef.current?.active() ?? null,
         pick: (i, c) => qRef.current?.pick(i, c),
       },
@@ -524,18 +526,31 @@ export default function BrainRotSteal() {
     return !cageLabelsFit(labels, cageWidthU(w / unit, h / unit, labels.length, topU) * unit);
   };
 
+  /** J5b-2: a steal-back duel question is open (the question bar switches to buttons) and the duels won this run. */
+  const [duelOpen, setDuelOpen] = useState(false);
+  // Review #806: the duel question's presentation id — its reveal keeps the buttons mode (correct target stays visible).
+  const duelPresIdRef = useRef<number | null>(null);
+  const stealBacksRef = useRef(0);
   // Válaszidő (terv 2026-11-17-brainrot-valaszido, D1–D2): a saját director presentation-jét a Brain Rot olvasásalapú
   // ablaka burkolja (az óra az előjelzés után indul) — a sim ugyanezt a burkolót használja.
   const ownDirector = useQuestionDirector({ config: directorConfig, provider, startBand: difficultyRef.current, seed: runSeedRef.current });
   const pacedDirector = useMemo(() => paceBrainRotDirector(ownDirector.director, { grade: () => gradeForGame(gradeRef.current) ?? null }), [ownDirector.director]);
   const q = usePlayQuestion({
+    coupon,
     director: pacedDirector,
     // A rezgést a lap adja (a játékbeli következménnyel együtt), hogy egy kimenet = egy visszajelzés.
     haptics: false,
     onShow: (p) => {
-      firstCageSeenRef.current = true;
       const core = driverRef.current?.core;
       if (!core) return;
+      // J5b-2: the steal-back duel is a buttons question — no cages.
+      if (core.state().duel) {
+        core.openDuel(p.id);
+        duelPresIdRef.current = p.id;
+        setDuelOpen(true);
+        return;
+      }
+      firstCageSeenRef.current = true;
       // B2: a ketrec valódi feliratszélességével ellenőrzünk; ha egy válasz nem fér, jelölt mód (szám + szín + jelmagyarázat).
       // A zóna mérésekor és elforgatáskor a lap újra eldönti (Ú2, Ú6: `cageCompactFor`).
       const st = core.state();
@@ -548,6 +563,19 @@ export default function BrainRotSteal() {
       setCageZoneVersion((v) => v + 1);
     },
     onOutcome: (o, p) => {
+      const duel = driverRef.current?.core.state().duel;
+      if (duel && duel.questionId === p.id) {
+        // J5b-2: correct → the creature is stolen back; otherwise it stays with the rival.
+        driverRef.current?.core.applyDuelOutcome(o.result);
+        setDuelOpen(false);
+        if (o.result === "aborted") return;
+        if (o.result === "correct") stealBacksRef.current += 1;
+        // Review #806: a duel answer claims the coupon bonus like a cage answer.
+        if (duelClaimsCoupon(o.result, o.pickedOriginalIndex)) maybeClaimCouponBonus(couponRef.current, p.question.quiz.id, o.pickedOriginalIndex!);
+        recordDifficultyAnswer(o.result === "correct");
+        haptics(o.result === "correct" ? "success" : "error");
+        return;
+      }
       const picked = o.pickedOriginalIndex === null ? -1 : p.options.findIndex((opt) => opt.originalIndex === o.pickedOriginalIndex);
       // ≤ 2 s játékbeli következmény (K.4/23): jó → a lény a ketrecben marad; rossz / lejárat → elszökik.
       driverRef.current?.core.applyOutcome(o.result, picked < 0 ? null : picked);
@@ -611,7 +639,7 @@ export default function BrainRotSteal() {
   const [cageZoneVersion, setCageZoneVersion] = useState(0);
   const [legendTop, setLegendTop] = useState<{ top: number; left: number; width: number } | null>(null);
   const legendRef = useRef<HTMLDivElement>(null);
-  /** K.4/16: balkezes tükrözés — a joystick a jobb hüvelykujjhoz kerül (helyben tárolva, tárolóhiba esetén alapérték). */
+  /** K.4/16: balkezes tükrözés — a joystick a bal hüvelykujjhoz kerül (helyben tárolva, tárolóhiba esetén alapérték). */
   // JK (docs/specs/2026-11-26-jatek-kezesseg.md): a közös kezesség-preferencia; a régi játékkulcs tartalék, és tovább íródik.
   const [hand, setHand] = useHandedness(HAND_KEY);
   const leftHanded = hand === "left";
@@ -671,7 +699,7 @@ export default function BrainRotSteal() {
         pushArenaBurst(x, y, "catch");
         addFloat(x, y - 24, `+${e.n} XP`, "#fbbf24", "gain");
         const m = driverRef.current?.core.state().combo.multiplier ?? 1;
-        if (m > maxMultiplierRef.current) maxMultiplierRef.current = m;
+        maxMultiplierRef.current = maxMultiplierAfter(e.type, m, maxMultiplierRef.current);
         if (e.type === "direct") haptics("success");
         if (e.type === "kept" && m >= 2) {
           sfxLevelUp();
@@ -691,6 +719,13 @@ export default function BrainRotSteal() {
         const rv = driverRef.current?.core.state().rival;
         // Review #802: "info" kind — the "escape" kind is merged within 450 ms, which swallowed this float into "2 elszökött!".
         if (rv) addFloat(rv.x * u, rv.y * u - 30, "A rivális elvitte!", "#f0abfc", "info");
+      } else if (e.type === "duel") {
+        // J5b-2: the steal happened next to the hunter — a steal-back duel (buttons question, 0.35 slow-mo).
+        addFloat(x, y - 60, "Visszalopás!", "#fde047", "info");
+      } else if (e.type === "stealBack") {
+        addFloat(x, y - 34, "Visszaloptad!", "#86efac", "info");
+        // Review #806: the steal-back raises the combo — book the run's maximum here too (combo_4x badge).
+        maxMultiplierRef.current = maxMultiplierAfter(e.type, driverRef.current?.core.state().combo.multiplier ?? 1, maxMultiplierRef.current);
       } else if (e.type === "dazed") {
         addFloat(x, y - 34, "Elfáradt!", "#67e8f9", "info");
       }
@@ -707,6 +742,9 @@ export default function BrainRotSteal() {
     runIndexRef.current += 1;
     const seed = seedFrom(seedBase, runIndexRef.current);
     runSeedRef.current = seed;
+    stealBacksRef.current = 0;
+    duelPresIdRef.current = null;
+    setDuelOpen(false);
     pickRngRef.current = createRng(seedFrom(BRAIN_ROT_GAME_ID, seed, "pick")).next;
     runLevelRef.current = levels.level;
     levelClearedRef.current = false;
@@ -852,6 +890,11 @@ export default function BrainRotSteal() {
           // J5b-1: the rival thief.
           rivalCaught: st.rival?.caught ?? null,
           rivalXY: st.rival ? `${st.rival.x.toFixed(3)},${st.rival.y.toFixed(3)}` : null,
+          // J5b-2: the steal-back duel ("pending" | "open" | null) and the duels won this run.
+          duel: st.duel ? (st.duel.questionId < 0 ? "pending" : "open") : null,
+          stealBacks: stealBacksRef.current,
+          correctOption: p ? p.options.findIndex((o) => o.correct) : null,
+          timeScale: d.loop.timeScale(),
         };
       },
       forceState: (patch: GameForcePatch) => {
@@ -869,6 +912,14 @@ export default function BrainRotSteal() {
           // „quiz-longboth” (review #485 Ú2): a leghosszabb prompt ÉS a leghosszabb válaszok együtt (szintetikus mérő-tétel).
           const quiz = patch.phase === "quiz-longboth" ? { ...longestAnswers.quiz, id: `${longestAnswers.quiz.id}-longboth`, prompt: longestPrompt.quiz.prompt } : best.quiz;
           forcedQuizRef.current = bankPlayQuestion(BRAIN_ROT_GAME_ID, quiz, best.subject, best.grade);
+        }
+        if (patch.phase === "duel") {
+          // J5b-2: the rival steals next to the hunter now → the steal-back duel question (buttons).
+          setPaused(false);
+          const d = driverRef.current!;
+          d.core.forceDuel();
+          d.resolve();
+          return;
         }
         if (patch.question || patch.phase === "quiz" || longPhase) {
           // `phase: "quiz"` a `question: true` kompatibilis álneve (terv 9.): azonnal egy lény a vadász kezében, és kérdés.
@@ -1284,6 +1335,7 @@ export default function BrainRotSteal() {
   return (
     <GameShell
       gameId="BrainRotSteal"
+      joystickSide={hand}
       state={screenState}
       onAutoPause={pause}
       style={{
@@ -1343,10 +1395,10 @@ export default function BrainRotSteal() {
                   <p className="mb-2 text-sm font-bold uppercase tracking-wide text-fuchsia-100/85">Joystick</p>
                   <div className="grid grid-cols-2 gap-2" role="group" aria-label="Melyik kézzel irányítasz?">
                     <button type="button" className="br-hand-btn" aria-pressed={!leftHanded} data-testid="br-hand-right" onClick={() => chooseHand(false)}>
-                      Jobbkezes (bal oldalt)
+                      Jobbkezes (joystick jobbra)
                     </button>
                     <button type="button" className="br-hand-btn" aria-pressed={leftHanded} data-testid="br-hand-left" onClick={() => chooseHand(true)}>
-                      Balkezes (jobb oldalt)
+                      Balkezes (joystick balra)
                     </button>
                   </div>
                 </div>
@@ -1489,7 +1541,7 @@ export default function BrainRotSteal() {
               )}
             </div>
 
-            {/* Érintővezérlő CSAK érintős eszközön (M5): joystick bal hüvelykujjra; kérdés alatt saját szünetgomb. */}
+            {/* Érintővezérlő CSAK érintős eszközön (M5): joystick a választott kéz oldalára (jobbkezes: jobbra); kérdés alatt saját szünetgomb. */}
             {touchCapable && (
               <div className="br-controls" data-testid="br-touch-controls" data-game-controls data-hand={leftHanded ? "left" : "right"}>
                 <VirtualJoystick
@@ -1525,7 +1577,7 @@ export default function BrainRotSteal() {
           // D6 (review L2): az előjelzés alatt a hátralévő idő legfeljebb az ablak (a számláló ne mutasson egy mp-cel többet).
           remainingMs={q.bind.presentation ? Math.min(q.bind.remainingMs, q.bind.presentation.windowMs) : q.bind.remainingMs}
           onPick={onAnswer}
-          mode="bar"
+          mode={duelQuizMode(duelOpen, q.bind.reveal ? q.bind.presentation?.id ?? null : null, duelPresIdRef.current)}
           skin="arena"
           disabled={paused}
           onWhy={openWhy}
@@ -1750,22 +1802,22 @@ const BRAIN_ROT_CSS = `
   [data-collectible-world][data-testid="br-board"] { background: radial-gradient(ellipse at 50% 15%, #8d60cc55, transparent 65%), linear-gradient(160deg, #191944, #241046) !important; }
   .br-controls { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
   .br-controls-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; flex: 1 1 auto; }
-  .br-controls[data-hand="left"] { flex-direction: row-reverse; }
-  .br-controls[data-hand="left"] .br-controls-side { align-items: flex-start; }
+  .br-controls[data-hand="right"] { flex-direction: row-reverse; }
+  .br-controls[data-hand="right"] .br-controls-side { align-items: flex-start; }
   .br-hand-btn { min-height: 52px; padding: 6px 10px; border-radius: 12px; font-size: 15px; font-weight: 800; line-height: 1.2; color: #fff; background: #0f172acc; border: 1px solid #ffffff33; }
   .br-hand-btn[aria-pressed="true"] { background: linear-gradient(180deg, #c026d3, #7c3aed); border-color: #f5d0fe99; }
   @media (orientation: landscape) and (max-height: 520px) {
     /* A közös .game-shell-fixed[data-playing] > main (0,2,1) oszlopot ad — a játék gyökerével erősebb (C-53). */
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] { flex-direction: row-reverse; }
-    [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"][data-hand="left"] { flex-direction: row; }
-    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] { flex-direction: column-reverse; }
+    [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"][data-hand="right"] { flex-direction: row; }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="right"] { flex-direction: column-reverse; }
     [data-game="BrainRotSteal"] .br-main[data-touch-controls="true"] .br-board { width: auto; flex: 1 1 auto; }
     .br-controls { flex-direction: column-reverse; justify-content: space-between; padding: 4px 0; width: auto; max-width: 30vw; }
     .br-controls-side { align-items: center; flex: 0 1 auto; }
     /* JK (review #745): in the narrow landscape side column the quiz pause would sit on the joystick side — pin it to the
        opposite bottom corner of the screen (mirrored for left-handed). */
     [data-game="BrainRotSteal"] .br-controls .br-quiz-pause { position: fixed; z-index: 6; bottom: max(10px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
-    [data-game="BrainRotSteal"] .br-controls[data-hand="left"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
+    [data-game="BrainRotSteal"] .br-controls[data-hand="right"] .br-quiz-pause { right: auto; left: max(10px, env(safe-area-inset-left)); }
   }
 
   .brainrot-creature { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: transform; display: flex; align-items: center; justify-content: center; }

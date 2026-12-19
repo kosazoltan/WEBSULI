@@ -1,9 +1,10 @@
 import { Check, Mountain, Pause, Pickaxe, Rocket, Swords, Tornado, Volume2, VolumeX, Waves, X, Zap, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { correctDataAttrs } from "@/game-engine/game-test-hooks";
 
+import { JoystickSideContext } from "../handedness";
 import { useGameSettings } from "./gameSettings";
 import { LONG_PROMPT_CHARS, OPTION_MAX_LINES, optionColumns } from "./promptFit";
 import { focusSegments, splitPromptFocus } from "./promptFocus";
@@ -152,6 +153,7 @@ export default function InlineQuestion({
   portal = true,
   promptFocus,
 }: InlineQuestionProps) {
+  const joystickSide = useContext(JoystickSideContext);
   const promptRef = useRef<HTMLParagraphElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -344,6 +346,7 @@ export default function InlineQuestion({
       className="play-question"
       data-testid={testId}
       data-skin={skin}
+      data-joystick-side={joystickSide}
       data-mode={mode}
       data-state={reveal ? "reveal" : "open"}
       data-question-id={presentation.id}

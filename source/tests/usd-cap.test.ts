@@ -1,10 +1,11 @@
 // P-054 J6 (docs/specs/2026-12-02-or-j6-fejlesztoi-usd-plafon.md): developer USD cap — synthetic contract test (fake model client).
 import test from "node:test";
+import type Anthropic from "@anthropic-ai/sdk";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LessonConversation, type ModelClient, type ModelReply } from "../server/studio/single-run/conversation";
+import { anthropicClient, LessonConversation, openAIClient, type ModelClient, type ModelReply } from "../server/studio/single-run/conversation";
 import { installUsdCap, replyCostUsd, usdCapFromEnv, UsdCapError } from "../scripts/lib/usd-cap";
 
 const opus = (usage: ModelReply["usage"]): ModelReply => ({ text: "ok", model: "claude-opus-5-5", truncated: false, usage });
@@ -16,6 +17,41 @@ test("replyCostUsd: a gyorsítótár-írás külön, 2× bemeneti áron (ttl 1h)
   assert.equal(replyCostUsd({ text: "", model: "claude-opus-5-5", truncated: false }), 0);
   const gpt = replyCostUsd({ text: "", model: "gpt-6.1-sol", truncated: false, usage: { input: 1_000_000, cachedInput: 500_000, output: 100_000 } });
   assert.equal(Math.round(gpt * 1000) / 1000, 1 + 0.1 + 1);
+});
+
+test("replyCostUsd: Astra, 272 000 token fölött a teljes kérés hosszú díjsávba kerül", () => {
+  const usage = { input: 272_000, cachedInput: 100_000, cacheWrite: 72_000, cacheWrite12h: 2_000, output: 1000 };
+  assert.equal(replyCostUsd({ model: "gpt-6.3-astra", usage }), 1.62);
+  assert.equal(replyCostUsd({ model: "gpt-6.3-astra", usage: { ...usage, input: 272_001 } }), 3.220016);
+});
+
+test("installUsdCap: az Astra gyorsítótár-írása és a streamelt Opus tartalék végső számlálója is a plafonba számít", async () => {
+  const ledgerPath = join(mkdtempSync(join(tmpdir(), "usd-astra-")), "ledger.json");
+  let calls = 0;
+  const primary = openAIClient({ client: { responses: { create: async () => {
+    if (++calls > 1) throw Object.assign(new Error("offline"), { status: 503 });
+    return { output_text: "ok", usage: { input_tokens: 272_000, output_tokens: 1000, input_tokens_details: {
+      cached_tokens: 100_000, cache_write_tokens: 72_000, cache_write_tokens_details: { ttl_12h_tokens: 2000 },
+    } } };
+  } } } });
+  let streams = 0;
+  const fallback = anthropicClient({ client: { messages: { stream: () => ({ finalMessage: async () => {
+    streams++;
+    return { content: [{ type: "text", text: "ok" }], usage: {
+      input_tokens: 0, cache_creation_input_tokens: 100_000, cache_read_input_tokens: 0, output_tokens: 10_000,
+    } } as Anthropic.Message;
+  } }) } } });
+  const cap = installUsdCap({ cap: 2.62, ledgerPath, label: "teszt" });
+  try {
+    const conv = new LessonConversation("r", primary, fallback, { attempts: 1 });
+    await conv.send([{ type: "text", text: "1" }]);
+    assert.equal(cap.spent(), 1.62);
+    await conv.send([{ type: "text", text: "2" }]);
+    assert.equal(cap.spent(), 2.62);
+    await assert.rejects(conv.send([{ type: "text", text: "3" }]), UsdCapError);
+    assert.equal(calls, 2);
+    assert.equal(streams, 1);
+  } finally { cap.uninstall(); }
 });
 
 test("usdCapFromEnv: WEBSULI_USD_CAP pozitív szám; hiányzik → alapérték; érvénytelen → hiba", () => {

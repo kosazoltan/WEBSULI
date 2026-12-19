@@ -3,6 +3,8 @@
  * 2026-10-16-egy-futas-vegrehajtas.md). Állomásonként a fordulók, a javító fordulók, a token (be / gyorsítótár / ki) és az idő; a friss
  * (előzmény nélküli) hívások összesen; a kapuk eseményei; a tartalékváltás. A job `output.telemetry` mezőjébe kerül, utólag visszamérhető.
  */
+import { astraCostUsd } from "../../../shared/astra-price";
+import { opusCostUsd, runCostUsd, runCostUsdUpper } from "../../../shared/run-budget";
 import { LESSON_MODELS } from "../../ai/models";
 import { OPEN_ANSWER_RULES_VERSION } from "../../../shared/lesson-experience-score";
 import type { ModelReply } from "./conversation";
@@ -20,6 +22,7 @@ export class TelemetryRecorder {
   private readonly freshTotals: RunTelemetry["fresh"];
   private readonly models: Set<string>;
   private readonly baseMs: number;
+  private readonly usageCost: NonNullable<RunTelemetry["usageCost"]>;
   readonly gates: RunGates;
   private readonly gateResults: RunGateResult[];
   private visuals: RunVisuals | undefined;
@@ -27,6 +30,7 @@ export class TelemetryRecorder {
 
   constructor(previous?: RunTelemetry | null, private readonly now: () => number = Date.now) {
     this.started = now();
+    this.usageCost = { usd: runCostUsd(previous), upperUsd: runCostUsdUpper(previous) };
     this.stations = structuredClone(previous?.stations ?? {});
     this.freshTotals = { ...(previous?.fresh ?? { calls: 0, input: 0, cached: 0, output: 0 }) };
     this.models = new Set(previous?.models ?? []);
@@ -74,13 +78,22 @@ export class TelemetryRecorder {
     const cacheWrite = reply.usage?.cacheWrite ?? 0;
     if (cacheWrite > 0) s.cacheWrite = (s.cacheWrite ?? 0) + cacheWrite;
     if (opts.fresh) { this.freshTotals.calls++; this.freshTotals.input += input; this.freshTotals.cached += cached; this.freshTotals.output += output; }
+    // A hosszú kontextus díja hívásonként dől el, egy állomás modellváltást is tartalmazhat.
+    if (reply.model === LESSON_MODELS.primary) {
+      const usd = astraCostUsd(input, cached, output, cacheWrite, reply.usage?.cacheWrite12h);
+      this.usageCost.usd += usd;
+      this.usageCost.upperUsd += usd;
+    } else {
+      this.usageCost.usd += opusCostUsd(input, cached, output, cacheWrite);
+      this.usageCost.upperUsd += opusCostUsd(input, cached, output, input - cached);
+    }
     this.models.add(reply.model);
   }
 
   snapshot(model: string): RunTelemetry {
     const models = [...this.models];
     return { version: 1, model, fallback: models.includes(LESSON_MODELS.fallback), models, totalMs: this.baseMs + Math.max(0, this.now() - this.started),
-      stations: structuredClone(this.stations), fresh: { ...this.freshTotals }, gates: { ...this.gates },
+      usageCost: { ...this.usageCost }, stations: structuredClone(this.stations), fresh: { ...this.freshTotals }, gates: { ...this.gates },
       ...(this.gateResults.length ? { gateResults: structuredClone(this.gateResults) } : {}), rulesVersion: OPEN_ANSWER_RULES_VERSION,
       ...(this.visuals ? { visuals: structuredClone(this.visuals) } : {}),
       ...(this.fixReasons.length ? { fixReasons: structuredClone(this.fixReasons) } : {}) };

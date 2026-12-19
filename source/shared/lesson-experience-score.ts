@@ -452,6 +452,19 @@ export function evaluateOpenAnswer(answer: string, task: OpenTask): AnswerScore 
   return isTypedTask(task) ? evaluateOpenAnswerV2(answer, task) : evaluateOpenAnswerV1(answer, task);
 }
 
+/** MOBIL-KOZMETIKAI-KOR (C1a): a blank (whitespace-only) learner answer. */
+export const isBlankAnswer = (answer: string): boolean => !answer.trim();
+
+/**
+ * The verdict headline on the Feladatok tab ("Elfogadva · 1 pont"); a blank answer reads like the quiz: "Nem válaszoltál".
+ * Review PR #867: presentation only — the scorers keep their blank-answer result (v1 HTML parity, open-answer-2 rules unchanged).
+ */
+export function verdictHeadline(verdict: Pick<AnswerScore, "state" | "reason">, answer: string): string {
+  if (verdict.state === "ok") return "Elfogadva";
+  if (verdict.state === "partial") return "Részben jó";
+  return isBlankAnswer(answer) ? "Nem válaszoltál" : "Hiányos";
+}
+
 /**
  * B4: a pontozó szerződése a bank-szerepnek — a KÓD konstansaiból generálva, nem kézzel írt utánzat.
  * (U2 köti a bank promptjába.)

@@ -1,8 +1,8 @@
 /**
  * Egyfutásos tananyaggyártás — a beszélgetés-réteg (docs/specs/2026-10-16-egy-futas.md, A; végrehajtás: S2).
  *
- * Tulajdonosi döntés 2026-10-16: a tananyagot EGY modell készíti el, EGY üzenetfolyamban — Claude Opus 5.5 (medium effort); ha az Opus nem
- * elérhető, GPT-6.1 Sol (medium), amely a teljes eddigi beszélgetéssel egyedül viszi tovább. Nincs ügynökök közötti átadás: minden forduló
+ * Tulajdonosi döntés 2026-10-16: a tananyagot EGY modell készíti el, EGY üzenetfolyamban — GPT-6.3 Astra (medium effort). Ha az Astra nem
+ * elérhető, Claude Opus 5.5 (medium), amely a teljes eddigi beszélgetéssel egyedül viszi tovább. Nincs ügynökök közötti átadás: minden forduló
  * ugyanahhoz a beszélgetéshez fűződik, a korábbi fordulók a szolgáltató prompt-gyorsítótárából jönnek.
  */
 import Anthropic from "@anthropic-ai/sdk";
@@ -15,7 +15,7 @@ export const SINGLE_RUN_PRIMARY_MODEL = LESSON_MODELS.primary;
 export const SINGLE_RUN_FALLBACK_MODEL = LESSON_MODELS.fallback;
 export const SINGLE_RUN_EFFORT = "medium" as const;
 /**
- * Egy forduló kimeneti kerete = a modellek plafonja (Opus 5.5 és GPT-6.1 Sol: 128 000, `server/ai/models.ts`). Csak a ténylegesen generált
+ * Egy forduló kimeneti kerete = a modellek plafonja (Opus 5.5 és GPT-6.3 Astra: 128 000, `server/ai/models.ts`). Csak a ténylegesen generált
  * token fizetendő, a levágás viszont a már kifizetett kimenetet eldobja és újragenerálást kér — spec 2026-10-20-bank-kimeneti-keret
  * (mért: job be3bd5d2, a 64 000-es keretnél levágott bankcsomag). A tömörséget a bank szerződésének kimeneti kerete kéri előre.
  */
@@ -34,7 +34,7 @@ const isBinarySource = (file: ExtractorFile) => /^data:[^;,]+;base64,/.test(file
 const sourceAsText = (file: ExtractorFile) => `FORRÁS (${file.name}):
 ${file.extractedText ?? file.content}`;
 
-export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number; cacheWrite?: number } };
+export type ModelReply = { text: string; model: string; truncated: boolean; usage?: { input: number; output: number; cachedInput?: number; cacheWrite?: number; cacheWrite12h?: number } };
 
 /** Egy szolgáltató egy modellje: a teljes beszélgetésből a következő asszisztens-válasz. */
 export interface ModelClient {
@@ -64,7 +64,7 @@ export type SingleRunEffort = "low" | "medium";
 
 /** Claude Opus 5.5: natív, többfordulós üzenetek (szöveg + forrás tartalomblokk), streamelve, adaptív gondolkodással, medium efforttal. */
 export function anthropicClient(opts: { apiKey?: string; model?: string; client?: AnthropicLike; effort?: SingleRunEffort } = {}): ModelClient {
-  const model = opts.model ?? SINGLE_RUN_PRIMARY_MODEL;
+  const model = opts.model ?? LESSON_MODELS.fallback;
   const client: AnthropicLike = opts.client ?? new Anthropic({ apiKey: opts.apiKey, timeout: SINGLE_RUN_TIMEOUT_MS, maxRetries: 0 });
   return {
     model,
@@ -99,11 +99,11 @@ export function anthropicClient(opts: { apiKey?: string; model?: string; client?
   };
 }
 
-type OpenAILike = { responses: { create(params: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ output_text?: string; status?: string; incomplete_details?: { reason?: string } | null; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number } } }> } };
+type OpenAILike = { responses: { create(params: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ output_text?: string; status?: string; incomplete_details?: { reason?: string } | null; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_12h_tokens?: number } } } }> } };
 
-/** GPT-6.1 Sol (tartalék): Responses API, medium effort, a teljes beszélgetés (szöveg + forrás) minden fordulóban. */
+/** GPT-6.3 Astra (elsődleges): Responses API, medium effort, a teljes beszélgetés (szöveg + forrás) minden fordulóban. */
 export function openAIClient(opts: { apiKey?: string; model?: string; client?: OpenAILike; effort?: SingleRunEffort } = {}): ModelClient {
-  const model = opts.model ?? SINGLE_RUN_FALLBACK_MODEL;
+  const model = opts.model ?? LESSON_MODELS.primary;
   const client: OpenAILike = opts.client ?? (new OpenAI({ apiKey: opts.apiKey, timeout: SINGLE_RUN_TIMEOUT_MS, maxRetries: 0 }) as unknown as OpenAILike);
   return {
     model,
@@ -122,7 +122,9 @@ export function openAIClient(opts: { apiKey?: string; model?: string; client?: O
       }
       // Review #345: csak a kimeneti korlát miatti `incomplete` levágás (a tartalomszűrés nem — az a telemetriát torzítaná); ismeretlen ok: levágás.
       return { text: response.output_text ?? "", model, truncated: response.status === "incomplete" && (!response.incomplete_details?.reason || response.incomplete_details.reason === "max_output_tokens"),
-        ...(response.usage ? { usage: { input: response.usage.input_tokens, output: response.usage.output_tokens, cachedInput: response.usage.input_tokens_details?.cached_tokens ?? 0 } } : {}) };
+        ...(response.usage ? { usage: { input: response.usage.input_tokens, output: response.usage.output_tokens, cachedInput: response.usage.input_tokens_details?.cached_tokens ?? 0,
+          cacheWrite: response.usage.input_tokens_details?.cache_write_tokens ?? 0,
+          cacheWrite12h: response.usage.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0 } } : {}) };
     },
   };
 }
@@ -145,7 +147,7 @@ export class LessonConversation {
     private readonly opts: { attempts?: number; onFallback?: (reason: string) => void; onUsage?: (reply: ModelReply) => void; state?: ConversationState } = {},
   ) {
     const start = opts.state?.switchedToFallback ? fallback : primary ?? fallback;
-    if (!start) throw new Error("Nincs beállított modell az egyfutásos gyártáshoz (Opus 5.5 / GPT-6.1 Sol kulcs hiányzik).");
+    if (!start) throw new Error("Nincs beállított modell az egyfutásos gyártáshoz (GPT-6.3 Astra / Opus 5.5 kulcs hiányzik).");
     this.current = start;
     this.switched = start === fallback && fallback !== primary;
     this.turns = opts.state ? structuredClone(opts.state.turns) : [];
@@ -202,12 +204,16 @@ export class LessonConversation {
   }
 }
 
-/** Az éles beszélgetés a környezet kulcsaival: Opus 5.5 elsődleges, GPT-6.1 Sol tartalék (kulcs nélküli modell kimarad). */
+/** Az éles beszélgetés a környezet kulcsaival: GPT-6.3 Astra elsődleges, Opus 5.5 tartalék (kulcs nélküli modell kimarad). */
 export function createLessonConversation(system: string, opts: ConstructorParameters<typeof LessonConversation>[3] & { effort?: SingleRunEffort } = {}, env: NodeJS.ProcessEnv = process.env): LessonConversation {
   // Review #259: az üres / csak szóközös kulcs hiányzó kulcs (mint a studio-provider.ts-ben).
   const key = (...values: Array<string | undefined>) => values.map((v) => v?.trim()).find((v) => !!v);
   const anthropicKey = key(env.AI_INTEGRATIONS_ANTHROPIC_API_KEY);
   const openaiKey = key(env.AI_INTEGRATIONS_OPENAI_API_KEY, env.OPENAI_API_KEY);
   const { effort, ...convOpts } = opts;
-  return new LessonConversation(system, anthropicKey ? anthropicClient({ apiKey: anthropicKey, ...(effort ? { effort } : {}) }) : null, openaiKey ? openAIClient({ apiKey: openaiKey, ...(effort ? { effort } : {}) }) : null, convOpts);
+  // A régi mentés tartaléka az OpenAI volt. A jelző csak az új Opus tartalékra marad érvényes.
+  if (convOpts.state?.model === "gpt-6.1-sol" && convOpts.state.switchedToFallback) {
+    convOpts.state = { ...convOpts.state, switchedToFallback: false };
+  }
+  return new LessonConversation(system, openaiKey ? openAIClient({ apiKey: openaiKey, ...(effort ? { effort } : {}) }) : null, anthropicKey ? anthropicClient({ apiKey: anthropicKey, ...(effort ? { effort } : {}) }) : null, convOpts);
 }

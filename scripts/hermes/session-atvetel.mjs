@@ -5,10 +5,11 @@
 // stopped (its running turn and queued prompts cancelled over the gateway), archived, and its crons retargeted.
 // Usage: node scripts/hermes/session-atvetel.mjs [--to <session id>] [--dry-run]
 // Exit: 0 ok / nothing to do, 2 usage, 3 gateway error, 4 archive error, 5 old session still running (no change),
-//       6 cron retarget failed (archived, ownership NOT recorded — rerun retries).
+//       6 cron retarget failed (archived, ownership NOT recorded — rerun retries),
+//       7 another takeover holds the lock (aktiv-session.lock; nothing changed).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,12 +23,58 @@ if (!to) out(2, { ok: false, reason: 'no target session (--to or HERMES_SESSION_
 const hermesHome = process.env.HERMES_HOME || join(process.env.LOCALAPPDATA || '', 'hermes');
 const base = join(hermesHome, 'projekt-tudas', 'websuli');
 const aktivFile = join(base, 'aktiv-session.txt');
-const old = existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '';
-if (!old || old === to) {
-  if (!dry) writeFileSync(aktivFile, `${to}\n`);
-  out(0, { ok: true, action: 'already-owner', session_id: to });
+const readOld = () => (existsSync(aktivFile) ? readFileSync(aktivFile, 'utf8').trim() : '');
+let old = readOld();
+if (dry) {
+  if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });
+  out(0, { ok: true, action: 'would-take-over', from: old, to });
 }
-if (dry) out(0, { ok: true, action: 'would-take-over', from: old, to });
+
+// Serialize every write, including the first owner after startup.
+const lockFile = join(base, 'aktiv-session.lock');
+const reclaimFile = `${lockFile}.reclaim`;
+const token = `${process.pid} ${randomUUID()}`;
+const deadOwner = (contents) => {
+  // Accept only our complete PID + randomUUID record, not a numeric prefix or a truncated write.
+  const match = /^([1-9]\d{0,9}) [\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\n$/.exec(contents);
+  if (!match || Number(match[1]) > 0x7fffffff) return false;
+  try { process.kill(Number(match[1]), 0); return false; } catch (err) { return err.code === 'ESRCH'; }
+};
+const takeLock = () => { writeFileSync(lockFile, `${token}\n`, { flag: 'wx' }); };
+const lockBusy = () => out(7, { ok: false, reason: 'another take-over is in progress (aktiv-session.lock); nothing changed', from: old, to });
+try { takeLock(); } catch (err) {
+  if (err.code !== 'EEXIST') out(3, { ok: false, reason: `lock: ${String(err.message).slice(0, 120)}` });
+  // Stale recovery is itself mutually exclusive (exclusive-create reclaim guard): the stale check, the removal and the new
+  // lock all happen inside it, so no second recoverer can unlink the lock we just created. A crashed reclaimer leaves the
+  // guard behind: that fails closed (exit 7; remove aktiv-session.lock.reclaim by hand).
+  try { writeFileSync(reclaimFile, `${token}\n`, { flag: 'wx' }); } catch { lockBusy(); }
+  // `out` exits the process (a `finally` would not run): decide inside the guard, remove the guard, only then report busy.
+  let taken = false;
+  try {
+    const stat = lstatSync(lockFile);
+    if (stat.isFile() && Date.now() - stat.mtimeMs > 120000) {
+      const record = readFileSync(lockFile, 'utf8');
+      if (deadOwner(record) && readFileSync(lockFile, 'utf8') === record) {
+        unlinkSync(lockFile);
+        takeLock();
+        taken = true;
+      }
+    }
+  } catch {
+    // Missing, unreadable or concurrently replaced lock: do not infer a dead owner.
+  } finally {
+    try { if (readFileSync(reclaimFile, 'utf8').trim() === token) unlinkSync(reclaimFile); } catch { /* leave uncertain guard alone */ }
+  }
+  if (!taken) lockBusy();
+}
+// release only our own lock (never a successor's)
+process.on('exit', () => {
+  try { if (readFileSync(lockFile, 'utf8').trim() === token) unlinkSync(lockFile); } catch { /* already gone */ }
+});
+// the winner of an earlier takeover may have changed the owner while we waited
+old = readOld();
+if (!old) writeFileSync(aktivFile, `${to}\n`);
+if (!old || old === to) out(0, { ok: true, action: 'already-owner', session_id: to });
 
 const attach = JSON.parse(execFileSync('hermes gateway attach --json --start', { encoding: 'utf8', shell: true }));
 if (attach.state !== 'ready') out(3, { ok: false, reason: `gateway ${attach.state}` });
@@ -43,7 +90,11 @@ ws.addEventListener('message', (ev) => {
   let m; try { m = JSON.parse(ev.data); } catch { return; }
   const p = m.id != null && pending.get(m.id); if (!p) return;
   pending.delete(m.id);
-  if (m.error) p.reject(new Error(`${p.method}: ${m.error.message ?? JSON.stringify(m.error)}`)); else p.resolve(m.result);
+  if (m.error) {
+    const e = new Error(`${p.method}: ${m.error.message ?? JSON.stringify(m.error)}`);
+    e.gatewayMessage = String(m.error.message ?? ''); // raw discriminator (measured: exactly "unknown_execution")
+    p.reject(e);
+  } else p.resolve(m.result);
 });
 ws.addEventListener('error', (e) => out(3, { ok: false, reason: `websocket: ${e.message ?? 'error'}` }));
 ws.addEventListener('open', async () => {
@@ -51,13 +102,22 @@ ws.addEventListener('open', async () => {
   try {
     await rpc('runtime.describe', {});
     const s = await rpc('session.resume', { session_id: old });
+    // Measured 2026-12-12: an idle session can list a stale non-terminal pending entry whose execution no longer exists;
+    // prompt.cancel then fails with unknown_execution. Such an entry is already dead: skip it instead of aborting.
+    const dead = new Set();
     for (const p of s.pending ?? []) {
       if (p.status === 'terminal') continue;
-      await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
-      cancelled.push(p.admission_id);
+      try {
+        await rpc('prompt.cancel', { session_id: old, admission_id: p.admission_id });
+        cancelled.push(p.admission_id);
+      } catch (err) {
+        if (err.gatewayMessage !== 'unknown_execution') throw err;
+        dead.add(p.admission_id);
+      }
     }
     // the cancel is asynchronous: wait (bounded) until the old session is idle with no live prompt
-    const busy = (st) => Boolean(st.running) || (st.pending ?? []).some((p) => p.status !== 'terminal');
+    const busy = (st) => Boolean(st.running)
+      || (st.pending ?? []).some((p) => p.status !== 'terminal' && !dead.has(p.admission_id));
     let after = await rpc('session.resume', { session_id: old });
     for (let i = 0; i < 10 && busy(after); i++) {
       await new Promise((r) => setTimeout(r, 2000));

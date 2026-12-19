@@ -431,3 +431,70 @@ test('FULL-FAILFAST: a stopped slot wait (gate:full fail-fast) kills the waiting
       (e) => e.lockTimeout === true && e.env === true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('GATE-E2E-EXTRA-DOCS: the docs-only skip runs before the locks; the fallback writes the platform-known list; blocking runs use pInv', () => {
+  const src = readFileSync(new URL('./gate-e2e.mjs', import.meta.url), 'utf8');
+  const skipAt = src.indexOf('const early = extraPlan');
+  assert.ok(skipAt > 0 && skipAt < src.indexOf('locks = await acquireE2eLocks()'), 'skip before the locks');
+  assert.ok(/--extra: invert list was missing/.test(src) && /writeFileSync\(pKnown[^\n]*\n\s*console\.log\('gate:e2e --extra: invert list was missing/.test(src), 'fallback writes pKnown');
+  assert.ok(src.includes("'--test-list-invert', existsSync(pInv) ? pInv : qInv"), 'blocking configs exclude quarantine + platform-known');
+});
+
+test('GATE-E2E-EXTRA-DOCS: a default full main run removes the docs-only marker before the --extra skip', () => {
+  const src = readFileSync(new URL('./gate-e2e.mjs', import.meta.url), 'utf8');
+  const m = /if \(!argv\.includes\('--erintett'\) && !argv\.includes\('--extra'\)\) rmSync\(join\(gate, 'e2e-docs-only-head\.txt'\)/.exec(src);
+  assert.ok(m, 'full run drops the marker');
+  assert.ok(m.index < src.indexOf('const early = extraPlan'), 'before the extra skip');
+});
+
+// GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): revteljes / secaudit — a docs-only PR (scope nincs)
+// left no invert list, and `--extra` handed the missing file to the harness -> ENOENT -> e2e-kiegeszito FAIL.
+test('GATE-E2E-EXTRA-DOCS: extraPlan skips a docs-only head, builds a missing list, keeps an existing one', async () => {
+  const { extraPlan } = await import('./gate-e2e.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'extra-plan-'));
+  try {
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — csak dokumentum\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, true, 'R1 same head, scope nincs -> skip');
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=5 failed=0 flaky=0 skipped=0 duration_s=9 scope=erintett — kód\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, false, 'R1 same head, non-nincs scope -> no skip');
+    rmSync(join(dir, 'e2e-summary.txt'));
+    writeFileSync(join(dir, 'e2e-docs-only-head.txt'), 'abc123\n');
+    assert.equal(extraPlan({ gate: dir, head: 'abc123' }).skip, true, 'R1 the per-head marker survives a replaced / missing summary');
+    assert.equal(extraPlan({ gate: dir, head: 'def456' }).skip, false, 'R1 the marker of another head is no skip');
+    rmSync(join(dir, 'e2e-docs-only-head.txt'));
+    writeFileSync(join(dir, 'e2e-summary.txt'), 'gate:e2e PASS head=abc123 passed=0 failed=0 flaky=0 skipped=0 duration_s=0 scope=nincs — csak dokumentum\n');
+    const other = extraPlan({ gate: dir, head: 'def456' });
+    assert.equal(other.skip, false, 'R1 a stale summary of another head is no skip');
+    assert.equal(other.needList, true, 'R2 no invert list -> build it');
+    writeFileSync(join(dir, 'e2e-local-invert.txt'), 'x › y\n');
+    assert.deepEqual(extraPlan({ gate: dir, head: 'def456' }), { skip: false, needList: false, invert: join(dir, 'e2e-local-invert.txt') }, 'R3');
+    writeFileSync(join(dir, 'e2e-quarantine-invert.txt'), '');
+    assert.equal(extraPlan({ gate: dir, head: 'def456' }).invert, join(dir, 'e2e-quarantine-invert.txt'), 'R3 quarantine list first (as before)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// IDOKERET-LOGRASOR (S3, docs/specs/2026-12-07-idokeret-lograsor.md)
+test('S3: a silent E2E part is ENV-HANG 70 (tree killed), not a test FAIL; the 30 min hard limit stays FAIL', async () => {
+  const { classifyExit, silenceLimitMs } = await import('./gate-e2e.mjs');
+  assert.equal(classifyExit({ code: 1, timedOut: false, hang: 'silence', out: '', report: null }), 70);
+  assert.equal(classifyExit({ code: 1, timedOut: true, out: '', report: null }), 1);
+  assert.equal(silenceLimitMs({}), 20 * 60e3);
+  assert.equal(silenceLimitMs({ GATE_E2E_SILENCE_MIN: '3' }), 3 * 60e3);
+});
+
+test('S3: runChild stops a silent child tree with ENV-HANG', { timeout: 60_000 }, async () => {
+  const { runChild } = await import('./gate-e2e.mjs');
+  const d = mkdtempSync(join(tmpdir(), 'gate-e2e-hang-'));
+  try {
+    const r = await runChild(['-e', 'setTimeout(() => {}, 60000)'], process.env, 60_000, join(d, 'log.txt'), { silenceMs: 1500, pollMs: 100, stopContainers: () => {} });
+    assert.equal(r.hang, 'silence');
+    assert.equal(r.timedOut, false);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('S3: gate:e2e writes the [run-start] mark once both locks are held (an outer ci-local guard restarts its run budget)', () => {
+  const src = readFileSync(join(root, 'scripts', 'qa', 'gate-e2e.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('async function main('));
+  assert.ok(main.indexOf('RUN_START_MARK') > main.indexOf('locks = await acquireE2eLocks()'), 'mark after the locks');
+  assert.ok(main.indexOf('RUN_WAIT_MARK') < main.indexOf('locks = await acquireE2eLocks()') && main.indexOf('RUN_WAIT_MARK') > 0, 'wait mark before the locks');
+});

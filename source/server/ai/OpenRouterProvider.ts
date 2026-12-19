@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { LESSON_ROUTER_MODELS } from './models';
 import {
   IAIProvider,
   AIMessage,
@@ -122,7 +123,7 @@ export class OpenRouterProvider implements IAIProvider {
           ...(outputBudget ? { max_completion_tokens: outputBudget } : {}),
           ...this.routingFields(),
           ...(this.jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
-          temperature: 0.7,
+          ...(this.model === LESSON_ROUTER_MODELS[0] ? {} : { temperature: 0.7 }),
         },
         { signal }
       );
@@ -166,7 +167,7 @@ export class OpenRouterProvider implements IAIProvider {
           ...(outputBudget ? { max_completion_tokens: outputBudget } : {}),
           ...this.routingFields(),
           ...(this.jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
-          temperature: 0.7,
+          ...(this.model === LESSON_ROUTER_MODELS[0] ? {} : { temperature: 0.7 }),
           stream: true,
           stream_options: { include_usage: true },
         },
@@ -210,7 +211,7 @@ export class OpenRouterProvider implements IAIProvider {
           model: this.model,
           messages: messages.map(msg => ({ role: msg.role, content: msg.content })),
           ...(this.maxTokens ? { max_completion_tokens: this.maxTokens } : {}),
-          temperature: 0.7,
+          ...(this.model === LESSON_ROUTER_MODELS[0] ? this.routingFields() : { temperature: 0.7 }),
           stream: true,
         },
         { signal }

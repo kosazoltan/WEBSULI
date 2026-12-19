@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261202-de98be57"
+    status: rule
+    date: "2026-12-02"
+    observed: "kézi requiredPhrases a helyes, más szórendű választ 0,5-re büntette (P7C-C6B4656C v3)"
+    fix: "generált ok→kötőszó→következmény alternatívák, élő v4, mérve"
+    rule: "kézi requiredPhrases csak valódi pontozóval mért helyes/felcserélt/hiányos készlet után élesíthető"

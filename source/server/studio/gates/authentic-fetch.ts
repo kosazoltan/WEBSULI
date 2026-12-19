@@ -279,9 +279,11 @@ export function wikisourceProvider(api: WikiApi): TextProvider {
       try {
         const direct = await fetchPages(api, works.flatMap((w) => [w.title, `${w.title} (${w.author})`]), signal);
         const open = works.filter((w) => !accept(w, direct.get(`${w.title} (${w.author})`)) && !accept(w, direct.get(w.title)));
-        // A title already found for another author, or a non-dominant pair, is a deliberately wrong pairing — no search for it.
-        const resolvedTitles = new Set(works.filter((w) => results.has(workKey(w))).map((w) => normalizeQuoteText(w.title)));
-        const toSearch = open.filter((w) => !resolvedTitles.has(normalizeQuoteText(w.title)) && opts.searchable?.(w) !== false);
+        // A title already found for a MORE OFTEN named other author, or a non-dominant pair, is a deliberately wrong pairing — no
+        // search for it; a same-title work named as often is a distinct work and is searched (IDEZET-KAPU-TOBB-MU, PRRT_…BRbrC).
+        const resolved = works.filter((w) => results.has(workKey(w)));
+        const outranked = (w: WorkRef) => resolved.some((r) => normalizeQuoteText(r.title) === normalizeQuoteText(w.title) && (r.count ?? 1) > (w.count ?? 1));
+        const toSearch = open.filter((w) => !outranked(w) && opts.searchable?.(w) !== false);
         const hitsByWork = new Map<string, string[]>();
         for (const w of toSearch.slice(0, MAX_SEARCHES)) {
           signal?.throwIfAborted();

@@ -20,6 +20,7 @@ import { closeSync, linkSync, openSync, readdirSync, readFileSync, renameSync, r
 import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RUN_START_MARK, RUN_WAIT_MARK } from './hang-guard.mjs';
 
 export const STALE_MS = 45 * 60 * 1000;
 export const HEARTBEAT_MS = 60 * 1000;
@@ -315,7 +316,10 @@ const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'];
 export async function runUnderLock({ cmd, args = [], kind = 'heavy', acquire = (o) => acquireOrInheritRepoLock(o), signals = process, kill = killTree,
   log = (l) => console.error(l), stdio = 'inherit', env = process.env } = {}) {
   let release;
+  log(`repo-lock: acquiring the ${kind} lock ${RUN_WAIT_MARK}`);
   try { release = await acquire({ kind }); } catch (e) { log(`repo-lock ENV: ${e.message}`); return 2; }
+  // IDOKERET-LOGRASOR S3: the run starts now — an outer hang guard (ci-local) restarts its run budget on this mark
+  log(`repo-lock: lock held ${RUN_START_MARK}`);
   // An inherited lock keeps the original holder's GATE_E2E_LOCK_HELD in the env; our own lock hands down our pid.
   const held = release.inherited ? {} : { GATE_E2E_LOCK_HELD: String(process.pid) };
   let signalled = null;

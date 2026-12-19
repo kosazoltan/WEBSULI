@@ -779,20 +779,44 @@ test("pronunciation practice listens in the lesson language and judges the spoke
   expect(await page.evaluate(() => (window as unknown as { __lastRecognitionLang: string }).__lastRecognitionLang)).toBe("en-GB");
 });
 
-test("review #360: on a 320px phone the six language-lesson tabs wrap into two rows without horizontal overflow", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.route("**/tmp/lesson-fusion.json", route => route.fulfill({ json: languageLesson() }));
-  await page.goto("/__lesson-runtime-probe?candidate=1");
-  await expect(page.getByTestId("pronounce-entry")).toBeVisible();
-  const tabs = page.getByRole("tab");
-  const count = await tabs.count();
-  expect(count).toBeGreaterThanOrEqual(5);
-  for (let i = 0; i < count; i++) {
-    const box = await tabs.nth(i).boundingBox();
-    expect(box && box.x >= 0 && box.x + box.width <= 320).toBeTruthy();
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-});
+// MOBIL-P3-APROSAGOK R3/R4 (docs/specs/2026-12-09-mobil-p3-aprosagok.md) — documented UI change: review #360 wrapped the six
+// language-lesson tabs into a 3x2 grid, which the live walkthrough (2026-12-08) measured at 100 px of a 640 px screen while
+// scrolling. The tabs now stay one swipeable row: <= 56 px tall, every tab a >= 44 px touch target, no page overflow.
+for (const [width, height] of [[390, 844], [360, 640], [320, 740]]) {
+  test(`six language-lesson tabs form one swipeable row of touch targets at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route("**/tmp/lesson-fusion.json", route => route.fulfill({ json: languageLesson() }));
+    await page.goto("/__lesson-runtime-probe?candidate=1");
+    await expect(page.getByTestId("pronounce-entry")).toBeVisible();
+    const nav = page.locator(".fusion-tabs");
+    await expect(nav).toHaveAttribute("data-tabs", "6");
+    expect((await nav.boundingBox())!.height, "tab strip height").toBeLessThanOrEqual(56);
+    const tabs = page.getByRole("tab");
+    await expect(tabs).toHaveCount(6);
+    const boxes = await tabs.evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), width: r.width, height: r.height }; }));
+    expect(new Set(boxes.map(b => b.top)).size, "tabs on one row").toBe(1);
+    for (const b of boxes) {
+      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.width).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    // Every tab can be swiped fully on screen.
+    for (let i = 0; i < 6; i++) {
+      await tabs.nth(i).scrollIntoViewIfNeeded();
+      const box = (await tabs.nth(i).boundingBox())!;
+      expect(box.x >= -0.5 && box.x + box.width <= width + 0.5, `tab ${i} reachable`).toBeTruthy();
+    }
+    // R4: switching from the lesson body to a tab outside the visible part of the strip brings that tab into view.
+    await nav.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await page.getByTestId("pronounce-entry").click();
+    const selected = page.getByRole("tab", { name: "Kiejtés", exact: true });
+    await expect(selected).toHaveAttribute("aria-selected", "true");
+    await expect.poll(async () => {
+      const [tab, strip] = await Promise.all([selected.boundingBox(), nav.boundingBox()]);
+      return tab!.x >= strip!.x - 0.5 && tab!.x + tab!.width <= strip!.x + strip!.width + 0.5;
+    }).toBe(true);
+  });
+}
 
 test("pronunciation practice works without speech recognition via keyboard dictation, and dictation explains instead of vanishing", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

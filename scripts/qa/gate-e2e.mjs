@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
 import { runsInsideNehez } from './proc-tree.mjs';
+import { ENV_HANG, minutesEnv, RUN_START_MARK, RUN_WAIT_MARK, superviseChild } from './hang-guard.mjs';
 import { erintettParts, selectFromGit, testFilter } from './e2e-erintett.mjs';
 import { flattenTests, partition } from './e2e-shards.mjs';
 
@@ -207,22 +208,36 @@ function stopOwnContainers(out) {
   }
 }
 
-/** Run one child with the hard limit; resolves {code, timedOut, out}. */
-function runChild(args, env, limitMs, logFile) {
+/** IDOKERET-LOGRASOR S3: an E2E part silent this long is hung (GATE_E2E_SILENCE_MIN, default 20; 0 = off). */
+export function silenceLimitMs(env = process.env) {
+  return minutesEnv(env, 'GATE_E2E_SILENCE_MIN', 20);
+}
+
+/**
+ * Run one child with the hard limit (from the child start, i.e. after the locks) and the silence guard; resolves
+ * {code, timedOut, hang, out}. hang = 'silence' → the tree was killed for lack of output (ENV-HANG, not a test FAIL).
+ */
+export function runChild(args, env, limitMs, logFile, { silenceMs = silenceLimitMs(env), pollMs = 5000, stopContainers = stopOwnContainers } = {}) {
   return new Promise((res) => {
     const child = spawn(process.execPath, args, { cwd: source, env, windowsHide: true, detached: process.platform !== 'win32' });
     let out = '';
     const write = (d) => { out += d; if (out.length > 4e6) out = out.slice(-2e6); writeFileSync(logFile, d, { flag: 'a' }); };
-    child.stdout.on('data', write);
-    child.stderr.on('data', write);
     const onExit = () => killTree(child.pid);
     process.once('exit', onExit);
-    process.once('SIGINT', () => { onExit(); process.exit(2); });
-    process.once('SIGTERM', () => { onExit(); process.exit(2); });
+    const onSig = () => { onExit(); process.exit(2); };
+    process.once('SIGINT', onSig);
+    process.once('SIGTERM', onSig);
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, limitMs);
-    child.on('close', (code) => { clearTimeout(timer); killTree(child.pid); if (timedOut || code !== 0) stopOwnContainers(out); process.removeListener('exit', onExit); res({ code: code ?? 1, timedOut, out }); });
-    child.on('error', (e) => { clearTimeout(timer); res({ code: 2, timedOut, out: String(e) }); });
+    superviseChild(child, { silenceMs, pollMs, onData: write, log: (l) => { console.log(`gate:e2e ${l}`); write(`${l}\n`); } }).then(({ code, hang, error }) => {
+      clearTimeout(timer);
+      killTree(child.pid);
+      if (timedOut || hang || code !== 0) stopContainers(out);
+      process.removeListener('exit', onExit);
+      process.removeListener('SIGINT', onSig);
+      process.removeListener('SIGTERM', onSig);
+      res({ code: error ? 2 : hang ? ENV_HANG : (code ?? 1), timedOut, hang, out: error ? String(error) : out });
+    });
   });
 }
 
@@ -292,13 +307,30 @@ function eachTest(report, fn) {
 /** S4.2 summary: failed ids (file:line + title), ≤ 30 error lines each, max 5 tests, artefact PATHS, flaky list; ≤ 200 lines. */
 /** E2E-ZAR-STALE-HIBA (measured 12-04, #849): the --extra hard limit starts when the repo lock is held — the lock wait
  * (another chain's full E2E, up to hours) must not eat the 30 min budget of the run itself. */
+/**
+ * GATE-E2E-EXTRA-DOCS (docs/specs/2026-12-11-gate-e2e-extra-docs-only.md): the `--extra` plan. A docs-only head (the main E2E
+ * wrote `scope=nincs` for THIS head) skips the supplement; a missing invert list is built by the listing instead of handing a
+ * non-existent file to the harness (ENOENT -> FAIL on revteljes / secaudit, 12-11).
+ */
+export function extraPlan({ gate: dir, head }) {
+  const summary = join(dir, 'e2e-summary.txt');
+  const text = existsSync(summary) ? readFileSync(summary, 'utf8') : '';
+  // Stable per-head marker: another E2E run may replace or delete the shared summary; the marker is only written / removed by the scope decision.
+  const marker = join(dir, 'e2e-docs-only-head.txt');
+  const marked = Boolean(head) && existsSync(marker) && readFileSync(marker, 'utf8').trim() === head;
+  if (head && (marked || (text.includes(`head=${head} `) && /\bscope=nincs\b/.test(text)))) return { skip: true, needList: false, invert: null };
+  const qInv = join(dir, 'e2e-quarantine-invert.txt');
+  const pInv = join(dir, 'e2e-local-invert.txt');
+  const invert = existsSync(qInv) ? qInv : existsSync(pInv) ? pInv : null;
+  return { skip: false, needList: !invert, invert };
+}
 export function extraDeadline(lockedAt, limit = HARD_LIMIT_MS) {
   return lockedAt + limit;
 }
 
 export function summarize(report, { head = '', durationS = 0, extra = [], exit } = {}, maxLines = 200) {
   const st = e2eStats(report);
-  const verdict = exit === undefined ? (st.block ? 'FAIL' : 'PASS') : exit === 0 ? 'PASS' : exit === 2 ? 'ENV-FAIL' : 'FAIL';
+  const verdict = exit === undefined ? (st.block ? 'FAIL' : 'PASS') : exit === 0 ? 'PASS' : exit === 2 ? 'ENV-FAIL' : exit === ENV_HANG ? 'ENV-HANG' : 'FAIL';
   const lines = [`gate:e2e ${verdict} head=${head} passed=${st.passed} failed=${st.failed} flaky=${st.flaky} skipped=${st.skipped} duration_s=${durationS}`, ...extra];
   const failed = [];
   const flaky = [];
@@ -319,8 +351,9 @@ export function summarize(report, { head = '', durationS = 0, extra = [], exit }
   return lines.slice(0, maxLines).join('\n') + '\n';
 }
 
-export function classifyExit({ code, timedOut, out, report }) {
+export function classifyExit({ code, timedOut, hang, out, report }) {
   if (timedOut) return 1; // S6.6: exceeding the hard limit is a FAIL
+  if (hang) return ENV_HANG; // IDOKERET-LOGRASOR S3: a silent (hung) part is an environment state, not a test FAIL
   if (!report) return ENV_PATTERNS.some((re) => re.test(out)) || code !== 0 ? 2 : 2;
   if (ENV_PATTERNS.some((re) => re.test(out)) && (report.stats?.expected ?? 0) === 0) return 2;
   return e2eStats(report).block || code !== 0 ? 1 : 0;
@@ -343,6 +376,8 @@ async function main(argv) {
   if (argv.includes('--erintett') && !argv.includes('--extra')) {
     try { sel = selectFromGit({ base: process.env.E2E_ERINTETT_BASE || 'origin/main' }); } catch (e) { sel = { scope: 'teljes', reason: `kiválasztási hiba (${String(e.message).slice(0, 160)}) → teljes készlet` }; }
     writeFileSync(join(gate, 'e2e-scope.json'), `${JSON.stringify(sel, null, 2)}\n`);
+    if (sel.scope === 'nincs') writeFileSync(join(gate, 'e2e-docs-only-head.txt'), `${head}\n`);
+    else rmSync(join(gate, 'e2e-docs-only-head.txt'), { force: true });
     console.log(`gate:e2e --erintett: scope=${sel.scope} — ${sel.reason}`);
     for (const u of sel.uncovered || []) console.log(`gate:e2e --erintett: LEFEDETLEN (csak smoke): ${u}`);
     if (sel.scope === 'nincs') {
@@ -353,10 +388,26 @@ async function main(argv) {
       return 0;
     }
   }
+  // A default full main run supersedes an earlier docs-only scoped run: drop its marker so the supplement is not skipped.
+  if (!argv.includes('--erintett') && !argv.includes('--extra')) rmSync(join(gate, 'e2e-docs-only-head.txt'), { force: true });
+  if (argv.includes('--extra')) {
+    // Docs-only head: skip BEFORE the locks / GPU release / exemption check (nothing to run, nothing to wait for). Own log file: the
+    // active run's e2e-extra.log must not be truncated without the lock (#858).
+    const early = extraPlan({ gate, head });
+    if (early.skip) {
+      const msg = 'gate:e2e --extra: SKIPPED — the main E2E found a documentation-only change for this head (scope nincs)';
+      writeFileSync(join(gate, 'e2e-extra-skip.log'), `${msg}\n`);
+      console.log(msg);
+      return 0;
+    }
+  }
   let locks;
   try {
+    console.log(`gate:e2e: acquiring the nehez + repo locks ${RUN_WAIT_MARK}`);
     locks = await acquireE2eLocks();
     releaseGpu();
+    // IDOKERET-LOGRASOR S3: the run starts now; an outer hang guard (ci-local e2e job) restarts its run budget on this mark
+    console.log(`gate:e2e: locks held ${RUN_START_MARK}`);
     // The harness children (run-e2e-tests.ts) inherit this lock instead of waiting for it (test:e2e takes the same lock).
     if (!locks.release.inherited) env.GATE_E2E_LOCK_HELD = String(process.pid);
   } catch (e) { locks?.release(); locks?.releaseNehez(); console.log(`gate:e2e ENV: ${e.message}`); return 2; }
@@ -382,14 +433,29 @@ async function main(argv) {
     const pInv = join(gate, 'e2e-local-invert.txt');
     const harness = ['--import', 'tsx', 'scripts/run-e2e-tests.ts'];
     if (argv.includes('--extra')) {
+      const plan = extraPlan({ gate, head });
+      if (plan.skip) { console.log('gate:e2e --extra: SKIPPED — documentation-only head (scope nincs)'); return 0; }
+      if (plan.needList) {
+        try {
+          writeFileSync(list, node(['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'], { env }));
+          node(['../scripts/qa/e2e-shards.mjs', 'quarantine-list', '--list', list, '--quarantine', 'tests/e2e-karanten.json', '--out', qList, '--invert-out', qInv], { env });
+          writeFileSync(pInv, readFileSync(qInv, 'utf8') + knownLines.map((l) => `${l}\n`).join(''));
+          writeFileSync(pKnown, knownLines.map((l) => `${l}\n`).join(''));
+          console.log('gate:e2e --extra: invert list was missing — built by the listing');
+        } catch (e) {
+          console.log(`gate:e2e ENV: --extra test listing failed: ${String(e.message).slice(0, 300)}`);
+          return 2;
+        }
+      }
       // Own list (the CI no longer runs E2E, so ci.yml is not a source for it — audit 2026-12-02).
       const configs = JSON.parse(readFileSync(join(root, 'scripts', 'qa', 'e2e-local-configs.json'), 'utf8')).configs;
       let fail = 0;
       const deadline = extraDeadline(lockedAt);
       for (const c of configs) {
-        const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(qInv) ? qInv : pInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
+        const r = await runChild([...harness, '--config', c, '--test-list-invert', existsSync(pInv) ? pInv : qInv, '--retries', '1'], env, Math.max(1000, deadline - Date.now()), logFile);
         console.log(`gate:e2e --extra ${c}: exit ${r.code}${r.timedOut ? ' (30 min limit)' : ''}`);
         if (r.timedOut) return 1;
+        if (r.hang) return fail === 1 ? 1 : ENV_HANG;
         if (r.code !== 0) fail = ENV_PATTERNS.some((re) => re.test(r.out)) ? Math.max(fail, 2) : 1;
       }
       for (const f of [pKnown, qList]) {
@@ -436,7 +502,7 @@ async function main(argv) {
       { name: 'normal', keep: (f) => !heavyRe.test(f), parts: cfg.normal.parts, workers: Math.min(wi >= 0 ? Number(workers) : cfg.normal.workers, budget.workers) },
       { name: 'heavy', keep: (f) => heavyRe.test(f), parts: cfg.heavy.parts, workers: Math.min(cfg.heavy.workers, budget.workers) },
     ];
-    const r = { code: 0, timedOut: false, out: '' };
+    const r = { code: 0, timedOut: false, hang: null, out: '' };
     const reports = [];
     let partFailed = false;
     let idx = 0;
@@ -454,7 +520,7 @@ async function main(argv) {
         while (parts > 1 && partition(tests, weights, parts).some((b) => !b.tests.length)) parts -= 1;
         g.parts = parts;
       }
-      for (let k = 1; k <= g.parts && !partFailed && !r.timedOut; k += 1) {
+      for (let k = 1; k <= g.parts && !partFailed && !r.timedOut && !r.hang; k += 1) {
         idx += 1;
         const partFile = join(gate, `e2e-part-${idx}.txt`);
         try {
@@ -470,6 +536,7 @@ async function main(argv) {
           { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: partJson }, HARD_LIMIT_MS, logFile);
         r.out += pr.out.slice(-200000);
         r.timedOut ||= pr.timedOut;
+        r.hang ||= pr.hang;
         if (pr.code !== 0) r.code = pr.code;
         let rep = null;
         try { rep = JSON.parse(readFileSync(partJson, 'utf8')); } catch { rep = null; }
@@ -479,11 +546,12 @@ async function main(argv) {
       }
     }
     const parts = idx;
-    let report = reports.length && !partFailed ? mergeReports(reports) : null;
+    let report = reports.length && !partFailed && !r.hang ? mergeReports(reports) : null;
     if (report) writeFileSync(results, JSON.stringify(report));
     let code = classifyExit({ ...r, report });
     const extra = [];
     if (r.timedOut) extra.push('HARD LIMIT: 30 min exceeded — process tree killed (S6.6)');
+    if (r.hang) extra.push(`ENV-HANG: no output for ${silenceLimitMs(env) / 60e3} min — process tree killed (exit ${ENV_HANG}, not a test FAIL)`);
     if (report && code !== 2) {
       try {
         node(['../scripts/qa/e2e-shards.mjs', 'check', '--list', localList, '--reports', dir, '--total', String(parts), '--quarantine', 'tests/e2e-karanten.json'], { env, stdio: 'pipe' });
