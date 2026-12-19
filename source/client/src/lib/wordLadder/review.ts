@@ -45,3 +45,27 @@ export function createRunWordGuard<Q>() {
   };
 }
 
+/**
+ * Review #768 (szintezés): the ladder step of every graded item, by its review key (first occurrence wins). `keyOf`
+ * returns the director key of an item (`vocab:<lang>:<id>` / `bank:<gameId>:<id>`), or `null` to leave it out.
+ */
+export function ladderReviewStepMap<T>(buckets: readonly (readonly T[])[], keyOf: (item: T) => string | null): Map<string, number> {
+  const out = new Map<string, number>();
+  buckets.forEach((bucket, step) => {
+    for (const item of bucket) {
+      const key = keyOf(item);
+      if (key !== null && !out.has(key)) out.set(key, step);
+    }
+  });
+  return out;
+}
+
+/**
+ * Review #768: a restored review (manual bank / word bank) must lie in the run's grade band — the stored grade alone
+ * let an item missed under the old, unbanded rules return above the band. A key outside the graded bank (material,
+ * unknown) keeps the old behaviour. `false` = skip for this run (the director keeps it in the queue).
+ */
+export function reviewKeyFitsBand(key: string, stepByKey: ReadonlyMap<string, number>, win: { minStep: number; maxStep: number }): boolean {
+  const step = stepByKey.get(key);
+  return step === undefined || (step >= win.minStep && step <= win.maxStep);
+}
