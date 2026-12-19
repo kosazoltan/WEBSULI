@@ -294,12 +294,54 @@ export async function currentBudget({ dir = tmpdir() } = {}) {
   return { ...budgetWorkers({ cores: cpus().length, active, freeMem: freemem(), cpuBusy: await cpuBusy() }), active, cores: cpus().length };
 }
 
-/** Ends `pid` and its whole tree (Windows: taskkill /T; POSIX: the process group, falling back to the pid). */
+/** Only detached group leaders below our own child. Never signal an inherited group (it can include the caller). */
+export function nestedGroups(root, rows) {
+  const children = new Map();
+  for (const [pid, parent, group] of rows) {
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push([pid, group]);
+  }
+  const seen = new Set([root]);
+  const groups = [];
+  for (const parent of seen) {
+    for (const [pid, group] of children.get(parent) ?? []) {
+      if (!Number.isSafeInteger(pid) || pid <= 1 || seen.has(pid)) continue;
+      seen.add(pid);
+      if (group === pid) groups.push(pid);
+    }
+  }
+  return groups.reverse();
+}
+
+function processGroups() {
+  // Minimal Linux images often have no ps. The command field in /proc may itself contain spaces and parentheses.
+  if (process.platform === 'linux') {
+    const rows = [];
+    for (const id of readdirSync('/proc')) {
+      if (!/^\d+$/.test(id)) continue;
+      try {
+        const stat = readFileSync(`/proc/${id}/stat`, 'utf8');
+        const [, parent, group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+        rows.push([Number(id), Number(parent), Number(group)]);
+      } catch { /* exited while collecting the tree */ }
+    }
+    return rows;
+  }
+  return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 3000 })
+    .trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+}
+
+/** The locked command and the E2E runner can start new process groups while inheriting the supervisor pipes. */
 export function killTree(pid) {
-  if (!pid) return;
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return;
   try {
     if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     else {
+      try {
+        for (const group of nestedGroups(pid, processGroups())) {
+          try { process.kill(-group, 'SIGKILL'); } catch { /* already gone */ }
+        }
+      } catch { /* still stop the original group if the process table is unavailable */ }
       try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); }
     }
   } catch { /* already gone */ }

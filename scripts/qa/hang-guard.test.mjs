@@ -108,3 +108,28 @@ test('IDOKERET-KOZOS: split lock markers survive interleaved stdout and stderr',
     assert.equal(g.check(), mark === RUN_WAIT_MARK ? null : 'wall');
   }
 });
+
+test('S3 #914: a silent locked command in its own POSIX group cannot keep the supervisor pipes open', { timeout: 30_000 }, async () => {
+  const d = mkdtempSync(join(tmpdir(), 'hang-locked-'));
+  const pidFile = join(d, 'worker.pid');
+  // Use the real wrapper with a private lock stub. A surviving worker reports the leak, then exits on its own.
+  const worker = `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => fs.appendFileSync(${JSON.stringify(pidFile)}, ' leaked'), 8000);`;
+  const wrapper = `import { runUnderLock } from ${JSON.stringify(new URL('./repo-lock.mjs', import.meta.url).href)};
+    await runUnderLock({ cmd: process.execPath, args: ['-e', ${JSON.stringify(worker)}], acquire: async () => () => {} });`;
+  try {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', wrapper], { detached: process.platform !== 'win32', windowsHide: true });
+    const result = await superviseChild(child, { silenceMs: 2000, pollMs: 100 });
+    assert.equal(result.code, ENV_HANG);
+    assert.equal(result.hang, 'silence');
+    const pid = readFileSync(pidFile, 'utf8');
+    assert.match(pid, /^\d+$/, 'the locked worker survived the wrapper and kept its pipes open');
+    assert.ok(await waitFor(() => !alive(Number(pid))), 'the locked worker must be gone');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('#914: nested group selection excludes siblings and inherited groups and visits deepest first', async () => {
+  const { nestedGroups } = await import('./repo-lock.mjs');
+  assert.deepEqual(nestedGroups(10, [
+    [10, 2, 10], [11, 10, 10], [12, 11, 12], [13, 12, 13], [14, 2, 14], [15, 14, 15],
+  ]), [13, 12]);
+});

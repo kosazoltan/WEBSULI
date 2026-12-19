@@ -18,7 +18,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireOrInheritRepoLock, currentBudget, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
+import { acquireOrInheritRepoLock, currentBudget, killTree, lockInheritance, lockPath, lockState, pidAlive, repoSlug, STALE_MS, waitMinutes } from './repo-lock.mjs';
 import { runsInsideNehez } from './proc-tree.mjs';
 import { ENV_HANG, minutesEnv, RUN_START_MARK, RUN_WAIT_MARK, superviseChild } from './hang-guard.mjs';
 import { erintettParts, selectFromGit, testFilter } from './e2e-erintett.mjs';
@@ -187,14 +187,6 @@ export async function acquireE2eLocks({ nehez = gateNehez, repo = acquireLock, i
   let release;
   try { release = await repo({ nehez: inherited || !releaseNehez.skipped }); } catch (e) { releaseNehez(); throw e; }
   return { release, releaseNehez, lockedAt: now() };
-}
-
-function killTree(pid) {
-  if (!pid) return;
-  try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    else process.kill(-pid, 'SIGKILL');
-  } catch { /* already gone */ }
 }
 
 /** The harness's own disposable Postgres containers (by name, from its log) — stopped by name if a kill skipped its cleanup. */
