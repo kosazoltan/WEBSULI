@@ -579,6 +579,15 @@ for (const viewport of [
           expect(l.inView, `a képen kívül: ${l.text}`).toBe(true);
         }
         expect(m.covered, "a kérdés-felület nem takarja a figurát").toEqual([false, false]);
+        // The current carries the rider into the joystick column after the initial samples.
+        if (viewport.width === 390 && viewport.height === 844 && water === null) {
+          for (let frame = 0; frame < 20; frame++) {
+            await page.waitForTimeout(120);
+            const body = await bodyCover(page, QUIZ_SEL);
+            expect(body.box).not.toBeNull();
+            expect(body.hits, `sodródás közben a kérdés takarja a figurát: ${JSON.stringify(body.box)}`).toEqual([]);
+          }
+        }
         expect(m.prompt, "a kérdés-szöveg látszik").not.toBeNull();
         expect(m.prompt!.clipped, "a kérdés-szöveg nincs levágva").toBe(false);
         for (const o of m.opts) {
