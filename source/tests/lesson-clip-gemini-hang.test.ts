@@ -38,23 +38,24 @@ function mp3(tag: string, frames = 40): Buffer {
 }
 const tagOf = (bytes: Buffer) => bytes.toString("latin1", 8, 40).split("\0")[0];
 
-const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or", gemini: "gk", openAi: "ok", ...extra });
+// KISFILM-AKCENTUS-HANGCSERE (12-12): Gemini / OpenAI only by an explicit primary — these provider-mechanics tests pin it.
+const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" }, ...extra });
 const header = (call: Call, name: string) => new Headers(call.init?.headers).get(name);
 
-test("clipTtsOrder: alap Gemini → OpenAI → ElevenLabs; LESSON_CLIP_TTS_PRIMARY előre vesz; off kikapcsol; csak az elérhető marad", () => {
+test("clipTtsOrder: alap a natív ElevenLabs-lánc (KISFILM-AKCENTUS-HANGCSERE 12-12); explicit gemini/openai előre vesz; off kikapcsol", () => {
   const all = { gemini: true, openai: true, elevenlabs: true };
-  assert.deepEqual(clipTtsOrder(undefined, all), ["gemini", "openai", "elevenlabs"]);
+  assert.deepEqual(clipTtsOrder(undefined, all), ["elevenlabs"], "csak a natív magyar hang (a háromkulcsos rekordban az ElevenLabs)");
   assert.deepEqual(clipTtsOrder(" OpenAI ", all), ["openai", "gemini", "elevenlabs"]);
-  assert.deepEqual(clipTtsOrder("elevenlabs", all), ["elevenlabs", "gemini", "openai"]);
+  assert.deepEqual(clipTtsOrder("elevenlabs", all), ["elevenlabs"]);
   assert.deepEqual(clipTtsOrder("off", all), []);
-  assert.deepEqual(clipTtsOrder("valami", all), ["gemini", "openai", "elevenlabs"], "ismeretlen érték = alap");
-  assert.deepEqual(clipTtsOrder(undefined, { gemini: true, openai: true, elevenlabs: false }), ["gemini", "openai"]);
+  assert.deepEqual(clipTtsOrder("valami", all), ["elevenlabs"], "ismeretlen érték = alap (natív lánc)");
+  assert.deepEqual(clipTtsOrder(undefined, { gemini: true, openai: true, elevenlabs: false }), [], "natív hang nélkül nincs hang (a fejezet vár)");
   assert.deepEqual(clipTtsOrder("gemini", { gemini: false, openai: true, elevenlabs: false }), ["openai"]);
 });
 
 test("clipTtsSettings / clipKeys: alap hangok Aoede és nova, env felülírja; a GEMINI_API_KEY bekerül a kulcsok közé", () => {
   assert.deepEqual(clipTtsSettings({}), { primary: undefined, geminiVoice: "Aoede", openAiVoice: "nova" });
-  assert.deepEqual(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: "openai", LESSON_CLIP_TTS_GEMINI_VOICE: " Kore ", LESSON_CLIP_TTS_OPENAI_VOICE: "coral" }), { primary: "openai", geminiVoice: "Kore", openAiVoice: "coral" });
+  assert.deepEqual(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: "openai", LESSON_CLIP_TTS_GEMINI_VOICE: " Kore ", LESSON_CLIP_TTS_OPENAI_VOICE: "coral" }), { primary: undefined, geminiVoice: "Kore", openAiVoice: "coral" });
   const k = clipKeys({ OPENROUTER_API_KEY: "or", GEMINI_API_KEY: " g1 ", AI_INTEGRATIONS_OPENAI_API_KEY: "o1" });
   assert.equal(k?.gemini, "g1");
   assert.equal(k?.openAi, "o1");
@@ -118,12 +119,12 @@ test("ElevenLabs-kulccsal ő a harmadik: Gemini és OpenAI hibája után a sáv 
     const deps = clipProviders(keys({ elevenLabs: "ek" }), {}, { toMp3: async () => mp3("x"), retryWaitMs: 0 });
     assert.equal(tagOf((await deps.speech!("Szia!", VOICE))), "11");
     assert.ok(calls.some((c) => c.url.includes(`/v1/text-to-speech/${VOICE.id}`)));
-    const noOpenAi = clipProviders({ openRouter: "or", gemini: "gk", elevenLabs: "ek" }, {}, { retryWaitMs: 0 });
+    const noOpenAi = clipProviders({ openRouter: "or", gemini: "gk", elevenLabs: "ek", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" } }, {}, { retryWaitMs: 0 });
     assert.equal(noOpenAi.hear, undefined, "Gemini-hangra az ElevenLabs-felismerő nem ítél (kvóta)");
   });
 });
 
-test("LESSON_CLIP_TTS_PRIMARY=openai: az OpenAI az első, Gemini nem hívódik; off: nincs szerveroldali hang", async () => {
+test("Közvetlen OpenAI-adapter: az OpenAI az első, Gemini nem hívódik; off: nincs szerveroldali hang", async () => {
   await withFetch(() => new Response(mp3("NOVA"), { status: 200 }), async (calls) => {
     const deps = clipProviders(keys({ tts: { primary: "openai", geminiVoice: "Aoede", openAiVoice: "nova" } }), {}, { retryWaitMs: 0 });
     assert.equal(tagOf((await deps.speech!("Szia!", VOICE))), "NOVA");

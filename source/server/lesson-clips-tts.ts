@@ -3,18 +3,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/**
- * Kisfilm-narráció hangszolgáltatói (spec docs/specs/2026-11-29-kisfilm-gemini-hang.md). Tulajdonosi döntés 2026-11-29: fő hang a
- * Gemini TTS `Aoede`, tartalék az OpenAI `gpt-4o-mini-tts` `nova`, az ElevenLabs csak kulccsal, a sor végén. A Piper elvetve (#686).
- */
+/** #395: production settings select only ElevenLabs for Hungarian narration. */
 export type ClipTtsName = "gemini" | "openai" | "elevenlabs" | "openrouter-elevenlabs" | "openrouter-elevenlabs-alt";
-export const CLIP_TTS_DEFAULT_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
-/**
- * KISFILM-HANG-TERMESZETES (owner decision 2026-12-02): `LESSON_CLIP_TTS_PRIMARY=openrouter-elevenlabs` — ElevenLabs Eleven v4 Turbo
- * via OpenRouter: the grade voice (Csaba 5–12 / Vera 1–4), then the other voice, then Gemini Aoede, then OpenAI nova. Without the
- * switch the default order above is unchanged (go-live is an env change after the merge).
- */
-export const CLIP_TTS_ELEVENLABS_ORDER: readonly ClipTtsName[] = ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "gemini", "openai", "elevenlabs"];
+// Direct provider adapters remain available independently of the production environment.
+const LEGACY_ADAPTER_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
+export const CLIP_TTS_ELEVENLABS_ORDER: readonly ClipTtsName[] = ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "elevenlabs"];
 /** The proven OpenRouter call (D:/tmp/kisfilm-hang/work/gen.py, measured 2026-12-02): OpenAI-shaped body, mp3 bytes back, no word timings. */
 export const OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech";
 export const OPENROUTER_TTS_MODEL = "elevenlabs/eleven-v4-turbo";
@@ -39,9 +32,11 @@ export const GEMINI_PCM_RATE = 24000;
  */
 export type ClipTtsSettings = { primary?: string; geminiVoice: string; openAiVoice: string; fallback?: false; elevenLabsUsdPerCredit?: number };
 export function clipTtsSettings(env: Record<string, string | undefined> = process.env): ClipTtsSettings {
+  const primary = env.LESSON_CLIP_TTS_PRIMARY?.trim().toLowerCase();
   const unit = Number(env.ELEVENLABS_USD_PER_CREDIT);
   return {
-    primary: env.LESSON_CLIP_TTS_PRIMARY?.trim() || undefined,
+    // Only the grade narrator can be primary. A legacy provider or the alternate voice falls back to the default.
+    primary: primary === "off" || primary === "elevenlabs" || primary === "openrouter-elevenlabs" ? primary : undefined,
     geminiVoice: env.LESSON_CLIP_TTS_GEMINI_VOICE?.trim() || "Aoede",
     openAiVoice: env.LESSON_CLIP_TTS_OPENAI_VOICE?.trim() || "nova",
     ...(env.LESSON_CLIP_TTS_FALLBACK?.trim().toLowerCase() === "off" ? { fallback: false as const } : {}),
@@ -56,11 +51,16 @@ export function clipTtsSettings(env: Record<string, string | undefined> = proces
 export function clipTtsOrder(primary: string | undefined, available: Partial<Record<ClipTtsName, boolean>>, fallback = true): ClipTtsName[] {
   const wanted = primary?.trim().toLowerCase();
   if (wanted === "off") return [];
-  // KISFILM-ELEVENLABS-KOLTSEG × KISFILM-HANG-TERMESZETES: fallback off → the primary voice only (the alt narrator is a fallback too).
-  if (wanted === "openrouter-elevenlabs") return (fallback ? CLIP_TTS_ELEVENLABS_ORDER : CLIP_TTS_ELEVENLABS_ORDER.slice(0, 1)).filter((name) => available[name]);
-  const head = CLIP_TTS_DEFAULT_ORDER.find((name) => name === wanted);
+  // clipTtsSettings filters production input. Only an explicitly injected adapter can use legacy voices.
+  if (wanted !== "gemini" && wanted !== "openai") {
+    const head = CLIP_TTS_ELEVENLABS_ORDER.find((name) => name === wanted) ?? CLIP_TTS_ELEVENLABS_ORDER[0];
+    // KISFILM-ELEVENLABS-KOLTSEG × KISFILM-HANG-TERMESZETES: fallback off → the primary voice only (the alt narrator is a fallback too).
+    const order = fallback ? [head, ...CLIP_TTS_ELEVENLABS_ORDER.filter((name) => name !== head)] : [head];
+    return order.filter((name) => available[name]);
+  }
+  const head = LEGACY_ADAPTER_ORDER.find((name) => name === wanted);
   if (!fallback && head) return available[head] ? [head] : [];
-  const order = head ? [head, ...CLIP_TTS_DEFAULT_ORDER.filter((name) => name !== head)] : [...CLIP_TTS_DEFAULT_ORDER];
+  const order = head ? [head, ...LEGACY_ADAPTER_ORDER.filter((name) => name !== head)] : [...LEGACY_ADAPTER_ORDER];
   return order.filter((name) => available[name]);
 }
 

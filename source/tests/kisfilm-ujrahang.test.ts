@@ -113,9 +113,15 @@ test("#735 review: the cost cap reserves a full re-voice worst case (every step 
   assert.match(src, /summary\.totalUsd \+ revoiceMaxUsd\(\) > opt\.cap/);
 });
 
-test("#735 review: the script refuses a non-Aoede Gemini voice override and honours the lock-loss signal", () => {
+test("#735 review + KISFILM-AKCENTUS-HANGCSERE: the script pins the ElevenLabs narrator and honours the lock-loss signal", () => {
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
-  assert.match(src, /LESSON_CLIP_TTS_GEMINI_VOICE/);
+  assert.match(src, /REVOICE_PROVIDER = "openrouter-elevenlabs"/);
+  assert.match(src, /dbClipStore\.putMedia, REVOICE_PROVIDER\)/);
+  assert.match(src, /chatBudgetUsd: opt\.cap - summary\.totalUsd - revoiceMaxUsd\(\)/);
+  assert.match(src, /summary\.stoppedBy = `hiba:/);
+  const check = src.indexOf("isAccentedHungarianClip(row.voice, clip.data.steps.some");
+  assert.ok(check > src.indexOf("dbClipStore.exclusive") && check < src.indexOf("await revoiceCodeClip("));
+  assert.doesNotMatch(src, /opt\.(keys|skipFailed|voices)\b/);
   assert.match(src, /exclusive\(async \(signal\)/);
   const upsert = src.indexOf("dbClipStore.upsert");
   assert.ok(src.lastIndexOf(".aborted", upsert) > 0, "check the lock-loss signal before the upsert");

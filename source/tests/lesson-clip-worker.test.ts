@@ -711,7 +711,8 @@ test("I/O-leltár: minden szolgáltatói választörzs bájtkorlátos — a korl
   const image = { bytes: Buffer.from("x"), mime: "image/jpeg" };
   const cases: Array<{ name: string; limit: number; status: number; call: () => Promise<unknown> }> = [];
   const full = clipProviders({ openRouter: "k", openAi: "o", elevenLabs: "e" }, testTransport);
-  const orOnly = clipProviders({ openRouter: "k", elevenLabs: "e" }, testTransport);
+  // A közvetlen ElevenLabs felismerőt a közvetlen ElevenLabs elsődleges aktiválja.
+  const orOnly = clipProviders(clipKeys({ OPENROUTER_API_KEY: "k", ELEVENLABS_API_KEY: "e", LESSON_CLIP_TTS_PRIMARY: "elevenlabs" })!, testTransport);
   for (const status of [200, 500]) {
     cases.push(
       { name: "forgatókönyv", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => full.chat("s", "u") },

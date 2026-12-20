@@ -77,7 +77,7 @@ test("elevenLabsQuotaStop: stop before used + run credits reaches 90% of the lim
 test("LESSON_CLIP_TTS_FALLBACK=off: only the primary provider is in the chain", () => {
   const all = { gemini: true, openai: true, elevenlabs: true };
   assert.deepEqual(clipTtsOrder("elevenlabs", all, false), ["elevenlabs"]);
-  assert.deepEqual(clipTtsOrder("elevenlabs", all), ["elevenlabs", "gemini", "openai"], "default unchanged");
+  assert.deepEqual(clipTtsOrder("elevenlabs", all), ["elevenlabs"], "KISFILM-AKCENTUS-HANGCSERE: never an accented fallback");
   assert.deepEqual(clipTtsOrder("elevenlabs", { ...all, elevenlabs: false }, false), [], "no key → no voice at all, never a fallback");
   assert.equal(clipTtsSettings({ LESSON_CLIP_TTS_FALLBACK: "off" }).fallback, false);
   assert.equal(clipTtsSettings({}).fallback, undefined);
