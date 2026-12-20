@@ -1,23 +1,24 @@
 /**
  * A modell-útválasztás egyetlen helye (LS-0d).
  *
- * docs/specs/2026-10-16-egy-futas.md (S4b, tulajdonosi döntés 2026-10-16): a rendszerben KÉT modell van — Claude Opus 5.5 (elsődleges)
- * és GPT-6.1 Sol (tartalék), mindkettő medium efforttal. A tananyaggyártás és -javítás egy beszélgetésben fut (`single-run/`), a
- * döntőbíró ugyanezt a párt használja (`arbiter/arbiter.ts`), a régi AI-funkciók pedig a `LEGACY_MODELS` táblát. Az alügynök-modellek
- * (OCR-olvasók, besoroló, kinyerő, bank-, lektor-, tesztíró-, kvíz- és orkesztrátor-modellek) kivezetve.
+ * A tananyaggyártó lánc elsődleges modellje GPT-6.3 Astra, egyetlen tartaléka Claude Opus 5.5. Mindkettő medium.
  */
 
 import { logger } from "../lib/logger";
 import { assertAllowedLanguageModel, BlockedModelError, isBlockedLanguageModel } from "./model-guard";
 
-/** A tananyaggyártás modellpárja (az egyfutásos beszélgetés és a döntőbíró ezt használja). */
-export const LESSON_MODELS = { primary: "claude-opus-5-5", fallback: "gpt-6.1-sol" } as const;
+/** A tananyaggyártás modellpárja (docs/specs/2026-12-16-tananyag-astra.md). */
+export const LESSON_MODELS = { primary: "gpt-6.3-astra", fallback: "claude-opus-5-5" } as const;
+export const LESSON_ROUTER_MODELS = ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"] as const;
+/** A tanulói válaszviták döntőbírója külön szolgáltatás. */
+export const ARBITER_MODELS = { primary: "claude-opus-5-5", fallback: "gpt-6.1-sol" } as const;
 
 /**
  * Spec 2026-09-30 (U6, C11): modellenkénti kimeneti plafon a hosszkorlát utáni EGYSZERI nagyobb kerethez. Ismeretlen modellnél nincs
  * újrapróba (a csonka válasz hiba). Kulcs: a gyártó-előtag és a pont/kötőjel különbség nélkül.
  */
 const MAX_OUTPUT_BY_MODEL: Record<string, number> = {
+  "gpt-6-3-astra": 128_000,
   "gpt-6-1-sol": 128_000,
   "claude-opus-5-5": 128_000,
 };
@@ -28,11 +29,11 @@ export function maxOutputForModel(modelId: string): number | undefined {
 
 /**
  * Tulajdonosi döntés 2026-10-14 (docs/specs/2026-10-14-ellentetes-csalad-tartalek.md): minden OpenAI GPT elsődleges tartaléka
- * az Anthropic Opus 5.5, minden Anthropic elsődlegesé az OpenAI GPT-6.1 Sol — mindkettő medium efforttal.
+ * az Anthropic Opus 5.5, minden Anthropic elsődlegesé az OpenAI GPT-6.3 Astra — mindkettő medium efforttal.
  */
 export const CROSS_FAMILY_FALLBACK: Readonly<Record<"openai" | "anthropic", string>> = {
-  openai: LESSON_MODELS.primary,
-  anthropic: LESSON_MODELS.fallback,
+  openai: LESSON_MODELS.fallback,
+  anthropic: LESSON_MODELS.primary,
 };
 export const CROSS_FAMILY_FALLBACK_EFFORT = "medium" as const;
 /** Az elsődleges modell ellentétes családú tartaléka; OpenAI/Anthropic családon kívül `undefined`. */
@@ -60,15 +61,11 @@ export function isCrossFamilyFallbackModel(model: string): boolean {
  * model list and answered a real request before being written here.
  */
 export const LEGACY_MODELS = {
-  /**
-   * HTML modernisation: Anthropic primary, direct OpenAI fallback. Tulajdonosi döntés 2026-10-14
-   * (docs/specs/2026-10-14-tartalek-b-szelet.md, B3): a tartalék az ellentétes családú GPT-6.1 Sol, medium efforttal (korábban Terra).
-   */
-  improve: ["claude-opus-5-5", "gpt-6.1-sol"],
+  improve: [LESSON_MODELS.primary, LESSON_MODELS.fallback],
   /** Quiz item generation from a material (gameQuizGeneratorService.ts) */
-  quizGenerator: "claude-opus-5-5",
+  quizGenerator: LESSON_MODELS.primary,
   /** Internetes tananyag — csak a forrásgyűjtés (web_search + web_fetch); a gyártás az egyfutásos motoron megy. */
-  webResearch: "claude-opus-5-5",
+  webResearch: LESSON_MODELS.primary,
 } as const;
 
 export type LegacyTask = keyof typeof LEGACY_MODELS;
@@ -79,7 +76,7 @@ export type LegacyTask = keyof typeof LEGACY_MODELS;
  * Verified live 2026-09-04, because the two vendors spell this differently and guessing
  * would have produced a 400 in production:
  *
- *  - OpenAI (`gpt-6.1-sol`, tulajdonosi döntés 2026-10-03 a gpt-5.6-sol helyett): top-level `reasoning_effort: "medium"`.
+ *  - OpenAI (`gpt-6.3-astra`): top-level `reasoning_effort: "medium"`.
  *  - Anthropic (`claude-opus-5-5`): `output_config: { effort: "medium" }`. The older
  *    `thinking: {type:"enabled"}` shape is rejected by this model — the API itself
  *    replied "use thinking.type.adaptive and output_config.effort".
@@ -90,7 +87,7 @@ export type LegacyTask = keyof typeof LEGACY_MODELS;
 export const TASK_EFFORT: Partial<Record<LegacyTask, "low" | "medium" | "high">> = {
   improve: "medium",
   quizGenerator: "medium",
-  webResearch: "low",
+  webResearch: "medium",
 };
 
 /** Effort for a task, or undefined when the task/model takes none. */
@@ -122,9 +119,9 @@ export function keyNameForModel(modelId: string): string {
  * error instead of "nincs API kulcs".
  */
 const TASK_KEYS: Record<LegacyTask, "openai" | "anthropic"> = {
-  improve: "anthropic",
-  quizGenerator: "anthropic",
-  webResearch: "anthropic",
+  improve: "openai",
+  quizGenerator: "openai",
+  webResearch: "openai",
 };
 
 export const AI_KEY_NAMES = {
@@ -147,7 +144,7 @@ function legacyEnvVarName(task: LegacyTask): string {
 }
 
 /**
- * The model a legacy task should use, honouring a non-blank environment override.
+ * A korábbi környezeti modellnév nem írhatja felül a tananyaggyártó párt.
  *
  * For `improve` this returns the primary; the runner reads `LEGACY_MODELS.improve` for
  * the whole fallback chain.
@@ -155,8 +152,7 @@ function legacyEnvVarName(task: LegacyTask): string {
 export function resolveLegacyModel(task: LegacyTask, env: EnvLike = process.env): string {
   const name = legacyEnvVarName(task);
   const override = env[name];
-  if (typeof override === "string" && override.trim().length > 0) {
-    if (!isBlockedLanguageModel(override)) return override.trim();
+  if (typeof override === "string" && isBlockedLanguageModel(override)) {
     // GROK-KIVEZETES: a Grok override is refused loudly and the (non-Grok) code default is used instead.
     logger.error(`[model-guard] ${name}: ${new BlockedModelError(override.trim()).message} A kódbeli alapérték marad.`);
   }
@@ -188,7 +184,7 @@ export function aiKeyStatus(env: EnvLike = process.env): AIKeyStatus {
   };
 
   const featuresOf = (vendor: AIVendor): string[] => {
-    return [...(Object.keys(TASK_KEYS) as LegacyTask[]).filter((t) => TASK_KEYS[t] === vendor),
+    return [...(Object.keys(TASK_KEYS) as LegacyTask[]).filter((t) => TASK_KEYS[t] === vendor && !isSet(keyNameForModel(LESSON_MODELS.fallback))),
       ...(Object.entries(LESSON_MODELS) as Array<[keyof typeof LESSON_MODELS, string]>)
         .filter(([, model]) => providerForModel(model) === vendor).map(([role]) => `tananyaggyártás (${role === "primary" ? "elsődleges" : "tartalék"})`)];
   };

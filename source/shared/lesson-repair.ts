@@ -44,11 +44,11 @@ export type LessonRepair = z.infer<typeof lessonRepairSchema>;
  * a teljes olvasási séma zárja (a kikapcsolt forrásvizuál-kapcsoló modell-sémája a `sourceVisualId`-t levágná, az új ábrafajtát
  * elutasítaná). A szerzői (modell-) ág sémája változatlan.
  */
-export function repairArtefactSchema(bankOnly: boolean, sourceVisuals: boolean): z.ZodType<LessonRepair, z.ZodTypeDef, unknown> {
+export function repairArtefactSchema(bankOnly: boolean, sourceVisuals: boolean): z.ZodType<LessonRepair, unknown> {
   return bankOnly ? lessonRepairSchema : modelLessonRepairSchema(sourceVisuals);
 }
 
-export function modelLessonRepairSchema(sourceVisuals: boolean): z.ZodType<LessonRepair, z.ZodTypeDef, unknown> {
+export function modelLessonRepairSchema(sourceVisuals: boolean): z.ZodType<LessonRepair, unknown> {
   return sourceVisuals ? lessonRepairSchema : lessonRepairSchema.extend({ candidate: modelLessonSchema(false) });
 }
 /**

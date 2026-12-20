@@ -204,3 +204,15 @@ test("ragozott mértékegység NEGATÍV: hibás érték, a mértékegységgel ke
   assert.ok(!ok("A szakasz 5 mm hosszú.", m));
   assert.ok(!ok("A szakasz 5 met hosszú.", m), "abbreviation unit takes no suffix");
 });
+
+test("Ismétlődő darabok a válaszablakban: csak a közeli, teljes átrendezés érvényes", () => {
+  const rubric = { requiredPhrases: [["követ követ követ követ emel"]] };
+  const prefix = "követ ".repeat(490) + "ide oda ide oda ";
+  const matches = (tail: string) => missingPhrases(prefix + tail, rubric).length === 0;
+  // A VM megszakíthatja a szinkron keresést is, ha ismét a pozíciók összes kombinációját járná be.
+  runInNewContext(`
+    assert.equal(matches("emel"), false);
+    assert.equal(matches("emel követ követ követ"), false);
+    assert.equal(matches("emel követ követ követ követ"), true);
+  `, { assert, matches }, { timeout: 1000 });
+});

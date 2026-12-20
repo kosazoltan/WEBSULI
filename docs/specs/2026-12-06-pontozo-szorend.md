@@ -80,3 +80,12 @@ eredmény a végrehajtási jegyzetben):
 - Utómérés ugyanazon az exporton: F1/F2/F3 részpont csökken, minden negatív család teljes pontos darabszáma ≤ előtte.
 - `npm run check`, `npm run check:test`, a meglévő pontozó-tesztek (s5, s6, open-answer-short, lesson-html-score,
   scorer-corpus, answer-value) zöldek.
+
+## Ismétlődő válaszok feldolgozása
+
+A közös pontozó (`source/shared/lesson-experience-score.ts`) egy tagmondaton belül balról jobbra illessze
+a darabokat. A jelöletlenek sorrendjét és a jelöltek darabszámát tartsa nyilván, a három kihagyható szót
+menet közben számolja. A pontozási szabályok és a tagadás kezelése változatlanok. A HTML-minta
+`ee_phraseHit` függvénye csak fogalmakat ellenőriz, ezt a keresést nem végzi.
+Ha a válasz több százszor ismétli ugyanazokat a szavakat, akkor is maradjon gyors az értékelés,
+a távoli részekből ne álljon össze találat, és a végén lévő helyes átrendezést ismerje fel.

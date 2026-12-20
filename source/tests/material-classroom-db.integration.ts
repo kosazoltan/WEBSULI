@@ -180,3 +180,35 @@ describe("jogosultság", () => {
     }
   });
 });
+
+it("a katalógus és keresés csak megnyitható leckét ad, a magasabb verziójú piszkozat nem takarja a publikáltat", async () => {
+  const guest = new Client(app.base);
+  await seedLesson("mc-visible", "mc-map-visible", "mc-published", 5);
+  await seedLesson("mc-hidden", "mc-map-hidden", "mc-withdrawn", 5);
+  await dbPool.query("UPDATE lessons SET published_at = NULL WHERE id = 'mc-withdrawn'");
+  await dbPool.query(`INSERT INTO lessons (id, html_file_id, map_id, json, version)
+    SELECT 'mc-draft', html_file_id, map_id, json, 2 FROM lessons WHERE id = 'mc-published'`);
+  await dbPool.query(`INSERT INTO html_files (id, title, content, classroom, content_type) VALUES
+    ('mc-orphan', 'Lecke mc-orphan', '', 5, 'lesson'), ('mc-pdf', 'Lecke mc-pdf', '', 5, 'pdf')`);
+  for (const path of ["/api/html-files", "/api/html-files/search?q=mc-"]) {
+    const response = await guest.request("GET", path);
+    assert.equal(response.status, 200);
+    const ids = (response.json as Array<{ id: string }>).map(row => row.id);
+    assert.equal(ids.includes("mc-hidden"), false, path);
+    assert.equal(ids.includes("mc-orphan"), false, path);
+    assert.equal(ids.includes("mc-pdf"), true, path);
+    assert.equal(ids.filter(id => id === "mc-visible").length, 1, path);
+    if (path === "/api/html-files") assert.ok(ids.includes("mc-plain"));
+  }
+  const visible = await guest.request("GET", "/api/lessons/by-file/mc-visible");
+  assert.equal(visible.status, 200);
+  assert.equal((visible.json as {lessonId: string}).lessonId, "mc-published");
+  assert.equal((await guest.request("GET", "/api/lessons/by-file/mc-hidden")).status, 404);
+  const { storage } = await import("../server/storage");
+  assert.ok((await storage.getAllHtmlFiles({ includeUnpublished: true })).some(row => row.id === "mc-hidden"));
+  await dbPool.query("UPDATE users SET last_seen_at = now() - interval '1 day' WHERE id = 'mc-user'");
+  const fresh = await storage.getNewFiles("mc-user");
+  assert.ok(fresh.some(row => row.id === "mc-visible"));
+  assert.ok(!fresh.some(row => row.id === "mc-hidden" || row.id === "mc-orphan"));
+  assert.equal(await storage.getNewFilesCount("mc-user"), fresh.length);
+});

@@ -15,6 +15,7 @@
  * is cumulative: it counts the audit file's totalUsd.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { LESSON_ROUTER_MODELS } from "../server/ai/models";
 import path from "node:path";
 import { clipForeignLang, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
@@ -50,17 +51,17 @@ const REPAIR_SYSTEM = `Insert [xx]…[/xx] tags around every foreign-language wo
 given language code). Output ONLY the text, character for character identical to the input except for the inserted tags — never fix,
 translate, add or drop anything. If there is no foreign text, output the input unchanged.`;
 
-async function chat(model: string, key: string, user: string, system = SYSTEM): Promise<{ text: string; usd: number }> {
+export async function auditChat(key: string, user: string, system = SYSTEM): Promise<{ model: string; text: string; usd: number }> {
   for (let attempt = 1; ; attempt++) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST", signal: AbortSignal.timeout(120_000),
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli clip language audit" },
-      body: JSON.stringify({ model, max_tokens: 3000, temperature: 0, usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+      body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: 3000, usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     });
     if ((res.status === 429 || res.status >= 500) && attempt < 3) { await new Promise((r) => setTimeout(r, 3000 * attempt)); continue; }
     if (!res.ok) throw new Error(`audit-modell: HTTP ${res.status}`);
-    const json = await res.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { cost?: number } };
-    return { text: json.choices?.[0]?.message?.content ?? "", usd: Number(json.usage?.cost ?? 0) };
+    const json = await res.json() as { model?: string; choices?: Array<{ message?: { content?: string } }>; usage?: { cost?: number } };
+    return { model: json.model ?? LESSON_ROUTER_MODELS[0], text: json.choices?.[0]?.message?.content ?? "", usd: Number(json.usage?.cost ?? 0) };
   }
 }
 
@@ -69,7 +70,7 @@ async function chat(model: string, key: string, user: string, system = SYSTEM): 
  * gets ONE focused marking call naming the problems; accepted only if it is the original text plus tags AND passes the gate. What
  * still fails stays in `markProblems` — the re-voice skips such a clip (never a voice on the wrong language).
  */
-async function repairMarks(checked: { marked: Array<string | null>; problems: string[] }, units: ReadonlyArray<{ say: string }>, code: string, key: string, model: string, meter: Meter): Promise<{ problems: string[] }> {
+async function repairMarks(checked: { marked: Array<string | null>; problems: string[] }, units: ReadonlyArray<{ say: string }>, code: string, key: string, meter: Meter): Promise<{ problems: string[] }> {
   const problems: string[] = [];
   const tried = new Set<number>();
   for (const problem of checked.problems) {
@@ -81,7 +82,7 @@ async function repairMarks(checked: { marked: Array<string | null>; problems: st
     const own = checked.problems.filter((p) => p.startsWith(`${i}: `));
     const hint = repairHint(own);
     const system = hint ? `${REPAIR_SYSTEM}\nThe previous marking of this text was rejected (problems, in Hungarian): ${hint}` : REPAIR_SYSTEM;
-    const answer = await ask(meter, model, key, `Language code: ${code}\n\n${units[i].say}`, system);
+    const answer = await ask(meter, key, `Language code: ${code}\n\n${units[i].say}`, system);
     const again = checkAudit({ units: [{ i, marked: answer.text.trim() }] }, units, code);
     if (again.problems.some((p) => p.startsWith(`${i}: `))) { problems.push(...own); continue; }
     checked.marked[i] = again.marked[i];
@@ -93,11 +94,11 @@ async function repairMarks(checked: { marked: Array<string | null>; problems: st
  * A text fix is re-marked by the same focused call (the audit answer may leave a foreign word of the fix unmarked); a fix that cannot
  * be marked without changing it is dropped (the clip keeps its original text, marked).
  */
-async function markFixes(issues: AuditIssue[], code: string, key: string, model: string, meter: Meter): Promise<void> {
+async function markFixes(issues: AuditIssue[], code: string, key: string, meter: Meter): Promise<void> {
   for (const issue of issues) {
     if (!issue.fix || issue.fixMarked) continue;
     const plain = stripLangMarks(issue.fix).trim();
-    const answer = await ask(meter, model, key, `Language code: ${code}\n\n${plain}`, REPAIR_SYSTEM);
+    const answer = await ask(meter, key, `Language code: ${code}\n\n${plain}`, REPAIR_SYSTEM);
     const parsed = parseLangMarks(answer.text.trim(), code);
     if ("error" in parsed || parsed.say !== plain) { delete issue.fix; continue; }
     issue.fix = answer.text.trim();
@@ -107,9 +108,9 @@ async function markFixes(issues: AuditIssue[], code: string, key: string, model:
 
 /** The cost of one item, accumulated at every paid call (also when a later call fails); `check` runs before each call (the cap). */
 type Meter = { usd: number; check?: () => void };
-async function ask(meter: Meter, model: string, key: string, user: string, system = SYSTEM): Promise<{ text: string; usd: number }> {
+async function ask(meter: Meter, key: string, user: string, system = SYSTEM): Promise<{ model: string; text: string; usd: number }> {
   meter.check?.();
-  const answer = await chat(model, key, user, system);
+  const answer = await auditChat(key, user, system);
   meter.usd += answer.usd;
   return answer;
 }
@@ -135,7 +136,6 @@ async function main(): Promise<void> {
   if (!Number.isFinite(opt.cap) || opt.cap < 0) { console.error(`Érvénytelen --cap érték (véges, nemnegatív USD-szám kell, pl. 0.5): ${opt.cap}`); process.exit(2); }
   if (opt.repairMarks) {
     // the stored audit's rejected marks get the focused marking call (no DB needed: the unit texts are in the audit)
-    const { CLIP_TEXT_MODEL: model } = await import("../server/lesson-clips-providers");
     const todo = Object.values(audit.clips).flatMap((c) => {
       const lang = clipForeignLang(c.subject);
       if (!lang || (opt.only && !c.key.startsWith(opt.only))) return [];
@@ -152,8 +152,8 @@ async function main(): Promise<void> {
       const meter: Meter = { usd: 0, check: () => { if (spent + meter.usd >= opt.cap) throw new Error(`költségplafon (${opt.cap} USD)`); } };
       c.markProblems = problems;
       try {
-        const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, model, meter);
-        await markFixes(c.issues, lang.code, key, model, meter);
+        const repaired = await repairMarks({ marked: c.marked, problems: c.markProblems }, c.texts.map((say) => ({ say })), lang.code, key, meter);
+        await markFixes(c.issues, lang.code, key, meter);
         c.markProblems = repaired.problems; c.foreignUnits = c.marked.filter(Boolean).length;
       } catch (error) {
         console.log(`[audit] ${c.key}: javítás megszakadt (${error instanceof Error ? error.message : String(error)}); a már kifizetett hívások költsége rögzítve`);
@@ -172,7 +172,6 @@ async function main(): Promise<void> {
   const { db } = await import("../server/db");
   const { lessonSchema } = await import("../shared/lesson-schema");
   const { clipSource } = await import("../shared/lesson-clip");
-  const { CLIP_TEXT_MODEL } = await import("../server/lesson-clips-providers");
   const { rows: lessons } = await db.execute(sql`SELECT id, json FROM lessons`);
   const langLessons = (lessons as Array<{ id: unknown; json: unknown }>).flatMap((r) => {
     const parsed = lessonSchema.safeParse(r.json);
@@ -207,16 +206,17 @@ ${source}
 Clip units (i: narration | screen texts):
 ${units.map((u, i) => `${i}: ${u.say} | ${u.screen.join(" · ") || "-"}`).join("\n")}`;
     const k = `${l.id}:${idx}`;
-    const base = { key: k, lessonId: l.id, sectionIndex: idx, lessonTitle: l.lesson.title, subject: l.lesson.subject, classroom: l.lesson.classroom, heading, kind, texts: units.map((u) => u.say), model: CLIP_TEXT_MODEL };
+    const base = { key: k, lessonId: l.id, sectionIndex: idx, lessonTitle: l.lesson.title, subject: l.lesson.subject, classroom: l.lesson.classroom, heading, kind, texts: units.map((u) => u.say), model: String(LESSON_ROUTER_MODELS[0]) };
     // the cost is accumulated at every paid call: a later failing call of the clip keeps the earlier calls' cost (also on the error record)
     const meter: Meter = { usd: 0, check: () => { if (audit.totalUsd + [...inflight].reduce((s, m) => s + m.usd, 0) >= opt.cap) throw new Error(`költségplafon (${opt.cap} USD)`); } };
     inflight.add(meter);
     try {
       try {
-        const { text } = await ask(meter, CLIP_TEXT_MODEL, key, user);
+        const { text, model } = await ask(meter, key, user);
+        base.model = model;
         const checked = checkAudit(parseJsonObject(text), units, l.lang.code);
-        const repaired = await repairMarks(checked, units, l.lang.code, key, CLIP_TEXT_MODEL, meter);
-        await markFixes(checked.issues, l.lang.code, key, CLIP_TEXT_MODEL, meter);
+        const repaired = await repairMarks(checked, units, l.lang.code, key, meter);
+        await markFixes(checked.issues, l.lang.code, key, meter);
         audit.clips[k] = { ...base, marked: checked.marked, foreignUnits: checked.marked.filter(Boolean).length, issues: checked.issues, markProblems: repaired.problems, usd: round4(meter.usd) };
       } catch (error) {
         audit.clips[k] = { ...base, marked: [], foreignUnits: 0, issues: [], markProblems: [], usd: round4(meter.usd), error: error instanceof Error ? error.message : String(error) };

@@ -26,7 +26,8 @@ export type Harness = {
   server: http.Server;
   env: Record<string, string>;
   runs: { count: number };
-  clock: { offsetMs: number };
+  /** `fixedMs`: frozen server time base (null = wall clock); `offsetMs` is added to either. */
+  clock: { offsetMs: number; fixedMs: number | null };
   close(): Promise<void>;
 };
 
@@ -35,7 +36,7 @@ export async function startHarness(
 ): Promise<Harness> {
   const env: Record<string, string> = { MP_MODE: "on", ...(opts.env ?? {}) };
   const runs = { count: 0 };
-  const clock = { offsetMs: 0 };
+  const clock: { offsetMs: number; fixedMs: number | null } = { offsetMs: 0, fixedMs: null };
   const base = createQuestionProvider();
   const roomConfig: RoomConfig = {
     provider: (req) => {
@@ -48,7 +49,7 @@ export async function startHarness(
   };
   const rt = createRealtimeService({
     config: () => rtConfig({ ...env, NODE_ENV: "test" }),
-    now: () => Date.now() + clock.offsetMs,
+    now: () => (clock.fixedMs ?? Date.now()) + clock.offsetMs,
     roomConfig,
     activeRunCount: () => runs.count,
     secret: "rt-harness-secret-0123456789abcdef0123456789",

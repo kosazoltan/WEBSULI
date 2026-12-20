@@ -39,7 +39,16 @@ function LessonViewBody({ material }: { material: Material }) {
   if (error) {
     // Spec 2026-09-30 (U1, §C-V/1): a 409 a pontozó-verzió kapuja — a régi oldal nem pontozhat némán rosszul; a
     // felhasználó a kiszolgáló üzenetét és egy frissítő gombot kap, nem hálózati hibát (review #159).
-    const outdated = (error as Error & { status?: number }).status === 409;
+    const status = (error as Error & { status?: number }).status;
+    if (status === 404) {
+      return (
+        <div className="max-w-2xl mx-auto p-6 text-center">
+          <p role="status">Ez a lecke jelenleg nem érhető el.</p>
+          <a className="mt-3 inline-flex min-h-11 items-center underline" href="/">Vissza a tananyagokhoz</a>
+        </div>
+      );
+    }
+    const outdated = status === 409;
     return (
       <div className="max-w-2xl mx-auto p-6">
         <p className="flex items-start gap-2 text-sm text-red-700 dark:text-red-300" data-testid={outdated ? "lesson-outdated" : undefined}>

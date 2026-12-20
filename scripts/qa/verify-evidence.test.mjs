@@ -112,3 +112,18 @@ test('#846 contract: the E1 writer\'s PR section (gate-evidence.mjs prSection, .
   const bad = prSection(toEvidence({ ...failed, run_digest: digest(failed) }, {}));
   assert.equal(verifyEvidence({ event: 'pull_request', body: `x\n\n${bad}\n`, headSha: SHA, check: 'e2e' }).ok, false);
 });
+
+test('FULL-FAILFAST: a NOT RUN check row is missing evidence — both checks fail, even next to result: PASS (fail-closed)', () => {
+  const list = body(`- head_sha: \`${SHA}\`\n- e2e: 57/57 (flaky 0)\n- unit: PASS (1 s)\n- integration: PASS (1 s)\n- build: NOT RUN (0 s)\n- result: PASS`);
+  const table = body(`- head_sha: \`${SHA}\`\n- e2e: 57/57 passed\n- result: PASS\n\n| Ellenőrzés | Eredmény | Idő |\n|---|---|---|\n| unit | PASS | 1.0 s |\n| integration | PASS | 1.0 s |\n| build | NOT RUN | 0.0 s |`);
+  for (const b of [list, table]) {
+    for (const check of ['e2e', 'unit']) {
+      const r = verifyEvidence({ event: 'pull_request', body: b, headSha: SHA, check });
+      assert.equal(r.ok, false, `${check}: ${r.summary}`);
+      assert.ok(r.reasons.some((x) => /build: NOT RUN/.test(x) && /hiányzó bizonyíték/.test(x)), r.reasons.join('; '));
+    }
+  }
+  // a "NOT RUN" mention outside a check row (free text) is not a check row
+  const free = body(`- head_sha: \`${SHA}\`\n- e2e: 57/57 (flaky 0)\n- megjegyzés: a régi kapu NOT RUN jelölése mostantól hiányzó bizonyíték\n- result: PASS`);
+  assert.equal(verifyEvidence({ event: 'pull_request', body: free, headSha: SHA, check: 'e2e' }).ok, true);
+});

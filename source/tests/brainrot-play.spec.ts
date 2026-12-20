@@ -130,9 +130,15 @@ test.describe("valódi érintés", () => {
     await shot(page, "touch-question.jpg");
     const caughtBefore = Number(await page.locator('[data-hud-stat="caught"]').innerText().then((t) => t.replace(/\D/g, "")));
     const good = page.locator('[data-testid="br-cages"] [data-correct="true"]');
+    await expect(good).toHaveAttribute("data-armed", "true");
     const gb = (await good.boundingBox())!;
     await page.touchscreen.tap(gb.x + gb.width / 2, gb.y + gb.height / 2);
-    await expect(good).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
+    // A helyes jelzés 900 ms-os. A Playwright attribútumpróba két mintája
+    // között 1000 ms is eltelhet, ezért azonos határidővel képkockánként mérünk.
+    await page.waitForFunction(() => {
+      const targets = document.querySelectorAll('[data-testid="br-cages"] [data-correct="true"]');
+      return targets.length === 1 && targets[0]!.getAttribute("data-state") === "correct";
+    }, undefined, { polling: "raf", timeout: 8_000 });
     await expect
       .poll(async () => Number((await page.locator('[data-hud-stat="caught"]').innerText()).replace(/\D/g, "")), { timeout: 5_000 })
       .toBeGreaterThan(caughtBefore);
@@ -141,6 +147,7 @@ test.describe("valódi érintés", () => {
     await expect(cages(page)).toHaveCount(0, { timeout: 6_000 });
     await chaseUntilCaught(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
+    await expect(bad).toHaveAttribute("data-armed", "true");
     const bb = (await bad.boundingBox())!;
     await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await expect(page.locator('[data-testid="br-cages"] [data-correct="true"]')).toHaveAttribute("data-state", "correct", { timeout: 8_000 });
@@ -151,8 +158,22 @@ test.describe("valódi érintés", () => {
     await page.getByTestId("quiz-feedback-dismiss").tap();
     await expect(page.getByTestId("quiz-feedback")).toHaveCount(0);
 
-    // A menet a 90 mp-es valós óra végén ér véget (a kérdések alatt is járt) — az eredménylap, „Gyakorold még”, csak koppintásra új menet.
-    await expect(page.getByTestId("br-over")).toBeVisible({ timeout: 120_000 });
+    // D5 (2026-11-18): the 90 s match clock pauses during extra reading time.
+    // Keep playing by touch after the explanation, within the original 120 s deadline.
+    const over = page.getByTestId("br-over");
+    const answer = page.locator(
+      '[data-testid="br-cages"] [data-armed="true"][data-state="idle"]:not([aria-disabled="true"]), ' +
+      '[data-testid="br-quiz"] .play-question-option:not([aria-disabled="true"])',
+    ).first();
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline && !(await over.isVisible())) {
+      if (await answer.isVisible()) {
+        const box = await answer.boundingBox();
+        if (box) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      }
+      await page.waitForTimeout(Math.min(300, Math.max(0, deadline - Date.now())));
+    }
+    await expect(over).toBeVisible({ timeout: Math.max(1, deadline - Date.now()) });
     await expect(page.locator(".play-review")).toBeVisible();
     await expect(page.getByTestId("br-next-goal")).toBeVisible();
     await shot(page, "touch-result.jpg");
@@ -261,6 +282,29 @@ test.describe("kampóval mért szabályok", () => {
     );
   });
 
+  test("J5b-2: Visszalopás-párbaj — gombos kérdés, ketrec nélkül, 0,35× lassítás; a jó válasz visszaszerzi a lényt", async ({ page }) => {
+    await page.goto("/games/brain-rot-steal?seed=7");
+    await page.getByRole("button", { name: /vadászat indítása/i }).tap();
+    await expect(page.getByTestId("br-board")).toBeVisible();
+    await page.waitForFunction(() => typeof (window as unknown as GameWindow).__websuliGame?.forceState === "function");
+    const probe = () => page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.probe());
+    await page.evaluate(() => (window as unknown as GameWindow).__websuliGame!.forceState({ phase: "duel" }));
+    await page.waitForFunction(() => String((window as unknown as GameWindow).__websuliGame!.probe().duel) === "open", undefined, { timeout: 10_000 });
+    const p = await probe();
+    expect(p.cagesOpen, "a párbaj nem nyit ketrecet").toBe(0);
+    expect(p.timeScale, "párbaj alatt 0,35× lassítás").toBeCloseTo(0.35, 5);
+    const caught0 = Number(p.caught);
+    const rival0 = Number(p.rivalCaught);
+    const good = page.getByTestId(`br-option-${Number(p.correctOption)}`);
+    await expect(good, "gombos mód: a válasz látható gomb").toBeVisible();
+    await good.tap();
+    await page.waitForFunction(() => Number((window as unknown as GameWindow).__websuliGame!.probe().stealBacks) === 1, undefined, { timeout: 10_000 });
+    const after = await probe();
+    expect(after.caught).toBe(caught0 + 1);
+    expect(after.rivalCaught).toBe(rival0 - 1);
+    expect(after.duel).toBeNull();
+  });
+
   test("önellenőrzés (f): „Miért?” + háttérbe tett lap — a szünet folytatása nem oldja fel a „Miért?”-et, csak mindkettő zárása", async ({ page }) => {
     await startWithQuestion(page);
     const bad = page.locator('[data-testid="br-cages"] [data-correct="false"]').first();
@@ -324,7 +368,7 @@ test.describe("kampóval mért szabályok", () => {
       .toBeLessThan(2);
   });
 
-  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a jobb oldalra teszi (és megmarad)", async ({ page }) => {
+  test("K.4/16: balkezes tükrözés — a beállítás a joystickot a bal oldalra teszi (és megmarad)", async ({ page }) => {
     await page.goto("/games/brain-rot-steal");
     const left = page.getByTestId("br-hand-left");
     // A beállítás a kezdőképernyő (összecsukható) beállításai között van.
@@ -335,7 +379,7 @@ test.describe("kampóval mért szabályok", () => {
     const stick = page.getByTestId("virtual-joystick");
     await expect(stick).toBeVisible();
     const box = (await stick.boundingBox())!;
-    expect(box.x + box.width / 2, "a joystick a jobb hüvelykujjnál").toBeGreaterThan(390 / 2);
+    expect(box.x + box.width / 2, "a joystick a bal hüvelykujjnál").toBeLessThan(390 / 2);
     expect(await page.evaluate(() => localStorage.getItem("websuli.brainrot.hand"))).toBe("left");
   });
 
@@ -602,6 +646,9 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
       let data: unknown = [];
       if (p === "/api/auth/user") data = null;
       if (p.includes("sync-eligibility")) data = { eligible: false };
+      // Új kuponazonosítónál a kliens a már elindított kupon idejét is a /start válaszából veszi.
+      if (p === "/api/csrf-token") data = { csrfToken: "fixture-token" };
+      if (p === "/api/lessons/coupons/coupon-e2e/start") data = { remainingSeconds: 600 };
       if (p.endsWith("/coupons/active")) {
         data = { coupon: { id: "coupon-e2e", lessonId: "lecke-e2e", sectionIdx: -1, minutes: 10, remainingSeconds: 600, started: true } };
       }
@@ -612,6 +659,7 @@ test.describe("kupon mód a lapon (3 tételes lecke)", () => {
     await page.getByRole("button", { name: /vadászat indítása/i }).tap();
     await expect(page.getByTestId("br-board")).toBeVisible();
     await expect(page.getByTestId("coupon-hud")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("coupon-hud")).toContainText(/\d+:[0-5]\d/);
     type P = { questionId: number | null; questionKey: string | null; questionSource: string | null; direct: number; questionOpen: number };
     const probe = () => page.evaluate(() => (window as unknown as { __websuliGame: { probe: () => unknown } }).__websuliGame.probe() as P);
     const keys: string[] = [];

@@ -91,3 +91,25 @@ test('E2E-PR-ERINTETT: the e2e check carries e2eScope (default teljes); the PR s
   assert.ok(typeof verifyEvidence === 'function');
   assert.equal(/\be2e\b[^\n\d]*?(\d+)\s*\/\s*(\d+)/i.exec(sec)[0].endsWith('40/40'), true);
 });
+
+test('FULL-FAILFAST: a NOT RUN / SKIP / missing leg is never PASS in E1 — non-zero exit, its status kept, result FAIL; the PR section says NOT RUN', () => {
+  const r = run();
+  r.jobs.build = { status: 'NOT RUN', exit: 1, ms: 0, cmd: 'npm run build' };
+  r.jobs.e2e = { status: 'SKIP', exit: 1, ms: 0, cmd: 'gate-e2e' };
+  r.jobs['unit-tests'] = { status: 'NOT RUN', exit: 0, ms: 0, cmd: 'node --test' }; // fail-closed even with a stray exit 0
+  delete r.jobs.secrets;
+  const ev = toEvidence(r, { host: 'h', agent: 'a', now: new Date('2026-12-02T11:00:00Z') });
+  assert.deepEqual(validateEvidence(ev), []);
+  const by = Object.fromEntries(ev.checks.map((c) => [c.name, c]));
+  for (const [name, st] of [['build', 'NOT RUN'], ['e2e', 'SKIP'], ['unit', 'NOT RUN'], ['secrets', 'NOT RUN']]) {
+    assert.notEqual(by[name].exit, 0, name);
+    assert.equal(by[name].status, st, name);
+  }
+  assert.equal(by.lint.status, undefined, 'PASS / FAIL checks keep their E1 shape');
+  assert.equal(ev.result, 'FAIL');
+  const section = prSection(ev);
+  assert.match(section, /^- build: NOT RUN \(0 s\)$/m);
+  assert.match(section, /^- secrets: NOT RUN/m);
+  assert.match(section, /^- e2e: SKIP/m);
+  assert.match(section, /^- lint: PASS/m);
+});

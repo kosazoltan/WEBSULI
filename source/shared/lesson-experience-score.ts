@@ -421,32 +421,39 @@ function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: reado
   if (need.some((t) => /\d/.test(t))) return false;
   const chunks = phraseChunks(need);
   if (chunks.length < 2) return false;
-  const marked = chunks.map(caseMarked);
+  const fixed = chunks.filter((c) => !caseMarked(c));
+  const movable = chunks.filter(caseMarked);
+  // Identical movable chunks are interchangeable. Consume each kind by count, never by permutations.
+  const kinds = [...new Map(movable.map((c) => [c.join(" "), c])).values()];
+  const counts = kinds.map((c) => movable.filter((m) => m.join(" ") === c.join(" ")).length);
   for (const clause of clauses) {
-    const starts = chunks.map((c) => clause.map((_, i) => i).filter((i) => i + c.length <= clause.length && c.every((w, k) => clause[i + k] === w)));
-    if (starts.some((s) => !s.length)) continue;
-    const used: [number, number][] = [];
-    const fits = (): boolean => {
-      const lo = Math.min(...used.map(([s]) => s)), hi = Math.max(...used.map(([, e]) => e));
-      if (hi - lo > need.length + PHRASE_WINDOW_SLACK) return false;
-      for (let i = lo; i < hi; i++) if (WINDOW_BREAKERS.has(clause[i]) && !need.includes(clause[i])) return false;
-      // A negation binds to the next word: a chunk negated in the answer („nem a kapát”) is not the phrase's chunk.
-      if (used.some(([s], k) => s > 0 && NEGATION_WORDS.has(clause[s - 1]) && !NEGATION_WORDS.has(chunks[k][0]))) return false;
-      const unmarked = used.filter((_, k) => !marked[k]).map(([s]) => s);
-      return unmarked.every((s, k) => k === 0 || unmarked[k - 1] < s);
-    };
-    const place = (k: number): boolean => {
-      if (k === chunks.length) return fits();
-      for (const s of starts[k]) {
-        const e = s + chunks[k].length;
-        if (used.some(([a, b]) => s < b && a < e)) continue;
-        used.push([s, e]);
-        if (place(k + 1)) return true;
-        used.pop();
+    if (clause.length < need.length) continue;
+    const failed = new Set<string>();
+    const place = (pos: number, next: number, gaps: number, remaining: number): boolean => {
+      if (!remaining) return true;
+      if (pos + remaining > clause.length) return false;
+      const key = [pos, next, gaps, ...counts].join(",");
+      if (failed.has(key)) return false;
+      const negated = pos > 0 && NEGATION_WORDS.has(clause[pos - 1]);
+      const matches = (c: readonly string[]) => (!negated || NEGATION_WORDS.has(c[0])) && c.every((w, i) => clause[pos + i] === w);
+      const chunk = fixed[next];
+      if (chunk && matches(chunk) && place(pos + chunk.length, next + 1, gaps, remaining - chunk.length)) return true;
+      for (const [i, c] of kinds.entries()) {
+        if (!counts[i] || !matches(c)) continue;
+        counts[i]--;
+        const hit = place(pos + c.length, next, gaps, remaining - c.length);
+        counts[i]++;
+        if (hit) return true;
       }
+      // Only interior gaps count. Matched chunks already consist solely of words in the phrase.
+      if (remaining < need.length && gaps && (!WINDOW_BREAKERS.has(clause[pos]) || need.includes(clause[pos]))
+        && place(pos + 1, next, gaps - 1, remaining)) return true;
+      failed.add(key);
       return false;
     };
-    if (place(0)) return true;
+    for (let start = 0; start + need.length <= clause.length; start++) {
+      if (place(start, 0, PHRASE_WINDOW_SLACK, need.length)) return true;
+    }
   }
   return false;
 }

@@ -136,7 +136,7 @@ export async function productionPromptRun(engine: Engine, Conversation: Conversa
  * `mixed`: új fajtájú ábrablokk + több más sémahiba — a hibák TARTALMA és SORRENDJE a lenyomat része.
  * Ezt a sémát használja a szerzői állomás, a fogalomjavítás és a leckejavítás (`modelLessonSchema`), így a próba mindháromra áll.
  */
-export function modelSchemaProbe(schema: { safeParse(json: unknown): { success: boolean; data?: unknown; error?: { issues: Array<{ path: Array<string | number>; message: string }> } } }): { stray: string; mixed: string } {
+export function modelSchemaProbe(schema: { safeParse(json: unknown): { success: boolean; data?: unknown; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }): { stray: string; mixed: string } {
   const { experience: _bank, ...teaching } = fixture;
   const id = { sourceVisualId: "v1" };
   const check = { kind: "check", question: "Mi a terület mértékegysége?", options: ["négyzetcentiméter", "centiméter"], correctIndex: 0, feedbackPerOption: ["Igen.", "Ez hosszúság."], coversConceptIds: ["area"], ...id };

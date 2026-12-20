@@ -50,3 +50,13 @@ Soproni-hegység”), 2 N3 olyan minta, amelyben a helyes érték másodszor is 
 
 Mutációs próba a kódcommit után: 13/13 őr-mutáció bukást ad a `tests/pontozo-szorend.test.ts`-en; az `ee_accentOk`
 mutációja a paritás-tesztet buktatja.
+
+## Az ismétlések ellenőrzése
+
+1. A `source/tests/pontozo-szorend.test.ts` fájlban időkorlátos próbával ellenőrizd a távoli,
+   a hiányos és a válasz végén érvényesen átrendezett ismétlődő darabokat.
+2. A `source/shared/lesson-experience-score.ts` fájlban az `orderFreePhraseHit` tagmondatonként
+   jegyezze meg a sikertelen állapotokat. Minden lépés egy teljes darabot vagy egy engedélyezett
+   köztes szót fogyasszon el, a háromszavas korlát és a tagadás figyelembevételével.
+3. A `source` könyvtárban futtasd a `node --import tsx --test tests/pontozo-szorend.test.ts tests/lesson-html-score.test.ts tests/scorer-corpus.test.ts` parancsot.
+   Minden eset legyen zöld. A `git diff --check` maradjon üres.
