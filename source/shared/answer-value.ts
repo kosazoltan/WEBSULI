@@ -215,15 +215,15 @@ function unitPattern(unit: string): RegExp {
 function inconsistentResult(answer: string, unit: string, pattern: RegExp, ref: number): boolean {
   if (!Number.isSafeInteger(ref) || !unitSuffixPattern(unit)) return false;
   const text = fold(answer);
-  const claims = /(?<![\d.,])\d+(?: *[+−–*×·:÷/-] *\d+)+ *= *([-−–]?\d+)(?![\d.,])/gu;
+  const claims = /(?:^|[^\d.,])(\d+(?: *[+−–*×·:÷/-] *\d+)+) *= *([-−–]?\d+)(?![\d.,])/gu;
   for (const match of text.matchAll(claims)) {
-    const before = text.slice(0, match.index).trimEnd();
+    const before = text.slice(0, match.index + match[0].indexOf(match[1])).trimEnd();
     if (/[\d+−–*×·÷/^(-]$/.test(before)) continue;
     const tail = text.slice(match.index + match[0].length).trimStart();
     if (!tail.startsWith(fold(unit))) continue;
-    const left = parseReferenceExpression(match[0].split("=")[0]);
+    const left = parseReferenceExpression(match[1]);
     if (left.valid && left.value === ref &&
-      (Number(match[1].replace(/[−–]/, "-")) !== ref || !pattern.test(tail))) return true;
+      (Number(match[2].replace(/[−–]/, "-")) !== ref || !pattern.test(tail))) return true;
   }
   return false;
 }
