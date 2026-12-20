@@ -47,6 +47,11 @@ export function recordChapterVoice(deps: ClipDeps): ChapterVoiceRecorder {
   };
 }
 
+/** #395: never infer a missing label or replace a native-language segment. */
+export function isAccentedHungarianClip(voice: string | null | undefined, native: boolean): boolean {
+  return !native && (voice === "gemini/Aoede" || voice === "openai/nova");
+}
+
 /**
  * Re-voicer work list: the clips not done yet and NOT already on one of the `keep` voices (the target, plus e.g. the owner-chosen
  * narrators); `skipped` = already on a kept voice. Unknown (NULL) / mixed / other voices are re-voiced.
