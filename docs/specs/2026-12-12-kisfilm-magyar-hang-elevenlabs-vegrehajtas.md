@@ -22,3 +22,5 @@ Terv: `docs/specs/2026-12-12-kisfilm-magyar-hang-elevenlabs.md`. A #910 utáni i
   parancs 3/3 sikeres ellenőrzéssel zárult, kilépési kód 0. Ez a szkript szerkezetét és a költségtartalékot ellenőrzi.
 - A teljes kapu, a további szolgáltatótesztek és a tényleges hangminőség ellenőrzése függőben marad.
   A címkézett filmek darabszámát és állapotát újra kell mérni bármely külön engedélyezett futtatás előtt.
+
+A #918 két észrevételéhez a kisfilm-ujrahang tesztben ellenőrizzük az 1400 karakteres példát, a számok kimondott hosszát és szűk keretnél a nulla hanghívást. A lesson-clips-code modulban és a kézi parancsban a közös szolgáltatói egységárral számoljunk, és minden felvétel előtt vizsgáljuk meg a maradékot. Csak helyettesített hívásokat használjunk.

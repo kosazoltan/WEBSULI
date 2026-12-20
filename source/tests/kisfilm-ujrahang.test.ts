@@ -117,7 +117,10 @@ test("#735 review + KISFILM-AKCENTUS-HANGCSERE: the script pins the ElevenLabs n
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /REVOICE_PROVIDER = "openrouter-elevenlabs"/);
   assert.match(src, /dbClipStore\.putMedia, REVOICE_PROVIDER\)/);
-  assert.match(src, /chatBudgetUsd: opt\.cap - summary\.totalUsd - revoiceMaxUsd\(\)/);
+  assert.match(src, /const remaining = opt\.cap - summary\.totalUsd/);
+  assert.match(src, /const reserve = revoiceMaxUsd\(clip\.data\.steps\)/);
+  assert.match(src, /if \(remaining < reserve\) return \{ budgetStop: true \}/);
+  assert.match(src, /chatBudgetUsd: remaining - reserve, revoiceBudgetUsd: remaining/);
   assert.match(src, /summary\.stoppedBy = `hiba:/);
   const check = src.indexOf("isAccentedHungarianClip(row.voice, clip.data.steps.some");
   assert.ok(check > src.indexOf("dbClipStore.exclusive") && check < src.indexOf("await revoiceCodeClip("));
@@ -125,4 +128,20 @@ test("#735 review + KISFILM-AKCENTUS-HANGCSERE: the script pins the ElevenLabs n
   assert.match(src, /exclusive\(async \(signal\)/);
   const upsert = src.indexOf("dbClipStore.upsert");
   assert.ok(src.lastIndexOf(".aborted", upsert) > 0, "check the lock-loss signal before the upsert");
+});
+
+test("#918: reserve spoken characters for every attempt, including numeral expansion", () => {
+  const steps = Array.from({ length: 10 }, () => ({ say: "a".repeat(140) }));
+  assert.ok(revoiceMaxUsd(steps) >= revoiceMaxUsd() + 0.168);
+  assert.ok(revoiceMaxUsd([{ say: "120 m" }]) > revoiceMaxUsd([{ say: "abcde" }]));
+});
+
+test("#918: no OpenRouter request or media write if only the flat estimate fits", async () => {
+  const { input, clip } = await novaClip();
+  const d = deps("test");
+  const result = await revoiceCodeClip(clip, input, clipBandFor(6),
+    { ...d, revoiceBudgetUsd: 0.16, chatBudgetUsd: 0 }, async () => assert.fail("media write"), "openrouter-elevenlabs");
+  assert.ok("stopped" in result && result.stopped);
+  assert.equal(d.only.length, 0);
+  assert.equal(codeClipCostUsd(result.stats), 0);
 });

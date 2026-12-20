@@ -29,7 +29,7 @@ function args() {
 async function main(): Promise<void> {
   const opt = args();
   if (!opt.since || Number.isNaN(Date.parse(opt.since))) { console.error("Adj meg --since <ISO időpont> kapcsolót."); process.exit(2); }
-  if (!(opt.cap > 0)) { console.error("Érvénytelen --cap."); process.exit(2); }
+  if (!Number.isFinite(opt.cap) || !(opt.cap > 0)) { console.error("Érvénytelen --cap."); process.exit(2); }
   if (!opt.dry) process.env.CLIP_DB_READ_WRITE = "1";
   const { db } = await import("../server/db");
   const { dbClipStore } = await import("../server/lesson-clips-db");
@@ -69,11 +69,14 @@ async function main(): Promise<void> {
       const clip = row ? codeClipSchema.safeParse(row.clip) : null;
       if (!row || !clip?.success) return { problem: "nincs kész kódos kisfilm" };
       if (!isAccentedHungarianClip(row.voice, clip.data.steps.some((step) => !!step.langSpans))) return { problem: "a film már nem újrahangosítható" };
+      const reserve = revoiceMaxUsd(clip.data.steps);
+      const remaining = opt.cap - summary.totalUsd;
+      if (remaining < reserve) return { budgetStop: true };
       const section = eligibleSections(lesson).find((s) => s.sectionIndex === idx);
       if (!section) return { problem: "a fejezet már nem jogosult" };
       const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
       const input = { title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: id, sectionIndex: idx, theme };
-      const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), { ...deps!, chatBudgetUsd: opt.cap - summary.totalUsd - revoiceMaxUsd() }, dbClipStore.putMedia, REVOICE_PROVIDER);
+      const result = await revoiceCodeClip(clip.data, input, clipBandFor(lesson.classroom), { ...deps!, chatBudgetUsd: remaining - reserve, revoiceBudgetUsd: remaining }, dbClipStore.putMedia, REVOICE_PROVIDER);
       const usd = codeClipCostUsd(result.stats);
       if (!("clip" in result)) return { problem: result.problems.join(" | ").slice(0, 300), usd };
       // KISFILM-KLIP-HANG-TAROLAS: the re-voiced row stores its new voice (set on the row so the upsert below stays as it is).
@@ -84,6 +87,7 @@ async function main(): Promise<void> {
       return { usd, ms: result.stats.ms };
     });
     if (!outcome) { summary.stoppedBy = "a kisfilm-zár foglalt"; break; }
+    if ("budgetStop" in outcome) { summary.stoppedBy = `költségplafon (${opt.cap} USD)`; break; }
     n++;
     summary.totalUsd = Math.round((summary.totalUsd + (outcome.usd ?? 0)) * 10000) / 10000;
     if ("problem" in outcome && outcome.problem) {

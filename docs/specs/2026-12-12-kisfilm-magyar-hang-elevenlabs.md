@@ -17,3 +17,7 @@ A korábbi mérés 10 Gemini/Aoede és 48 OpenAI/nova címkéjű filmet talált.
    Az első hibánál megáll. A #910 szerinti egyszeri rövidítés kerete és a felmerült díjak elszámolása megmarad.
 3. A #907 beszédfelismerése, Astra és Opus modelljei, a #910 hangvágása, az idegen nyelvi hangok és a
    korosztályi hozzárendelés változatlanok. Nincs éles futtatás, adatírás vagy visszamenőleges gyártás.
+
+## #918 – A kézi eszköz keretvédelme
+
+Az OpenRouter ElevenLabs díja a kimondott szöveg hosszától függ. A hívások tartalékán felül minden szintézispróba karakterdíja férjen bele a meglévő plafonba. A záron belül a tárolt narrációval számoljunk. Rövidítés után újra ellenőrizzük a tényleges szöveget és a már elköltött összeget a hangkérés előtt. Natív szakaszt a kézi magyar út nem készít.
