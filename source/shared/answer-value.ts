@@ -215,7 +215,7 @@ function unitPattern(unit: string): RegExp {
 function inconsistentResult(answer: string, unit: string, pattern: RegExp, ref: number): boolean {
   if (!Number.isSafeInteger(ref) || !unitSuffixPattern(unit)) return false;
   const text = fold(answer);
-  const claims = /(?:^|[^\d.,])(\d+(?: *[+−–*×·:÷/-] *\d+)+) *= *([-−–]?\d+)(?![\d.,])/gu;
+  const claims = /(?:^|[^\d.,])(\d+(?: *[+−–*×·:÷/-] *\d+)+) *= *([+−–-]?\d+)(?![\d.,])/gu;
   for (const match of text.matchAll(claims)) {
     const before = text.slice(0, match.index + match[0].indexOf(match[1])).trimEnd();
     if (/[\d+−–*×·÷/^(-]$/.test(before)) continue;
@@ -231,13 +231,18 @@ function inconsistentResult(answer: string, unit: string, pattern: RegExp, ref: 
 /**
  * Spec 2026-12-06-pontozo-szorend (F3, measured: 63 of 73 inflected live results got a part score): a written-out Hungarian unit word may
  * carry ONE case or adjective suffix („360 napot”, „365 napos”, „150 ezer évvel”, „nappal”) — the folded (accent-free) forms, plus the
- * assimilated -val/-vel. Abbreviations (no vowel, or an upper-case letter: m, cm, kg, Pa, eV) and „ha” take none, so A6 is unchanged.
+ * assimilated -val/-vel. Only known unit words can take suffixes. A symbol such as min must not match the conjunction mint.
  */
 const UNIT_SUFFIXES = ["t", "ot", "et", "at", "ig", "ra", "re", "ba", "be", "ban", "ben", "bol", "rol", "tol", "hoz", "hez", "nak", "nek", "on", "en", "n", "val", "vel", "ert", "os", "es", "as", "s"] as const;
-const SUFFIXLESS_UNITS = new Set(["ha"]);
+const INFLECTABLE_UNITS = new Set([
+  "nap", "hét", "hónap", "év", "óra", "perc", "másodperc", "évtized", "évszázad", "évezred",
+  "méter", "kilométer", "centiméter", "milliméter", "liter", "deciliter", "milliliter",
+  "kilogramm", "gramm", "tonna", "forint", "darab", "százalék", "fok", "pont",
+]);
 function unitSuffixPattern(unit: string): string {
+  const word = unit.trim().split(/\s+/).pop() ?? "";
+  if (!INFLECTABLE_UNITS.has(word) || !/^[\p{Ll} ]+$/u.test(unit)) return "";
   const folded = fold(unit);
-  if (/\p{Lu}/u.test(unit) || !/^[a-z]+(?: [a-z]+)*$/.test(folded) || !/[aeiou]/.test(folded) || SUFFIXLESS_UNITS.has(folded)) return "";
   const last = folded.slice(-1);
   return `(?:${UNIT_SUFFIXES.join("|")}${/[aeiou]/.test(last) ? "" : `|${last}[ae]l`})?`;
 }

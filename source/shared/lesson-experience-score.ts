@@ -348,7 +348,7 @@ function phraseHit(tokens: readonly string[], alternatives: readonly string[], c
     if (!need.length || need.length > tokens.length) return false;
     for (let i = 0; i + need.length <= tokens.length; i++) if (need.every((w, k) => tokens[i + k] === w)) return true;
     // PONTOZO-SZOREND: the strict hit above always counts; the order-free path only widens it, for Hungarian phrases only.
-    return clauses !== null && isHungarianPhrase(phrase) && orderFreePhraseHit(clauses, need);
+    return clauses !== null && isHungarianPhrase(phrase) && orderFreePhraseHit(clauses, need, phrase);
   });
 }
 
@@ -393,16 +393,18 @@ function phraseChunks(need: readonly string[]): string[][] {
   });
   return chunks;
 }
-/** Hungarian case suffixes (folded): a chunk ending in one — or holding a postposition — is case-marked and may move. */
-const CASE_SUFFIXES = ["ban", "ben", "bol", "rol", "tol", "nak", "nek", "val", "vel", "hoz", "hez", "ert", "kor", "ra", "re", "ba", "be", "ig", "ul", "on", "en", "t"] as const;
-const caseMarked = (chunk: readonly string[]) => chunk.some((t) => POSTPOSITIONS.has(t)) || CASE_SUFFIXES.some((s) => {
+/** Short folded endings such as -en, -on and -t also occur in unmarked nouns.
+ * Keep their order. Allow a fronted object with an article only for the narrower
+ * patterns below (a postást, a kapát). */
+const CASE_SUFFIXES = ["ban", "ben", "bol", "rol", "tol", "nak", "nek", "val", "vel", "hoz", "hez"] as const;
+function caseMarked(chunk: readonly string[], objects: ReadonlySet<string>): boolean {
   const last = chunk[chunk.length - 1];
-  return last.length - s.length >= 3 && last.endsWith(s);
-});
-/** Words that may not sit inside a reordered window unless the phrase holds them: clause-joining conjunctions and negations (normalised). */
-const WINDOW_BREAKERS = new Set(["es", "hanem", "de", "vagy", "illetve", "valamint", "nem", "ne", "sem", "se", "nincs", "nincsen", "soha", "not"]);
-const NEGATION_WORDS = new Set(["nem", "ne", "sem", "se", "nincs", "nincsen", "soha", "not"]);
-/** Extra tokens the order-free window may hold beyond the phrase's own tokens („a szívverés gyorsulása pedig a magas vérnyomáshoz”). */
+  if (chunk.some((t) => POSTPOSITIONS.has(t))) return true;
+  if (chunk.length > 1 && (chunk[0] === "a" || chunk[0] === "az") && objects.has(last)) return true;
+  return CASE_SUFFIXES.some((s) => last.length - s.length >= 3 && last.endsWith(s));
+}
+const NEGATION_WORDS = new Set(["nem", "not", "sose", ...HU_WEAK_NEGATIONS]);
+const WINDOW_BREAKERS = new Set(["es", "hanem", "de", "vagy", "illetve", "valamint", ...NEGATION_WORDS]);
 const PHRASE_WINDOW_SLACK = 3;
 /** The answer's clauses (split at . ! ? ; , and line breaks; a . or , before a digit — a decimal separator — is not a break), as v2 tokens. */
 function answerClauses(answer: string): string[][] {
@@ -416,13 +418,14 @@ function phraseClauses(answer: string, task: { q?: string }): string[][] | null 
  * Every chunk of the phrase occurs, non-overlapping, in ONE clause, inside a window of phrase length + slack holding no conjunction or
  * negation of its own; the unmarked chunks keep their phrase order.
  */
-function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: readonly string[]): boolean {
+function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: readonly string[], phrase: string): boolean {
   // A number binds in both directions (a formula: „NO3”, a value: „nevező 8”, „7 egyes”) — a phrase holding one stays strict.
   if (need.some((t) => /\d/.test(t))) return false;
   const chunks = phraseChunks(need);
   if (chunks.length < 2) return false;
-  const fixed = chunks.filter((c) => !caseMarked(c));
-  const movable = chunks.filter(caseMarked);
+  const objects = new Set(tokensOfV2((phrase.toLowerCase().match(/\p{L}{3,}(?:át|ét|ást|ést)(?!\p{L})/gu) ?? []).join(" ")));
+  const fixed = chunks.filter((c) => !caseMarked(c, objects));
+  const movable = chunks.filter((c) => caseMarked(c, objects));
   // Identical movable chunks are interchangeable. Consume each kind by count, never by permutations.
   const kinds = [...new Map(movable.map((c) => [c.join(" "), c])).values()];
   const counts = kinds.map((c) => movable.filter((m) => m.join(" ") === c.join(" ")).length);

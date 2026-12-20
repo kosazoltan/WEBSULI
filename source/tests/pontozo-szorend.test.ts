@@ -185,6 +185,8 @@ test("ragozott mértékegység: 360 napot, 365 napos, 150 ezer évvel teljes pon
   const calendar = (sum: string) => ok("12 × 30 = 360 napot ad. 360 + 5 = " + sum + ". A napév 365 napos.", total);
   assert.ok(calendar("365 napot"));
   assert.ok(!calendar("366 napot"));
+  assert.ok(!calendar("+366 napot"));
+  assert.ok(calendar("+365 napot"));
   assert.ok(!calendar("365 napszak"));
   assert.ok(!calendar("366 nap"));
 
@@ -214,13 +216,30 @@ test("ragozott mértékegység NEGATÍV: hibás érték, a mértékegységgel ke
 });
 
 test("Ismétlődő darabok a válaszablakban: csak a közeli, teljes átrendezés érvényes", () => {
-  const rubric = { requiredPhrases: [["követ követ követ követ emel"]] };
-  const prefix = "követ ".repeat(490) + "ide oda ide oda ";
+  // A „követ” lehet ige is. A teljesítménypróba egyértelmű helyragot használ.
+  const rubric = { requiredPhrases: [["kútból kútból kútból kútból merít"]] };
+  const prefix = "kútból ".repeat(490) + "ide oda ide oda ";
   const matches = (tail: string) => missingPhrases(prefix + tail, rubric).length === 0;
   // A VM megszakíthatja a szinkron keresést is, ha ismét a pozíciók összes kombinációját járná be.
   runInNewContext(`
-    assert.equal(matches("emel"), false);
-    assert.equal(matches("emel követ követ követ"), false);
-    assert.equal(matches("emel követ követ követ követ"), true);
+    assert.equal(matches("merít"), false);
+    assert.equal(matches("merít kútból kútból kútból"), false);
+    assert.equal(matches("merít kútból kútból kútból kútból"), true);
   `, { assert, matches }, { timeout: 1000 });
+});
+
+for (const [phrase, sample, wrong] of [
+  ["oxigén a víz", "Az oxigén a víz alkotóeleme.", "A víz az oxigén alkotóeleme."],
+  ["szeretet a béke", "A szeretet a béke alapja.", "A béke a szeretet alapja."],
+  ["Péter sportol", "Péter gyakran sportol.", "Péter sosem sportol."],
+]) test("Kötött jelentés: " + wrong, () => {
+  const t = task({ sample, requiredPhrases: [[phrase]] });
+  assert.ok(ok(sample, t));
+  assert.ok(!ok(wrong, t));
+});
+
+test("A min egységjel nem a mint kötőszó", () => {
+  const t = task({ sample: "Az eredmény 5 min.", typedAnswers: [{ form: "any", kind: "number", part: "a", unit: "min", value: "5" }] });
+  assert.ok(ok("Az eredmény 5 min.", t));
+  assert.ok(!ok("Az eredmény 5 mint az előző feladatban.", t));
 });
