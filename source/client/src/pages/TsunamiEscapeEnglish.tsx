@@ -763,6 +763,8 @@ export default function TsunamiEscapeEnglish() {
   whyOpenRef.current = explainCard !== null || expanded;
   /** HUD-pillanatkép ≤ 10 Hz (KSZ-9): a képkocka-hurok nem ír React-állapotot. */
   const [hud, setHud] = useState({ correct: 0, target: 10, water: 12, score: 0, combo: 0, inZone: true, hint: 0, drift: 0 });
+  // Compare before dispatch: even a no-op updater can re-enter the page after a changed snapshot.
+  const sentHudRef = useRef(hud);
   const [result, setResult] = useState<RunResult | null>(null);
   const [stormFlash, setStormFlash] = useState(false);
   /**
@@ -1198,7 +1200,8 @@ export default function TsunamiEscapeEnglish() {
     setResult(null);
     const st = driverRef.current.core.state();
     liveRef.current = { water: st.water * WATER_VIEW_SCALE, playerX: st.x, safeZoneX: st.zoneX, sprinting: false };
-    setHud({ correct: 0, target: st.target, water: Math.round(st.water), score: 0, combo: 0, inZone: true, hint: 1, drift: 0 });
+    sentHudRef.current = { correct: 0, target: st.target, water: Math.round(st.water), score: 0, combo: 0, inZone: true, hint: 1, drift: 0 };
+    setHud(sentHudRef.current);
     // Review #483: a szünetmenü „Újrakezdés”-e a „play” fázisban marad — a képkocka-hurok a menet kulcsára is újraindul.
     setRunKey((k) => k + 1);
     goPhase("play");
@@ -1492,11 +1495,12 @@ export default function TsunamiEscapeEnglish() {
       // A3: a sodrás iránya (a régi „Sodrás: jobbra” jelzés) — 3 %/s fölött.
       const drift = st.drift > 3 ? 1 : st.drift < -3 ? -1 : 0;
       const next = { correct: st.correct, target: st.target, water: Math.round(st.water), score: sc.score, combo: sc.combo, inZone: st.inZone, hint, drift };
-      setHud((prev) =>
-        prev.correct === next.correct && prev.target === next.target && prev.water === next.water && prev.score === next.score && prev.combo === next.combo && prev.inZone === next.inZone && prev.hint === next.hint && prev.drift === next.drift
-          ? prev
-          : next,
-      );
+      const prev = sentHudRef.current;
+      if (prev.correct !== next.correct || prev.target !== next.target || prev.water !== next.water || prev.score !== next.score ||
+        prev.combo !== next.combo || prev.inZone !== next.inZone || prev.hint !== next.hint || prev.drift !== next.drift) {
+        sentHudRef.current = next;
+        setHud(next);
+      }
       if (st.timeMs < stormAtRef.current) stormAtRef.current = 0; // új menet
       if (st.timeMs - stormAtRef.current >= STORM_EVERY_MS) {
         stormAtRef.current = st.timeMs;
