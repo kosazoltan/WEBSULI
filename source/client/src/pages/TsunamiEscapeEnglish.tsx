@@ -1909,12 +1909,25 @@ export default function TsunamiEscapeEnglish() {
   /**
    * Az elrendezés akkor jó, ha a figura a kérdés alatt BÁRHOVÁ mozoghat (x = 8…92 %): minden helyzetben van szabad eltolás.
    * Fekvő nézetben a szélső válasz-oszlop és a tárcsa között nincs hely a figurának — ott a középre tett kompakt sáv a jó (a két
-   * oldal szabadon marad). Álló nézetben a kérdés teljes szélességű, a vízszintes helyzet nem számít.
+   * oldal szabadon marad). Álló nézetben a teljes szélességű kérdés alatt a két szélső vezérlőig is maradjon átjáró.
    */
   const everyXSolvable = (obs: Obstacle[], f: FigureRect): boolean => {
     const stage = stageRef.current?.getBoundingClientRect();
     const st = driverRef.current?.core.state();
-    if (!stage || !st || portrait()) return findShift(obs, f, 0) !== null;
+    if (!stage || !st) return findShift(obs, f, 0) !== null;
+    if (portrait()) {
+      // The rider drifts sideways even while reading. A free spot above the question is
+      // unreachable from below without crossing the answers. Reserve a continuous lane
+      // over both controls. Before the first 3D frame allow for the measured 112/844 body
+      // height, plus the same 16 px clearance on each side as findShift.
+      const bottom = Math.max(...obs.filter((o) => o.wide).map((o) => o.box.bottom));
+      if (f.t > bottom) {
+        const controls = obs.filter(({ wide, box }) => !wide && box.top > stage.top + stage.height / 2);
+        const limit = Math.min(...controls.map(({ box }) => box.top));
+        if (limit - bottom < Math.max(f.b - f.t, stage.height * 0.14) + 32) return false;
+      }
+      return findShift(obs, f, 0) !== null;
+    }
     const fx = stage.left + (st.x / 100) * stage.width;
     for (let x = 8; x <= 92; x += 7) {
       const dx = stage.left + (x / 100) * stage.width - fx;
