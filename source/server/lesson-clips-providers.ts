@@ -500,8 +500,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
       return downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg);
     },
   };
-  // Hangszolgáltatók sorrendje (spec 2026-11-29-kisfilm-gemini-hang): Gemini Aoede → OpenAI nova → ElevenLabs (csak kulccsal);
-  // `LESSON_CLIP_TTS_PRIMARY` előre vesz / kikapcsol. Minden sáv ugyanazt a hangot kapja (tulajdonosi döntés: egy narrátor).
+  // #395: a gyártási beállítás magyar narrációhoz csak az ElevenLabs hangjait engedi.
   const tts = keys.tts ?? clipTtsSettings({});
   // KISFILM-ELEVENLABS-KOLTSEG: `LESSON_CLIP_TTS_FALLBACK=off` → only the primary provider (no silent fallback voice).
   const ttsOrder = clipTtsOrder(tts.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true }, tts.fallback !== false);

@@ -29,7 +29,8 @@ async function withGemini402<T>(run: (urls: string[]) => Promise<T>): Promise<T>
   try { return await run(urls); } finally { globalThis.fetch = realFetch; }
 }
 
-const keys = { openRouter: "or", gemini: "gk", openAi: "ok" };
+// KISFILM-AKCENTUS-HANGCSERE (12-12): Gemini / OpenAI only by an explicit primary — this provider-mechanics test pins it.
+const keys = { openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" } };
 
 test("KISFILM-HANG-402: billingAbort → ClipAbortError on Gemini 402, no fallback voice is called", async () => {
   await withGemini402(async (urls) => {
