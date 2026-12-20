@@ -1750,6 +1750,7 @@ export default function TsunamiEscapeEnglish() {
   const [, setPlaceTick] = useState(0);
   /** K3: a kompakt („magas víz”) mód is a megjelenéskor rögzül — nyitott kérdés alatt nem ugrál az elrendezés. */
   const quizHighRef = useRef(false);
+  const compactHeaderRef = useRef(false);
   if (pres && placedForRef.current !== pres.id) {
     placedForRef.current = pres.id;
     shownAtRef.current = layoutClockRef.current;
@@ -1757,6 +1758,7 @@ export default function TsunamiEscapeEnglish() {
     quizPlaceRef.current = viewWater > 40 ? "bottom" : "top";
     // K2: a kompakt mód már a kép alsó negyede fölött (a 32–50 %-os sávban is) él.
     quizHighRef.current = viewWater > 25;
+    compactHeaderRef.current = false;
   }
   /*
    * Elrendezés-nyugalom (koordinátori spec-pontosítás 2026-11-18): a figura a kérdés megjelenése után ≤ 600 ms-on belül szabad,
@@ -1921,10 +1923,11 @@ export default function TsunamiEscapeEnglish() {
       // over both controls. Before the first 3D frame allow for the measured 112/844 body
       // height, plus the same 16 px clearance on each side as findShift.
       const bottom = Math.max(...obs.filter((o) => o.wide).map((o) => o.box.bottom));
-      if (f.t > bottom) {
-        const controls = obs.filter(({ wide, box }) => !wide && box.top > stage.top + stage.height / 2);
-        const limit = Math.min(...controls.map(({ box }) => box.top));
-        if (limit - bottom < Math.max(f.b - f.t, stage.height * 0.14) + 32) return false;
+      const controls = obs.filter(({ wide, box }) => !wide && box.top > stage.top + stage.height / 2);
+      for (const { box } of controls) {
+        const gap = box.top - bottom;
+        // A camera move can clear the rider, never an answer covering a control.
+        if (gap < 0 || (f.t > bottom && gap < Math.max(f.b - f.t, stage.height * 0.14) + 32)) return false;
       }
       return findShift(obs, f, 0) !== null;
     }
@@ -1953,11 +1956,17 @@ export default function TsunamiEscapeEnglish() {
     decidedForRef.current = presIdNow;
     const first = quizPlaceRef.current;
     const other = first === "top" ? "bottom" : "top";
-    const candidates: Array<{ place: "top" | "bottom"; high: boolean }> = [{ place: first, high: quizHighRef.current }];
-    if (!quizHighRef.current) candidates.push({ place: first, high: true });
+    type Candidate = { place: "top" | "bottom"; high: boolean; header?: boolean };
+    const candidates: Candidate[] = [{ place: first, high: quizHighRef.current }];
+    if (!quizHighRef.current) {
+      // Try two columns with the timer and pause button before dropping the header.
+      if (portrait()) candidates.push({ place: first, high: true, header: true });
+      candidates.push({ place: first, high: true });
+    }
     candidates.push({ place: other, high: true });
-    const measure = (c: { place: "top" | "bottom"; high: boolean }) => {
+    const measure = (c: Candidate) => {
       el.setAttribute("data-place", c.place);
+      el.setAttribute("data-compact-header", String(!!c.header));
       el.setAttribute("data-high", c.high ? "true" : "false");
       return withQuestion(questionBoxes());
     };
@@ -1965,9 +1974,9 @@ export default function TsunamiEscapeEnglish() {
     // tartalék: a fenti kompakt sáv.
     // Lustán mérünk (minden mérés egy kényszerített elrendezés — 4× lassított CPU-n a kérdés-nyitás képkockájának jelentős része):
     // az első, (1)-nek megfelelő jelöltnél megállunk; a (2)-höz az addig mértek közül választunk.
-    let chosen: { place: "top" | "bottom"; high: boolean } | null = null;
+    let chosen: Candidate | null = null;
     let obs: Obstacle[] = [];
-    let fallback: { c: { place: "top" | "bottom"; high: boolean }; obs: Obstacle[] } | null = null;
+    let fallback: { c: Candidate; obs: Obstacle[] } | null = null;
     for (const c of candidates) {
       const o = measure(c);
       const solvable = everyXSolvable(o, fig);
@@ -1986,6 +1995,7 @@ export default function TsunamiEscapeEnglish() {
     }
     quizPlaceRef.current = chosen.place;
     quizHighRef.current = chosen.high;
+    compactHeaderRef.current = !!chosen.header;
     const before = liveRef.current.shiftPx ?? 0;
     // The same cover model as the tracker and the settle gate (core-state and drawn anchor together).
     const shift = freeShift(obs, before) ?? before;
@@ -2281,6 +2291,7 @@ export default function TsunamiEscapeEnglish() {
               className="ts-quiz"
               data-place={quizPlaceRef.current}
               data-layout={settledForRef.current === pres.id ? "settled" : "settling"}
+              data-compact-header={String(compactHeaderRef.current)}
               data-high={quizHighRef.current ? "true" : "false"}
               style={quizBottom !== null ? ({ "--ts-quiz-bottom": `${quizBottom}px` } as CSSProperties) : undefined}
               data-state={reveal ? "reveal" : "open"}
@@ -2473,7 +2484,7 @@ const TSUNAMI_CSS = `
  * idősáv, szünetgomb) nélkül — a szünet a felső sáv gombján marad. A kérdés-szöveg nem vágódik (nincs sorkorlát).
  */
 @media (orientation: portrait), (orientation: landscape) and (max-height: 520px) {
-  .ts-quiz[data-high="true"] .play-question-head { display: none; }
+  .ts-quiz[data-high="true"]:not([data-compact-header="true"]) .play-question-head { display: none; }
   .ts-quiz[data-high="true"] .play-question-card { padding: 6px 10px; }
   .ts-quiz[data-high="true"] .play-question-prompt { font-size: 14px; line-height: 1.25; display: block; -webkit-line-clamp: unset; line-clamp: none; max-height: none; overflow: visible; }
   .ts-quiz[data-high="true"] .play-question-more { display: none; }
