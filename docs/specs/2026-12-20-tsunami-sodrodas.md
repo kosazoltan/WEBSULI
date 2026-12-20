@@ -11,3 +11,5 @@ A kérdés elhelyezésénél álló nézetben is vizsgáljuk meg a vezérlők fe
 A Brainrot teszt a [D5 módosítás](2026-11-17-brainrot-valaszido.md) és az [általános válaszidő](2026-12-15-jatek-valaszido.md) mellett nem feltételezheti, hogy a menetóra nyitott kérdésnél végig jár. A 120 másodperces eredményvárás mindkét próbán lejárt, miközben a játékos új kérdéseket hagyott válasz nélkül. A menetet valódi érintésekkel fejezzük be, az összes korábbi elvárás és a határidő megtartásával.
 
 A következő teljes körben az érintéses mérés a játékoldalon 16 és 9 renderből időarányosan 8 többletet jelzett, a tárcsán nullát. Ismétléskor a különbség −2 volt. A kijelző 100 ms-os mintavételét tartsuk meg, változatlan adatnál ne küldjünk React állapotfrissítést. Az érintésmérő 6-os határa és kódja változatlan.
+
+A következő mobilos regresszióban az aszteroida-kérdés négy gombja már a DOM-ban volt, de a helyes kristály még rejtve maradt az első képkockáig. A teszt üres választ hasonlított a „camp” magyarázatához. Külön követelmény, hogy a helyes felirat látható és nem üres legyen az ellenőrzés előtt.
