@@ -424,8 +424,14 @@ function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: reado
   const chunks = phraseChunks(need);
   if (chunks.length < 2) return false;
   const objects = new Set(tokensOfV2((phrase.toLowerCase().match(/\p{L}{3,}(?:át|ét|ást|ést)(?!\p{L})/gu) ?? []).join(" ")));
-  const fixed = chunks.filter((c) => !caseMarked(c, objects));
-  const movable = chunks.filter((c) => caseMarked(c, objects));
+  // A conjunction separates roles. Multiple distinct case-marked words can
+  // have different modifiers; moving them independently would swap the pairs.
+  // Keep the original order in either case, still allowing short interior gaps.
+  const marked = chunks.filter((c) => caseMarked(c, objects));
+  const strict = need.some((w) => WINDOW_BREAKERS.has(w)) ||
+    new Set(marked.map((c) => c.join(" "))).size > 1;
+  const fixed = strict ? chunks : chunks.filter((c) => !caseMarked(c, objects));
+  const movable = strict ? [] : marked;
   // Identical movable chunks are interchangeable. Consume each kind by count, never by permutations.
   const kinds = [...new Map(movable.map((c) => [c.join(" "), c])).values()];
   const counts = kinds.map((c) => movable.filter((m) => m.join(" ") === c.join(" ")).length);
@@ -449,7 +455,7 @@ function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: reado
         if (hit) return true;
       }
       // Only interior gaps count. Matched chunks already consist solely of words in the phrase.
-      if (remaining < need.length && gaps && (!WINDOW_BREAKERS.has(clause[pos]) || need.includes(clause[pos]))
+      if (remaining < need.length && gaps && !WINDOW_BREAKERS.has(clause[pos])
         && place(pos + 1, next, gaps - 1, remaining)) return true;
       failed.add(key);
       return false;

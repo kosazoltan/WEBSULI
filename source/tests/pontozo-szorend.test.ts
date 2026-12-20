@@ -243,3 +243,12 @@ test("A min egységjel nem a mint kötőszó", () => {
   assert.ok(ok("Az eredmény 5 min.", t));
   assert.ok(!ok("Az eredmény 5 mint az előző feladatban.", t));
 });
+
+for (const join of ["vagy", "és", "illetve", ""]) {
+  test("A jelzők az eredeti testrészhez tartoznak " + join, () => {
+    const phrase = "bal kézben " + join + " jobb lábban";
+    const t = task({ sample: "A " + phrase + " érezhető.", requiredPhrases: [[phrase]] });
+    assert.ok(ok("A " + phrase + " érezhető.", t));
+    assert.ok(!ok("A bal lábban " + join + " jobb kézben érezhető.", t));
+  });
+}
