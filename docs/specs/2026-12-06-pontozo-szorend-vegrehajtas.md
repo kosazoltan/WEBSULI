@@ -60,3 +60,5 @@ mutációja a paritás-tesztet buktatja.
    köztes szót fogyasszon el, a háromszavas korlát és a tagadás figyelembevételével.
 3. A `source` könyvtárban futtasd a `node --import tsx --test tests/pontozo-szorend.test.ts tests/lesson-html-score.test.ts tests/scorer-corpus.test.ts` parancsot.
    Minden eset legyen zöld. A `git diff --check` maradjon üres.
+
+Az answer-value modulban a számos eredmény mértékegysége az adott számhoz tartozzon. Az ellentmondásokat próba előtt és után mérjük az egyiptomi napév és Samu példáján. Az összes kiadott mintát és az átalakított ellenpéldákat hasonlítsuk a főághoz.

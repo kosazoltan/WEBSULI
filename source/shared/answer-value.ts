@@ -205,11 +205,29 @@ export function containsExpressionState(haystack: string, want: string): boolean
   return false;
 }
 
-function unitPresent(answer: string, atomText: string, unit: string): boolean {
-  const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
-  // Spec 2026-11-10-hibavadaszat A6: a mértékegység után nem folytatódhat betű, számjegy, kitevő vagy törtvonal — az „m” nem „mm”, „másodperc”, „m²” vagy „m/s”.
-  return new RegExp(`${escaped(atomText)}\\s*${escaped(fold(unit))}${unitSuffixPattern(unit)}(?![\\p{L}\\d²³^/])`, "u").test(fold(answer));
+function unitPattern(unit: string): RegExp {
+  const escaped = fold(unit).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+  return new RegExp("^" + escaped + unitSuffixPattern(unit) + "(?![\\p{L}\\d²³^/])", "u");
 }
+
+/** A later inflected restatement must not mask a wrong result in the calculation itself.
+ * Only judge standalone integer arithmetic that resolves to this part's reference. */
+function inconsistentResult(answer: string, unit: string, pattern: RegExp, ref: number): boolean {
+  if (!Number.isSafeInteger(ref) || !unitSuffixPattern(unit)) return false;
+  const text = fold(answer);
+  const claims = /(?<![\d.,])\d+(?: *[+−–*×·:÷/-] *\d+)+ *= *([-−–]?\d+)(?![\d.,])/gu;
+  for (const match of text.matchAll(claims)) {
+    const before = text.slice(0, match.index).trimEnd();
+    if (/[\d+−–*×·÷/^(-]$/.test(before)) continue;
+    const tail = text.slice(match.index + match[0].length).trimStart();
+    if (!tail.startsWith(fold(unit))) continue;
+    const left = parseReferenceExpression(match[0].split("=")[0]);
+    if (left.valid && left.value === ref &&
+      (Number(match[1].replace(/[−–]/, "-")) !== ref || !pattern.test(tail))) return true;
+  }
+  return false;
+}
+
 /**
  * Spec 2026-12-06-pontozo-szorend (F3, measured: 63 of 73 inflected live results got a part score): a written-out Hungarian unit word may
  * carry ONE case or adjective suffix („360 napot”, „365 napos”, „150 ezer évvel”, „nappal”) — the folded (accent-free) forms, plus the
@@ -283,6 +301,11 @@ function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade:
     }
     const ref = referenceValue(expected.value);
     if (ref === null) { undecidable = true; verdicts.push({ part: expected.part, ok: false, undecidable: true, reason: `${huPartSubject(expected.part, answers.length)} referenciaértéke nem értelmezhető.` }); continue; }
+    const unit = expected.unit ? unitPattern(expected.unit) : null;
+    if (unit && expected.unit && inconsistentResult(answer, expected.unit, unit, ref)) {
+      verdicts.push({ part: expected.part, ok: false, reason: "A számítás eredménye vagy mértékegysége ellentmond a válasznak." });
+      continue;
+    }
     let found = -1;
     for (let i = cursor; i < atoms.length; i++) {
       const a = atoms[i];
@@ -290,7 +313,7 @@ function gradeReading(answer: string, answers: readonly TypedAnswer[]): { grade:
       if (Number.isNaN(a.value) || Math.abs(a.value - ref) > 1e-6 * Math.max(1, Math.abs(ref))) continue;
       if (expected.form === "simplified-fraction" && !isSimplifiedFraction(a.text)) continue;
       if (expected.form === "decimal" && !isDecimalForm(a.text)) continue;
-      if (expected.unit && !unitPresent(answer, a.text, expected.unit)) continue;
+      if (unit && !unit.test(fold(answer.slice(a.index + a.text.length)))) continue;
       found = i; break;
     }
     if (found >= 0) { numberHits.push(atoms[found].index); cursor = found + 1; textPos = atoms[found].index + atoms[found].text.length; verdicts.push({ part: expected.part, ok: true, reason: "Helyes érték." }); }

@@ -140,7 +140,7 @@ for (const lesson of lessons) {
     for (const typed of task.typedAnswers ?? []) {
       const unit = typed.unit?.trim();
       if (!unit || !/^[\p{L} ]+$/u.test(unit) || !/[aáeéiíoóöőuúüű]/i.test(unit)) continue;
-      const value = String(typed.value).replace(".", "[.,]");
+      const value = String(typed.value).split(/[.,]/).map(escapeRe).join("[.,]");
       const re = new RegExp(`(^|[^\\d.,])(${value})(\\s+)(${escapeRe(unit)})(?![\\p{L}\\d])`, "iu");
       const m = sample.match(re);
       if (!m) continue;

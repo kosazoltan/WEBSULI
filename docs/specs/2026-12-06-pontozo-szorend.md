@@ -89,3 +89,7 @@ menet közben számolja. A pontozási szabályok és a tagadás kezelése válto
 `ee_phraseHit` függvénye csak fogalmakat ellenőriz, ezt a keresést nem végzi.
 Ha a válasz több százszor ismétli ugyanazokat a szavakat, akkor is maradjon gyors az értékelés,
 a távoli részekből ne álljon össze találat, és a végén lévő helyes átrendezést ismerje fel.
+
+## Ellentmondó számos eredmény
+
+A friss mérésben a hibás „360 + 5 = 366 napot” után megismételt „365 napos” elfedte a hibát. Egyszerű, egész eredményű műveletnél az adott rész elvárt eredményét adó bal oldal és a kért mértékegység mellett a hibás szám vagy az egységgel kezdődő más szó maradjon hibás. Más részeredményt, másik egységet és helyesen ismételt összeget ne büntessünk.

@@ -182,11 +182,19 @@ test("ragozott mértékegység: 360 napot, 365 napos, 150 ezer évvel teljes pon
     ],
   });
   assert.equal(evaluateOpenAnswer(total.sample, total).score, 1);
+  const calendar = (sum: string) => ok("12 × 30 = 360 napot ad. 360 + 5 = " + sum + ". A napév 365 napos.", total);
+  assert.ok(calendar("365 napot"));
+  assert.ok(!calendar("366 napot"));
+  assert.ok(!calendar("365 napszak"));
+  assert.ok(!calendar("366 nap"));
+
   const age = task({
     q: "Mennyivel régebbi Samu maradványa (350 ezer éves) a Homo sapiens kialakulásánál (200 ezer éve)?",
     minWords: 5, sample: "A különbség 350 − 200 = 150 ezer év.",
     typedAnswers: [{ form: "any", kind: "number", part: "A két életkor különbsége", unit: "ezer év", value: "150" }],
   });
+  assert.ok(!ok("350 − 200 = 151 ezer évet, tehát Samu 150 ezer évvel régebbi.", age));
+  assert.ok(!ok("350 − 200 = 150 ezer évszak, tehát Samu 150 ezer évvel régebbi.", age));
   assert.ok(ok("Samu maradványa 350 − 200 = 150 ezer évvel régebbi a Homo sapiensnél.", age));
 });
 
