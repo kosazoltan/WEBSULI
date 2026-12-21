@@ -257,6 +257,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
   return {
     read, publish,
     async start(id: string, userId: string, input: WebResearchChatRequest) {
+      // Az új webstúdiós leckéhez kódolt ábra kell. A videós jelző csak korábbi mentések folytatásához él.
       const job: StoredResearchJob = { id, userId, input, ...(mode === "webStudio" ? { newStudioCode: true } : {}), state: "running", stage: "Forráskeresés indul…", title: input.title || "", message: input.message, content: "", sources: [], diagnostics: [], createdAt: Date.now() };
       if (await store.create(job)) {
         void run(job).catch((error: unknown) => logger.error("[WEB-RESEARCH] background job failed", { id: job.id, message: error instanceof Error ? error.message.slice(0, 400) : String(error) }));

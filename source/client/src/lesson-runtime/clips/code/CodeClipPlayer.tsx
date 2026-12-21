@@ -43,13 +43,13 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
   const diagram = approved || !!pair;
   const sceneKey = approved ? "expansion" : pair ? "pair-" + step : "webgl";
   const caption = useRef<HTMLParagraphElement>(null);
-  const resume = useRef(0);
+  const resume = useRef(false);
   const stepMs = current.ms ?? silentStepMs(current.say);
   const variant = clipVariantById(clip.variant);
   const lastStep = step === clip.steps.length - 1;
   const lastChapter = chapter === playlist.length - 1;
 
-  const goTo = useCallback((c: number, s: number) => { resume.current = 0; clock.current.pausedAt = 0; setChapter(c); setStep(s); setFinished(false); setRun((r) => r + 1); }, []);
+  const goTo = useCallback((c: number, s: number) => { resume.current = false; clock.current.pausedAt = 0; setChapter(c); setStep(s); setFinished(false); setRun((r) => r + 1); }, []);
   const next = useCallback(() => {
     if (!lastStep) goTo(chapter, step + 1);
     else if (!lastChapter) goTo(chapter + 1, 0);
@@ -93,7 +93,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     clock.current = { start: performance.now(), pausedAt: 0 };
     const url = current.audio ? clipMediaUrl(current.audio) : ttsAudioUrl(current.say, "hu");
     const cancel = narrate(audio, url, current.say, 1, setMode, next, resume.current);
-    resume.current = 0;
+    resume.current = false;
     const upcoming = lastStep ? playlist[chapter + 1]?.clip.steps[0] : clip.steps[step + 1];
     if (upcoming?.audio) { const warm = new Audio(); warm.preload = "auto"; warm.src = clipMediaUrl(upcoming.audio); }
     return cancel;
@@ -133,7 +133,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     if (finished) { goTo(0, 0); setPlaying(true); return; }
     if (playing) {
       clock.current.pausedAt = diagram && mode === "mp3" ? audio.currentTime * 1000 : performance.now() - clock.current.start;
-      if (diagram && mode === "mp3") resume.current = audio.currentTime;
+      if (diagram && mode === "mp3") resume.current = true;
     }
     setPlaying((p) => !p);
   };

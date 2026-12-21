@@ -29,8 +29,12 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
         get(){return Number(document.documentElement.dataset.clock ?? 0);},
         set(t){document.documentElement.dataset.clock=String(t);}
       });
-      Object.defineProperty(HTMLMediaElement.prototype,"src",{set(){}});
-      HTMLMediaElement.prototype.play = () => Promise.resolve();
+      Object.defineProperty(HTMLMediaElement.prototype,"src",{set(url:string){
+        this.setAttribute("src",url);
+        if(this.preload==="auto" && !this.hasAttribute("data-started"))return;
+        document.documentElement.dataset.loads=String(Number(document.documentElement.dataset.loads??0)+1);
+      }});
+      HTMLMediaElement.prototype.play = function(){this.setAttribute("data-started","1");return Promise.resolve();};
     });
     await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
     await expect(page.getByTestId("clip-play-0")).toBeVisible();
@@ -60,6 +64,14 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
     await seek(6.1);
     await player.getByTestId("clip-cc").click();
     await expect(cap).toContainText("részek száma");
+    const loads=()=>page.evaluate(()=>document.documentElement.dataset.loads);
+    const pausedLoads=await loads();
+    await seek(2.5);
+    await player.getByTestId("clip-toggle").click();
+    await seek(6.1);
+    await expect(cap).toContainText("egész marad");
+    expect(await loads()).toBe(pausedLoads);
+    await player.getByTestId("clip-toggle").click();
     await player.getByTestId("clip-next").click();
     await player.getByTestId("clip-prev").click();
     await expect(cap).not.toContainText("egész marad");
