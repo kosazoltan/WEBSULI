@@ -66,7 +66,7 @@ test("#915: az újragyártás egyes és bontott feltöltésnél sem kapcsol fize
   const files = [{ name: "a.txt", kind: "text", content: "A szár szállít." }];
   const lessons = [{ instructions: "A gyökér" }, { instructions: "A szár" }];
   for (const forceNew of [undefined, false, true]) {
-    const input = { files, forceNew, newStudioVideo: true };
+    const input = { files, forceNew, newStudioVideo: true, newStudioCode: true };
     const single = parseOneStepRequest(input);
     const split = parseOneStepSplitRequest({ ...input, lessons });
     assert.ok(single.ok && split.ok);

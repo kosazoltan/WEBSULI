@@ -663,7 +663,7 @@ export async function runOneStep(
  * Ha ugyanennek a futásnak egy korábbi végrehajtása már közzétette a leckét (pl. csak a lezárás bukott el), a kész lecke
  * újrahasznosul: a lépések modellhívás nélkül, látogatásként rögzülnek (mint a feltöltéses út kész-lecke ágánál), új lecke nem készül.
  */
-export async function runOneStepInWorkflow(runId: string, data: OneStepRequest, userId: string, newStudioVideo = false): Promise<void> {
+export async function runOneStepInWorkflow(runId: string, data: OneStepRequest, userId: string, studioFilm?: "code" | "video"): Promise<void> {
   const previous = await getRun(runId);
   // Review #415: a tárolt azonosító nélküli kész futás leckéje a kész jobból jön — különben a gyártás feleslegesen újraindulna.
   const previousLessonId = previous?.phase === "done" ? await resolveRunLessonId(previous, loadRunJob) : null;
@@ -677,7 +677,7 @@ export async function runOneStepInWorkflow(runId: string, data: OneStepRequest, 
     }
   }
   createRun(runId);
-  await runOneStepCore(runId, data, userId, newStudioVideo ? "newStudio" : undefined);
+  await runOneStepCore(runId, data, userId, studioFilm === "video" ? "recordedVideo" : studioFilm === "code" ? "newStudio" : undefined);
 }
 
 async function readPublishedLesson(lessonId: string) {
@@ -692,12 +692,12 @@ async function readPublishedLesson(lessonId: string) {
  * docs/specs/2026-10-16-egy-futas.md (tulajdonosi döntés 2026-10-16): minden gyártás az egyfutásos motoron — Opus 5.5 (medium) egy
  * beszélgetésben a forrástól a közzétételig, tartalék GPT-6.1 Sol.
  */
-async function runOneStepCore(runId: string, data: OneStepRequest, userId: string, target?: LegacyTarget | "newStudio") {
+async function runOneStepCore(runId: string, data: OneStepRequest, userId: string, target?: LegacyTarget | "newStudio" | "recordedVideo") {
   const { runSingleUpload } = await import("./single-run/live");
   try {
     const result = await runSingleUpload(
       { files: data.files as ExtractorFile[], instruction: normalizeOwnerInstruction(data.instructions), title: data.title, ownerId: userId,
-        ...(data.authenticText?.trim() ? { authenticText: data.authenticText } : {}), ...(target === "newStudio" ? { newStudioVideo: true } : target ? { targetHtmlFileId: target.htmlFileId, targetBaseline: target.baseline } : {}) },
+        ...(data.authenticText?.trim() ? { authenticText: data.authenticText } : {}), ...(target === "newStudio" ? { newStudioCode: true } : target === "recordedVideo" ? { newStudioVideo: true } : target ? { targetHtmlFileId: target.htmlFileId, targetBaseline: target.baseline } : {}) },
       (p) => updateRun(runId, progressPatch(p)),
     );
     // Review #415: a végállapot (kész / hiba) az adatbázisban legyen, mielőtt a workflow (és a leállás kivárása) véget ér — `flushRun`.
@@ -729,7 +729,7 @@ lessonPipelineRouter.post("/lessons/from-map/:mapId", async (req: Request, res: 
   if (map.status !== "approved") return res.status(409).json({ message: "A tudástár még nincs jóváhagyva — előbb nézd át és hagyd jóvá." });
   if (scope && (scope.subject !== map.subject || scope.classroom !== map.classroom)) return res.status(409).json({ message: "A megadott tantárgy / évfolyam nem egyezik a térképével." });
   if (!(await hasTaughtConcepts(req.params.mapId))) return res.status(409).json({ message: "A tudástárban nincs tanítható (jóváhagyott) fogalom." });
-  return res.status(202).json({ runId: startMapRun(req.params.mapId, req.user!.id, { newStudioVideo: true }) });
+  return res.status(202).json({ runId: startMapRun(req.params.mapId, req.user!.id, { newStudioCode: true }) });
 });
 
 /** GET /api/studio/jobs/:id — pollable job state plus what the pipeline produced. */
@@ -882,13 +882,13 @@ async function hasTaughtConcepts(mapId: string): Promise<boolean> {
  * Review #262: egyfutásos gyártás a MEGLÉVŐ térképről, saját futással és workflow-val (a haladásjelző és a felület ugyanúgy követi, mint a
  * feltöltést). `approvedOutline`: a tanár által jóváhagyott vázlat — a terv-állomás ezt veszi át.
  */
-export function startMapRun(mapId: string, owner: string, extra: { instruction?: string; approvedOutline?: unknown; newStudioVideo?: boolean } = {}): string {
+export function startMapRun(mapId: string, owner: string, extra: { instruction?: string; approvedOutline?: unknown; newStudioCode?: boolean } = {}): string {
   const runId = createRun();
   updateRun(runId, { phase: "extract", mapId, detail: "A meglévő tudásbank betöltése…" });
   void executeWorkflow(workflowStore, { id: runId, owner, mode: "upload", request: { mapId, ...(extra.instruction ? { instruction: extra.instruction } : {}), approvedOutline: extra.approvedOutline !== undefined } }, async () => {
     const { runSingleFromMap } = await import("./single-run/live");
     try {
-      const result = await runSingleFromMap({ mapId, ownerId: owner, ...(extra.newStudioVideo ? { newStudioVideo: true } : {}), ...(extra.instruction ? { instruction: extra.instruction } : {}), ...(extra.approvedOutline !== undefined ? { approvedOutline: extra.approvedOutline } : {}) },
+      const result = await runSingleFromMap({ mapId, ownerId: owner, ...(extra.newStudioCode ? { newStudioCode: true } : {}), ...(extra.instruction ? { instruction: extra.instruction } : {}), ...(extra.approvedOutline !== undefined ? { approvedOutline: extra.approvedOutline } : {}) },
         (p) => updateRun(runId, progressPatch(p)));
       updateRun(runId, { phase: "done", lessonId: result.lessonId, mapId: result.mapId, jobId: result.jobId, detail: "A tananyag elkészült és közzétéve." });
       await flushRun(runId);

@@ -289,11 +289,11 @@ const eger = [{ url: "https://pelda.hu/eger", title: "Eger", text: "Dobó Istvá
 /** A fake one-step manufacture: visits the real chain in the caller's workflow and publishes into the progress view. */
 function fakeStudio(lesson: { lessonId: string; htmlFileId: string }, opts: { failFirst?: boolean } = {}) {
   const views = new Map<string, { phase: string; detail: string | null; error: string | null; lessonId: string | null; htmlFileId: string | null }>();
-  const calls = { gather: 0, manufacture: 0, videos: [] as boolean[], modes: [] as Array<string | undefined> };
+  const calls = { gather: 0, manufacture: 0, films: [] as Array<"video" | "code" | undefined>, modes: [] as Array<string | undefined> };
   const deps = {
     gather: async () => { calls.gather++; return { downloaded: eger }; },
-    manufacture: async (runId: string, _data: unknown, _owner: string, newStudioVideo = false) => {
-      calls.videos.push(newStudioVideo);
+    manufacture: async (runId: string, _data: unknown, _owner: string, studioFilm?: "video" | "code") => {
+      calls.films.push(studioFilm);
       calls.manufacture++;
       calls.modes.push(workflowMode());
       views.set(runId, { phase: "pedagogue", detail: null, error: null, lessonId: null, htmlFileId: null });
@@ -328,7 +328,8 @@ test("spec s7: Studio-átadás — egy webStudio futás valódi lépésekkel, a 
   assert.deepEqual(studio.calls.modes, ["webStudio"], "a gyártás a webes futás workflow-jában fut");
   assert.equal(workflows.records.size, 1, "egyetlen futás, nincs külön upload-futás");
   assert.equal(publicResearchJob(job).output, "studio");
-  assert.deepEqual(studio.calls.videos, [true]);
+  assert.deepEqual(studio.calls.films, ["code"]);
+  assert.equal("newStudioCode" in publicResearchJob(job), false);
   assert.equal("newStudioVideo" in publicResearchJob(job), false);
   const view = workflows.records.get("studio-web")!.view;
   assert.equal(view.definition.mode, "webStudio");
@@ -350,7 +351,7 @@ test("spec s7: Studio-átadás — megszakadt gyártás folytatható; a letölt�
   assert.equal(m.rows.get("studio-resume")!.state, "done"); assert.equal(m.rows.get("studio-resume")!.materialId, "html-7");
   assert.equal(studio.calls.gather, 1, "a folytatás nem keresett újra");
   assert.equal(studio.calls.manufacture, 2);
-  assert.deepEqual(studio.calls.videos, [true, true], "az új webes gyártás mentett videóigénye a folytatáskor is megmarad");
+  assert.deepEqual(studio.calls.films, ["code", "code"], "a mentett kódos mód folytatáskor is megmarad");
   assert.equal(workflows.records.size, 1);
 });
 test("spec s7: Studio-átadás — a közzététel visszaolvasásának hibája nem ad kész jelzést", async () => {
@@ -428,8 +429,24 @@ test("Régi webes gyártás ismételt indítása és folytatása nem ad új vide
   await until(() => workflows.records.get("old")?.view.state === "error");
   // A jelző bevezetése előtt tárolt feladatban nincs ilyen mező.
   delete m.rows.get("old")!.newStudioVideo;
+  delete m.rows.get("old")!.newStudioCode;
   await jobs.start("old", "owner", input);
   await jobs.publish("old", "owner");
-  assert.deepEqual(studio.calls.videos, [true, false]);
+  assert.deepEqual(studio.calls.films, ["code", undefined]);
   assert.equal(m.rows.get("old")!.state, "done");
+});
+
+test("Korábbi videós webes gyártás a mentett módot adja át folytatáskor", async () => {
+  const m = memoryStore(); const workflows = memoryWorkflows();
+  m.store.readStudioLesson = async () => ({ title: "Eger", classroom: 5 });
+  const studio = fakeStudio({ lessonId: "lesson-video", htmlFileId: "html-video" }, { failFirst: true });
+  const jobs = studioJobs(m, workflows, studio.deps);
+  await jobs.start("video", "owner", input);
+  await until(() => workflows.records.get("video")?.view.state === "error");
+  const saved = m.rows.get("video")!;
+  delete saved.newStudioCode;
+  saved.newStudioVideo = true;
+  await jobs.publish("video", "owner");
+  assert.deepEqual(studio.calls.films, ["code", "video"]);
+  assert.equal(m.rows.get("video")!.state, "done");
 });

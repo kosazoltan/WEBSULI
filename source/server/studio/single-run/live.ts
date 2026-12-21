@@ -191,7 +191,7 @@ async function singleRunDeps(ownerId: string, progress: (p: SingleRunProgress) =
 }
 
 /** Egy feltöltés teljes gyártása egy beszélgetésben (a hívó workflow-ján belül). */
-export async function runSingleUpload(input: { newStudioVideo?: boolean; files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; targetHtmlFileId?: string; targetBaseline?: string; authenticText?: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
+export async function runSingleUpload(input: { newStudioVideo?: boolean; newStudioCode?: boolean; files: ExtractorFile[]; instruction?: string; title?: string; ownerId: string; targetHtmlFileId?: string; targetBaseline?: string; authenticText?: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
   progress({ phase: "ocr", detail: "A forrás előkészítése…" });
   const files = await prepareFiles(input.files);
   const deps = await singleRunDeps(input.ownerId, progress);
@@ -203,10 +203,10 @@ export async function runSingleUpload(input: { newStudioVideo?: boolean; files: 
  * Review #262: gyártás a MEGLÉVŐ, gondozott térképről (újragyártás, térképről indítás, jóváhagyott terv) — a tudásbank nem készül újra,
  * a fogalomazonosítók stabilak; jóváhagyott vázlatnál a terv-állomás azt veszi át.
  */
-export async function runSingleFromMap(input: { newStudioVideo?: boolean; mapId: string; instruction?: string; approvedOutline?: unknown; ownerId: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
+export async function runSingleFromMap(input: { newStudioCode?: boolean; mapId: string; instruction?: string; approvedOutline?: unknown; ownerId: string }, progress: (p: SingleRunProgress) => void): Promise<SingleRunResult> {
   const deps = await singleRunDeps(input.ownerId, progress);
   logger.info(`[EGYFUTÁS] Indul a meglévő térképről (${input.mapId}): ${deps.conversation.model}${input.approvedOutline ? ", jóváhagyott tervvel" : ""}`);
-  return runSingleLesson({ files: [], mapId: input.mapId, ownerId: input.ownerId, ...(input.newStudioVideo ? { newStudioVideo: true } : {}), ...(input.instruction ? { instruction: input.instruction } : {}),
+  return runSingleLesson({ files: [], mapId: input.mapId, ownerId: input.ownerId, ...(input.newStudioCode ? { newStudioCode: true } : {}), ...(input.instruction ? { instruction: input.instruction } : {}),
     ...(input.approvedOutline !== undefined ? { approvedOutline: input.approvedOutline } : {}) }, deps);
 }
 

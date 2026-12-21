@@ -9,6 +9,7 @@ import { narrate, type ClipAudioMode } from "../narrate";
 import { ClipEndContinue } from "../ClipEndContinue";
 import { createCodeClipStage, type CodeClipStage } from "./engine";
 import { ROLE_LABEL } from "./fx";
+import { expansionCaption, expansionPair, fractionStage, isExpansionFilm } from "./fraction-stage";
 import { loadClipFonts } from "./fonts";
 import "../lesson-clips.css";
 import "./code-clip.css";
@@ -28,7 +29,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
   const [mode, setMode] = useState<ClipAudioMode>("mp3");
   const [captions, setCaptions] = useState(true);
   const [run, setRun] = useState(0);
-  const [render, setRender] = useState<"loading" | "webgl" | "fallback">("loading");
+  const [render, setRender] = useState<"loading" | "webgl" | "diagram" | "fallback">("loading");
   const [quality, setQuality] = useState("");
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -37,12 +38,18 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
   const item = playlist[chapter];
   const { clip } = item;
   const current = clip.steps[step];
+  const approved = isExpansionFilm(clip);
+  const pair = expansionPair(current);
+  const diagram = approved || !!pair;
+  const sceneKey = approved ? "expansion" : pair ? "pair-" + step : "webgl";
+  const caption = useRef<HTMLParagraphElement>(null);
+  const resume = useRef(0);
   const stepMs = current.ms ?? silentStepMs(current.say);
   const variant = clipVariantById(clip.variant);
   const lastStep = step === clip.steps.length - 1;
   const lastChapter = chapter === playlist.length - 1;
 
-  const goTo = useCallback((c: number, s: number) => { setChapter(c); setStep(s); setFinished(false); setRun((r) => r + 1); }, []);
+  const goTo = useCallback((c: number, s: number) => { resume.current = 0; clock.current.pausedAt = 0; setChapter(c); setStep(s); setFinished(false); setRun((r) => r + 1); }, []);
   const next = useCallback(() => {
     if (!lastStep) goTo(chapter, step + 1);
     else if (!lastChapter) goTo(chapter + 1, 0);
@@ -58,28 +65,35 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     setRender("loading");
     const el = canvas.current;
     if (!el) return;
-    void (variant ? loadClipFonts(variant) : Promise.resolve()).then(() => {
+    const setup = () => {
       if (!alive) return;
-      const s = createCodeClipStage(el, clip);
+      const s = diagram ? fractionStage(el, clip, approved, pair, (line) => {
+        if (caption.current && caption.current.textContent !== line) caption.current.textContent = line;
+      }) : createCodeClipStage(el, clip);
       if (!s) { setRender("fallback"); return; }
       stage.current = s;
       const box = el.getBoundingClientRect();
       s.resize(Math.max(1, box.width), Math.max(1, box.height));
       setQuality(s.info().tier);
-      setRender("webgl");
-    });
+      setRender(diagram ? "diagram" : "webgl");
+    };
+    if (diagram) setup();
+    else void (variant ? loadClipFonts(variant) : Promise.resolve()).then(setup);
     const onResize = () => { const box = el.getBoundingClientRect(); stage.current?.resize(Math.max(1, box.width), Math.max(1, box.height)); };
+    const observer = diagram && typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    observer?.observe(el);
     window.addEventListener("resize", onResize);
-    return () => { alive = false; window.removeEventListener("resize", onResize); stage.current?.dispose(); stage.current = null; };
+    return () => { alive = false; observer?.disconnect(); window.removeEventListener("resize", onResize); stage.current?.dispose(); stage.current = null; };
   // A fejezet váltása építi újra a színpadot; a klip a fejezettel együtt változik.
-  }, [chapter]);
+  }, [chapter, sceneKey, clip]);
 
   // Narráció lépésenként; a lépés órája a hangé (mp3), különben a falióra.
   useEffect(() => {
     if (!playing) return;
     clock.current = { start: performance.now(), pausedAt: 0 };
     const url = current.audio ? clipMediaUrl(current.audio) : ttsAudioUrl(current.say, "hu");
-    const cancel = narrate(audio, url, current.say, 1, setMode, next);
+    const cancel = narrate(audio, url, current.say, 1, setMode, next, resume.current);
+    resume.current = 0;
     const upcoming = lastStep ? playlist[chapter + 1]?.clip.steps[0] : clip.steps[step + 1];
     if (upcoming?.audio) { const warm = new Audio(); warm.preload = "auto"; warm.src = clipMediaUrl(upcoming.audio); }
     return cancel;
@@ -88,14 +102,14 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
 
   // Képkocka-hurok: a lépés ideje → színpad.
   useEffect(() => {
-    if (render !== "webgl") return;
+    if (render !== "webgl" && render !== "diagram") return;
     let raf = 0;
     const frame = () => {
       const s = stage.current;
       if (s) {
         // Review #724: ha a lépés hangfájlból szól (mp3 mód), az óra MINDIG a hangé — késve induló betöltésnél az ábra a 0. ms-on vár,
         // nem fut előre a falióra szerint (különben a hang indulásakor visszaugrana). Felolvasás / néma módban a falióra.
-        const fromAudio = mode === "mp3" && !finished;
+        const fromAudio = mode === "mp3" && !finished && (playing || render !== "diagram");
         const t = fromAudio ? audio.currentTime * 1000 : playing ? performance.now() - clock.current.start : clock.current.pausedAt;
         s.render(step, Math.min(t, stepMs + 2000), stepMs);
         if (s.info().downgraded && quality !== "low*") setQuality("low*");
@@ -104,7 +118,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [render, step, run, playing, mode, stepMs, audio, quality, finished]);
+  }, [render, step, run, playing, mode, stepMs, audio, quality, finished, captions]);
 
   useEffect(() => {
     dialog.current?.focus();
@@ -117,7 +131,10 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
 
   const toggle = () => {
     if (finished) { goTo(0, 0); setPlaying(true); return; }
-    if (playing) clock.current.pausedAt = performance.now() - clock.current.start;
+    if (playing) {
+      clock.current.pausedAt = diagram && mode === "mp3" ? audio.currentTime * 1000 : performance.now() - clock.current.start;
+      if (diagram && mode === "mp3") resume.current = audio.currentTime;
+    }
     setPlaying((p) => !p);
   };
   const pal = variant?.palette;
@@ -134,7 +151,7 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
         <button type="button" className="clip-icon-btn" onClick={onClose} aria-label="Kisfilm bezárása" data-testid="clip-close"><X size={22} /></button>
       </div>
       <div className="cc-stage" data-testid="clip-stage" data-paused={!playing}>
-        <canvas ref={canvas} className="cc-canvas" data-testid="cc-canvas" aria-hidden />
+        <canvas key={sceneKey} ref={canvas} className="cc-canvas" data-testid="cc-canvas" aria-hidden />
         {render === "fallback" && <div className="cc-fallback" data-testid="cc-fallback"><ul>{visualItems(current.visual).map((t, i) => <li key={`${step}:${i}`}>{t}</li>)}</ul></div>}
         <div className={`cc-hud cc-hud-${clip.family}`} aria-hidden>
           {clip.family === "play" && <span className="cc-coins" key={`c${step}`}>🪙 {coins}</span>}
@@ -142,8 +159,11 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
           <span className="cc-dots">{clip.steps.map((_, i) => <i key={i} data-state={i < step ? "done" : i === step ? "now" : "todo"} />)}</span>
           {clip.family === "play" && current.role === "recap" && <span className="cc-levelup" key={`l${run}`}>SZINT TELJESÍTVE! <b>★ ★ ★</b></span>}
         </div>
-        {captions && <p className="cc-caption" data-testid="clip-caption" aria-live="polite" key={`s${run}`}>{current.say}</p>}
+        {captions && !diagram && <p className="cc-caption" data-testid="clip-caption" aria-live="polite" key={`s${run}`}>{current.say}</p>}
       </div>
+      {diagram && (captions || mode === "silent") && <p ref={caption} className="cc-diagram-caption" data-testid="clip-caption" aria-live="polite">
+        {approved && render !== "fallback" ? expansionCaption(step, 0) : current.say}
+      </p>}
       <div className="clip-controls">
         <button type="button" className="clip-icon-btn" onClick={prev} aria-label="Előző lépés" data-testid="clip-prev"><ChevronLeft size={24} /></button>
         <button type="button" className="clip-icon-btn" data-main onClick={toggle} aria-label={finished ? "Újra az elejéről" : playing ? "Szünet" : "Lejátszás"} data-testid="clip-toggle">

@@ -26,7 +26,7 @@ const query = (statement: SQL) => withClipStatementTimeout((tx) => tx.execute(st
 const CLIP_PRUNE_BATCH = 200, CLIP_PRUNE_MAX_BATCHES = 50;
 
 const toLesson = (r: Record<string, unknown>): ClipLesson => ({
-  id: String(r.id), json: r.json, ...(r.studio_video === true ? { studioVideo: true } : {}),
+  id: String(r.id), json: r.json, ...(r.studio_video === true ? { studioVideo: true } : r.studio_code === true ? { studioCode: true } : {}),
   publishedAt: r.published_at instanceof Date ? r.published_at : typeof r.published_at === "string" ? new Date(r.published_at) : null,
 });
 
@@ -38,7 +38,8 @@ export async function loadClipMedia(id: string): Promise<ClipMedia | null> {
 }
 
 // The worker and the pending endpoint must see the same first-publication decision.
-const clipLessonFields = sql`id, published_at, json, (version = 1 AND coverage->'studioVideo' = 'true'::jsonb) AS studio_video`;
+const clipLessonFields = sql`id, published_at, json, (version = 1 AND coverage->'studioVideo' = 'true'::jsonb) AS studio_video,
+  (version = 1 AND coverage->'studioCode' = 'true'::jsonb) AS studio_code`;
 
 export const dbClipStore: ClipStore = {
   async lesson(id) {

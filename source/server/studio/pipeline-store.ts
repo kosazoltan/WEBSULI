@@ -53,6 +53,7 @@ export type PublishInput = {
   classroom: number;
   coverage: Coverage;
   newStudioVideo?: boolean;
+  newStudioCode?: boolean;
   quizItems: InsertGameQuizItem[];
   /** EGYFUTAS-EVFOLYAM-KERES-KAPU (PR #881 review): the request named the grade — the legacy grade-0 category does not keep 0. */
   explicitClassroom?: boolean;
@@ -304,7 +305,8 @@ export async function createDrizzlePipelineStore(): Promise<PipelineStore> {
             htmlFileId: fileId,
             publishedAt: new Date(),
             // Commit the production choice with publication, before the clip worker can see the lesson.
-            coverage: (created && input.newStudioVideo ? { ...input.coverage, studioVideo: true } : input.coverage) as never,
+            coverage: (created && input.newStudioVideo ? { ...input.coverage, studioVideo: true }
+              : created && input.newStudioCode ? { ...input.coverage, studioCode: true } : input.coverage) as never,
             updatedAt: new Date(),
           })
           .where(eq(lessons.id, input.lessonId));

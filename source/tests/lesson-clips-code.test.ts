@@ -314,3 +314,21 @@ test("A hosszú javításra a díjtartalék a tényleges UTF-8 méret szerint n�
   assert.equal(codeChatReserveUsd("a".repeat(280_000 - 256)), 6.08);
   assert.equal(codeChatReserveUsd("a".repeat(1000), "á".repeat(10_000)), 0.53256);
 });
+
+test("Új adminindításnál a videós alapmód mellett is csak kód és hang készül", async () => {
+  const l = lesson6();
+  const { store, rows } = memoryStore([{ id: "studio", publishedAt: new Date(NOW - 3_600_000), json: l, studioCode: true }]);
+  const external: string[] = [];
+  const deps = fakeDeps({
+    image: async () => { external.push("image"); throw new Error("váratlan kép"); },
+    video: async () => { external.push("video"); throw new Error("váratlan videó"); },
+  });
+  const opts = { dailyLimit: 5, mediaBudgetBytes: 1e9, model: "video-model", textModel: "anthropic/claude-haiku-5.5" };
+  const report = await runClipRound(store, deps, "auto", opts);
+  assert.equal(report?.made, 2);
+  assert.equal(report?.videos, 0);
+  assert.ok(deps.calls.speech.length > 0);
+  assert.deepEqual(servableClips(l, rows).map(c => c.clip.v), [3, 3]);
+  assert.equal((await runClipRound(store, deps, "auto", opts))?.made, 0);
+  assert.deepEqual(external, []);
+});

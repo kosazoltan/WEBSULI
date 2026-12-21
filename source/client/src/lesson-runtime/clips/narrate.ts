@@ -9,7 +9,7 @@ const SPEECH_START_MS = 3000;
 export const CLIP_AUDIO_RATE = 1.1;
 
 /** Egy mondat elmondása; a visszaadott függvény megszakítja. `onDone` pontosan egyszer fut, megszakításkor nem. */
-export function narrate(audio: HTMLAudioElement, url: string | null, say: string, rate: number, onMode: (mode: ClipAudioMode) => void, onDone: () => void): () => void {
+export function narrate(audio: HTMLAudioElement, url: string | null, say: string, rate: number, onMode: (mode: ClipAudioMode) => void, onDone: () => void, resumeSeconds = 0): () => void {
   let over = false;
   let stage: ClipAudioMode = "mp3";
   const timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -42,6 +42,7 @@ export function narrate(audio: HTMLAudioElement, url: string | null, say: string
   audio.onended = finish;
   audio.onerror = speech;
   audio.src = url;
+  if (resumeSeconds > 0) audio.currentTime = resumeSeconds;
   audio.playbackRate = rate;
   audio.play().then(() => { if (!over && stage === "mp3") onMode("mp3"); }, speech);
   return () => { over = true; quiet(); };

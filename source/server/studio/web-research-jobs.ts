@@ -16,6 +16,7 @@ import { isStudioArtifact, type StudioResearchArtifact } from "./web-studio-hand
 export type StoredResearchJob = WebResearchJob & {
   /** Only a newly created admin Studio job opts in. Retries reuse the saved choice, including absence. */
   newStudioVideo?: boolean;
+  newStudioCode?: boolean;
   userId: string;
   input: WebResearchChatRequest;
   candidate?: string;
@@ -124,7 +125,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
     const observer: ResearchObserver = {
       userId: job.userId,
       jobId: job.id,
-      newStudioVideo: mode === "webStudio" && job.newStudioVideo === true,
+      studioFilm: mode !== "webStudio" ? undefined : job.newStudioVideo === true ? "video" : job.newStudioCode === true ? "code" : undefined,
       studioRunId: job.studioRunId,
       async onStudioRun(runId) { job.studioRunId = runId; job.output = "studio"; persist(); await checkpoint; },
       bankCheckpoint: job.bankCheckpoint,
@@ -256,7 +257,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
   return {
     read, publish,
     async start(id: string, userId: string, input: WebResearchChatRequest) {
-      const job: StoredResearchJob = { id, userId, input, ...(mode === "webStudio" ? { newStudioVideo: true } : {}), state: "running", stage: "Forráskeresés indul…", title: input.title || "", message: input.message, content: "", sources: [], diagnostics: [], createdAt: Date.now() };
+      const job: StoredResearchJob = { id, userId, input, ...(mode === "webStudio" ? { newStudioCode: true } : {}), state: "running", stage: "Forráskeresés indul…", title: input.title || "", message: input.message, content: "", sources: [], diagnostics: [], createdAt: Date.now() };
       if (await store.create(job)) {
         void run(job).catch((error: unknown) => logger.error("[WEB-RESEARCH] background job failed", { id: job.id, message: error instanceof Error ? error.message.slice(0, 400) : String(error) }));
         return job;

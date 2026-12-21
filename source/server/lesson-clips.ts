@@ -101,7 +101,7 @@ export function clipDbDate(value: unknown): Date | null {
   const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
-export type ClipLesson = { studioVideo?: boolean; id: string; publishedAt: Date | null; json: unknown };
+export type ClipLesson = { studioVideo?: boolean; studioCode?: boolean; id: string; publishedAt: Date | null; json: unknown };
 /** KISFILM-NAPI-KERET-EHEZES: who writes a clip row — only `server` rows use up the server's daily lesson cap. */
 export type ClipProducer = "server" | "backfill" | "revoice";
 export type PutMedia = (kind: ClipMediaKind, mime: string, bytes: Buffer) => Promise<string>;
@@ -146,7 +146,7 @@ export function servableClips(lesson: Pick<Lesson, "sections">, rows: readonly C
 }
 
 export function usesCodeForLesson(lesson: ClipLesson, subject: string, mode: ClipGenMode): boolean {
-  return !lesson.studioVideo && chapterUsesCode(mode, subject);
+  return !lesson.studioVideo && (lesson.studioCode === true || chapterUsesCode(mode, subject));
 }
 
 const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.getTime() - publishedAt.getTime() <= CLIP_FRESH_DAYS * 86_400_000;

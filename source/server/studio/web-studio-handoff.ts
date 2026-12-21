@@ -30,7 +30,7 @@ export type StudioRunView = { phase: string; detail: string | null; error: strin
 export type WebStudioDeps = {
   gather(input: WebResearchChatRequest, observer: Pick<ResearchObserver, "signal" | "onEvent" | "onCandidate">): Promise<{ downloaded: FetchedTeachingSource[] }>;
   /** Runs the one-step manufacture in the CALLER's workflow (`webStudio`), reporting into the progress record `runId`. */
-  manufacture(runId: string, data: OneStepRequest, userId: string, newStudioVideo?: boolean): Promise<void>;
+  manufacture(runId: string, data: OneStepRequest, userId: string, studioFilm?: ResearchObserver["studioFilm"]): Promise<void>;
   read(runId: string): Promise<StudioRunView | null>;
   sleep?(ms: number): Promise<void>;
   pollMs?: number;
@@ -169,7 +169,7 @@ export async function generateWebStudioLesson(input: WebResearchChatRequest, obs
   // The manufacture runs in this workflow; meanwhile its progress record is relayed as status events.
   let settled = false;
   let failure: unknown;
-  const work = deps.manufacture(runId, data, userId, observer.newStudioVideo === true).then(() => { settled = true; }, (error: unknown) => { settled = true; failure = error; });
+  const work = deps.manufacture(runId, data, userId, observer.studioFilm).then(() => { settled = true; }, (error: unknown) => { settled = true; failure = error; });
   let last = "";
   while (!settled) {
     const view = await deps.read(runId).catch(() => null);
