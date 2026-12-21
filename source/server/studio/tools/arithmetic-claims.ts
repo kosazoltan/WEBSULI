@@ -30,6 +30,56 @@ const POWER_EXPR = `(?:${SIGN}(?=\\d))?(?:${POWER_ATOM})(?:\\s*[${OPS}]\\s*(?:${
 /** Egyenlőség-LÁNC: `a op b = c op d = e` — a tanulói lépéssor („40 – 18 + 4 = 22 + 4 = 26") is ilyen. */
 const CHAIN = new RegExp(`(${POWER_EXPR})((?:\\s*=\\s*${POWER_EXPR})+)(?!\\d|[.,]\\d)`, "g");
 const POWER_TERM = new RegExp(`(${NUM})${POWER}`, "g");
+/** Explicit multiplication by 100 in a term („10 / 200 · 100”, „100 · 10 / 200”) — the percent-calculation notation. */
+function times100(term: string): boolean {
+  // CHAIN already validated the term. Keep grouped digits together and require a standalone
+  // factor, never a divisor (1 / 100 * 2), exponent, power base or part of 100 000.
+  const compact = term.replace(/\s/g, "");
+  return /^(?:[-−–]?100[·×*])|[·×*]100(?=$|[·×*:÷/])/u.test(compact);
+}
+
+const INTEGER = String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)`;
+const MODULO_LEFT = new RegExp(`(?<!\\d)(${INTEGER})(\\s*)%$`);
+const MODULO_RIGHT = new RegExp(`^${INTEGER}$`);
+
+function moduloInteger(token: string): number | null {
+  const value = Number(token.replace(/\s/g, ""));
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+const PLAIN_NUMBER = new RegExp(`^${SIGN}?\\s*${NUM}$`);
+
+/** Written decimal places of a lone number term („2,16” → 2, „3” → 0); null when the term is an expression. */
+function writtenDecimals(term: string): number | null {
+  const t = term.trim();
+  if (!PLAIN_NUMBER.test(t)) return null;
+  return t.match(/[.,](\d+)$/)?.[1].length ?? 0;
+}
+
+/**
+ * Owner decision 2026-12-06 (P-029-S4A-SZAZALEK-HAMIS, round 2; measured: 22 rounded-result flags in 507 percent lines): a rounded
+ * „=” result is accepted when it matches the exact value at its WRITTEN number of decimals („15 / 695 · 100 = 2,16%”, „1/3 = 0,33”).
+ * Integer results (0 written decimals) stay strict — rounding to whole units would hide real errors („45 : 12 = 3”).
+ */
+function matchesAtWrittenDecimals(exact: number, written: number, decimals: number | null): boolean {
+  return decimals !== null && decimals > 0 && Math.abs(exact - written) <= 0.5 * 10 ** -decimals + 1e-9;
+}
+
+/**
+ * ARITM-MODULO-HAMIS (measured: 19 false flags, programming lessons „0 % 2 = 0, 1 % 2 = 1”): `%` is not an operator of the shared
+ * evaluator, so the chain started AFTER it („2 = 0 (helyesen: 2)”). Returns the integer left operand when the chain start is the right
+ * operand of an unambiguous integer modulo: a lone integer before `%` (no operator, bracket, letter or digit group before it) and
+ * symmetric spacing around `%` („7 % 3”, code-style „7%3”). Any other `%` right before a chain is mid-expression (null).
+ */
+function moduloLeftOperand(prefix: string, gapAfter: string): number | null {
+  const mod = prefix.match(MODULO_LEFT);
+  if (!mod || (mod[2].length > 0) !== (gapAfter.length > 0)) return null;
+  const before = prefix.slice(0, prefix.length - mod[0].length);
+  if (/[\d.,\p{L}_)\]]$/u.test(before)) return null;
+  if (/\d$/.test(before.trimEnd())) return null;
+  if (new RegExp(`[${OPS}=%()[\\]]$`).test(before.trimEnd())) return null;
+  return moduloInteger(mod[1]);
+}
 
 /**
  * A kitevős tagok helyére az értékük („7²” → „49”); null, ha egy hatvány nem ábrázolható a kiértékelő tizedes alakjában. Review
@@ -74,6 +124,14 @@ export function falseArithmeticClaims(text: string): string[] {
     if (/^[()[\]]$/.test(lead) ||(new RegExp(`[${OPS}=]`).test(lead) && /[\d)\]]/.test(beforeLead))) continue;
     // Gyök/hatvány/abszolútérték jel a lánc előtt („√25 = 5”, „|−3| = 3”): a jel nem része a kiértékelt kifejezésnek — nem ítéljük meg.
     if (/[√∛∜|^]$/u.test(prefix)) continue;
+    // ARITM-MODULO-HAMIS: „7 % 3 = 1” is checked as a remainder (a real error like „7 % 3 = 2” still fires); other `%` leads are skipped.
+    let modulo: { a: number; b: number } | null = null;
+    if (lead === "%") {
+      const a = moduloLeftOperand(prefix, text.slice(prefix.length, m.index!));
+      const b = MODULO_RIGHT.test(m[1].trim()) ? moduloInteger(m[1].trim()) : null;
+      if (a === null || b === null || b <= 0) continue;
+      modulo = { a, b };
+    }
     // P-029 S4a (mérve: „CO2 = 44”, „CH4 = 16”, „ΔH1 = −120 kJ/mol”, „Q1 = −200 kJ”): a betűhöz KÖZVETLENÜL tapadó számjegy vegyjel- vagy
     // jelindex, nem önálló szám — a lánc a jel közepéről indult, az állítás nem számolás.
     if (/[\p{L}_]$/u.test(text.slice(0, m.index!))) continue;
@@ -132,6 +190,7 @@ export function falseArithmeticClaims(text: string): string[] {
     // Tört-bővítés/-egyszerűsítés jelölése („8÷4 / 12÷4 = 2/3”: számláló és nevező külön osztva) — nem balról jobbra értékelendő.
     const fractionOp = (seg: string) => /\s\/\s/.test(seg) && /[÷:]/.test(seg);
     const values = segments.map((seg) => fractionOp(seg) ? null : evaluateTerm(seg));
+    if (modulo) { segments[0] = `${modulo.a} % ${modulo.b}`; values[0] = modulo.a % modulo.b; }
     // Spec 2026-10-21-c8-szamolas-kapu (A; mérve: „0: 4 + 0 = 4”, „1: 5 + 6 + 1 = 12”, „40 · 6: 4 · 6 = 24”): a számhoz TAPADÓ, utána
     // szóközös kettőspont lépés-címke is lehet — ha a címke utáni olvasat igaz, az első tag a címke utáni érték (a „12: 4 = 3” osztás-
     // olvasata is igaz). Review #364 (Codex P1): csak az ELSŐ tag olvasata cserélődik — a lánc többi tagja („0: 4 + 0 = 4 = 5”) ellenőrzött.
@@ -149,10 +208,23 @@ export function falseArithmeticClaims(text: string): string[] {
       if (alt !== null && Math.abs(alt - values[1]) < 1e-6) values[0] = alt;
     }
     // „1/2 = 0,5 = 50%”: a százalékjellel záruló utolsó tag a század része.
-    if (/^\s*%/.test(after) && values.at(-1) != null) values[values.length - 1] = values.at(-1)! / 100;
+    const percent = /^\s*%/.test(after);
+    const rawPercent = percent ? values.at(-1) ?? null : null;
+    if (percent && rawPercent != null) values[values.length - 1] = rawPercent / 100;
+    const decimals = segments.map(writtenDecimals);
     for (let i = 1; i < segments.length; i++) {
       const a = values[i - 1], b = values[i];
       if (a === null || b === null) continue;
+      const lastPercent = i === segments.length - 1 && rawPercent != null;
+      // Rounded result (owner decision 2026-12-06). Two written numbers differ by at least one unit of the finer one unless the left
+      // is the longer decimal („2,158 = 2,16”, a refinement), so same-precision pairs („2,16 = 2,17”) stay exact without a guard.
+      // P-029-S4A-SZAZALEK-HAMIS (mért, Render 2026-12-04: „10 / 200 · 100 = 5%-os”): a százalékszámítás írásmódjában
+      // („rész / egész · 100 = N%”) N maga a bal oldal értéke — a nyers olvasat csak kifejezett 100-szoros szorzásnál érvényes
+      // (a lánc egy korábbi tagjában is: „15 / 695 · 100 = 2,158 = 2,16%”).
+      if (lastPercent && segments.slice(0, i).some(times100)
+        && (Math.abs(a - rawPercent) <= 1e-6 || matchesAtWrittenDecimals(a, rawPercent, decimals[i]))) continue;
+      // The hundredths reading of „N%” is written with two more decimals than N; an integer result stays strict.
+      if (matchesAtWrittenDecimals(a, b, decimals[i] ? decimals[i]! + (lastPercent ? 2 : 0) : null)) continue;
       if (Math.abs(a - b) > 1e-6) { problems.push(`${segments[i - 1].replace(/\s+/g, " ")} = ${segments[i].replace(/\s+/g, " ")} (helyesen: ${a})`); break; }
     }
   }
