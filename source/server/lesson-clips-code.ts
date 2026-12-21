@@ -1,6 +1,7 @@
 import { visualItems, codeClipDraftSchema, codeClipMaxMs, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
 import { clipVoiceForClassroom } from "../shared/clip-style";
+import { OPENROUTER_TTS_USD_PER_MCHAR } from "./lesson-clips-tts";
 import { spokenHu } from "../shared/hu-numbers";
 import { clipForeignLang, markLangSpans, parseLangMarks, type ClipForeignLang } from "../shared/clip-lang";
 import { LANG_GATE, unitsLangGate } from "../shared/clip-lang-gate";
@@ -50,7 +51,7 @@ export function codeChatReserveUsd(system = "", user = ""): number {
  * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
  */
 export const CODE_CLIP_UNIT_USD = { chat: codeChatReserveUsd(), speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
-type CodeClipDeps = ClipDeps & { chatBudgetUsd?: number; canRepeatVoice?: (spentCredits: number) => boolean };
+type CodeClipDeps = ClipDeps & { revoiceBudgetUsd?: number; chatBudgetUsd?: number; canRepeatVoice?: (spentCredits: number) => boolean };
 /** `ttsUsd` / `ttsCredits`: the metered fee of per-character providers (ElevenLabs), summed over every voice call (KISFILM-ELEVENLABS-KOLTSEG). */
 export type CodeChapterStats = { chats: number; chatUsd?: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number; ttsCredits?: number };
 /** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
@@ -463,6 +464,14 @@ async function makeCodePass(input: CodeClipInput, band: DesignThemeId, deps: Cod
     }
     draft = gated.draft;
   }
+  // The manual Hungarian batch is pinned to one provider. Check the actual draft
+  // before launching parallel calls, including a shortened second pass with new text.
+  if (deps.revoiceBudgetUsd !== undefined) {
+    const native = draft.steps.some((step) => !!step.langSpans);
+    if (native || codeClipCostUsd(stats) + revoiceMaxUsd(draft.steps) > deps.revoiceBudgetUsd) {
+      return { stopped: true, problems: [native ? "natív szakasz" : "költségplafon a hangfelvétel előtt"], stats };
+    }
+  }
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
   // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
   const voice = clipVoiceForClassroom(input.classroom);
@@ -599,9 +608,15 @@ export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band
 /** #735 review: worst-case cost of one re-voice — every step × every speech attempt + recognition, TWICE (the first pass
  * and the unifyVoice re-record pass when providers mix), plus one word-timing call per step.
  * A function, not a constant: lesson-clips ⇄ lesson-clips-code import each other (module-load order). */
-export const revoiceMaxUsd = (): number => codeClipCostUsd({
-  chats: 0,
-  speeches: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
-  hears: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
-  timings: CODE_CLIP_LIMITS.steps[1],
-});
+export const revoiceMaxUsd = (steps: readonly { say: string }[] = []): number => {
+  // Match speakChecked and the OpenRouter transport, including digits expanded into words.
+  // Reserve both passes of the voice gate and round the fee upwards to the ledger precision.
+  const chars = steps.reduce((n, step) => n + spokenHu(step.say).length, 0);
+  const charUnits = Math.ceil(2 * CLIP_SPEECH_ATTEMPTS * chars * OPENROUTER_TTS_USD_PER_MCHAR / 100);
+  return charUnits / 10_000 + codeClipCostUsd({
+    chats: 0,
+    speeches: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+    hears: 2 * CODE_CLIP_LIMITS.steps[1] * CLIP_SPEECH_ATTEMPTS,
+    timings: CODE_CLIP_LIMITS.steps[1],
+  });
+};

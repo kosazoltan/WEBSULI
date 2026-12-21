@@ -158,8 +158,22 @@ test.describe("valódi érintés", () => {
     await page.getByTestId("quiz-feedback-dismiss").tap();
     await expect(page.getByTestId("quiz-feedback")).toHaveCount(0);
 
-    // A menet a 90 mp-es valós óra végén ér véget (a kérdések alatt is járt) — az eredménylap, „Gyakorold még”, csak koppintásra új menet.
-    await expect(page.getByTestId("br-over")).toBeVisible({ timeout: 120_000 });
+    // D5 (2026-11-18): the 90 s match clock pauses during extra reading time.
+    // Keep playing by touch after the explanation, within the original 120 s deadline.
+    const over = page.getByTestId("br-over");
+    const answer = page.locator(
+      '[data-testid="br-cages"] [data-armed="true"][data-state="idle"]:not([aria-disabled="true"]), ' +
+      '[data-testid="br-quiz"] .play-question-option:not([aria-disabled="true"])',
+    ).first();
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline && !(await over.isVisible())) {
+      if (await answer.isVisible()) {
+        const box = await answer.boundingBox();
+        if (box) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      }
+      await page.waitForTimeout(Math.min(300, Math.max(0, deadline - Date.now())));
+    }
+    await expect(over).toBeVisible({ timeout: Math.max(1, deadline - Date.now()) });
     await expect(page.locator(".play-review")).toBeVisible();
     await expect(page.getByTestId("br-next-goal")).toBeVisible();
     await shot(page, "touch-result.jpg");

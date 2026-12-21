@@ -42,7 +42,8 @@ async function withGemini429<T>(body: string, run: (urls: string[]) => Promise<T
   try { return await run(urls); } finally { globalThis.fetch = realFetch; }
 }
 
-const keys = { openRouter: "or", gemini: "gk", openAi: "ok" };
+// KISFILM-AKCENTUS-HANGCSERE (12-12): Gemini / OpenAI only by an explicit primary — this provider-mechanics test pins it.
+const keys = { openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" } };
 
 test("KISFILM-HANG-KVOTA: geminiBillingQuota names only free-tier / daily quotas", () => {
   assert.equal(geminiBillingQuota(quotaBody(FREE_DAY)), FREE_DAY);

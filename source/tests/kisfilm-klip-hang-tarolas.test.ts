@@ -37,7 +37,8 @@ test("clip voice label: format, parse, target check (single voice, mixed, native
   assert.equal(clipVoiceSatisfies("elevenlabs/Vera", { narrator: "elevenlabs/Vera", native: { en: "elevenlabs/Rachel" } }), false, "the native voice is missing");
 });
 
-const keys = { openRouter: "or", gemini: "gk", openAi: "ok" };
+// KISFILM-AKCENTUS-HANGCSERE (12-12): Gemini / OpenAI only by an explicit primary — this provider-mechanics test pins it.
+const keys = { openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" } };
 function mp3(tag: string, frames = 40): Buffer {
   const frame = Buffer.alloc(417);
   frame.set([0xff, 0xfb, 0x90, 0x64]);
@@ -190,7 +191,10 @@ test("Aoede re-voicer: clips already on the target voice are skipped and counted
   assert.equal(kept.skipped, 3);
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /revoiceTodo\(/, "the script filters through the shared helper");
-  assert.match(src, /\[REVOICE_TARGET, \.\.\.OWNER_CHOSEN_VOICES\]/, "the Aoede batch keeps the owner-chosen ElevenLabs narrators");
+  // KISFILM-AKCENTUS-HANGCSERE (12-12): the batch now makes the ElevenLabs narrator; it keeps the owner-chosen narrators and picks
+  // only the accented stored voices (an unlabeled clip is never re-voiced by it).
+  assert.match(src, /\[\.\.\.OWNER_CHOSEN_VOICES\]/, "the batch keeps the owner-chosen ElevenLabs narrators");
+  assert.match(src, /\.filter\(\(r\) => isAccentedHungarianClip\(r\.voice, r\.native\)\)/);
   assert.match(src, /row\.voice = result\.voice;/, "the re-voiced row stores its new voice");
 });
 
