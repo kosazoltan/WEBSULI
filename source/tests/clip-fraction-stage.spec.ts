@@ -29,8 +29,13 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
         get(){return Number(document.documentElement.dataset.clock ?? 0);},
         set(t){document.documentElement.dataset.clock=String(t);}
       });
+      // Ne indítsunk valódi betöltést a tesztórával. Az üres MP3 késői error eseménye néma módra váltana.
+      const get = HTMLMediaElement.prototype.getAttribute;
+      HTMLMediaElement.prototype.getAttribute = function(name:string) {
+        return get.call(this, name === "src" ? "data-mock-src" : name);
+      };
       Object.defineProperty(HTMLMediaElement.prototype,"src",{set(url:string){
-        this.setAttribute("src",url);
+        this.setAttribute("data-mock-src",url);
         if(this.preload==="auto" && !this.hasAttribute("data-started"))return;
         document.documentElement.dataset.loads=String(Number(document.documentElement.dataset.loads??0)+1);
       }});
@@ -42,7 +47,11 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
     const player=page.getByTestId("clip-player");
     await expect(player).toHaveAttribute("data-render","diagram");
     for(let i=0;i<3;i++)await player.getByTestId("clip-next").click();
-    const seek = (t:number) => page.evaluate((v) => {document.documentElement.dataset.clock=String(v);},t);
+    // Az óra átállítása után a következő rajzolást is várjuk meg. Egy felirat több képkockán át azonos lehet.
+    const seek = (t:number) => page.evaluate(async (v) => {
+      document.documentElement.dataset.clock=String(v);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    },t);
     await seek(2.5);
     const cap=player.getByTestId("clip-caption");
     await expect(cap).toContainText("részek száma");
@@ -57,6 +66,7 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
     await expect(player.getByTestId("clip-toggle")).toBeInViewport();
     await seek(2.5);
     await expect(cap).toContainText("részek száma");
+    await expect(player).toHaveAttribute("data-audio","mp3");
     expect(await pixels()).toBe(before);
     await player.getByTestId("clip-toggle").click();
     await player.getByTestId("clip-cc").click();
