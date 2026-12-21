@@ -92,7 +92,10 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
     if (!playing) return;
     clock.current = { start: performance.now(), pausedAt: 0 };
     const url = current.audio ? clipMediaUrl(current.audio) : ttsAudioUrl(current.say, "hu");
-    const cancel = narrate(audio, url, current.say, 1, setMode, next, resume.current);
+    const cancel = narrate(audio, url, current.say, 1, (nextMode) => {
+      if (diagram && nextMode === "silent") clock.current.start = performance.now();
+      setMode(nextMode);
+    }, next, resume.current, diagram ? stepMs : 0);
     resume.current = false;
     const upcoming = lastStep ? playlist[chapter + 1]?.clip.steps[0] : clip.steps[step + 1];
     if (upcoming?.audio) { const warm = new Audio(); warm.preload = "auto"; warm.src = clipMediaUrl(upcoming.audio); }
@@ -161,8 +164,8 @@ export default function CodeClipPlayer({ playlist, audio, onClose, onDone }: { p
         </div>
         {captions && !diagram && <p className="cc-caption" data-testid="clip-caption" aria-live="polite" key={`s${run}`}>{current.say}</p>}
       </div>
-      {diagram && (captions || mode === "silent") && <p ref={caption} className="cc-diagram-caption" data-testid="clip-caption" aria-live="polite">
-        {approved && render !== "fallback" ? expansionCaption(step, 0) : current.say}
+      {diagram && (captions || mode === "silent") && <p key={step} ref={mode === "mp3" ? caption : null} className="cc-diagram-caption" data-testid="clip-caption" aria-live="polite">
+        {approved && mode === "mp3" && render !== "fallback" ? expansionCaption(step, 0) : current.say}
       </p>}
       <div className="clip-controls">
         <button type="button" className="clip-icon-btn" onClick={prev} aria-label="Előző lépés" data-testid="clip-prev"><ChevronLeft size={24} /></button>

@@ -77,3 +77,22 @@ for (const viewport of [{ width:390, height:844 }, { width:844, height:390 }]) {
     await expect(cap).not.toContainText("egész marad");
   });
 }
+
+test("A B ábra néma tartaléka a teljes magyarázatot megőrzi a jelenet végéig", async ({ page }) => {
+    const clip = codeClipSchema.parse({v:3, kind:"code", band:"adventure", family:"studio", variant:"studio-ejszakai-atlasz", title:"A tört bővítése",
+      steps: scenes.map((s, i) => ({ ...s, ...expansionRecording[i] })) });
+    const clips = [{ sectionIndex:0, clip }];
+    await page.route("**/tmp/lesson-clips2.json", route => route.fulfill({ json:{ clips, pending:false } }));
+    await page.route("**/api/lesson-clips/media/**", route => route.abort());
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "speechSynthesis", { value: undefined });
+      HTMLMediaElement.prototype.play = () => Promise.reject(new Error("offline"));
+    });
+    await page.goto("/__lesson-runtime-probe?fusion=1&clips2=1");
+    await page.getByTestId("clip-play-0").click();
+    const player = page.getByTestId("clip-player");
+    await expect(player).toHaveAttribute("data-audio", "silent");
+    await expect(player.getByTestId("clip-caption")).toHaveText(expansionRecording[0].say);
+    await expect(player).toHaveAttribute("data-step", "1", { timeout: 12_000 });
+    await expect(player.getByTestId("clip-caption")).toHaveText(expansionRecording[1].say);
+});
