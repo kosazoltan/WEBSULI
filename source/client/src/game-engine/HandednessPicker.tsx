@@ -27,10 +27,10 @@ export function HandednessPicker({
       <p className={titleClassName}>Joystick</p>
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Melyik kézzel irányítasz?">
         <button type="button" className={buttonClassName} aria-pressed={hand === "right"} data-testid={`${testIdPrefix}-right`} onClick={() => onChange("right")}>
-          Jobbkezes (bal oldalt)
+          Jobbkezes (joystick jobbra)
         </button>
         <button type="button" className={buttonClassName} aria-pressed={hand === "left"} data-testid={`${testIdPrefix}-left`} onClick={() => onChange("left")}>
-          Balkezes (jobb oldalt)
+          Balkezes (joystick balra)
         </button>
       </div>
     </div>

@@ -39,7 +39,15 @@ function animateLine(block: Record<string, unknown>): string {
   return `animate/${kind}: caption: ${caption} | params: ${JSON.stringify(params)}`;
 }
 
+// P-028 S3b-2: a source-bound block names its inventory item, so the lektor can compare the shown data with that item.
+const sourceMark = (block: Record<string, unknown>) =>
+  typeof block.sourceVisualId === "string" && block.sourceVisualId ? ` | forrástétel: ${block.sourceVisualId}` : "";
+
 function blockLine(block: Record<string, unknown>): string {
+  return `${blockLineBody(block)}${sourceMark(block)}`;
+}
+
+function blockLineBody(block: Record<string, unknown>): string {
   const b = block as { kind: string; coversConceptIds?: string[] } & Record<string, unknown>;
   switch (b.kind) {
     case "explain": return `explain(${String(b.depth ?? "")})${ids(b)}: ${cut(b.text, 4000)}`;

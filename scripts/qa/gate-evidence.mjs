@@ -53,7 +53,13 @@ export function g4Fields({ env = process.env, runSha, parents = [] }) {
 export function toEvidence(run, { repo = 'kosazoltan/WEBSULI', host = hostname(), agent = process.env.GATE_AGENT || 'hermes-subagent', now = new Date(), g4 = null } = {}) {
   const checks = [];
   const add = (name, j) => {
-    const c = { name, cmd: j?.cmd ?? '(not run)', exit: j ? (Number.isInteger(j.exit) ? j.exit : j.status === 'PASS' ? 0 : 1) : 1, duration_s: j ? Math.round(j.ms / 100) / 10 : 0 };
+    // FULL-FAILFAST: a leg that did not PASS never carries exit 0, and a NOT RUN / SKIP / missing leg keeps its status — it is
+    // missing evidence, never PASS (fail-closed).
+    const status = j ? j.status : 'NOT RUN';
+    let exit = j ? (Number.isInteger(j.exit) ? j.exit : j.status === 'PASS' ? 0 : 1) : 1;
+    if (status !== 'PASS' && exit === 0) exit = 1;
+    const c = { name, cmd: j?.cmd ?? '(not run)', exit, duration_s: j ? Math.round(j.ms / 100) / 10 : 0 };
+    if (status === 'NOT RUN' || status === 'SKIP') c.status = status;
     if (name === 'unit') Object.assign(c, { passed: j?.counts?.passed ?? 0, failed: j?.counts?.failed ?? 0, skipped: j?.counts?.skipped ?? 0 });
     // E2E-PR-ERINTETT: the PR scope ('erintett' / 'nincs') is carried on the check; a run without it was the full suite.
     if (name === 'e2e') Object.assign(c, { passed: j?.counts?.passed ?? 0, failed: j?.counts?.failed ?? (j ? 0 : 1), flaky: j?.counts?.flaky ?? 0, e2eScope: j?.counts?.scope ?? 'teljes' });
@@ -72,7 +78,7 @@ export function prSection(ev) {
   const e2e = ev.checks.find((c) => c.name === 'e2e');
   const total = (e2e?.passed ?? 0) + (e2e?.failed ?? 0) + (e2e?.flaky ?? 0);
   return ['## Helyi kapu eredmény', `- head_sha: ${ev.head_sha}`, `- e2e: ${e2e?.passed ?? 0}/${total} (flaky ${e2e?.flaky ?? 0}${e2e?.e2eScope && e2e.e2eScope !== 'teljes' ? `, scope: ${e2e.e2eScope}` : ''})`,
-    ...ev.checks.map((c) => `- ${c.name}: ${c.exit === 0 ? 'PASS' : 'FAIL'} (${c.duration_s} s)`), `- result: ${ev.result}`].join('\n');
+    ...ev.checks.map((c) => `- ${c.name}: ${c.status ?? (c.exit === 0 ? 'PASS' : 'FAIL')} (${c.duration_s} s)`), `- result: ${ev.result}`].join('\n');
 }
 
 export function validateEvidence(ev) {

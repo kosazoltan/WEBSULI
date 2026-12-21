@@ -1,5 +1,5 @@
 import DOMPurify from "isomorphic-dompurify";
-import { enforceIllustrationContrast, illustrationTextProblems, ILLUSTRATION_PAPER, themeDependentTexts } from "./svg-contrast";
+import { enforceIllustrationContrast, illustrationTextProblems, ILLUSTRATION_PAPER, rescueIllustrationContrast, themeDependentTexts } from "./svg-contrast";
 
 /**
  * Spec 2026-09-24 (docs/specs/2026-09-24-magyarazo-abrak.md, 2. szelet): szabad SVG-illusztráció.
@@ -89,7 +89,7 @@ const withoutPaper = (svg: string) => svg.replace(PAPER_MARKUP, "");
  * Ezért az SVG saját papírt kap (idempotensen), minden `currentColor` a papír tintája lesz, és a
  * kontraszt-őr a feliratokat a ténylegesen mögöttük lévő színhez igazítja.
  */
-function makeThemeIndependent(root: Element, viewBox: number[]): string[] {
+function makeThemeIndependent(root: Element, viewBox: number[], originalInks?: WeakMap<Element, string>): string[] {
   const dependent = themeDependentTexts(root);
   for (const old of Array.from(root.querySelectorAll(`#${PAPER_ID}`))) old.remove();
   for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
@@ -104,12 +104,20 @@ function makeThemeIndependent(root: Element, viewBox: number[]): string[] {
   paper.setAttribute("d", `M${vx} ${vy}h${vw}v${vh}h${-vw}z`);
   paper.setAttribute("fill", ILLUSTRATION_PAPER.background);
   root.insertBefore(paper, root.firstChild);
-  const fixed = enforceIllustrationContrast(root, ILLUSTRATION_PAPER);
+  const fixed = enforceIllustrationContrast(root, ILLUSTRATION_PAPER, originalInks);
   return [...new Set([...dependent, ...fixed])];
 }
 
+/**
+ * `display`: ILLUSZTRACIO-KONTRASZT-REJTES (docs/specs/2026-12-07-illusztracio-kontraszt.md) — the RENDERER's mode for already
+ * published figures. If the strict post-check fails, the labels under 4.5:1 get a hue-keeping lightness shift and the figure is
+ * re-measured; only if that also fails is it rejected (hidden). The default (production) mode stays strict: new model output is
+ * still sent back for a fix. Figures the strict mode accepts are byte-identical in both modes.
+ */
+export type IllustrationOptions = { idPrefix?: string; display?: boolean };
+
 /** Tisztított SVG és feliratai, vagy az elutasítás okai. */
-export function sanitizeIllustration(raw: unknown, opts: { idPrefix?: string } = {}): IllustrationCheck {
+export function sanitizeIllustration(raw: unknown, opts: IllustrationOptions = {}): IllustrationCheck {
   if (typeof raw !== "string" || !raw.trim()) return { ok: false, problems: ["hiányzó svg"] };
   if (raw.length > ILLUSTRATION_OUTPUT_MAX_CHARS + 1000) return { ok: false, problems: [`túl nagy svg (${raw.length} > ${ILLUSTRATION_MAX_CHARS} karakter)`] };
   const content = withoutPaper(raw);
@@ -152,9 +160,15 @@ export function sanitizeIllustration(raw: unknown, opts: { idPrefix?: string } =
   root.removeAttribute("width");
   root.removeAttribute("height");
   root.setAttribute("role", "img");
-  const contrastFixes = makeThemeIndependent(root, vb);
+  if (opts.display) fitDisplayLabels(root, vb[2]);
+  const originalInks = opts.display ? new WeakMap<Element, string>() : undefined;
+  const contrastFixes = makeThemeIndependent(root, vb, originalInks);
   // Utómérés: csak akkor ok, ha a javítás után MINDEN felirat ≥ 4,5:1 és a helye számolható.
-  const after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  let after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  if (after.length && opts.display) {
+    for (const t of rescueIllustrationContrast(root, ILLUSTRATION_PAPER, originalInks)) if (!contrastFixes.includes(t)) contrastFixes.push(t);
+    after = illustrationTextProblems(root, ILLUSTRATION_PAPER);
+  }
   if (after.length) return { ok: false, problems: after };
   // Csak megjelenítéshez (több rajz egy dokumentumban): az azonosítók névterezése a kész DOM-on; a méretkorlát a névterezés előtti
   // tartalomra vonatkozik (az előtag nem a modell tartalma).
@@ -186,6 +200,38 @@ export function ungroundedLabels(labels: string[], corpus: string): string[] {
 /** Telefonos tartalomszélesség (375 px-es nézetben mérve: 317 px) és a legkisebb olvasható betű. */
 const PHONE_WIDTH_PX = 317;
 const MIN_FONT_PX = 11.5;
+
+/**
+ * A 360 px-es nézetben a keret és a kártya után 290 px marad a rajznak.
+ * Kis igazítást engedünk (legfeljebb 10% nagyítás). Külön SVG-szövegekből rakott
+ * számsornál egy számjegyre a térköz legfeljebb 1/0,75-szöröse jut betűméretként.
+ * Csak közös koordináta-rendszerben, eltolás nélküli, egyszerű feliratokat mérünk.
+ */
+function fitDisplayLabels(root: Element, width: number) {
+  if (root.hasAttribute("transform") || root.hasAttribute("text-anchor")) return;
+  const min = Math.ceil(MIN_FONT_PX * width / 290);
+  const digits = new Map<number, Array<{ el: Element; x: number; size: number }>>();
+  for (const el of Array.from(root.children)) {
+    if (el.localName !== "text" || el.childElementCount || ["transform", "dx", "dy", "rotate", "text-anchor"].some(a => el.hasAttribute(a))) continue;
+    const size = Number(el.getAttribute("font-size"));
+    if (!(size > 0) || !Number.isFinite(size)) continue;
+    if (size < min && min <= size * 1.1) el.setAttribute("font-size", String(min));
+    if (!/^\d$/.test(el.textContent ?? "") || !el.hasAttribute("x") || !el.hasAttribute("y")) continue;
+    const x = Number(el.getAttribute("x")), y = Number(el.getAttribute("y"));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const row = digits.get(y) ?? [];
+    row.push({ el, x, size });
+    digits.set(y, row);
+  }
+  for (const row of digits.values()) {
+    row.sort((a, b) => a.x - b.x);
+    row.forEach(({ el, x, size }, i) => {
+      const gap = Math.min(x - (row[i - 1]?.x ?? -Infinity), (row[i + 1]?.x ?? Infinity) - x);
+      const cap = Math.floor(gap / 0.75);
+      if (cap >= min && cap < size) el.setAttribute("font-size", String(cap));
+    });
+  }
+}
 
 type Box = { text: string; x0: number; x1: number; y0: number; y1: number };
 

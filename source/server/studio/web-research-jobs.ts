@@ -2,6 +2,7 @@ import { LESSON_METHOD_VERSION } from "../../shared/lesson-experience";
 import type { WebResearchJob } from "../../shared/web-research-job";
 import type { WebResearchChatRequest } from "./web-research-agent";
 import { decideWebResearchResult } from "./web-research-agent";
+import { searchInputOf } from "../../shared/web-research-attachments";
 import { type ResearchArtifact, type ResearchObserver, WebResearchFailure, hasSavedResearchTurn } from "./web-research-runner";
 import { readHtmlLessonData } from "../../shared/lesson-html-data";
 import { verifyLessonMethodHtml } from "../improve/verify-lesson-method";
@@ -13,6 +14,8 @@ import type { ExperienceCheckpoint } from "./experience-builder";
 import { isStudioArtifact, type StudioResearchArtifact } from "./web-studio-handoff";
 
 export type StoredResearchJob = WebResearchJob & {
+  /** Only a newly created admin Studio job opts in. Retries reuse the saved choice, including absence. */
+  newStudioVideo?: boolean;
   userId: string;
   input: WebResearchChatRequest;
   candidate?: string;
@@ -121,6 +124,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
     const observer: ResearchObserver = {
       userId: job.userId,
       jobId: job.id,
+      newStudioVideo: mode === "webStudio" && job.newStudioVideo === true,
       studioRunId: job.studioRunId,
       async onStudioRun(runId) { job.studioRunId = runId; job.output = "studio"; persist(); await checkpoint; },
       bankCheckpoint: job.bankCheckpoint,
@@ -217,7 +221,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
         else if (artifact) {
           try { checkedResearchArtifact(artifact); job.canResume = true; }
           catch { /* An invalid saved artifact cannot be recovered by republishing it. */ }
-        } else job.canResume = hasSavedResearchTurn(tracked, job.input) || !!job.studioRunId;
+        } else job.canResume = hasSavedResearchTurn(tracked, searchInputOf(job.input)) || !!job.studioRunId;
       }
     }
     return job;
@@ -252,7 +256,7 @@ export function createResearchJobs(store: ResearchJobStore, generate: (input: We
   return {
     read, publish,
     async start(id: string, userId: string, input: WebResearchChatRequest) {
-      const job: StoredResearchJob = { id, userId, input, state: "running", stage: "Forráskeresés indul…", title: input.title || "", message: input.message, content: "", sources: [], diagnostics: [], createdAt: Date.now() };
+      const job: StoredResearchJob = { id, userId, input, ...(mode === "webStudio" ? { newStudioVideo: true } : {}), state: "running", stage: "Forráskeresés indul…", title: input.title || "", message: input.message, content: "", sources: [], diagnostics: [], createdAt: Date.now() };
       if (await store.create(job)) {
         void run(job).catch((error: unknown) => logger.error("[WEB-RESEARCH] background job failed", { id: job.id, message: error instanceof Error ? error.message.slice(0, 400) : String(error) }));
         return job;

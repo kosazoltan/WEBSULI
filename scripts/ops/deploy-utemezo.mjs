@@ -7,24 +7,46 @@
 // ELO-PROBA-DEPLOY (LANC-ELAKADAS-GYOKEROK S8; owner D5 2026-12-07: "Igen, az élő próba a deploy-ütemező része legyen, az
 // élesítés után"; docs/specs/2026-12-07-elo-proba-deploy.md): once OUR deploy is live + healthy, the live probe of the deployed
 // range (every PR's docs/specs/*-elo-proba.txt) runs here, and its verdict goes into the task DB (`feladat.py pr-elo`: OK →
-// elo_ellenorizve). While a probe is pending no new deploy starts; a sha whose probe FAILED (rolled back) is not redeployed.
+// elo_ellenorizve). While a probe is pending no new deploy starts; a sha whose probe FAILED is not redeployed.
 //
 // Usage: node scripts/ops/deploy-utemezo.mjs [--dry] [--state <file>]
 // Key: RENDER_API_KEY from the environment, or the first `RENDER_API_KEY=` line of $HERMES_ENV_FILE / %LOCALAPPDATA%/hermes/.env.
 // The key value is never printed.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { healthOk, readHealth, runEloProba } from './elo-proba.mjs';
+export { healthOk };
+const validSha = (s) => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s) && !/^0+$/.test(s);
+
+export function parseMain(text) {
+  const match = /^([a-f0-9]{40})[ \t]+refs\/heads\/main$/.exec(text.trim());
+  if (!validSha(match?.[1])) throw new Error('Érvénytelen távoli main');
+  return match[1];
+}
+
+export async function stillCurrent({ latest, mainSha, readMain, readLatest }) {
+  const fresh = await readLatest();
+  return Boolean(latest?.id && fresh?.id === latest.id && fresh.status === latest.status &&
+    fresh.commit === latest.commit && fresh.liveCommit === latest.liveCommit && validSha(mainSha) && readMain() === mainSha);
+}
 
 const RUNNING = new Set(['created', 'queued', 'build_in_progress', 'update_in_progress', 'pre_deploy_in_progress']);
 const FAILED = new Set(['build_failed', 'update_failed', 'pre_deploy_failed', 'canceled']);
 const WAIT_REPORT_MS = 30 * 60_000;
 
 /** Pure decision. latest: { commit, status } of the newest Render deploy (or null). */
-export function decideDeploy({ mainSha, latest, guard, rt }) {
+export function decideDeploy({ mainSha, latest, guard, rt, health }) {
+  if (!validSha(mainSha) || !validSha(latest?.commit)) return { action: 'var', reason: 'Hiányos verzióadat' };
+  if (!RUNNING.has(latest.status) && !FAILED.has(latest.status) && latest.status !== 'live') {
+    return { action: 'var', reason: 'Ismeretlen telepítési állapot' };
+  }
   if (latest && latest.commit === mainSha) {
-    if (latest.status === 'live') return { action: 'naprakesz' };
+    if (latest.status === 'live') return health?.ok && health.revision === mainSha
+      ? { action: 'naprakesz' }
+      : { action: 'var', reason: 'A nyilvános szerver verziója nem igazolt' };
     if (RUNNING.has(latest.status)) return { action: 'fut', reason: latest.status };
     if (FAILED.has(latest.status)) return { action: 'bukott', reason: latest.status, commit: mainSha };
   }
@@ -38,11 +60,6 @@ export function decideDeploy({ mainSha, latest, guard, rt }) {
   const matches = rt.json?.activeMatches;
   if (mode !== 'off' && !(typeof matches === 'number' && matches === 0)) return { action: 'var', reason: `élő meccs / ismeretlen meccsállapot: activeMatches=${JSON.stringify(matches)}` };
   return { action: 'telepit', commit: mainSha };
-}
-
-/** #750 review: the deploy is done only when /api/health answers 2xx with the deployed sha (not the old instance). */
-export function healthOk(status, json, sha) {
-  return status >= 200 && status < 300 && json?.revision === sha;
 }
 
 const HEALTH_TRIES = 3;
@@ -78,28 +95,28 @@ export function prsFromLog(text) {
 
 /** The deployed range prev..sha (no prev → only the tip commit): its PRs and the lines of every *-elo-proba.txt in it. */
 export function collectProbe({ prev, sha, git }) {
+  if (!validSha(sha) || (prev != null && !validSha(prev))) throw new Error('Hibás próbatartomány');
   const from = prev || `${sha}^`;
   const prs = prsFromLog(git(['log', '--first-parent', '--format=%H%x09%s', `${from}..${sha}`]));
-  const changed = String(git(['diff', '--name-only', from, sha, '--', 'docs/specs'])).split(/\r?\n/)
+  const changed = String(git(['diff', '--name-only', '--diff-filter=ACMRT', from, sha, '--', 'docs/specs'])).split(/\r?\n/)
     .filter((f) => /^docs\/specs\/.+-elo-proba\.txt$/.test(f));
   const files = [];
   let probeText = '';
   for (const f of changed) {
-    try { probeText += `# ${f}\n${git(['show', `${sha}:${f}`])}\n`; files.push(f); } catch { /* deleted in the range */ }
+    probeText += `# ${f}\n${git(['show', `${sha}:${f}`])}\n`;
+    files.push(f);
   }
   return { prs, probeText, files };
 }
 
 /**
  * Runs the live probe of the deployed range once and writes the verdict per PR into the task DB.
- * runProbe({ sha, probeFile }) → { code, line } (elo-proba.sh: 0 OK, 1 FAIL + rollback, 3 GYANUS, 2 infra);
+ * runProbe({ sha, probeText }) → { code, line } (0 OK, 1 FAIL, 3 GYANUS, 2 infra);
  * feladat(pr, verdict, sha, evidence) → task-DB write. Infra (2 / unknown) → no DB write, retry: true.
  */
-export async function liveProbeAfterDeploy({ sha, prev, git, runProbe, feladat, say, writeProbeFile }) {
+export async function liveProbeAfterDeploy({ sha, prev, git, runProbe, feladat, say }) {
   const { prs, probeText, files } = collectProbe({ prev, sha, git });
-  // always an explicit (possibly empty) probe file: elo-proba.sh must not fall back to the tip commit's files only
-  const probeFile = writeProbeFile(sha, probeText);
-  const r = await runProbe({ sha, probeFile });
+  const r = await runProbe({ sha, probeText });
   const verdict = VERDICTS[r.code] ?? 'INFRA';
   const short = sha.slice(0, 8);
   const list = prs.length ? prs.map((n) => `#${n}`).join(', ') : 'nincs PR a tartományban';
@@ -108,6 +125,10 @@ export async function liveProbeAfterDeploy({ sha, prev, git, runProbe, feladat, 
     return { verdict, code: r.code, prs, files, retry: true, tasks: [] };
   }
   const tasks = prs.map((n) => feladat(n, verdict, sha, r.line));
+  if (tasks.some((t) => !Array.isArray(t?.tasks) || t.tasks.some((row) => row.hiba))) {
+    say('Feladatnapló írási hiba, újrapróbálás szükséges.');
+    return { verdict, code: r.code, prs, files, retry: true, tasks };
+  }
   if (verdict === 'OK') say(`ÉLŐ PRÓBA OK ${short} — ${list}${files.length ? ` (${files.length} saját próbafájl)` : ''}`);
   else say(`🚨 ÉLŐ PRÓBA ${verdict} ${short} — ${list}: ${String(r.line ?? '').slice(0, 300)}`);
   return { verdict, code: r.code, prs, files, retry: false, tasks };
@@ -121,8 +142,8 @@ export async function liveProbeAfterDeploy({ sha, prev, git, runProbe, feladat, 
 export function probeStep(state, { mainSha, now, isAlive }) {
   const p = state.probe;
   if (p) {
-    if ((p.tries ?? 0) >= PROBE_MAX_TRIES) return 'feladva';
     if (p.pid && p.startedAt && now - p.startedAt < PROBE_RUN_MS && isAlive(p.pid)) return 'fut';
+    if ((p.tries ?? 0) >= PROBE_MAX_TRIES) return 'feladva';
     return 'futtat';
   }
   if (state.probeFailed?.sha && state.probeFailed.sha === mainSha) return 'bukott';
@@ -151,9 +172,6 @@ async function render(path, init = {}) {
 }
 
 // ---- S8 side effects (real runs; the tests inject fakes into liveProbeAfterDeploy) ---------------------------------------
-const ELO_PROBA_SH = process.env.ELO_PROBA_SH || 'D:/repo/Hermes-agent/scripts/websuli-lanc/elo-proba.sh';
-const PROBE_DIR = process.env.ELO_PROBA_DIR || (process.platform === 'win32' ? 'D:/tmp/elo-proba' : join(process.env.TMPDIR || '/tmp', 'elo-proba'));
-
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
@@ -162,38 +180,54 @@ function gitRun(args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function writeProbeFile(sha, text) {
-  mkdirSync(PROBE_DIR, { recursive: true });
-  const f = join(PROBE_DIR, `${sha}-utemezo-proba.txt`);
-  writeFileSync(f, text);
-  return f;
-}
-
-/** elo-proba.sh <sha> [--probe-file f]: the deploy is already live → short wait; its summary line is the evidence. */
-function runEloProba({ sha, probeFile }) {
-  if (!existsSync(ELO_PROBA_SH)) return { code: 2, line: `nincs élő-próba eszköz: ${ELO_PROBA_SH}` };
-  const r = spawnSync('bash', [ELO_PROBA_SH, sha, ...(probeFile ? ['--probe-file', probeFile] : [])], {
-    cwd: root, encoding: 'utf8', timeout: PROBE_RUN_MS, env: { ...process.env, ELO_PROBA_WAIT_MIN: process.env.ELO_PROBA_WAIT_MIN || '10' },
-  });
-  const line = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split(/\r?\n/).filter((l) => /^ELO-PROBA/.test(l)).pop() ?? (r.error ? String(r.error.message) : '');
-  return { code: r.status ?? 2, line };
-}
-
-function dryProbe(say) {
-  return ({ sha, probeFile }) => { say(`DRY: élő próba ${sha.slice(0, 8)}${probeFile ? ` --probe-file ${probeFile}` : ''}`); return { code: 2, line: 'dry' }; };
-}
-
 /** `feladat.py pr-elo <PR> <verdict>` — the task DB lives outside the repo; a failing write is reported, never fatal. */
 function feladatPrElo(pr, verdict, sha, evidence) {
   const args = [join(root, 'scripts', 'kovetelmeny', 'feladat.py'), '--json', '--ha-van-db', 'pr-elo', String(pr), verdict, '--sha', sha,
-    '--bizonyitek', String(evidence || `${PROBE_DIR}/${sha}.json`).slice(0, 400)];
+    '--bizonyitek', String(evidence || sha).slice(0, 400)];
   for (const py of ['python3', 'python']) {
     const r = spawnSync(py, args, { cwd: root, encoding: 'utf8', timeout: 60_000 });
-    if (r.error) continue;
+    if (r.error || r.status === 9009) continue;
     if (r.status !== 0) process.stdout.write(`[deploy-ütemező] FIGYELEM: feladat-DB (PR #${pr}) rc=${r.status}: ${(r.stderr || r.stdout || '').trim().slice(0, 160)}\n`);
+    if (r.status !== 0) return null;
     try { return JSON.parse(r.stdout); } catch { return null; }
   }
   return null;
+}
+
+export function deploySnapshot(records) {
+  const d = records[0]?.deploy;
+  if (!d?.id) return null;
+  const live = records.find((r) => r.deploy?.status === 'live')?.deploy;
+  return { id: d.id, commit: d.commit?.id, status: d.status, liveCommit: live?.id ? live.commit?.id : null };
+}
+
+export function recoverPending(state, latest) {
+  const target = state.starting;
+  if (target && latest?.id && latest.id !== target.previousId &&
+      validSha(target.sha) && latest.commit === target.sha) {
+    state.pending = { sha: target.sha, deployId: latest.id, healthFails: 0 };
+    delete state.starting;
+  }
+}
+
+export async function checkedDecision(options) {
+  const { mainSha, latest, health, state } = options;
+  const decision = decideDeploy(options);
+  if (decision.action === 'naprakesz' && options.readMain() !== mainSha) {
+    return { action: 'var', reason: 'Időközben változott a főág' };
+  }
+  if (decision.action !== 'telepit') return decision;
+  if (state?.starting?.sha === mainSha && state.starting.previousId === latest.id) {
+    return { action: 'var', reason: 'Korábbi indítás eredménye ismeretlen, ellenőrizd a szolgáltatónál' };
+  }
+  if (!validSha(health?.revision) || health.revision === mainSha ||
+      (latest.status === 'live' ? latest.commit : latest.liveCommit) !== health.revision) {
+    return { action: 'var', reason: 'A futó változat nem igazol lemaradást' };
+  }
+  if (!(await stillCurrent(options))) {
+    return { action: 'var', reason: 'A főág vagy a telepítés megváltozott, új ellenőrzés szükséges' };
+  }
+  return decision;
 }
 
 async function main() {
@@ -207,16 +241,18 @@ async function main() {
 
   const { RENDER_SERVICE_ID } = await import('../qa/verify-render-settings.mjs');
   const now = Date.now();
+  const readLatest = async () => deploySnapshot(await render(`/services/${RENDER_SERVICE_ID}/deploys?limit=20`));
+  if (state.starting && !state.pending) recoverPending(state, await readLatest());
   // 1) Our own started deploy first, by its id (#750 review).
   if (state.pending?.deployId) {
     const dep = await render(`/services/${RENDER_SERVICE_ID}/deploys/${state.pending.deployId}`);
-    const status = dep?.status ?? dep?.deploy?.status;
+    const current = dep?.deploy ?? dep;
+    if (current?.id !== state.pending.deployId || !validSha(state.pending.sha) ||
+        current?.commit?.id !== state.pending.sha) throw new Error('A függő telepítés nem azonosítható');
+    const status = current.status;
     let health = null;
     if (status === 'live') {
-      const origin = new URL(gatesConfig().rtStatusUrl).origin;
-      health = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(20_000) })
-        .then(async (r) => { const j = await r.json().catch(() => null); return { ok: healthOk(r.status, j, state.pending.sha), detail: `HTTP ${r.status}, revision ${String(j?.revision ?? '?').slice(0, 8)}` }; })
-        .catch((e) => ({ ok: false, detail: `hiba: ${e.message}` }));
+      health = await readHealth({ sha: state.pending.sha });
     }
     const f = followPending(state.pending, status, health);
     const ps = state.pending.sha.slice(0, 8);
@@ -225,7 +261,10 @@ async function main() {
       state.probe = { sha: state.pending.sha, prev: state.lastLiveSha ?? null, tries: 0 }; // S8: the live probe runs below
     }
     else if (f.action === 'bukott') say(`🚨 A DEPLOY BUKOTT: ${ps} (${f.reason}). Nem próbálom vakon újra; javítás vagy kézi újraindítás kell.`);
-    else if (f.action === 'health-bukott') say(`🚨 ${ps} élő a Renderen, de az /api/health ${HEALTH_TRIES} körben sem jó (${f.reason}) — ellenőrizd.`);
+    else if (f.action === 'health-bukott') {
+      state.probe = { sha: state.pending.sha, prev: state.lastLiveSha ?? null, tries: 0 };
+      say(`🚨 ${ps} élő a Renderen, de az /api/health ${HEALTH_TRIES} körben sem jó (${f.reason}) — ellenőrizd.`);
+    }
     else if (f.action === 'lezart') say(`a ${ps} deployt egy újabb váltotta (deactivated)`);
     if (f.action === 'fut' || f.action === 'health-var') {
       state.pending = f.pending;
@@ -234,42 +273,43 @@ async function main() {
     }
     delete state.pending;
   }
-  const mainSha = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/main'], { cwd: root, encoding: 'utf8' }).split(/\s/)[0];
+  const readMain = () => parseMain(gitRun(['ls-remote', 'origin', 'refs/heads/main']));
+  const mainSha = readMain();
   // 2) S8: the live probe of our live deploy — before any new deploy decision.
   const step = probeStep(state, { mainSha, now, isAlive: pidAlive });
   if (step === 'fut') return; // another round is probing
   if (step === 'feladva') {
     say(`🚨 ÉLŐ PRÓBA ${state.probe.sha.slice(0, 8)}: ${PROBE_MAX_TRIES} kísérlet után sem futott le (infrahiba) — kézi ellenőrzés kell; a deploy folytatódik.`);
-    state.lastLiveSha = state.probe.sha;
+    state.probeFailed = { sha: state.probe.sha, at: new Date(now).toISOString() };
     delete state.probe;
+    if (!dry) writeFileSync(stateFile, JSON.stringify(state, null, 2));
+    return;
   } else if (step === 'futtat') {
     const p = { ...state.probe, tries: (state.probe.tries ?? 0) + 1, pid: process.pid, startedAt: now };
     state.probe = p;
     if (!dry) writeFileSync(stateFile, JSON.stringify({ ...state, at: new Date(now).toISOString() }, null, 2));
+    if (dry) { say('DRY: függő élő próba'); return; }
     const r = await liveProbeAfterDeploy({
-      sha: p.sha, prev: p.prev, say, git: gitRun, runProbe: dry ? dryProbe(say) : runEloProba, feladat: dry ? () => null : feladatPrElo,
-      writeProbeFile,
-    });
+      sha: p.sha, prev: p.prev, say, git: gitRun, runProbe: runEloProba, feladat: feladatPrElo,
+    }).catch(() => { say('Az élő próba nem olvasható, újrapróbálás szükséges.'); return { retry: true }; });
     if (r.retry) delete state.probe.pid;
     else {
-      if (r.verdict === 'FAIL') state.probeFailed = { sha: p.sha, at: new Date(now).toISOString() };
+      if (r.verdict !== 'OK') state.probeFailed = { sha: p.sha, at: new Date(now).toISOString() };
       else state.lastLiveSha = p.sha;
       delete state.probe;
     }
     if (!dry) writeFileSync(stateFile, JSON.stringify({ ...state, at: new Date(now).toISOString() }, null, 2));
     return; // one step per round: the next round decides about new deploys
   } else if (step === 'bukott') {
-    if (state.action !== 'proba-bukott') say(`VÁR: main ${mainSha.slice(0, 8)} élő próbája bukott (rollback) — vakon nem telepítem újra; javítás kell.`);
+    if (state.action !== 'proba-bukott') say(`VÁR: main ${mainSha.slice(0, 8)} élő próbája bukott — vakon nem telepítem újra; javítás kell.`);
     if (!dry) writeFileSync(stateFile, JSON.stringify({ ...state, action: 'proba-bukott', mainSha, at: new Date(now).toISOString() }, null, 2));
     return;
   }
-  const [d] = await render(`/services/${RENDER_SERVICE_ID}/deploys?limit=1`);
-  const latest = d?.deploy ? { id: d.deploy.id, commit: d.deploy.commit?.id ?? null, status: d.deploy.status } : null;
-
-  let guard = { code: 0, summary: '' };
-  let rt = { json: { mode: 'off' } };
+  const latest = await readLatest();
+  let guard = { code: 2, summary: '' };
+  let rt = { error: 'Nincs mérés' };
   const behind = !(latest && latest.commit === mainSha);
-  if (behind && !(latest && RUNNING.has(latest.status))) {
+  if (behind && validSha(latest?.commit) && (FAILED.has(latest.status) || latest.status === 'live')) {
     const g = spawnSync('bash', [join(root, 'scripts', 'qa', 'active-runs-guard.sh')], { cwd: root, encoding: 'utf8', timeout: 90_000 });
     guard = {
       code: g.status ?? 2,
@@ -279,7 +319,8 @@ async function main() {
     const cfg = gatesConfig();
     rt = await fetchRtWithFallback([cfg.rtStatusUrl, ...(cfg.rtStatusFallbackUrls ?? [])]);
   }
-  const decision = decideDeploy({ mainSha, latest, guard, rt });
+  const health = await readHealth({ sha: mainSha });
+  const decision = await checkedDecision({ mainSha, latest, guard, rt, health, readMain, readLatest, state });
   const short = mainSha.slice(0, 8);
   const changed = state.action !== decision.action || state.mainSha !== mainSha;
 
@@ -299,8 +340,13 @@ async function main() {
   } else if (decision.action === 'telepit') {
     if (dry) say(`DRY: telepítené a ${short} commitot (élő: ${latest ? `${String(latest.commit).slice(0, 8)} ${latest.status}` : 'nincs'})`);
     else {
+      // If the connection breaks after POST, wait for a new Render record instead of repeating it.
+      state.starting = { sha: mainSha, previousId: latest.id };
+      writeFileSync(stateFile, JSON.stringify(state, null, 2));
       const started = await render(`/services/${RENDER_SERVICE_ID}/deploys`, { method: 'POST', body: JSON.stringify({ commitId: mainSha }) });
       state.pending = { sha: mainSha, deployId: started?.id ?? started?.deploy?.id, healthFails: 0, at: new Date(now).toISOString() };
+      if (!state.pending.deployId) throw new Error('Hiányzik az indított telepítés azonosítója');
+      delete state.starting;
       say(`DEPLOY INDÍTVA: ${short} (nincs aktív gyártás, nincs élő meccs)`);
     }
   }

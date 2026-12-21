@@ -70,6 +70,20 @@ test("KISFILM-AOEDE-UJRAHANG: a voice failure returns problems (the stored clip 
   assert.match(r.problems.join(" "), /402/);
 });
 
+test("KISFILM-NYELVI: a media-save failure after paid synthesis returns problems WITH the stats (the spend can be booked)", async () => {
+  const { input, clip } = await novaClip();
+  const r = await revoiceCodeClip(clip, input, clipBandFor(6), deps("aoede"), async () => { throw new Error("db: media full"); });
+  assert.ok("problems" in r, "no throw");
+  assert.match(r.problems.join(" "), /media full/);
+  assert.ok(r.stats.speeches > 0, "the paid speeches are in the stats");
+});
+
+test("KISFILM-NYELVI: the audit script rejects a non-finite / negative --cap in every paid mode", () => {
+  const src = readFileSync(new URL("../scripts/kisfilm-nyelvi-audit.mts", import.meta.url), "utf8");
+  assert.match(src, /!Number\.isFinite\(opt\.cap\) \|\| opt\.cap < 0/);
+  assert.ok(src.indexOf("Number.isFinite(opt.cap)") < src.indexOf("if (opt.repairMarks)"), "checked before the first paid mode");
+});
+
 test("KISFILM-AOEDE-UJRAHANG: the script filters by --since, works under the clip lock and stops on the first failure", () => {
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
   assert.match(src, /--since/);
@@ -99,10 +113,35 @@ test("#735 review: the cost cap reserves a full re-voice worst case (every step 
   assert.match(src, /summary\.totalUsd \+ revoiceMaxUsd\(\) > opt\.cap/);
 });
 
-test("#735 review: the script refuses a non-Aoede Gemini voice override and honours the lock-loss signal", () => {
+test("#735 review + KISFILM-AKCENTUS-HANGCSERE: the script pins the ElevenLabs narrator and honours the lock-loss signal", () => {
   const src = readFileSync(new URL("../scripts/kisfilm-ujrahang.mts", import.meta.url), "utf8");
-  assert.match(src, /LESSON_CLIP_TTS_GEMINI_VOICE/);
+  assert.match(src, /REVOICE_PROVIDER = "openrouter-elevenlabs"/);
+  assert.match(src, /dbClipStore\.putMedia, REVOICE_PROVIDER\)/);
+  assert.match(src, /const remaining = opt\.cap - summary\.totalUsd/);
+  assert.match(src, /const reserve = revoiceMaxUsd\(clip\.data\.steps\)/);
+  assert.match(src, /if \(remaining < reserve\) return \{ budgetStop: true \}/);
+  assert.match(src, /chatBudgetUsd: remaining - reserve, revoiceBudgetUsd: remaining/);
+  assert.match(src, /summary\.stoppedBy = `hiba:/);
+  const check = src.indexOf("isAccentedHungarianClip(row.voice, clip.data.steps.some");
+  assert.ok(check > src.indexOf("dbClipStore.exclusive") && check < src.indexOf("await revoiceCodeClip("));
+  assert.doesNotMatch(src, /opt\.(keys|skipFailed|voices)\b/);
   assert.match(src, /exclusive\(async \(signal\)/);
   const upsert = src.indexOf("dbClipStore.upsert");
   assert.ok(src.lastIndexOf(".aborted", upsert) > 0, "check the lock-loss signal before the upsert");
+});
+
+test("#918: reserve spoken characters for every attempt, including numeral expansion", () => {
+  const steps = Array.from({ length: 10 }, () => ({ say: "a".repeat(140) }));
+  assert.ok(revoiceMaxUsd(steps) >= revoiceMaxUsd() + 0.168);
+  assert.ok(revoiceMaxUsd([{ say: "120 m" }]) > revoiceMaxUsd([{ say: "abcde" }]));
+});
+
+test("#918: no OpenRouter request or media write if only the flat estimate fits", async () => {
+  const { input, clip } = await novaClip();
+  const d = deps("test");
+  const result = await revoiceCodeClip(clip, input, clipBandFor(6),
+    { ...d, revoiceBudgetUsd: 0.16, chatBudgetUsd: 0 }, async () => assert.fail("media write"), "openrouter-elevenlabs");
+  assert.ok("stopped" in result && result.stopped);
+  assert.equal(d.only.length, 0);
+  assert.equal(codeClipCostUsd(result.stats), 0);
 });

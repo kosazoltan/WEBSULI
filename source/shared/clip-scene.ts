@@ -17,14 +17,15 @@ export const CODE_CLIP_ROLES = ["hook", "terms", "rule", "why", "proof", "exampl
 export type CodeClipRole = (typeof CODE_CLIP_ROLES)[number];
 export const CODE_CLIP_REQUIRED_ROLES: readonly CodeClipRole[] = ["hook", "terms", "rule", "why", "example", "mistake", "recap"];
 
-/** Lépésszám és hossz-plafonok családonként. A kisfilm legfeljebb 75 mp (a magyar Aoede-hang ~14 karakter/mp). */
+/** Lépésszám és hossz-plafonok családonként. A kisfilm legfeljebb 110 mp (tulajdonosi utasítás 2026-12-12 #394; a mesélő-tempó célja 73 s marad). */
 export const CODE_CLIP_LIMITS = {
   steps: [7, 10] as const,
   sayMin: 12,
   say: { play: 100, studio: 130, cinema: 140 } satisfies Record<ClipFamily, number>,
   // K5 (mérve): 1000 karakter = 88 s nyers hang; 900 ≈ 79 s → ×1,08 tempóval 73 s, a ×1,18-as plafonon belül (a 75 s-os hangkapu tart).
   total: { play: 700, studio: 900, cinema: 900 } satisfies Record<ClipFamily, number>,
-  totalMs: 75_000,
+  // Tulajdonosi utasítás 2026-12-12 (#394, felülírja a 75 s / nyelvi 90 s bontást): minden kódos kisfilm legfeljebb 110 s.
+  totalMs: 110_000,
 } as const;
 
 const SAY_HARD_MAX = 240;
@@ -58,6 +59,8 @@ const draftStep = z.object({
   /** Az elmondott mondat (sima magyar szöveg, számjegy megengedett — a hangmodell kiolvasva kapja) — egyben a felirat. */
   say: z.string().trim().min(CODE_CLIP_LIMITS.sayMin).max(SAY_HARD_MAX).refine((s) => !hasControl(s), "vezérlőkarakter"),
   visual: codeVisualSchema,
+  /** KISFILM-NYELVI-NATIV-HANG: foreign-language segments of `say` (character spans) — read by a native voice; language lessons only. */
+  langSpans: z.array(z.object({ from: z.number().int().min(0).max(SAY_HARD_MAX), to: z.number().int().min(1).max(SAY_HARD_MAX), lang: z.string().regex(/^[a-z]{2}$/) }).strict()).min(1).max(16).optional(),
 }).strict();
 
 /** A forgatókönyvíró (modell) kimenete: cím + 7–10 tanító lépés ábrával. Hang, időzítés, változat nélkül (azt a szerver adja). */
@@ -92,9 +95,14 @@ export const codeClipSchema = z.object({
   else if (variant.family !== clip.family) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["variant"], message: "A változat nem ennek a korosztálynak készült." });
   for (const problem of codeClipStructureProblems(clip, clip.family)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: problem });
   const ms = clip.steps.reduce((sum, s) => sum + (s.ms ?? 0), 0);
-  if (ms > CODE_CLIP_LIMITS.totalMs) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: `A kisfilm legfeljebb ${CODE_CLIP_LIMITS.totalMs / 1000} mp lehet (most ${Math.round(ms / 1000)} mp).` });
+  const max = codeClipMaxMs(clip);
+  if (ms > max) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message: `A kisfilm legfeljebb ${max / 1000} mp lehet (most ${Math.round(ms / 1000)} mp).` });
 });
 export type CodeClip = z.infer<typeof codeClipSchema>;
+/** A kisfilm hosszkorlátja (tulajdonosi utasítás 2026-12-12 #394: egységesen 110 s, nyelvi és nem nyelvi kisfilmre is). */
+export function codeClipMaxMs(_clip: { steps: ReadonlyArray<{ langSpans?: ReadonlyArray<unknown> }> }): number {
+  return CODE_CLIP_LIMITS.totalMs;
+}
 
 /** Kiszolgált kisfilm: v2 (videós) vagy v3 (kódos). A kliens és a szerver ugyanezzel szűr. */
 export const servedClipSchema = z.union([clip2Schema, codeClipSchema]);
@@ -126,6 +134,10 @@ export function codeClipStructureProblems(clip: { steps: ReadonlyArray<{ role: C
     }
   });
   problems.push(...codeClipSayLengthProblems(steps, family));
+  steps.forEach((step, i) => {
+    const spans = (step as { langSpans?: ReadonlyArray<{ from: number; to: number }> }).langSpans ?? [];
+    if (spans.some((s, j) => s.from >= s.to || s.to > step.say.length || (j > 0 && s.from < spans[j - 1].to) || !step.say.slice(s.from, s.to).trim())) problems.push(`A(z) ${i + 1}. lépés idegen nyelvű szakaszai hibásak.`);
+  });
   return problems;
 }
 

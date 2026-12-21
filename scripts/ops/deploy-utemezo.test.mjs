@@ -9,7 +9,7 @@ const idle = { code: 0, summary: 'AKTIV=0' };
 const rtIdle = { json: { mode: 'on', activeMatches: 0 } };
 
 test('main HEAD already live → nothing to do', () => {
-  assert.equal(decideDeploy({ mainSha: MAIN, latest: { commit: MAIN, status: 'live' }, guard: idle, rt: rtIdle }).action, 'naprakesz');
+  assert.equal(decideDeploy({ mainSha: MAIN, latest: { commit: MAIN, status: 'live' }, health: { ok: true, revision: MAIN }, guard: idle, rt: rtIdle }).action, 'naprakesz');
 });
 
 test('a deploy is running → wait quietly, never start a second one', () => {
@@ -30,7 +30,7 @@ test('behind + active production / live matches / guard or rt error → do NOT d
 test('behind + idle → deploy exactly the main HEAD', () => {
   const d = decideDeploy({ mainSha: MAIN, latest: { commit: OLD, status: 'live' }, guard: idle, rt: rtIdle });
   assert.deepEqual([d.action, d.commit], ['telepit', MAIN]);
-  assert.equal(decideDeploy({ mainSha: MAIN, latest: null, guard: idle, rt: { json: { mode: 'off' } } }).action, 'telepit');
+  assert.equal(decideDeploy({ mainSha: MAIN, latest: null, guard: idle, rt: { json: { mode: 'off' } } }).action, 'var');
 });
 
 test('the latest deploy of the main HEAD failed → loud alert, no blind retry loop', () => {
@@ -85,6 +85,7 @@ test('S8: collectProbe gathers the *-elo-proba.txt lines of EVERY commit in prev
   const git = (args) => {
     calls.push(args.join(' '));
     if (args[0] === 'log') return `h1\tfix: a (#901)\nh2\tfix: b (#902)\n`;
+    if (args[0] === 'diff' && args.includes('--diff-filter=ACMRT')) return 'docs/specs/2026-12-07-a-elo-proba.txt\n';
     if (args[0] === 'diff') return 'docs/specs/2026-12-07-a-elo-proba.txt\ndocs/specs/x.md\ndocs/specs/2026-12-07-b-elo-proba.txt\n';
     if (args[0] === 'show' && args[1].endsWith('a-elo-proba.txt')) return 'URL|/api/a|ok\n';
     if (args[0] === 'show') throw new Error('deleted in the range');
@@ -106,9 +107,9 @@ function probeRun(code, line = `ELO-PROBA X ${SHA.slice(0, 8)} | napló`) {
   return {
     said, db,
     opts: {
-      sha: SHA, prev: PREV, say: (m) => said.push(m), writeProbeFile: () => 'probe.txt',
+      sha: SHA, prev: PREV, say: (m) => said.push(m),
       git: (a) => (a[0] === 'log' ? 'h1\tfix: a (#901)\nh2\tfix: b (#902)\n' : ''),
-      runProbe: ({ sha, probeFile }) => { assert.equal(sha, SHA); assert.equal(probeFile, 'probe.txt'); return { code, line }; },
+      runProbe: ({ sha, probeText }) => { assert.equal(sha, SHA); assert.equal(typeof probeText, 'string'); return { code, line }; },
       feladat: (pr, verdict, sha, evidence) => { db.push(`${pr} ${verdict} ${sha.slice(0, 8)} ${evidence ? 'bizonyitek' : '-'}`); return { pr, tasks: [] }; },
     },
   };
@@ -159,6 +160,83 @@ test('S8: main runs the live probe after ÉLES and before any new deploy decisio
   const main = src.slice(src.indexOf('async function main('));
   const eles = main.indexOf("f.action === 'eles'");
   const probe = main.indexOf('liveProbeAfterDeploy(');
-  const decide = main.indexOf('decideDeploy(');
+  const decide = main.indexOf('checkedDecision(');
   assert.ok(eles > 0 && probe > eles && probe < decide, `order: eles ${eles} < probe ${probe} < decide ${decide}`);
+});
+
+test('Render live alone cannot establish the public version', () => {
+  const snapshot = { mainSha: MAIN, latest: { commit: MAIN, status: 'live' }, guard: idle, rt: rtIdle };
+  for (const health of [undefined, { ok: false }, { ok: true, revision: OLD }]) {
+    assert.equal(decideDeploy({ ...snapshot, health }).action, 'var');
+  }
+  for (const latest of [null, { status: 'live' }, { status: 'mystery', commit: OLD }]) {
+    assert.equal(decideDeploy({ ...snapshot, latest }).action, 'var');
+  }
+  assert.equal(healthOk(200, {}, undefined), false);
+});
+
+test('only a single full origin/main hash is valid', () => {
+  const ref = MAIN + '\trefs/heads/main';
+  assert.equal(S8.parseMain(ref + '\n'), MAIN);
+  for (const invalid of ['', ref + '\n' + ref, ref.slice(3), ref + '2', '0'.repeat(40) + ref.slice(40)]) {
+    assert.throws(() => S8.parseMain(invalid));
+  }
+});
+
+test('a concurrent main or Render change prevents the POST, even after green guards', async () => {
+  const latest = { id: 'a', status: 'live', commit: OLD };
+  const args = { latest, mainSha: MAIN, readMain: () => MAIN, readLatest: async () => latest };
+  assert.equal(await S8.stillCurrent(args), true);
+  assert.equal(await S8.stillCurrent({ ...args, readMain: () => SHA }), false);
+  for (const patch of [{ id: 'b' }, { status: 'queued' }, { commit: SHA }]) {
+    assert.equal(await S8.stillCurrent({ ...args, readLatest: async () => ({ ...latest, ...patch }) }), false);
+  }
+  await assert.rejects(S8.stillCurrent({ ...args, readMain: () => { throw Error('offline'); } }));
+});
+
+test('public version, deployment state and fresh origin must all agree', async () => {
+  const latest = { id: 'a', status: 'live', commit: OLD };
+  const args = { latest, mainSha: MAIN, readMain: () => MAIN, readLatest: async () => latest,
+    guard: idle, rt: rtIdle, health: { revision: OLD, ok: false } };
+  const check = (patch) => S8.checkedDecision({ ...args, ...patch });
+  assert.deepEqual(await check({}), { action: 'telepit', commit: MAIN });
+  for (const patch of [
+    { health: null }, { health: { revision: SHA } }, { health: { revision: MAIN } },
+    { state: { starting: { sha: MAIN, previousId: 'a' } } },
+    { readMain: () => SHA }, { readLatest: async () => null }, { guard: { code: 2 } },
+    { latest: { ...latest, commit: MAIN }, health: { revision: MAIN, ok: true }, readMain: () => SHA },
+  ]) assert.equal((await check(patch)).action, 'var');
+});
+
+test('probe read failure or task DB failure cannot advance the verified revision', async () => {
+  const t = probeRun(0);
+  const r = await S8.liveProbeAfterDeploy({ ...t.opts, feladat: () => null });
+  assert.equal(r.retry, true);
+  assert.throws(() => S8.collectProbe({ sha: SHA, prev: 'bad', git: () => '' }));
+  assert.throws(() => S8.collectProbe({ sha: SHA, prev: PREV, git: ([op]) => {
+    if (op === 'show') throw Error('missing object');
+    return op === 'diff' ? 'docs/specs/a-elo-proba.txt' : '';
+  } }));
+  assert.equal(S8.probeStep({ probe: { tries: 3, pid: 1, startedAt: 1 } },
+    { now: 2, isAlive: () => true, mainSha: SHA }), 'fut');
+});
+
+test('a lost POST response is followed by id once the new deployment appears', () => {
+  const state = { starting: { sha: MAIN, previousId: 'old' } };
+  S8.recoverPending(state, { id: 'old', commit: MAIN });
+  S8.recoverPending(state, { id: 'unrelated', commit: OLD });
+  assert.equal(state.pending, undefined);
+  S8.recoverPending(state, { id: 'new', commit: MAIN });
+  assert.deepEqual(state.pending, { sha: MAIN, deployId: 'new', healthFails: 0 });
+  assert.equal(state.starting, undefined);
+});
+
+test('older failed attempt needs a known live record matching public health', async () => {
+  const failed = { deploy: { id: 'b', status: 'build_failed', commit: { id: SHA } } };
+  for (const id of [null, SHA, OLD]) {
+    const latest = S8.deploySnapshot([failed, { deploy: { id: 'a', status: 'live', commit: { id } } }]);
+    const d = await S8.checkedDecision({ latest, mainSha: MAIN, readMain: () => MAIN, readLatest: async () => latest,
+      guard: idle, rt: rtIdle, health: { revision: OLD, ok: false } });
+    assert.equal(d.action, id === OLD ? 'telepit' : 'var');
+  }
 });

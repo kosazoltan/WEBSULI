@@ -34,8 +34,13 @@ export type ResultScreenProps = {
   retryLabel?: string;
   onBack: () => void;
   backLabel?: string;
-  /** Játékspecifikus sor (Storm Coin, tantárgyi bontás). */
+  /** Játékspecifikus sor (Storm Coin, tantárgyi bontás). Gomb NE kerüljön ide — arra az `extraActions` való. */
   extra?: ReactNode;
+  /**
+   * RESULT-RAGADOS-SOR-KIS-KEPERNYO: game-specific buttons (e.g. "Tovább", "Menü") rendered at the top of the sticky
+   * action row. In the scrolling body (`extra`) the sticky row covered them on small phones (measured 360×640 / 390×600).
+   */
+  extraActions?: ReactNode;
   /** S13 / B6: a futás új jelvényei — egységes sor a kártyán (`game-result-badges`). */
   badges?: readonly Achievement[];
 };
@@ -76,6 +81,7 @@ export default function ResultScreen({
   onBack,
   backLabel = "Vissza a játékokhoz",
   extra,
+  extraActions,
   badges,
 }: ResultScreenProps) {
   const reduced = useReducedMotion();
@@ -189,6 +195,7 @@ export default function ResultScreen({
                 {extra && <div className="game-result-extra">{extra}</div>}
               </div>
               <div className="game-result-actions">
+                {/* DOM order = tab order: "Újra" first (first Tab from the dialog); CSS `order` keeps extraActions above it. */}
                 <button
                   type="button"
                   data-testid={retryTestId ?? "game-result-retry"}
@@ -203,6 +210,7 @@ export default function ResultScreen({
                   <ArrowLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
                   {backLabel}
                 </button>
+                {extraActions}
               </div>
             </div>
           </motion.div>

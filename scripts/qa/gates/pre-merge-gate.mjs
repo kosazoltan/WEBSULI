@@ -14,14 +14,17 @@ import { evidenceRecord } from './pre-push-gate.mjs';
 import { feladatSzinkron } from './feladat-szinkron.mjs';
 import { costGuardMergeSteps } from '../../ops/gh-cost-guard/pre-merge.mjs';
 
-/** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi számít). */
+/** A kötelező ellenőrzések állapota a fej check-runjai / státuszai alapján (azonos névnél a legutóbbi NEM kihagyott számít). */
 export function requiredChecks(required, checkRuns = [], statuses = []) {
   const problems = [];
   for (const ctxName of required) {
     const runs = checkRuns.filter((c) => c.name === ctxName).sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
     const st = statuses.filter((s) => s.context === ctxName);
     if (runs.length) {
-      const c = runs[0];
+      // MERGE-SKIPPED-CHECK (docs/specs/2026-12-10-merge-skipped-check.md): a skipped run of the same name (the CI (docs) workflow
+      // creates them) decides only when no other run exists — it must not hide the latest real result.
+      const real = runs.filter((r) => r.conclusion !== 'skipped');
+      const c = (real.length ? real : runs)[0];
       if (c.status !== 'completed') problems.push(`${ctxName}: még fut (${c.status})`);
       else if (c.conclusion !== 'success') problems.push(`${ctxName}: ${c.conclusion}`);
     } else if (st.length) {

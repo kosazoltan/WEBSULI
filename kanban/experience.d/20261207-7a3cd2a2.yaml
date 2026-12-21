@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-7a3cd2a2"
+    status: fixed
+    date: "2026-12-07"
+    observed: "ci-local job lógás = órákig álló lánc, FAIL-ként"
+    fix: "hang-guard: csend + futáskeret, ENV-HANG 70, fa-ölés"
+    rule: "időkeret ≠ várakozás: a futáskeret a zár megszerzésétől indul"

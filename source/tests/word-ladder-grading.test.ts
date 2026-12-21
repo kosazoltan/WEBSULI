@@ -404,3 +404,17 @@ test("C2: a felülíró tábla csak saját, szám értékű kulcsot vesz figyele
   }
   assert.doesNotThrow(() => ladderStepBuckets([[{ ...base, id: "constructor" }, { ...base, id: "__proto__" }]], "en"));
 });
+
+test("S3: a kézi és szóbank 0. és 1. fokozatán nyelvenként legalább 300 egyes szó van", (t) => {
+  const below: string[] = [];
+  for (const lang of LANGS) {
+    const steps = [
+      ...MANUAL[lang].filter((q) => q.category !== "phrase" && q.category !== "everyday").map((q) => ladderItemStep(q, lang, q.tier)),
+      ...VOCAB[lang].filter((e) => e.kind === "word").map(vocabEntryStep),
+    ];
+    const counts = [0, 1].map((step) => steps.filter((s) => s === step).length);
+    t.diagnostic(`${lang} 0./1. fokozat: ${counts.join(" / ")}`);
+    counts.forEach((n, step) => { if (n < 300) below.push(`${lang} ${step}. fokozat: ${n}`); });
+  }
+  assert.deepEqual(below, []);
+});

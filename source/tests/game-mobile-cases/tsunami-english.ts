@@ -28,15 +28,15 @@ export const CASE: GameMobileCase = {
   resultForce: { phase: "won", correctCount: 8 },
   resultTestId: "ts-won",
   /*
-   * J1a (D-J1a-7): a `ts-quiz` a kapu-táblák csoportja (látható, érinthető `data-correct`-es gombok) a kérdés-sávval együtt;
-   * a táblák a kérdés alatt egy helyben állnak (nem mozgó cél). A `phase: "quiz"` a `question: true` álneve (terv 9.).
+   * SPEC-VÁLTOZÁS 2026-11-18 (docs/specs/2026-11-18-szokoar-tema-es-sebesseg.md, D1): a kapu-táblák helyett a kérdés-sáv négy
+   * gombja (a régi emelkedő víz). A `ts-quiz` a kérdés-sáv; a kvíz-állapotú mérés (M2 / M3 / M10) továbbra is a leghosszabb
+   * válaszokkal (a nehezebb eset). A `phase: "quiz"` a `question: true` álneve (terv 9.).
    */
-  quizScope: '[data-testid="ts-quiz"]',
-  /*
-   * Review #483 (M3, D-J1a-11): a kvíz-állapotú mérés (M2 / M3 / M10) a NEHEZEBB esetet nézi — a forrásokban talált
-   * leghosszabb válaszokkal a kérdés-sáv „lista módban” mutatja a válaszokat; a rövid válaszos táblás módot a
-   * `tsunami-play.spec.ts` méri mindhárom nézetben.
-   */
+  // Állapotra várunk (a #500 CI-jának ingadozója, 2026-11-18): a hatókör csak a NYITOTT, élesített kérdés — a megoldás-
+  // kijelzés (`data-state="reveal"`) alatt nincs kattintható „jó válasz”, így a közös `clearQuiz` a kijelzés végét várja meg,
+  // nem kattint egy épp lecserélődő gombra. A kártya és a gombok az új elrendezésben nem fedik egymást (a játékos sem
+  // kattint takart gombra — a `tsunami-play.spec.ts` elrendezés-esetei ezt mérik).
+  quizScope: '[data-testid="ts-quiz"][data-state="open"][data-armed="true"]',
   quizForce: { phase: "quiz", longAnswers: true },
   answerWrong: async (page: Page) => {
     await page.waitForFunction(
@@ -44,9 +44,8 @@ export const CASE: GameMobileCase = {
       undefined,
       { timeout: 15_000 },
     );
-    // D-J1a-18: a táblás hibás válasz kényszerített egysoros válaszokkal (fekvőben a kétsoros véletlen tétel jogosan lista mód).
-    await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame?.forceState({ phase: "quiz", answers: ["cat", "dog", "sun"] }));
-    const wrong = page.locator('[data-testid="ts-quiz"] .ts-gate[data-correct="false"]').first();
+    await page.evaluate(() => (window as unknown as GameTestWindow).__websuliGame?.forceState({ phase: "quiz", answers: ["cat", "dog", "sun", "map"] }));
+    const wrong = page.locator('[data-testid="ts-quiz"] .play-question-option[data-correct="false"]').first();
     await expect(wrong).toBeVisible({ timeout: 10_000 });
     await wrong.click();
     // SPEC-VÁLTOZÁS 2026-11-16 (terv 9.): a hibás válasz nem blokkol — a magyarázókártyát a „Miért?” nyitja.

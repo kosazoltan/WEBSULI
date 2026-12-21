@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261206-a277b263"
+    status: rule
+    date: "2026-12-06"
+    observed: "Magyar requiredPhrases szórend-tűrés: az első (minden darab szabad) változat az élő negatív mérésben 16+ új teljes pontot adott fordított birtokosra/állítmányra/tagadásra"
+    fix: "Ragtalan darabok sorrendje kötött, tagadás/kötőszó őr, számos és idegen kifejezés szigorú; utómérés 260->276/5061, mind kézzel átnézve"
+    rule: "Pontozó-lazítás csak élő előtte/utána méréssel, pozitív ÉS negatív családokkal, mutációs próbával őrönként"

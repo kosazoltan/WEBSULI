@@ -376,3 +376,16 @@ test('#858: the lock records whether its holder also holds the exclusive nehez.s
   assert.equal(lockMod.lockInheritance({ env: {}, content: c1 }).nehez, false);
   rel2();
 });
+
+test('IDOKERET-LOGRASOR S3: runUnderLock writes the [run-start] mark after the lock is held (the wait is not run time)', async () => {
+  const { runUnderLock } = lockMod;
+  const { RUN_START_MARK, RUN_WAIT_MARK } = await import('./hang-guard.mjs');
+  const events = [];
+  const acquire = async () => { events.push('acquired'); return Object.assign(() => {}, { inherited: false, setChild: () => {} }); };
+  const code = await runUnderLock({ cmd: process.execPath, args: ['-e', ''], acquire, signals: new EventEmitter(), log: (l) => events.push(l), stdio: 'ignore' });
+  assert.equal(code, 0);
+  const i = events.findIndex((l) => typeof l === 'string' && l.includes(RUN_START_MARK));
+  assert.ok(i > events.indexOf('acquired'), `mark after the lock: ${JSON.stringify(events)}`);
+  const w = events.findIndex((l) => typeof l === 'string' && l.includes(RUN_WAIT_MARK));
+  assert.ok(w >= 0 && w < events.indexOf('acquired'), `wait mark before the lock wait: ${JSON.stringify(events)}`);
+});

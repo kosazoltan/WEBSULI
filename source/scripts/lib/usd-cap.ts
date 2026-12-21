@@ -2,13 +2,14 @@
  * P-054 J6 (docs/specs/2026-12-02-or-j6-fejlesztoi-usd-plafon.md): developer USD cap for local scripts that make paid model calls.
  * Every paid call goes through `LessonConversation.prototype.send`; the cap wraps it: BEFORE a call `spent >= cap` throws
  * `UsdCapError`, AFTER a call its cost is added to a JSON ledger (written after every call; earlier runs in the same ledger count,
- * so a restart does not reset the budget). Cache writes are priced separately at 2x input (`ttl: "1h"`, shared/run-budget.ts).
+ * so a restart does not reset the budget). Opus uses one-hour cache writes, Astra uses the reported write lifetimes.
  */
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { LessonConversation, type ModelReply } from "../../server/studio/single-run/conversation";
 import { PRICE_PER_MTOK } from "../../shared/run-budget";
+import { astraCostUsd } from "../../shared/astra-price";
 
-/** GPT (fallback) per million tokens: no cache-write surcharge. */
+/** Legacy GPT requests (Sol) per million tokens: no cache-write surcharge. */
 const GPT_PRICE_PER_MTOK = { input: 2, cached: 0.2, cacheWrite: 2, output: 10 } as const;
 
 export class UsdCapError extends Error {
@@ -21,6 +22,9 @@ export class UsdCapError extends Error {
 export function replyCostUsd(reply: Partial<ModelReply> & Pick<ModelReply, "model">): number {
   const u = reply.usage;
   if (!u) return 0;
+  if (reply.model === "gpt-6.3-astra") {
+    return astraCostUsd(u.input, u.cachedInput ?? 0, u.output, u.cacheWrite, u.cacheWrite12h);
+  }
   const p = reply.model.startsWith("claude") ? PRICE_PER_MTOK : GPT_PRICE_PER_MTOK;
   const cached = u.cachedInput ?? 0, write = u.cacheWrite ?? 0;
   const plain = Math.max(0, u.input - cached - write);

@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
 import { withSessionLock } from "./db-advisory-lock";
-import type { ClipLesson, ClipRow, ClipStore } from "./lesson-clips";
+import { clipDbDate, type ClipLesson, type ClipRow, type ClipStore } from "./lesson-clips";
 import { mediaId, type ClipMedia } from "./lesson-clip-media";
 
 /** A kisfilmek éles adatrétege (docs/specs/2026-11-10-fejezet-kisfilmek-v2.md, 6.). A `lessons` táblát csak olvassa. */
@@ -26,7 +26,7 @@ const query = (statement: SQL) => withClipStatementTimeout((tx) => tx.execute(st
 const CLIP_PRUNE_BATCH = 200, CLIP_PRUNE_MAX_BATCHES = 50;
 
 const toLesson = (r: Record<string, unknown>): ClipLesson => ({
-  id: String(r.id), json: r.json,
+  id: String(r.id), json: r.json, ...(r.studio_video === true ? { studioVideo: true } : {}),
   publishedAt: r.published_at instanceof Date ? r.published_at : typeof r.published_at === "string" ? new Date(r.published_at) : null,
 });
 
@@ -37,32 +37,36 @@ export async function loadClipMedia(id: string): Promise<ClipMedia | null> {
   return row && typeof row.mime === "string" && Buffer.isBuffer(row.bytes) ? { mime: row.mime, bytes: row.bytes } : null;
 }
 
+// The worker and the pending endpoint must see the same first-publication decision.
+const clipLessonFields = sql`id, published_at, json, (version = 1 AND coverage->'studioVideo' = 'true'::jsonb) AS studio_video`;
+
 export const dbClipStore: ClipStore = {
   async lesson(id) {
-    const { rows } = await query(sql`SELECT id, published_at, json FROM lessons WHERE id = ${id}`);
+    const { rows } = await query(sql`SELECT ${clipLessonFields} FROM lessons WHERE id = ${id}`);
     return rows[0] ? toLesson(rows[0] as Record<string, unknown>) : null;
   },
   async freshLessons(days) {
-    const { rows } = await query(sql`SELECT id, published_at, json FROM lessons
+    const { rows } = await query(sql`SELECT ${clipLessonFields} FROM lessons
       WHERE published_at IS NOT NULL AND published_at >= (now() AT TIME ZONE 'utc') - make_interval(days => ${days})
       ORDER BY published_at DESC LIMIT 100`);
     return (rows as Array<Record<string, unknown>>).map(toLesson);
   },
   async rows(lessonId) {
-    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts
+    const { rows } = await query(sql`SELECT lesson_id, section_index, heading, source_hash, status, clip, attempts, voice, updated_at
       FROM lesson_clips WHERE lesson_id = ${lessonId} ORDER BY section_index`);
     return (rows as Array<Record<string, unknown>>).map((r): ClipRow => ({
       lessonId: String(r.lesson_id), sectionIndex: Number(r.section_index), heading: String(r.heading),
       sourceHash: typeof r.source_hash === "string" ? r.source_hash : null, status: r.status === "ready" ? "ready" : "failed",
-      clip: r.clip ?? null, attempts: Number(r.attempts ?? 0),
+      clip: r.clip ?? null, attempts: Number(r.attempts ?? 0), voice: typeof r.voice === "string" ? r.voice : null,
+      updatedAt: clipDbDate(r.updated_at),
     }));
   },
   async upsert(row) {
     const clip = row.clip === null ? null : JSON.stringify(row.clip);
-    await query(sql`INSERT INTO lesson_clips (lesson_id, section_index, heading, source_hash, status, clip, origin, model, producer, attempts)
-      VALUES (${row.lessonId}, ${row.sectionIndex}, ${row.heading}, ${row.sourceHash}, ${row.status}, ${clip}::jsonb, 'auto', ${row.model}, ${row.producer}, ${row.attempts})
+    await query(sql`INSERT INTO lesson_clips (lesson_id, section_index, heading, source_hash, status, clip, origin, model, producer, attempts, voice)
+      VALUES (${row.lessonId}, ${row.sectionIndex}, ${row.heading}, ${row.sourceHash}, ${row.status}, ${clip}::jsonb, 'auto', ${row.model}, ${row.producer}, ${row.attempts}, ${row.status === "ready" ? (row.voice ?? null) : null})
       ON CONFLICT (lesson_id, section_index) DO UPDATE SET heading = EXCLUDED.heading, source_hash = EXCLUDED.source_hash, status = EXCLUDED.status,
-        clip = EXCLUDED.clip, origin = 'auto', model = EXCLUDED.model, producer = EXCLUDED.producer, attempts = EXCLUDED.attempts, updated_at = now()`);
+        clip = EXCLUDED.clip, origin = 'auto', model = EXCLUDED.model, producer = EXCLUDED.producer, attempts = EXCLUDED.attempts, voice = EXCLUDED.voice, updated_at = now()`);
   },
   async lessonsToday() {
     // KISFILM-NAPI-KERET-EHEZES: only the server's own production counts — the backfill / re-voicing scripts write the same table

@@ -3,12 +3,19 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/**
- * Kisfilm-narráció hangszolgáltatói (spec docs/specs/2026-11-29-kisfilm-gemini-hang.md). Tulajdonosi döntés 2026-11-29: fő hang a
- * Gemini TTS `Aoede`, tartalék az OpenAI `gpt-4o-mini-tts` `nova`, az ElevenLabs csak kulccsal, a sor végén. A Piper elvetve (#686).
- */
-export type ClipTtsName = "gemini" | "openai" | "elevenlabs";
-export const CLIP_TTS_DEFAULT_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
+/** #395: production settings select only ElevenLabs for Hungarian narration. */
+export type ClipTtsName = "gemini" | "openai" | "elevenlabs" | "openrouter-elevenlabs" | "openrouter-elevenlabs-alt";
+// Direct provider adapters remain available independently of the production environment.
+const LEGACY_ADAPTER_ORDER: readonly ClipTtsName[] = ["gemini", "openai", "elevenlabs"];
+export const CLIP_TTS_ELEVENLABS_ORDER: readonly ClipTtsName[] = ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "elevenlabs"];
+/** The proven OpenRouter call (D:/tmp/kisfilm-hang/work/gen.py, measured 2026-12-02): OpenAI-shaped body, mp3 bytes back, no word timings. */
+export const OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech";
+export const OPENROUTER_TTS_MODEL = "elevenlabs/eleven-v4-turbo";
+/** OpenRouter list price of Eleven v4 Turbo: 0.00004 USD / character = 40 USD per 1M characters (measured = list price). */
+export const OPENROUTER_TTS_USD_PER_MCHAR = 40;
+export function openRouterTtsBody(text: string, voiceId: string): string {
+  return JSON.stringify({ model: OPENROUTER_TTS_MODEL, input: text, voice: voiceId, response_format: "mp3" });
+}
 /** A jóváhagyott hangminta utasítása szó szerint (D:/tmp/hangminta/gen.py) — a modell nem olvassa fel, csak a stílust adja. */
 export const CLIP_TTS_INSTRUCTIONS = "Kedves, nyugodt, közepes tempójú magyar mesélő, általános iskolás gyerekeknek. Tiszta, természetes magyar kiejtés.";
 export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
@@ -25,9 +32,11 @@ export const GEMINI_PCM_RATE = 24000;
  */
 export type ClipTtsSettings = { primary?: string; geminiVoice: string; openAiVoice: string; fallback?: false; elevenLabsUsdPerCredit?: number };
 export function clipTtsSettings(env: Record<string, string | undefined> = process.env): ClipTtsSettings {
+  const primary = env.LESSON_CLIP_TTS_PRIMARY?.trim().toLowerCase();
   const unit = Number(env.ELEVENLABS_USD_PER_CREDIT);
   return {
-    primary: env.LESSON_CLIP_TTS_PRIMARY?.trim() || undefined,
+    // Only the grade narrator can be primary. A legacy provider or the alternate voice falls back to the default.
+    primary: primary === "off" || primary === "elevenlabs" || primary === "openrouter-elevenlabs" ? primary : undefined,
     geminiVoice: env.LESSON_CLIP_TTS_GEMINI_VOICE?.trim() || "Aoede",
     openAiVoice: env.LESSON_CLIP_TTS_OPENAI_VOICE?.trim() || "nova",
     ...(env.LESSON_CLIP_TTS_FALLBACK?.trim().toLowerCase() === "off" ? { fallback: false as const } : {}),
@@ -37,14 +46,21 @@ export function clipTtsSettings(env: Record<string, string | undefined> = proces
 
 /**
  * A hangszolgáltatók sorrendje: a `primary` előre kerül (a többi sorrendje marad), `off`: nincs szerveroldali hang; csak az elérhető.
- * `fallback === false`: csak a `primary` (ha nincs ilyen / nem elérhető, üres — soha nem egy másik hang).
+ * `fallback === false`: csak a `primary` (`openrouter-elevenlabs`: a váltóhang sem) (ha nincs ilyen / nem elérhető, üres — soha nem egy másik hang).
  */
-export function clipTtsOrder(primary: string | undefined, available: Record<ClipTtsName, boolean>, fallback = true): ClipTtsName[] {
+export function clipTtsOrder(primary: string | undefined, available: Partial<Record<ClipTtsName, boolean>>, fallback = true): ClipTtsName[] {
   const wanted = primary?.trim().toLowerCase();
   if (wanted === "off") return [];
-  const head = CLIP_TTS_DEFAULT_ORDER.find((name) => name === wanted);
+  // clipTtsSettings filters production input. Only an explicitly injected adapter can use legacy voices.
+  if (wanted !== "gemini" && wanted !== "openai") {
+    const head = CLIP_TTS_ELEVENLABS_ORDER.find((name) => name === wanted) ?? CLIP_TTS_ELEVENLABS_ORDER[0];
+    // KISFILM-ELEVENLABS-KOLTSEG × KISFILM-HANG-TERMESZETES: fallback off → the primary voice only (the alt narrator is a fallback too).
+    const order = fallback ? [head, ...CLIP_TTS_ELEVENLABS_ORDER.filter((name) => name !== head)] : [head];
+    return order.filter((name) => available[name]);
+  }
+  const head = LEGACY_ADAPTER_ORDER.find((name) => name === wanted);
   if (!fallback && head) return available[head] ? [head] : [];
-  const order = head ? [head, ...CLIP_TTS_DEFAULT_ORDER.filter((name) => name !== head)] : [...CLIP_TTS_DEFAULT_ORDER];
+  const order = head ? [head, ...LEGACY_ADAPTER_ORDER.filter((name) => name !== head)] : [...LEGACY_ADAPTER_ORDER];
   return order.filter((name) => available[name]);
 }
 
@@ -163,6 +179,54 @@ export async function pcmToMp3(pcm: Buffer, rate: number, opt: { ffmpeg?: string
 export const MP3_TEMPO_ARGS = (input: string, output: string, factor: number): string[] => ["-y", "-v", "error", "-threads", "1", "-i", input, "-filter:a", `atempo=${factor.toFixed(3)}`, "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k", output];
 export async function mp3Tempo(mp3: Buffer, factor: number, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
   return ffmpegConvert(mp3, "be.mp3", (input, output) => MP3_TEMPO_ARGS(input, output, factor), "tempó", opt);
+}
+
+/**
+ * KISFILM-NYELVI-NATIV-HANG: the segment mp3s of one step joined into one mono 44.1 kHz mp3 (like the tempo output). A native
+ * foreign part is slowed (`tempo`, atempo) and padded with `padMs` silence before and after ("tagolva").
+ */
+/** `trim`: cut the part's own leading/trailing TTS silence (KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: 75 of 96 fragments of one clip were
+ *  ≤ 9 characters yet 0.7–1.0 s long — mostly silence). */
+export type Mp3Part = { tempo?: number; padMs?: number; trim?: boolean };
+const TRIM_EDGE = "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB";
+export const MP3_CONCAT_ARGS = (inputs: readonly string[], output: string, parts: readonly Mp3Part[]): string[] => {
+  const chains = parts.map((p, i) => {
+    const f = ["aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=mono"];
+    if (p.trim) f.push(TRIM_EDGE, "areverse", TRIM_EDGE, "areverse");
+    if (p.tempo && p.tempo !== 1) f.push(`atempo=${p.tempo.toFixed(3)}`);
+    if (p.padMs) f.push(`adelay=${Math.round(p.padMs)}`, `apad=pad_dur=${(p.padMs / 1000).toFixed(3)}`);
+    return `[${i}:a]${f.join(",")}[a${i}]`;
+  });
+  const filter = `${chains.join(";")};${parts.map((_, i) => `[a${i}]`).join("")}concat=n=${parts.length}:v=0:a=1[out]`;
+  return ["-y", "-v", "error", "-threads", "1", ...inputs.flatMap((input) => ["-i", input]), "-filter_complex", filter, "-map", "[out]", "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "64k", output];
+};
+export async function mp3Concat(parts: ReadonlyArray<Mp3Part & { bytes: Buffer }>, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+  if (!parts.length) throw new Error("hang-összefűzés: nincs rész");
+  if (opt.signal?.aborted) throw new Error("hang-összefűzés: megszakítva");
+  const dir = await mkdtemp(path.join(tmpdir(), TTS_TMP_PREFIX));
+  try {
+    const inputs = parts.map((_, i) => path.join(dir, `r${i}.mp3`));
+    await Promise.all(parts.map((p, i) => writeFile(inputs[i], p.bytes)));
+    const output = path.join(dir, "ki.mp3");
+    await new Promise<void>((resolve, reject) => {
+      let onAbort: (() => void) | undefined;
+      const done = (error: Error | null) => {
+        if (onAbort) opt.signal?.removeEventListener("abort", onAbort);
+        if (error) reject(new Error(`hang-összefűzés: az mp3-átalakítás nem sikerült (${error.message.slice(0, 120)})`)); else resolve();
+      };
+      const child = (opt.exec ?? realExec)(opt.ffmpeg ?? "ffmpeg", MP3_CONCAT_ARGS(inputs, output, parts), { timeout: opt.timeoutMs ?? PCM_MP3_TIMEOUT_MS, killSignal: "SIGKILL" }, done);
+      if (opt.signal) {
+        onAbort = () => { child.kill("SIGKILL"); };
+        opt.signal.addEventListener("abort", onAbort, { once: true });
+        if (opt.signal.aborted) onAbort();
+      }
+    });
+    const mp3 = await readFile(output);
+    if (!mp3.length) throw new Error("hang-összefűzés: üres kimenet");
+    return mp3;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 async function ffmpegConvert(bytes: Buffer, inName: string, argsFor: (input: string, output: string) => string[], label: string, opt: { ffmpeg?: string; exec?: TtsExec; timeoutMs?: number; signal?: AbortSignal }): Promise<Buffer> {
