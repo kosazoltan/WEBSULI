@@ -169,8 +169,13 @@ function accentedTokens(answer: string, tokens: readonly string[], v2: boolean):
  */
 function accentAgrees(rawToken: string, rawWord: string, token: string, word: string): boolean {
   const n = Math.min(stem(token).length, stem(word).length);
-  return rawToken.slice(0, n) === rawWord.slice(0, n);
+  const [have, want] = [rawToken.slice(0, n), rawWord.slice(0, n)];
+  if (have === want) return true;
+  // Spec 2026-12-06-pontozo-szorend (F2): Hungarian final-vowel lengthening before a suffix (Gíza → Gízához, alma → almát) — only the
+  // rubric word's OWN final a/e, only in a longer (suffixed) token; every other accent difference stays a different word (kor ≠ kór).
+  return rawToken.length > n && have.slice(0, -1) === want.slice(0, -1) && LENGTHENED_FINAL[want.slice(-1)] === have.slice(-1);
 }
+const LENGTHENED_FINAL: Readonly<Record<string, string>> = { a: "á", e: "é" };
 /** T-2: a rubrika-alternatíva szavai és (ékezetes válasznál) ékezetes párjuk; `rawWords` null, ha nem kell / nem felel meg. */
 function phraseWords(phrase: string, tokenize: (s: string) => string[], raw: readonly string[] | null): { words: string[]; rawWords: string[] | null } {
   const words = tokenize(phrase);
@@ -337,18 +342,135 @@ export const isComputedTask = (task: Pick<OpenTask, "typedAnswers" | "requiredDi
  * Spec 2026-10-20-s5-sorrendes-kifejezes (S5a): a kifejezés-alternatíva normalizált (v2) tokenjei a válaszban EGYMÁS UTÁN, ebben a
  * sorrendben, PONTOSAN (tűrés nélkül — a nyelvtani alak a lényeg: „is” ≠ „are”, „feed” ≠ „feeds”).
  */
-function phraseHit(tokens: readonly string[], alternatives: readonly string[]): boolean {
+function phraseHit(tokens: readonly string[], alternatives: readonly string[], clauses: readonly (readonly string[])[] | null = null): boolean {
   return alternatives.some((phrase) => {
     const need = tokensOfV2(phrase);
     if (!need.length || need.length > tokens.length) return false;
     for (let i = 0; i + need.length <= tokens.length; i++) if (need.every((w, k) => tokens[i + k] === w)) return true;
-    return false;
+    // PONTOZO-SZOREND: the strict hit above always counts; the order-free path only widens it, for Hungarian phrases only.
+    return clauses !== null && isHungarianPhrase(phrase) && orderFreePhraseHit(clauses, need, phrase);
   });
 }
+
+/*
+ * Spec 2026-12-06-pontozo-szorend (PONTOZO-SZOREND-MERES): in Hungarian a case-marked constituent carries its role in its suffix, not in its
+ * place („a kutya megharapta a postást” = „a postást a kutya megharapta”; the reversed meaning has OTHER word forms), so the case-marked
+ * chunks of a Hungarian phrase may move freely inside one clause — word forms stay exact. Unmarked chunks (nominative, predicate, verb,
+ * bare adverb) keep their relative order: „a búza a kenyér alapanyaga” ≠ „a kenyér a búza alapanyaga”, „összege páratlan” ≠ „páratlan
+ * szám összege”. Foreign-language phrases (English, French, German…) stay strict: there the order is the grammar being taught
+ * („he is my friend” ≠ „is he my friend”). Measured on the live banks: 217 of 238 reordered Hungarian phrase variants got 0.5 before.
+ */
+const HU_PHRASE_LETTER = /[áéíóöőúüű]/;
+const HU_PHRASE_WORDS = new Set(["és", "az", "nem", "van", "vannak", "vagy", "hogy", "mert", "ezért", "pedig", "akkor", "egy", "ez", "azt", "ami", "amit", "amely", "mint", "meg", "csak", "sem", "nincs", "lesz", "volt", "kell"]);
+/** Function words of the taught foreign languages; ambiguous with Hungarian words (a, is, de, be, el, ne, meg) deliberately left out. */
+const FOREIGN_PHRASE_WORDS = new Set([
+  "the", "are", "am", "was", "were", "there", "he", "she", "it", "we", "they", "you", "i", "my", "your", "his", "her", "its", "our", "their",
+  "do", "does", "did", "can", "have", "has", "had", "got", "to", "of", "in", "on", "at", "with", "not", "some", "any", "how", "many", "much",
+  "an", "this", "that", "these", "those", "will", "would", "and", "or", "but", "what", "where", "when", "who", "me", "him", "them", "us",
+  "le", "la", "les", "un", "une", "des", "du", "il", "elle", "est", "sont", "je", "tu", "nous", "vous", "ils", "elles", "et", "au", "aux", "ce", "mon", "ma", "mes", "pas",
+  "der", "die", "das", "den", "dem", "ein", "eine", "einen", "ist", "sind", "und", "ich", "du", "er", "sie", "es", "wir", "ihr", "nicht", "mit", "von", "zu", "auf", "für", "über", "im",
+  "los", "las", "una", "y", "que", "está", "di", "che", "è", "sono", "lo", "gli",
+]);
+/** A phrase is Hungarian when it shows a Hungarian letter or function word and no foreign function word; when unsure it stays strict. */
+function isHungarianPhrase(phrase: string): boolean {
+  const words = phrase.toLocaleLowerCase("hu").normalize("NFC").match(/\p{L}+/gu) ?? [];
+  if (words.some((w) => FOREIGN_PHRASE_WORDS.has(w))) return false;
+  return words.some((w) => HU_PHRASE_LETTER.test(w) || HU_PHRASE_WORDS.has(w));
+}
+/** The question asks for a sequence, a foreign language, a pronunciation or a transcription: the phrase order is the answer itself. */
+const STRICT_ORDER_QUESTION = /sorrend|sorba|(?:^|[^\p{L}])sort(?![\p{L}])|szórend|egymás\s*után|angol|english|franci|német|spanyol|olasz|latin|orosz|kiejt|átír/iu;
+/** Bound tokens keep their place: a single letter, an article or a negation binds to the NEXT word („a pontból”, „nem a System”), an operator
+ * to both neighbours („jel + jel + rag”, „érszűkítés : érelmeszesedés”), a postposition and a closing single letter to the PREVIOUS one
+ * („főige elé”). A phrase with a number stays strict (see `orderFreePhraseHit`). */
+const BINDS_NEXT_WORDS = new Set(["a", "az", "nem", "ne", "sem", "se", "not"]);
+const POSTPOSITIONS = new Set(["utan", "elott", "ele", "elol", "mogott", "moge", "mogul", "alatt", "ala", "alol", "felett", "folott", "fole", "folul", "mellett", "melle", "mellol", "kozott", "koze", "kozul", "korul", "fele", "miatt", "nelkul", "szerint", "helyett", "ota", "mulva", "altal", "ellen", "irant", "keresztul", "kivul", "belul", "szemben", "reven"]);
+const bindsNext = (t: string) => t.length === 1 || OPERATOR_TOKEN.test(t) || BINDS_NEXT_WORDS.has(t);
+function phraseChunks(need: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  need.forEach((t, i) => {
+    const glue = i > 0 && (bindsNext(need[i - 1]) || OPERATOR_TOKEN.test(t) || POSTPOSITIONS.has(t) || (i === need.length - 1 && t.length === 1));
+    if (glue) chunks[chunks.length - 1].push(t); else chunks.push([t]);
+  });
+  return chunks;
+}
+/** Short folded endings such as -en, -on and -t also occur in unmarked nouns.
+ * Keep their order. Allow a fronted object with an article only for the narrower
+ * patterns below (a postást, a kapát). */
+const CASE_SUFFIXES = ["ban", "ben", "bol", "rol", "tol", "nak", "nek", "val", "vel", "hoz", "hez"] as const;
+function caseMarked(chunk: readonly string[], objects: ReadonlySet<string>): boolean {
+  const last = chunk[chunk.length - 1];
+  if (chunk.some((t) => POSTPOSITIONS.has(t))) return true;
+  if (chunk.length > 1 && (chunk[0] === "a" || chunk[0] === "az") && objects.has(last)) return true;
+  return CASE_SUFFIXES.some((s) => last.length - s.length >= 3 && last.endsWith(s));
+}
+const NEGATION_WORDS = new Set(["nem", "not", "sose", ...HU_WEAK_NEGATIONS]);
+const WINDOW_BREAKERS = new Set(["es", "hanem", "de", "vagy", "illetve", "valamint", ...NEGATION_WORDS]);
+const PHRASE_WINDOW_SLACK = 3;
+/** The answer's clauses (split at . ! ? ; , and line breaks; a . or , before a digit — a decimal separator — is not a break), as v2 tokens. */
+function answerClauses(answer: string): string[][] {
+  return answer.split(/[!?;\n]|[.,](?!\d)/).map((c) => tokensOfV2(c)).filter((c) => c.length > 0);
+}
+/** PONTOZO-SZOREND: the clauses for the order-free phrase path, or null when the question asks for an order (strict phrases only). */
+function phraseClauses(answer: string, task: { q?: string }): string[][] | null {
+  return STRICT_ORDER_QUESTION.test(task.q ?? "") ? null : answerClauses(answer);
+}
+/**
+ * Every chunk of the phrase occurs, non-overlapping, in ONE clause, inside a window of phrase length + slack holding no conjunction or
+ * negation of its own; the unmarked chunks keep their phrase order.
+ */
+function orderFreePhraseHit(clauses: readonly (readonly string[])[], need: readonly string[], phrase: string): boolean {
+  // A number binds in both directions (a formula: „NO3”, a value: „nevező 8”, „7 egyes”) — a phrase holding one stays strict.
+  if (need.some((t) => /\d/.test(t))) return false;
+  const chunks = phraseChunks(need);
+  if (chunks.length < 2) return false;
+  const objects = new Set(tokensOfV2((phrase.toLowerCase().match(/\p{L}{3,}(?:át|ét|ást|ést)(?!\p{L})/gu) ?? []).join(" ")));
+  // A conjunction separates roles. Multiple distinct case-marked words can
+  // have different modifiers; moving them independently would swap the pairs.
+  // Keep the original order in either case, still allowing short interior gaps.
+  const marked = chunks.filter((c) => caseMarked(c, objects));
+  const strict = need.some((w) => WINDOW_BREAKERS.has(w)) ||
+    new Set(marked.map((c) => c.join(" "))).size > 1;
+  const fixed = strict ? chunks : chunks.filter((c) => !caseMarked(c, objects));
+  const movable = strict ? [] : marked;
+  // Identical movable chunks are interchangeable. Consume each kind by count, never by permutations.
+  const kinds = [...new Map(movable.map((c) => [c.join(" "), c])).values()];
+  const counts = kinds.map((c) => movable.filter((m) => m.join(" ") === c.join(" ")).length);
+  for (const clause of clauses) {
+    if (clause.length < need.length) continue;
+    const failed = new Set<string>();
+    const place = (pos: number, next: number, gaps: number, remaining: number): boolean => {
+      if (!remaining) return true;
+      if (pos + remaining > clause.length) return false;
+      const key = [pos, next, gaps, ...counts].join(",");
+      if (failed.has(key)) return false;
+      const negated = pos > 0 && NEGATION_WORDS.has(clause[pos - 1]);
+      const matches = (c: readonly string[]) => (!negated || NEGATION_WORDS.has(c[0])) && c.every((w, i) => clause[pos + i] === w);
+      const chunk = fixed[next];
+      if (chunk && matches(chunk) && place(pos + chunk.length, next + 1, gaps, remaining - chunk.length)) return true;
+      for (const [i, c] of kinds.entries()) {
+        if (!counts[i] || !matches(c)) continue;
+        counts[i]--;
+        const hit = place(pos + c.length, next, gaps, remaining - c.length);
+        counts[i]++;
+        if (hit) return true;
+      }
+      // Only interior gaps count. Matched chunks already consist solely of words in the phrase.
+      if (remaining < need.length && gaps && !WINDOW_BREAKERS.has(clause[pos])
+        && place(pos + 1, next, gaps - 1, remaining)) return true;
+      failed.add(key);
+      return false;
+    };
+    for (let start = 0; start + need.length <= clause.length; start++) {
+      if (place(start, 0, PHRASE_WINDOW_SLACK, need.length)) return true;
+    }
+  }
+  return false;
+}
 /** S5a: a válaszból hiányzó kifejezéscsoportok (diagnosztika, válaszkulcs-tesztek, J1). */
-export function missingPhrases(answer: string, task: Pick<OpenTask, "requiredPhrases">): string[][] {
-  const tokens = tokensOfV2(answerWindow(answer));
-  return (task.requiredPhrases ?? []).filter((group) => !phraseHit(tokens, group));
+export function missingPhrases(answer: string, task: Pick<OpenTask, "requiredPhrases"> & { q?: string }): string[][] {
+  const window = answerWindow(answer);
+  const tokens = tokensOfV2(window), clauses = phraseClauses(window, task);
+  return (task.requiredPhrases ?? []).filter((group) => !phraseHit(tokens, group, clauses));
 }
 
 /** v1 — a régi kulcsszó-pontozó, változatlan viselkedéssel (régi leckék, HTML-pontozó paritás). */
@@ -397,7 +519,8 @@ function contentCompleteV2(answer: string, tokens: string[], task: OpenTask, raw
   if (typed.length) { const grade = gradeTypedAnswers(answer, typed); if (grade.undecidable || grade.correct < grade.total) return false; }
   if (distinct.some(rule => distinctHits(tokens, rule.from, raw) < rule.count)) return false;
   if (typed.length) return true;
-  if (task.required.some(c => !conceptHit(tokens, c, tokensOfV2, raw)) || phrases.some(g => !phraseHit(tokens, g))) return false;
+  const clauses = phrases.length ? phraseClauses(answer, task) : null;
+  if (task.required.some(c => !conceptHit(tokens, c, tokensOfV2, raw)) || phrases.some(g => !phraseHit(tokens, g, clauses))) return false;
   return !hasOrder || orderSatisfied(tokens, task.requiredOrder!);
 }
 
@@ -430,7 +553,8 @@ export function evaluateOpenAnswerV2(rawAnswer: string, task: OpenTask): AnswerS
   }
   // S5a: a kifejezéscsoportok a kötelező csoportokkal együtt számítanak (fele- és összes-szabály).
   const phraseGroups = task.requiredPhrases ?? [];
-  const phraseHits = phraseGroups.filter(g => phraseHit(tokens, g)).length;
+  const clauses = phraseGroups.length ? phraseClauses(answer, task) : null;
+  const phraseHits = phraseGroups.filter(g => phraseHit(tokens, g, clauses)).length;
   const conceptHits = task.required.filter(c => conceptHit(tokens, c, tokensOfV2, raw)).length;
   // S6a: a sorrendi szabály EGY kötelező feltétel (fele- és összes-szabály).
   const hasOrder = Boolean(task.requiredOrder?.length);
