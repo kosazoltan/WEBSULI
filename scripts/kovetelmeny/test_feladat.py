@@ -555,5 +555,42 @@ class GyujtFelsorolasosKapcsolo(unittest.TestCase):
         self.assertEqual(G.flag_state(G.REJTETT, rule, ""), "nem_logikai")
 
 
+class EloProbaPr(Alap):
+    """ELO-PROBA-DEPLOY (S8, tulajdonosi D5 2026-12-07): a deploy-ütemező élő próbájának eredménye a PR-hez kapcsolt tételekre."""
+
+    def setUp(self):
+        super().setUp()
+        for code, st in (("E-1", "beolvadt"), ("E-2", "kesz"), ("E-3", "elesitve")):
+            self.cli("uj", code, f"tetel {code}")
+            self.cli("allapot", code, st)
+        self.cli("kapcsol", "E-1", "pr", "900", "--allapot", "MERGED")
+        self.cli("kapcsol", "E-2", "pr", "900", "--allapot", "MERGED")
+        self.cli("kapcsol", "E-3", "pr", "901", "--allapot", "MERGED")
+
+    def test_ok_elo_ellenorizve_lezart_erintetlen(self):
+        rc, out = self.cli("--json", "pr-elo", "900", "OK", "--sha", "c" * 40, "--bizonyitek", "D:/tmp/elo-proba/x.json")
+        self.assertEqual(rc, 0)
+        d = json.loads(out)
+        self.assertEqual(d["pr"], 900)
+        self.assertEqual({t["code"]: t["uj"] for t in d["tasks"]}, {"E-1": "elo_ellenorizve", "E-2": "kesz"})
+        self.assertEqual(F.get_task(self.c, "E-1")["status"], "elo_ellenorizve")
+        self.assertEqual(F.get_task(self.c, "E-2")["status"], "kesz")
+        self.assertEqual(F.get_task(self.c, "E-3")["status"], "elesitve")
+        rc, out = self.cli("--json", "tetel", "E-1")
+        self.assertIn("élő próba OK", out)
+
+    def test_fail_csak_esemeny(self):
+        rc, out = self.cli("--json", "pr-elo", "901", "FAIL", "--sha", "c" * 40)
+        self.assertEqual(rc, 0)
+        self.assertEqual(F.get_task(self.c, "E-3")["status"], "elesitve")
+        rc, out = self.cli("--json", "tetel", "E-3")
+        self.assertIn("élő próba FAIL", out)
+
+    def test_ismeretlen_pr_ures(self):
+        rc, out = self.cli("--json", "pr-elo", "999", "OK", "--sha", "c" * 40)
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["tasks"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
