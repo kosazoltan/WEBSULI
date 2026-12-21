@@ -93,6 +93,20 @@ export function prsFromLog(text) {
   return out;
 }
 
+// A scheduled checkout may lag origin/main. Fetch only missing objects, without
+// moving a local branch, touching the working tree or following submodules.
+export function ensureProbeRange({ sha, prev, git }) {
+  if (!validSha(sha) || (prev != null && !validSha(prev))) throw new Error('Hibás próbatartomány');
+  for (const id of prev ? [sha, prev] : [sha]) {
+    const verify = () => git(['cat-file', '-e', id + '^{commit}']);
+    try { verify(); } catch {
+      git(['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', 'origin', id]);
+      verify();
+    }
+  }
+  if (prev) git(['merge-base', '--is-ancestor', prev, sha]);
+}
+
 /** The deployed range prev..sha (no prev → only the tip commit): its PRs and the lines of every *-elo-proba.txt in it. */
 export function collectProbe({ prev, sha, git }) {
   if (!validSha(sha) || (prev != null && !validSha(prev))) throw new Error('Hibás próbatartomány');
@@ -115,6 +129,7 @@ export function collectProbe({ prev, sha, git }) {
  * feladat(pr, verdict, sha, evidence) → task-DB write. Infra (2 / unknown) → no DB write, retry: true.
  */
 export async function liveProbeAfterDeploy({ sha, prev, git, runProbe, feladat, say }) {
+  ensureProbeRange({ sha, prev, git });
   const { prs, probeText, files } = collectProbe({ prev, sha, git });
   const r = await runProbe({ sha, probeText });
   const verdict = VERDICTS[r.code] ?? 'INFRA';
@@ -177,7 +192,7 @@ function pidAlive(pid) {
 }
 
 function gitRun(args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, { cwd: root, timeout: 60_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 /** `feladat.py pr-elo <PR> <verdict>` — the task DB lives outside the repo; a failing write is reported, never fatal. */
@@ -212,14 +227,17 @@ export function recoverPending(state, latest) {
 
 export async function checkedDecision(options) {
   const { mainSha, latest, health, state } = options;
+  if (state?.starting) {
+    return { action: 'var', reason: 'Korábbi indítás eredménye ismeretlen, ellenőrizd a szolgáltatónál' };
+  }
   const decision = decideDeploy(options);
   if (decision.action === 'naprakesz' && options.readMain() !== mainSha) {
     return { action: 'var', reason: 'Időközben változott a főág' };
   }
-  if (decision.action !== 'telepit') return decision;
-  if (state?.starting?.sha === mainSha && state.starting.previousId === latest.id) {
-    return { action: 'var', reason: 'Korábbi indítás eredménye ismeretlen, ellenőrizd a szolgáltatónál' };
+  if (decision.action === 'naprakesz' && state?.lastLiveSha !== mainSha) {
+    return { action: 'proba', probe: { sha: mainSha, prev: state?.lastLiveSha ?? null, tries: 0 } };
   }
+  if (decision.action !== 'telepit') return decision;
   if (!validSha(health?.revision) || health.revision === mainSha ||
       (latest.status === 'live' ? latest.commit : latest.liveCommit) !== health.revision) {
     return { action: 'var', reason: 'A futó változat nem igazol lemaradást' };
@@ -272,6 +290,10 @@ async function main() {
       return; // never start a second deploy while ours is unresolved
     }
     delete state.pending;
+    if (f.action === 'health-bukott') {
+      if (!dry) writeFileSync(stateFile, JSON.stringify(state, null, 2));
+      return;
+    }
   }
   const readMain = () => parseMain(gitRun(['ls-remote', 'origin', 'refs/heads/main']));
   const mainSha = readMain();
@@ -324,8 +346,11 @@ async function main() {
   const short = mainSha.slice(0, 8);
   const changed = state.action !== decision.action || state.mainSha !== mainSha;
 
-  if (decision.action === 'naprakesz') {
-    // nothing to do (our own deploys are reported above by id)
+  if (decision.action === 'proba') {
+    state.probe = decision.probe;
+    say(`A következő körben nyilvános próba szükséges: ${short}`);
+  } else if (decision.action === 'naprakesz') {
+    // The public probe was already recorded for this revision.
   } else if (decision.action === 'fut') {
     if (changed) say(`deploy fut (${decision.reason}) — main ${short}`);
   } else if (decision.action === 'bukott') {

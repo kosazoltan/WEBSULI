@@ -240,3 +240,34 @@ test('older failed attempt needs a known live record matching public health', as
     assert.equal(d.action, id === OLD ? 'telepit' : 'var');
   }
 });
+
+test('first run on an already-live HEAD schedules verification before reporting current', async () => {
+  const snapshot = { mainSha: MAIN, latest: { id: 'a', status: 'live', commit: MAIN },
+    readMain: () => MAIN, health: { ok: true, revision: MAIN } };
+  for (const lastLiveSha of [null, OLD, MAIN]) {
+    const state = { lastLiveSha };
+    const d = await S8.checkedDecision({ ...snapshot, state });
+    assert.equal(d.action, lastLiveSha === MAIN ? 'naprakesz' : 'proba');
+    if (lastLiveSha !== MAIN) assert.deepEqual(d.probe, { sha: MAIN, prev: lastLiveSha, tries: 0 });
+  }
+});
+test('unknown POST blocks even a newer main before a second POST', async () => {
+  const latest = { id: 'other', status: 'live', commit: OLD };
+  const state = { starting: { sha: SHA, previousId: 'original' } };
+  const d = await S8.checkedDecision({ latest, state, mainSha: MAIN, readMain: () => MAIN,
+    readLatest: async () => latest, guard: idle, rt: rtIdle, health: { revision: OLD } });
+  assert.equal(d.action, 'var');
+});
+test('missing commits are fetched by hash; an unreachable range cannot pass verification', () => {
+  const available = new Set([PREV]);
+  const calls = [];
+  const git = (args) => {
+    calls.push(args);
+    if (args[0] === 'fetch') available.add(args.at(-1));
+    if (args[0] === 'cat-file' && !available.has(args.at(-1).slice(0,40))) throw Error('missing');
+  };
+  S8.ensureProbeRange({ sha: SHA, prev: PREV, git });
+  assert.deepEqual(calls.filter(([op]) => op === 'fetch').map((a) => a.slice(-2)), [['origin', SHA]]);
+  assert.equal(calls.at(-1)[0], 'merge-base');
+  assert.throws(() => S8.ensureProbeRange({ sha: SHA, prev: OLD, git: () => { throw Error('offline'); } }));
+});
