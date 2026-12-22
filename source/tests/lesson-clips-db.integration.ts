@@ -114,6 +114,9 @@ test("A videójelölést csak az első változaton látja a kisfilmvégpont és 
   await db.insert(knowledgeMaps).values({ id: mapId, title: "Videójelölés", subject: "matematika", classroom: 7, sourceFiles: [], inputHash: "studio-video-integration-only" });
   for (const [id, version, coverage] of [
     ["studio-video-new", 1, { studioVideo: true }],
+    ["studio-code-new", 1, { studioCode: true }],
+    ["studio-code-repaired", 2, { studioCode: true }],
+    ["studio-code-invalid", 1, { studioCode: "true" }],
     ["studio-video-repaired", 2, { studioVideo: true }],
     ["studio-video-old", 1, null],
     ["studio-video-invalid", 1, { studioVideo: "true" }],
@@ -124,5 +127,7 @@ test("A videójelölést csak az első változaton látja a kisfilmvégpont és 
     assert.ok(direct && queued);
     assert.equal(direct.studioVideo === true, id === "studio-video-new");
     assert.equal(queued.studioVideo, direct.studioVideo);
+    assert.equal(direct.studioCode === true, id === "studio-code-new");
+    assert.equal(queued.studioCode, direct.studioCode);
   }
 });

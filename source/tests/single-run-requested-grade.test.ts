@@ -160,16 +160,19 @@ test("existing map without a grade in the request → unchanged (no stop)", asyn
   assert.equal(result.htmlFileId, "html1");
 });
 
-test("Csak az új stúdióindítás videós, régi anyag átalakítása nem", async () => {
-  for (const [options, expected] of [
-    [{ newStudioVideo: true }, true],
-    [{}, false],
-    [{ newStudioVideo: true, targetHtmlFileId: "legacy", targetBaseline: "original" }, false],
+test("Új kódos és korábbi videós döntés közzététele, átalakítás jelölés nélkül", async () => {
+  for (const [options, video, code] of [
+    [{ newStudioVideo: true }, true, false],
+    [{ newStudioCode: true }, false, true],
+    [{}, false, false],
+    [{ newStudioVideo: true, targetHtmlFileId: "legacy", targetBaseline: "original" }, false, false],
+    [{ newStudioCode: true, targetHtmlFileId: "legacy", targetBaseline: "original" }, false, false],
   ] as const) {
     const run = harness(scriptedClient(3));
     await runSingleLesson({ files: FILES, ownerId: "u1", ...options }, run.deps);
-    const published = run.published() as { newStudioVideo?: boolean } | undefined;
+    const published = run.published() as { newStudioVideo?: boolean; newStudioCode?: boolean } | undefined;
     assert.ok(published);
-    assert.equal(published.newStudioVideo === true, expected);
+    assert.equal(published.newStudioVideo === true, video);
+    assert.equal(published.newStudioCode === true, code);
   }
 });

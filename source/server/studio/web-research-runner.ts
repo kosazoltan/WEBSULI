@@ -16,7 +16,7 @@ import { attachmentImageBlocks } from "../../shared/web-research-attachments";
 export class WebResearchFailure extends Error {}
 export type ResearchArtifact = { html: string; sources: WebSource[]; reviewEvidence?: TeachingReviewEvidence };
 export type ResearchObserver = {
-  newStudioVideo?: boolean;
+  studioFilm?: "video" | "code";
   signal?: AbortSignal;
   onEvent: (event: WebResearchEvent) => void;
   onCandidate?: (content: string, diagnostic: { stopReason?: string | null; inputTokens?: number; outputTokens?: number; elapsedMs?: number; problems?: string; teachingReview?: TeachingReview }) => Promise<void>;

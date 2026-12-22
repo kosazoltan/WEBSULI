@@ -884,8 +884,12 @@ test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakí
   assert.equal(clipDbDate(undefined), null);
 });
 
-test("Új Stúdió-lecke videót kap a kódos alapmód mellett is, korábbi leckét nem állít át", async () => {
+test("Korábban videóra jelölt Stúdió-lecke megtartja a videót a kódos alapmód mellett is", async () => {
   const fresh = { ...makeLesson("fresh"), studioVideo: true };
+  for (const mode of ["video", "hybrid", "code"] as const) {
+    assert.equal(usesCodeForLesson({ ...makeLesson("new"), studioCode: true }, "Irodalom", mode), true);
+    assert.equal(usesCodeForLesson({ ...fresh, studioCode: true }, "Irodalom", mode), false);
+  }
   const existing = makeLesson("old");
   assert.equal(usesCodeForLesson(existing, "Matematika", "code"), true);
   assert.equal(usesCodeForLesson(existing, "Matematika", "hybrid"), true);

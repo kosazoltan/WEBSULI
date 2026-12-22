@@ -153,14 +153,15 @@ test("J6 / review #415: resolveRunLessonId — tárolt azonosító, kész job le
   assert.equal(await resolveRunLessonId({ phase: "error", lessonId: null, jobId: "j" }, job({ step: "done", lessonId: "kozzetett" })), "kozzetett", "árvának jelölt futás kész jobbal");
 });
 
-test("Az új stúdióvideó csak az admin induló útvonalain kérhető", async () => {
+test("Az új kódos kisfilmet az admin induló útvonalai kérik", async () => {
   const { readFileSync } = await import("node:fs");
   const routes = readFileSync(new URL("../server/studio/lesson-pipeline-routes.ts", import.meta.url), "utf8");
   assert.match(routes, /lessonPipelineRouter\.use\(isAuthenticatedAdmin\)/);
   assert.match(routes, /startOneStepRun\(parsed\.data, userId, studioUploadTarget\(parsed\.data\)\)/);
   assert.match(routes, /parts\.map\(\(part\) => startOneStepRun\(.*userId, studioUploadTarget\(parsed\.data\)\)/);
-  assert.match(routes, /startMapRun\(req\.params\.mapId, req\.user!\.id, \{ newStudioVideo: true \}\)/);
-  assert.match(routes, /runSingleFromMap\([^\n]*extra\.newStudioVideo/);
-  assert.match(routes, /target === "newStudio" \? \{ newStudioVideo: true \} : target \? \{ targetHtmlFileId:/);
-  assert.doesNotMatch(routes, /(?:runSingleResume|startMapRun\(row\.map_id)[^\n]*newStudioVideo/);
+  assert.match(routes, /startMapRun\(req\.params\.mapId, req\.user!\.id, \{ newStudioCode: true \}\)/);
+  assert.match(routes, /runSingleFromMap\([^\n]*extra\.newStudioCode/);
+  assert.match(routes, /target === "newStudio" \? \{ newStudioCode: true \} : target === "recordedVideo" \? \{ newStudioVideo: true \} : target \? \{ targetHtmlFileId:/);
+  assert.doesNotMatch(routes, /(?:runSingleResume|startMapRun\(row\.map_id)[^\n]*newStudio(?:Code|Video)/);
+  assert.match(routes, /studioFilm === "video" \? "recordedVideo" : studioFilm === "code" \? "newStudio" : undefined/);
 });

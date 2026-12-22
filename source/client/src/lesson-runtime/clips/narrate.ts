@@ -9,7 +9,7 @@ const SPEECH_START_MS = 3000;
 export const CLIP_AUDIO_RATE = 1.1;
 
 /** Egy mondat elmondása; a visszaadott függvény megszakítja. `onDone` pontosan egyszer fut, megszakításkor nem. */
-export function narrate(audio: HTMLAudioElement, url: string | null, say: string, rate: number, onMode: (mode: ClipAudioMode) => void, onDone: () => void): () => void {
+export function narrate(audio: HTMLAudioElement, url: string | null, say: string, rate: number, onMode: (mode: ClipAudioMode) => void, onDone: () => void, resumePaused = false, minSilentMs = 0): () => void {
   let over = false;
   let stage: ClipAudioMode = "mp3";
   const timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -20,7 +20,7 @@ export function narrate(audio: HTMLAudioElement, url: string | null, say: string
     if (over || stage === "silent") return;
     if (stage === "speech") synth?.cancel();
     stage = "silent"; onMode("silent");
-    timers.push(setTimeout(finish, silentSceneMs(say)));
+    timers.push(setTimeout(finish, Math.max(minSilentMs, silentSceneMs(say))));
   };
   const speech = () => {
     if (over || stage !== "mp3") return;
@@ -41,7 +41,8 @@ export function narrate(audio: HTMLAudioElement, url: string | null, say: string
   if (!url) { speech(); return () => { over = true; quiet(); }; }
   audio.onended = finish;
   audio.onerror = speech;
-  audio.src = url;
+  // Szünet után ugyanaz a lejátszó őrzi a pozíciót. A src újraírása eldobná a betöltött hangot.
+  if (!resumePaused || audio.getAttribute("src") !== url) audio.src = url;
   audio.playbackRate = rate;
   audio.play().then(() => { if (!over && stage === "mp3") onMode("mp3"); }, speech);
   return () => { over = true; quiet(); };

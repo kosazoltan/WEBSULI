@@ -84,8 +84,9 @@ const FAMILY_VOICE: Record<ClipFamily, string> = {
   cinema: "9–12. osztály: felnőttes, dokumentumfilmes, pontos szakszavak; állítás → indoklás → következmény.",
 };
 
-export function codeClipSystemPrompt(family: ClipFamily, lang: ClipForeignLang | null = null): string {
-  return `${codeClipBasePrompt(family)}${lang ? codeClipLangBlock(lang) : ""}`;
+export function codeClipSystemPrompt(family: ClipFamily, lang: ClipForeignLang | null = null, source = ""): string {
+  const expansion = /tört/iu.test(source) && /bővít/iu.test(source) ? `\n- Ha a fejezet törtek bővítését tanítja és a forrás adatai megengedik, mutasd meg ugyanazt az egészet bővítés előtt (terms, fraction) és után (why, fraction). A kijelölt terület határa maradjon a helyén, minden részt ugyanannyi egyenlő részre ossz. A rule formula ábráján a számlálót és a nevezőt ugyanazzal a pozitív egész számmal szorozd. A proof equation két sorában vezesd le a szorzásokat, a result mezőben írd fel az eredeti és a bővített tört egyenlőségét. Az example numberLine ábráján egy közös pont jelölje a két törtet. A csak nevezőt szorzó hibás egyenlőség kizárólag a mistake.wrong mezőbe kerülhet.` : "";
+  return `${codeClipBasePrompt(family)}${expansion}${lang ? codeClipLangBlock(lang) : ""}`;
 }
 
 /**
@@ -196,11 +197,29 @@ function lengthHint(answer: string, family: ClipFamily): string {
   return `\nA "say" hossza most: ${lengths.map((n, i) => `${i + 1}.: ${n}`).join(", ")}; összesen ${total}${total > max ? ` — rövidíts legalább ${total - max + 30} karakterrel` : ""}. A szerepek sorrendje: ${CODE_CLIP_ROLES.join(" → ")}.`;
 }
 
+/** Csak teljes a/b = c/d (= …) lánc. A szöveges vagy műveletes részkifejezés nem önálló állítás. */
+function invalidFractionChain(text: string): boolean {
+  const terms = text.replace(/−/g, "-").split("=");
+  if (terms.length < 2) return false;
+  const fractions = terms.map(term => /^\s*([+-]?\d+)\s*[/⁄]\s*([+-]?\d+)\s*$/.exec(term));
+  const first = fractions[0];
+  if (!first || fractions.some(f => !f)) return false;
+  const num = BigInt(first[1]), den = BigInt(first[2]);
+  return fractions.some(f => f && (BigInt(f[2]) === 0n || num * BigInt(f[2]) !== den * BigInt(f[1])));
+}
+
 /** Csak új forgatókönyvhöz. Az eltárolt jelenetek újrahangosítását nem érinti. */
 export function teachingVisualProblems(draft: CodeClipDraft, source: string): string[] {
   const core = draft.steps.filter(s => !["hook", "mistake", "recap"].includes(s.role));
   const kinds = core.map(s => s.visual.kind);
   const errors: string[] = [];
+  for (const { visual } of draft.steps) {
+    if (visual.kind !== "equation" && visual.kind !== "formula" && visual.kind !== "numberLine" && visual.kind !== "mistake") continue;
+    const fields = visual.kind === "mistake" ? [visual.right] : visualItems(visual);
+    for (const field of fields) {
+      if (invalidFractionChain(field)) errors.push("Hibás törtegyenlőség: " + field + ". Minden nevező legyen nullától különböző, minden tört értéke egyezzen.");
+    }
+  }
   if (new Set(kinds).size < 3) errors.push("Legalább három ábratípus kell a magyarázatban és a példában együtt.");
   if (kinds.some((k, i) => k === kinds[i - 1] && k === kinds[i - 2])) errors.push("Három azonos ábratípus követi egymást.");
   const keys = core.map(({ visual }) => JSON.stringify(visual, (key, value) =>
@@ -221,7 +240,7 @@ export function teachingVisualProblems(draft: CodeClipDraft, source: string): st
 
 export async function writeCodeDraft(input: ClipInput, family: ClipFamily, deps: Pick<ClipDeps, "chat">, stored = false): Promise<{ draft: CodeClipDraft } | { problems: string[] }> {
   const lang = clipForeignLang(input.subject);
-  const system = codeClipSystemPrompt(family, lang);
+  const system = codeClipSystemPrompt(family, lang, stored ? "" : input.source.slice(0, 6000));
   const visuals = stored ? "" : `- "example": kidolgozott példa a fejezet SAJÁT adataival, legalább két külön elemet összekapcsoló ábrával.
 A terms és a mistake között (a terms lépést is beleértve) legalább három ábratípus legyen. Ne ismételd az ábrát, egymás után legfeljebb két azonos típust használj. Az időrendet timeline, az eltérést compare, a folyamatot steps mutassa. A forrásban szereplő számszerű műveletet egyenlőségjellel vezesd le equation vagy formula ábrán.
 `;
