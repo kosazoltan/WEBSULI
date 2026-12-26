@@ -235,11 +235,14 @@ try {
   });
   const total = sumCounts(results.flatMap(result => result.counts ? [result.counts] : []));
   const broken = results.filter(result => result.status !== 0 || !result.counts);
+  // LEARNINGDB-SKIP-OR (review #869): a skipped / todo integration test proves nothing — it must not read as green.
+  const unproven = results.filter(result => result.counts && result.counts.skipped + result.counts.todo > 0);
   console.log("\n# per-file wall time (s): " + [...results].sort((a, b) => b.ms - a.ms).map(r => `${r.file.replace(/^tests\//, "")} ${(r.ms / 1000).toFixed(1)}`).join(", "));
   for (const key of ["tests", "suites", "pass", "fail", "cancelled", "skipped", "todo"] as const) console.log(`ℹ ${key} ${total[key]}`);
   console.log(`ℹ duration_ms ${Date.now() - started}`);
   if (broken.length) console.error(`Failed integration files: ${broken.map(result => result.file).join(", ")}`);
-  process.exitCode = broken.length ? 1 : 0;
+  if (unproven.length) console.error(`Skipped / todo integration tests: ${unproven.map(result => result.file).join(", ")}`);
+  process.exitCode = broken.length || unproven.length ? 1 : 0;
 } catch (error) {
   // Do not print an error object that could include a child environment/connection URL.
   console.error(error instanceof Error ? error.message.replaceAll(password, "[redacted]") : "Database test harness failed");
