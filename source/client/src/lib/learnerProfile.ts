@@ -49,6 +49,19 @@ export function clearLearnerToken(): void {
   announceLearnerTokenChange();
 }
 
+/** A szervertől kapott token eltárolása (S2c: a gyerek egyszeri kódja után). Hibás alak vagy tiltott tárhely → false. */
+export function storeLearnerToken(token: string): boolean {
+  if (!TOKEN_SHAPE.test(token)) return false;
+  try {
+    window.localStorage.setItem(LEARNER_TOKEN_KEY, token);
+    window.sessionStorage.removeItem(LEARNER_TOKEN_REJECTED_KEY);
+  } catch {
+    return false;
+  }
+  announceLearnerTokenChange();
+  return true;
+}
+
 /** Induláskor: a link tokenje eltárolódik, és a címsorból (előzményből) eltűnik. */
 export function captureLearnerTokenFromUrl(): void {
   let taken: ReturnType<typeof takeLearnerTokenFromUrl>;

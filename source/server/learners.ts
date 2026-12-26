@@ -80,14 +80,14 @@ async function syncOnce(): Promise<void> {
 
 export type ResolvedLearner = { id: string; name: string; firstName: string; grade: number };
 
-/** Érvényes, nem visszavont token → tanuló; minden más → null (névtelen). */
+/** Érvényes, nem visszavont token → tanuló; minden más → null (névtelen). A családi gyerek neve becenév: egészben szólítjuk. */
 export async function resolveLearner(token: unknown): Promise<ResolvedLearner | null> {
   const secret = learnerLinkSecret();
   const parsed = secret ? parseLearnerToken(token, secret) : null;
   if (!parsed) return null;
   const [row] = await db.select().from(learners).where(eq(learners.id, parsed.id));
   if (!row || row.tokenVersion !== parsed.version) return null;
-  return { id: row.id, name: row.name, firstName: firstNameOf(row.name), grade: row.grade };
+  return { id: row.id, name: row.name, firstName: row.familyManaged ? row.name : firstNameOf(row.name), grade: row.grade };
 }
 
 /** A tanuló aktuális (visszavonás után új) tokenje; titok nélkül null. */

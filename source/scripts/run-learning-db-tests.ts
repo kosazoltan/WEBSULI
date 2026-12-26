@@ -96,7 +96,7 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   await pool.query("DROP TABLE advent_announcements; DROP TABLE advent_progress");
   // JM7a: a játékos-fiók táblái (0040) a migrációs fájlból (nem a séma-exportból), kétszer — idempotens.
   // Előfizetés S2a: the family tables (0055, re-created at the end) reference player_accounts — dropped first.
-  await pool.query("DROP TABLE family_children; DROP TABLE family_consents; DROP TABLE families");
+  await pool.query("DROP TABLE family_pair_codes; DROP TABLE family_children; DROP TABLE family_consents; DROP TABLE families");
   await pool.query("DROP TABLE player_auth_codes; DROP TABLE player_accounts");
   const playerMigration = await readFile(new URL("../migrations/0040_player_accounts.sql", import.meta.url), "utf8");
   await pool.query(playerMigration);
@@ -156,6 +156,9 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const familyMigration = await readFile(new URL("../migrations/0055_families.sql", import.meta.url), "utf8");
   await pool.query(familyMigration);
   await pool.query(familyMigration);
+  const pairCodeMigration = await readFile(new URL("../migrations/0056_family_pair_codes.sql", import.meta.url), "utf8");
+  await pool.query(pairCodeMigration);
+  await pool.query(pairCodeMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

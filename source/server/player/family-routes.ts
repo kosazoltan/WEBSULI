@@ -7,12 +7,15 @@
  *   POST   /family/children       → { name, grade }
  *   PATCH  /family/children/:id   → { name?, grade? }
  *   DELETE /family/children/:id   → { confirm: true }
- * Napló: becenév és azonosító soha.
+ *   POST   /family/children/:id/code      → { code, expiresAt } (S2c: a gyerek egyszeri belépőkódja)
+ *   POST   /family/children/:id/sign-out  → a gyerek minden eszköze kilép
+ * Külön router, szülői belépés nélkül: POST /api/learner/pair { code } → { token, name, grade }.
+ * Napló: becenév, azonosító, kód és token soha.
  */
 import express, { type Request, type RequestHandler, type Response, type Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
-import { FAMILY_CONSENT_VERSIONS, FAMILY_MAX_CHILDREN, isFamilyGrade } from "@shared/family";
+import { FAMILY_CONSENT_VERSIONS, FAMILY_LAUNCH_BLOCKERS, FAMILY_MAX_CHILDREN, isFamilyGrade, normalizePairCode } from "@shared/family";
 import { NICKNAME_MESSAGES, checkPlayerNickname } from "@shared/player-nickname";
 import { clientIpKeyGenerator } from "../lib/client-ip";
 import { logger } from "../lib/logger";
@@ -22,10 +25,12 @@ import { createRequirePlayer, requirePlayerAccountsFlag } from "./require-player
 import { getPlayerSessionId } from "./session";
 import type { PlayerStore } from "./store";
 
-/** Élesben a „tervezet” jogi szöveg mellett a kapcsoló hatástalan: jóváhagyott szöveg nélkül nem gyűjtünk hozzájárulást. */
-export function familyAccountsEnabled(env: NodeJS.ProcessEnv = process.env, versions: Readonly<Record<string, string>> = FAMILY_CONSENT_VERSIONS): boolean {
+/** Élesben a „tervezet” jogi szöveg vagy bármely nyitott indulási akadály (shared/family.ts) mellett a kapcsoló hatástalan. */
+export function familyAccountsEnabled(
+  env: NodeJS.ProcessEnv = process.env, versions: Readonly<Record<string, string>> = FAMILY_CONSENT_VERSIONS, blockers: readonly string[] = FAMILY_LAUNCH_BLOCKERS,
+): boolean {
   if (!["on", "1", "true"].includes((env.FAMILY_ACCOUNTS ?? "").trim().toLowerCase())) return false;
-  return env.NODE_ENV !== "production" || !Object.values(versions).includes("tervezet");
+  return env.NODE_ENV !== "production" || (blockers.length === 0 && !Object.values(versions).includes("tervezet"));
 }
 
 const requireFamilyFlag: RequestHandler = (_req, res, next) => {
@@ -98,5 +103,36 @@ export function createFamilyRouter(deps: { store: Pick<PlayerStore, "getPlayer">
     return await deps.families.removeChild(ownerId, req.params.id!) ? res.json({ ok: true }) : res.status(404).json({ ok: false, code: "NOT_FOUND" });
   }));
 
+  router.post("/family/children/:id/code", ...write, handle("belépőkód", async (req, res, ownerId) => {
+    const created = await deps.families.createPairCode(ownerId, req.params.id!);
+    return created ? res.status(201).json({ ok: true, ...created }) : res.status(404).json({ ok: false, code: "NOT_FOUND" });
+  }));
+
+  router.post("/family/children/:id/sign-out", ...write, handle("kiléptetés", async (req, res, ownerId) =>
+    await deps.families.signOutChild(ownerId, req.params.id!) ? res.json({ ok: true }) : res.status(404).json({ ok: false, code: "NOT_FOUND" })));
+
+  return router;
+}
+
+/** S2c: a gyerek eszköze (belépés nélkül) váltja be a szülőtől kapott kódot. Minden elutasítás ugyanaz a válasz. */
+export function createChildPairRouter(deps: { families: Pick<FamilyStore, "redeemPairCode">; tokenFor: (id: string, version: number) => string | null }): Router {
+  const router = express.Router();
+  const perIp = rateLimit({
+    windowMs: 15 * 60_000, max: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: clientIpKeyGenerator,
+    message: { ok: false, code: "RATE_LIMITED", message: "Túl sok próbálkozás. Várj egy kicsit!" },
+  });
+  router.post("/pair", requirePlayerAccountsFlag, requireFamilyFlag, enforceOriginAllowlist, perIp, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const code = normalizePairCode((req.body as { code?: unknown } | undefined)?.code);
+      const child = code ? await deps.families.redeemPairCode(code) : null;
+      const token = child && deps.tokenFor(child.id, child.tokenVersion);
+      if (!child || !token) return res.status(400).json({ ok: false, code: "CODE_INVALID" });
+      return res.json({ ok: true, token, name: child.name, grade: child.grade });
+    } catch (error) {
+      logger.error("[FAMILY] beváltás hiba:", error instanceof Error ? error.message : "ismeretlen hiba");
+      return res.status(500).json({ ok: false, code: "SERVER_ERROR" });
+    }
+  });
   return router;
 }

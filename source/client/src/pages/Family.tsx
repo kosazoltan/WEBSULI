@@ -5,13 +5,14 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Trash2, UserPlus } from "lucide-react";
+import { ArrowLeft, KeyRound, Pencil, Trash2, UserPlus } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ChildLoginDialog } from "@/components/ChildLoginDialog";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { familyKey, openFamily, removeChild, saveChild, useFamily, type FamilyChild, type FamilyView } from "@/hooks/useFamily";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -115,6 +116,7 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
   const children = view.family?.children ?? [];
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<FamilyChild | null>(null);
+  const [entering, setEntering] = useState<FamilyChild | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -148,8 +150,9 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
                         <p className="break-words text-lg font-bold leading-tight">{child.name}</p>
                         <p className="text-sm text-muted-foreground">{child.grade}. osztály</p>
                       </div>
-                      <div className="flex gap-2">
-                        <Button variant="outline" className="min-h-11 gap-1.5" onClick={() => { setNotice(""); setEditing(child.id); }} aria-label={`${child.name} módosítása`}><Pencil className="h-4 w-4" aria-hidden="true" /> Módosítás</Button>
+                      <div className="flex gap-1">
+                        <Button className="min-h-11 gap-1.5" onClick={() => { setNotice(""); setEntering(child); }} aria-label={`${child.name} belépése`}><KeyRound className="h-4 w-4" aria-hidden="true" /> Belépés</Button>
+                        <Button variant="ghost" className="min-h-11 min-w-11 px-3" onClick={() => { setNotice(""); setEditing(child.id); }} aria-label={`${child.name} módosítása`}><Pencil className="h-4 w-4" aria-hidden="true" /></Button>
                         <Button variant="ghost" className="min-h-11 min-w-11 px-3 text-destructive" onClick={() => { setNotice(""); setError(null); setRemoving(child); }} aria-label={`${child.name} törlése`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
                       </div>
                     </div>
@@ -169,6 +172,7 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
           <CardContent><ChildForm key={children.length} child={null} onSaved={(name) => done(`${name} profilja elkészült.`)} /></CardContent>
         </Card>
       )}
+      {entering && <ChildLoginDialog key={entering.id} child={entering} onClose={() => setEntering(null)} />}
       <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open && !busy) setRemoving(null); }}>
         <AlertDialogContent className="text-foreground">
           <AlertDialogHeader>

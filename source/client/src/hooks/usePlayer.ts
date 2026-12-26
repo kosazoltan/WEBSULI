@@ -30,13 +30,13 @@ async function getJson<T>(url: string, fallback: T): Promise<T> {
 }
 
 export function usePlayerStatus() {
-  const { data, isLoading } = useQuery<{ enabled: boolean }>({
+  const { data, isLoading } = useQuery<{ enabled: boolean; family?: boolean }>({
     queryKey: PLAYER_STATUS_KEY,
     queryFn: () => getJson(PLAYER_STATUS_KEY[0], { enabled: false }),
     staleTime: 5 * 60_000,
     retry: false,
   });
-  return { enabled: data?.enabled === true, isLoading };
+  return { enabled: data?.enabled === true, family: data?.family === true, isLoading };
 }
 
 /** N2: a tiltott fiók korlátozott munkamenete (a /me 403 `BANNED`) — csak az adatletöltés és a fióktörlés érhető el. */

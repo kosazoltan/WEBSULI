@@ -1480,6 +1480,13 @@ export const familyChildren = pgTable("family_children", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({ familyIdx: index("family_children_family_idx").on(table.familyId) }));
 
+/** Előfizetés S2c (migrations/0056): a gyerek eszközének egyszeri belépőkódja — gyerekenként egy, csak HMAC-lenyomatként. */
+export const familyPairCodes = pgTable("family_pair_codes", {
+  learnerId: varchar("learner_id").primaryKey().references(() => learners.id, { onDelete: "cascade" }),
+  codeHash: char("code_hash", { length: 64 }).notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 /**
  * JM7a egyszeri belépőkódok (migrations/0040): a kód és a link-token csak HMAC-hash-ként; a megerősítendő cím a rekordban
  * (a kódos és a linkes út ugyanabba a közös, atomikus megerősítésbe fut), beváltáskor / lejáratkor üresre törölve.

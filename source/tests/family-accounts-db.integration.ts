@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Client, dbPool, startApp } from "./support/authz-db-harness";
+import { PAIR_CODE_ALPHABET, formatPairCode, normalizePairCode } from "../shared/family";
 
 const { codeHash, deleteLimitHash, emailHash, generateLinkToken, limitHash, linkHash, playerAuthKey, purposeEmailHash } = await import("../server/player/codes");
 const { createPlayerStore } = await import("../server/player/store");
@@ -65,8 +66,10 @@ describe("családi fiók", () => {
     } finally { process.env.FAMILY_ACCOUNTS = "on"; }
     const live = { NODE_ENV: "production", FAMILY_ACCOUNTS: "on" };
     assert.equal(familyAccountsEnabled(live), false);
-    assert.equal(familyAccountsEnabled(live, { terms: "2027-02-01", privacy: "2027-02-01", guardian: "tervezet" }), false);
-    assert.equal(familyAccountsEnabled(live, { terms: "2027-02-01", privacy: "2027-02-01", guardian: "2027-02-01" }), true);
+    const approved = { terms: "2027-02-01", privacy: "2027-02-01", guardian: "2027-02-01" };
+    assert.equal(familyAccountsEnabled(live, { ...approved, guardian: "tervezet" }, []), false);
+    assert.equal(familyAccountsEnabled(live, approved, ["nyitott feladat"]), false, "C6: indulási akadály");
+    assert.equal(familyAccountsEnabled(live, approved, []), true);
     assert.equal(familyAccountsEnabled({ NODE_ENV: "production" }, {}), false, "alapból KI");
   });
 
@@ -162,5 +165,80 @@ describe("családi fiók", () => {
     await q(`UPDATE player_accounts SET banned_at = now() WHERE email = 'a8@example.com'`);
     assert.equal((await call(client, "GET", "")).status, 403);
     assert.equal((await call(client, "POST", "/children", { name: "Kristóf", grade: 1 })).status, 403);
+  });
+
+  // S2c (docs/specs/2026-12-26-elofizetes-s2c-gyerek-belepes.md) — C1–C7
+  const device = async () => { const c = new Client(app.base); await c.fetchCsrf(); return c; };
+  const pair = async (code: string, c?: Client) => (c ?? await device()).request("POST", "/api/learner/pair", { code });
+  const newCode = async (client: Client, id: string) => {
+    const r = await client.request("POST", `/api/player/family/children/${id}/code`, {});
+    assert.equal(r.status, 201, r.text);
+    return (r.json as { code: string }).code;
+  };
+  const me = async (token: string) => {
+    const r = await fetch(`${app.base}/api/learner/me`, { headers: { "x-learner-token": token } });
+    return { status: r.status, body: await r.json() as { firstName?: string; grade?: number } };
+  };
+
+  it("C1, C7: a kód a gyerek profiljába léptet, teljes becenévvel; a nyers kód nincs az adatbázisban", async () => {
+    const { client, ids } = await parent("c1@example.com", "Villám Róka");
+    const code = await newCode(client, ids[0]!);
+    assert.ok(code.length === 8 && [...code].every((ch) => PAIR_CODE_ALPHABET.includes(ch)));
+    const stored = await q<{ row: string; minutes: number }>(`SELECT to_jsonb(c)::text AS row, extract(epoch FROM expires_at - now())::int / 60 AS minutes FROM family_pair_codes c WHERE learner_id = $1`, [ids[0]]);
+    assert.equal(stored.length, 1);
+    assert.ok(!stored[0]!.row.includes(code) && stored[0]!.minutes >= 9 && stored[0]!.minutes <= 10);
+    const paired = await pair(` ${formatPairCode(code).toLowerCase()} `);
+    assert.equal(paired.status, 200, paired.text);
+    const body = paired.json as { token: string; name: string; grade: number };
+    assert.deepEqual([body.name, body.grade], ["Villám Róka", 3]);
+    const profile = await me(body.token);
+    assert.deepEqual([profile.status, profile.body.firstName, profile.body.grade], [200, "Villám Róka", 3]);
+  });
+
+  it("C2: a kód egyszer használható párhuzamosan is; hibás, lecserélt és lejárt kód elutasítva", async () => {
+    const { client, ids } = await parent("c2@example.com", "Zalán");
+    const devices = await Promise.all([1, 2, 3, 4].map(device));
+    const code = await newCode(client, ids[0]!);
+    const tries = await Promise.all(devices.map((d) => pair(code, d)));
+    assert.deepEqual(tries.map((r) => r.status).sort(), [200, 400, 400, 400]);
+    const old = await newCode(client, ids[0]!), fresh = await newCode(client, ids[0]!);
+    for (const bad of [old, "", "ABCD", "ABCD-234O", "2222-2222"]) assert.equal(((await pair(bad)).json as Body).code, "CODE_INVALID", bad);
+    await q(`UPDATE family_pair_codes SET expires_at = now() - interval '1 second' WHERE learner_id = $1`, [ids[0]]);
+    assert.equal((await pair(fresh)).status, 400, "lejárt");
+    assert.deepEqual([normalizePairCode("abcd 2345"), normalizePairCode("ABCD-234I"), normalizePairCode(7)], ["ABCD2345", null, null]);
+  });
+
+  it("C3: más család gyerekéhez nem kérhető kód, és nem léptethető ki", async () => {
+    const [mine, other] = [await parent("c3-1@example.com", "Regő"), await parent("c3-2@example.com", "Sára")];
+    const { token } = (await pair(await newCode(mine.client, mine.ids[0]!))).json as { token: string };
+    for (const action of ["code", "sign-out"]) assert.equal((await call(other.client, "POST", `/children/${mine.ids[0]}/${action}`, {})).status, 404);
+    assert.equal((await me(token)).status, 200, "a másik szülő kérése nem léptette ki");
+  });
+
+  it("C4: kiléptetés után a régi eszköz 401-et kap, és a függő kód sem él", async () => {
+    const { client, ids } = await parent("c4@example.com", "Timót");
+    const { token } = (await pair(await newCode(client, ids[0]!))).json as { token: string };
+    const pending = await newCode(client, ids[0]!);
+    assert.equal((await call(client, "POST", `/children/${ids[0]}/sign-out`, {})).status, 200);
+    assert.equal((await me(token)).status, 401);
+    assert.equal((await pair(pending)).status, 400);
+    const again = (await pair(await newCode(client, ids[0]!))).json as { token: string };
+    assert.equal((await me(again.token)).status, 200);
+  });
+
+  it("C5: tiltott szülő és törölt gyerek kódja nem váltható be; kikapcsolva a végpontok 404", async () => {
+    const [banned, removed] = [await parent("c5-1@example.com", "Ubul"), await parent("c5-2@example.com", "Vince")];
+    const [a, b] = [await newCode(banned.client, banned.ids[0]!), await newCode(removed.client, removed.ids[0]!)];
+    await q(`UPDATE player_accounts SET banned_at = now() WHERE email = 'c5-1@example.com'`);
+    assert.equal((await call(removed.client, "DELETE", `/children/${removed.ids[0]}`, { confirm: true })).status, 200);
+    for (const code of [a, b]) assert.equal((await pair(code)).status, 400);
+    const status = async () => (await (await device()).request("GET", "/api/player/status")).json;
+    assert.deepEqual(await status(), { enabled: true, family: true });
+    process.env.FAMILY_ACCOUNTS = "off";
+    try {
+      assert.equal((await pair(a)).status, 404);
+      for (const action of ["code", "sign-out"]) assert.equal((await call(removed.client, "POST", `/children/x/${action}`, {})).status, 404);
+      assert.deepEqual(await status(), { enabled: true });
+    } finally { process.env.FAMILY_ACCOUNTS = "on"; }
   });
 });
