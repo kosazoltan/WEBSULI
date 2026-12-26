@@ -587,6 +587,7 @@ app.use((req, res, next) => {
       }
     }
     // E2E: no background jobs (they write, send e-mail or make backups).
+    let stopMpLog: (() => Promise<number>) | undefined;
     const stopSkillLearningAudit = e2e ? () => {} : startSkillLearningAudit();
 
     if (!e2e) {
@@ -617,6 +618,15 @@ app.use((req, res, next) => {
       // U4c: az összevont eredménylevél söprője (lejárt rész jelölt levele, kézbesítetlen pótlása) — kapcsolótól függetlenül, E2E-ben nem.
       const { startLessonResultSweeper } = await import("./lesson-result-sweeper");
       startLessonResultSweeper();
+      // P-018: a többjátékos hibanapló percenként egy UPSERT-tel ír az error_logs táblába (E2E-ben nem; megőrzés: P-054 J10B).
+      const { mpErrorLog, pgMpErrorWriter } = await import("./realtime/mp-error-log");
+      mpErrorLog.setWriter(pgMpErrorWriter(dbPool));
+      const mpTimer = setInterval(() => void mpErrorLog.flush(), 60_000);
+      mpTimer.unref();
+      stopMpLog = () => {
+        clearInterval(mpTimer);
+        return mpErrorLog.flushOrThrow();
+      };
       // EMAIL-FELBESZAKADT-DEPLOY: adopt the abandoned-quiz snapshots handed off by a stopping instance (RESULT_PARTIAL_EMAIL=on only).
       const { resultPartialEmailEnabled, startPartialHandoffPoller } = await import("./lesson-result-email");
       if (resultPartialEmailEnabled()) startPartialHandoffPoller();
@@ -722,6 +732,7 @@ app.use((req, res, next) => {
         // eredménylevelek — várakozó / halasztott / küldés alatt álló, B6 R14 + R41 — (max 15 s). Egyik hibája sem akasztja meg a többit.
         const flushBudgetMs = shutdownStartedAt + 295_000 - 10_000 - Date.now();
         await runShutdownFlushes([
+          ...(stopMpLog ? [{ name: "mp-errors", maxMs: 5_000, run: stopMpLog }] : []),
           { name: "material-results", maxMs: 10_000, run: () => flushPendingMaterialResults() },
           { name: "new-lesson-notifications", maxMs: 15_000, run: async () => (await import("./daily-reminder")).pendingNewLessonNotifications() },
           { name: "lesson-results", maxMs: 15_000, run: async () => (await import("./lesson-result-email")).flushLessonResults(Math.min(15_000, flushBudgetMs)) },

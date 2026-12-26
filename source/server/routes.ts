@@ -93,6 +93,8 @@ import { getPlayerSessionId } from "./player/session";
 import { registerTrackRoutes } from "./tracks-routes";
 import { trackOption } from "@shared/tracks";
 import { getRealtime } from "./realtime";
+import { mpSummaryHandler } from "./routes/mp-error";
+import { mpErrorLog, mpErrorSummary } from "./realtime/mp-error-log";
 import { createRtRouter } from "./routes/rt";
 import { ViewDedup } from "./lib/view-dedup";
 import { maskEmail } from "./lib/mask-email";
@@ -990,6 +992,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.setHeader("Cache-Control", "no-store");
     res.json(getRealtime().adminStatus());
   });
+  // P-018: a többjátékos hibanapló összesítője (oldal × típus × kód × darab × első / utolsó előfordulás).
+  app.get("/api/admin/mp-errors", isAuthenticatedAdmin, mpSummaryHandler(
+    mpErrorLog, () => mpErrorSummary(dbPool), () => logger.error("[RT] mp-errors summary failed"),
+  ));
   app.use("/api/rt", createRtRouter(getRealtime(), {
     resolveLearner: (token) => resolveLearner(token),
     getPlayer: async (req) => {

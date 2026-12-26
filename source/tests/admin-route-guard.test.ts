@@ -65,6 +65,7 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "POST /api/logout": "kijelentkezés — Origin-allowlist",
   "POST /api/error-report": "szerver-szerver hibajelentés — HMAC-aláírás (verifyErrorReportSignature)",
   "POST /api/client-error": "böngészős hibajelentés — Origin-allowlist + IP-korlát + napi plafon",
+  "POST /api/mp-error": "P-018 többjátékos hibajelzés (vendég is, típus + kód, személyes adat nélkül) — Origin-allowlist + IP-korlát",
   "GET /api/design-assets/:id/thumb": "nyilvános arculati kép (csak olvasás)",
   "GET /api/design-assets/:id": "nyilvános arculati kép (csak olvasás)",
   "GET /api/source-images/:id": "D1H: a lecke kivágott forrásképe (nyilvános, tartalomcímzett, csak olvasás)",
@@ -178,6 +179,11 @@ describe("JM7a — admin-útvonal regressziós őr", () => {
     }
     const adminCount = inventory.filter((e) => isUnderAdminPrefix(e.path)).length;
     assert.ok(adminCount >= 90, `legalább 90 admin-előtagú végpont várt, ennyi lett: ${adminCount}`);
+  });
+
+  it("P-018: a többjátékos hibák összesítőjét az admin-őr védi", () => {
+    const endpoint = inventory.find((e) => key(e) === "GET /api/admin/mp-errors");
+    assert.ok(endpoint?.chain.includes(isAuthenticatedAdmin));
   });
 
   it("adventi naptár S6 (A16): az admin-előnézet minden végpontja — az olvasás, az írások és a saját előnézeti sor törlése (DELETE), valamint a levelek száraz összesítője (P-056) — admin előtag alatt, isAuthenticatedAdmin-nal", () => {

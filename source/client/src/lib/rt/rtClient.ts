@@ -11,7 +11,9 @@
  * tokent küldi (a belépőjegy egyszer használatos), a szerver a teljes szobaállapottal válaszol. A jegy és a token csak a
  * kézfogás `auth` mezőjében megy, URL-ben soha. A `clock:probe`-ot a kliens automatikusan nyugtázza (késésmérés).
  */
+import { sanitizeMpCode } from "@shared/duel/mp-error-code";
 import type { Socket } from "socket.io-client";
+import { disconnectReasonCode, reportMpError, type MpReport } from "./mpErrorReport";
 import {
   PROTOCOL_VERSION,
   RT_PATH,
@@ -63,6 +65,8 @@ export type ConnectRtOptions = {
   onEvent?: (event: string, payload: unknown) => void;
   /** JM3a: korábbi szobahely folytatási tokenje (lap-újratöltés után) — az első kézfogás is ezt küldi a jegy helyett. */
   resumeToken?: string | null;
+  /** P-018: multiplayer error report (default: POST /api/mp-error in the browser, no-op elsewhere). */
+  reportError?: MpReport;
 };
 
 export type RtConnection = {
@@ -96,6 +100,7 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
   let status: "open" | "reconnecting" | "closed" = "open";
   let closedCode: string | null = null;
   const stateHandlers = new Set<(s: RtRoomState) => void>();
+  const report = opts.reportError ?? reportMpError;
 
   const socket = io(opts.url ?? "", {
     path: opts.path ?? RT_PATH,
@@ -111,6 +116,7 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
   });
 
   if (opts.onEvent) socket.onAny(opts.onEvent);
+  socket.on("error", (e: RtServerPayload<"error">) => report("socket", sanitizeMpCode(e?.code)));
   socket.on("welcome", (w: RtServerPayload<"welcome">, ack?: () => void) => {
     if (w.resumeToken) resumeToken = w.resumeToken;
     if (w.playerId) playerId = w.playerId;
@@ -119,7 +125,10 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
   });
   socket.on("room:state", (s: RtRoomState) => {
     // Sorrenden kívüli / ismételt állapot (pl. újracsatlakozás közben) nem írja felül az újabbat.
-    if (state && state.code === s.code && s.seq < state.seq) return;
+    if (state && state.code === s.code && s.seq < state.seq) {
+      report("sync", "STALE_STATE");
+      return;
+    }
     state = s;
     playerId = s.you.playerId;
     for (const h of stateHandlers) h(s);
@@ -157,6 +166,7 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
     const onError = (err: Error & { data?: { code?: string } }) => {
       socket.off("connect", onConnect);
       socket.close();
+      report("connect", sanitizeMpCode(err.data?.code ?? err.message));
       reject(Object.assign(new Error(err.data?.code ?? err.message), { code: err.data?.code ?? err.message }));
     };
     socket.once("connect", onConnect);
@@ -166,6 +176,8 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
   // Az első kapcsolat után: kiesésnél csak érvényes folytatási tokennel próbálkozunk; a felhasznált jeggyel soha.
   socket.on("disconnect", (reason: string) => {
     if (status === "closed") return;
+    const lost = disconnectReasonCode(reason);
+    if (lost) report("disconnect", lost);
     if (reason === "io client disconnect" || !resumeToken) closeFor(closedCode ?? "DISCONNECTED");
     else status = "reconnecting";
   });
@@ -174,6 +186,7 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
   });
   // A szerver kézfogási elutasítása (pl. visszavont / lejárt folytatási token → INVALID_TICKET) végleges: nem próbálkozunk tovább.
   socket.on("connect_error", (err: Error & { data?: { code?: string } }) => {
+    report("connect", sanitizeMpCode(err.data?.code ?? err.message));
     if (err.data?.code) closeFor(err.data.code);
   });
 
@@ -213,6 +226,7 @@ export async function connectRt(opts: ConnectRtOptions): Promise<RtConnection> {
             forgetSeat();
             closedCode = "LEFT";
           }
+          if (err) report("socket", "ACK_TIMEOUT");
           resolve(err ? { ok: false, code: "RATE_LIMITED" } : ack);
         });
       });
