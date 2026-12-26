@@ -25,6 +25,7 @@ const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = 
 const ADDRESS = { name: "Minta Szülő", country: "HU", postalCode: "1011", city: "Budapest", address: "Minta utca 1." };
 const CHILD = "Zsebibaba";
 
+let mails: { ownerId: string; subject: string; text: string; html: string; key: string }[] = [], mailDown = false;
 let fake: FakeStripe, notes: string[], service: ReturnType<typeof createBillingService>, n = 0, enabled = true;
 async function parent(withFamily = true) {
   const [row] = await q<{ id: string }>(`INSERT INTO player_accounts (email) VALUES ($1) RETURNING id`, [`f3-${++n}@example.test`]);
@@ -52,8 +53,8 @@ const count = async (table: string) => Number((await q<{ n: string }>(`SELECT co
 
 beforeEach(async () => {
   await dbPool.query("DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts");
-  fake = new FakeStripe(); notes = []; enabled = true;
-  service = createBillingService({ store, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
+  fake = new FakeStripe(); notes = []; mails = []; mailDown = false; enabled = true;
+  service = createBillingService({ store, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
 });
 // A munkamenet-tábla az éles indításkor jön létre; a fióktörlés olvassa.
 before(() => dbPool.query(`CREATE TABLE IF NOT EXISTS session (sid varchar PRIMARY KEY, sess json NOT NULL, expire timestamp(6) NOT NULL)`));
@@ -244,6 +245,36 @@ describe("Előfizetés F3 — a fizetés menete", () => {
     assert.equal(notes.length, 1);
   });
 
+  it("L1–L3: szakaszonként egy levél, párhuzamos futásnál is; hiba után újrapróba; újabb lemondás újabb visszaigazolás", async () => {
+    const owner = await parent(), { subscription } = await subscribed(owner), now = new Date(), later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    mailDown = true;
+    await service.sendMails(now);
+    mailDown = false;
+    await service.sendMails(later(5));
+    assert.equal(mails.length, 0, "10 percen belül nem próbálja újra");
+    await Promise.all([service.sendMails(later(11)), service.sendMails(later(11))]);
+    await service.sendMails(later(60));
+    assert.deepEqual(mails.map((m) => [m.ownerId, m.subject]), [[owner.id, "Elindult a WebSuli előfizetésed"]]);
+    for (const on of [true, false, true]) { await service.setCancel(owner.id, on); await service.sendMails(later(61)); }
+    assert.equal(mails.filter((m) => m.subject === "Lemondtad a WebSuli előfizetésedet").length, 2);
+    await service.setCancel(owner.id, false);
+    mails = [];
+    fake.subscriptions.get(subscription)!.status = "past_due";
+    const invoice = fake.bill(subscription, 299_000, "open");
+    fake.invoices.get(invoice)!.hosted_invoice_url = "https://invoice.stripe.com/i/minta";
+    await event("invoice.payment_failed", invoice);
+    await service.processEvents(now);
+    for (const day of [0, 1, 9, 10, 13.5, 13.6]) await service.sendMails(new Date(now.getTime() + day * 86_400_000));
+    assert.deepEqual(mails.map((m) => m.subject), ["Nem sikerült az előfizetésed megújítása", "Egy hét múlva megszűnik az előfizetésed", "Holnap megszűnik az előfizetésed"]);
+    assert.ok(mails.every((m) => m.text.includes("https://invoice.stripe.com/i/minta") && !m.html.includes(CHILD)));
+    assert.equal(new Set(mails.map((m) => m.key)).size, 3);
+    await q(`UPDATE player_accounts SET banned_at = now() WHERE id = $1`, [owner.id]);
+    mails = [];
+    await q(`DELETE FROM billing_mails`);
+    await service.sendMails(now);
+    assert.deepEqual(mails, [], "tiltott fióknak nem megy levél");
+  });
+
   it("P8: eltérő ár mellett nem indul fizetőoldal, az admin értesül", async () => {
     fake.prices.find((p) => p.id === "price_alap_ho")!.unit_amount = 2_990;
     assert.deepEqual(await start(await parent()), { ok: false, code: "PRICE_MISMATCH" });
@@ -297,7 +328,7 @@ describe("Előfizetés F3 — a szülő végpontjai (P10)", () => {
     const codes = async (body: unknown) => { const r = await call("POST", "/checkout", body); return `${r.http} ${r.code ?? "OK"}`; };
     for (const key of ["terms", "immediateStart", "withdrawalNotice"]) assert.equal(await codes(order({ [key]: false })), "400 CONSENT_REQUIRED", key);
     assert.equal(await codes(order({ address: { ...order().address, postalCode: "1" } })), "400 BAD_ADDRESS");
-    for (const bad of [{ product: "sajat_1" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
+    for (const bad of [{ product: "sajat_1" }, { product: "vip_ho" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
     session = (await parent(false)).id;
     assert.equal(await codes(order()), "409 NO_FAMILY");
     session = owner.id;
@@ -307,7 +338,7 @@ describe("Előfizetés F3 — a szülő végpontjai (P10)", () => {
     fake.down = false;
     const started = await call("POST", "/checkout", body);
     assert.equal(started.http, 200, "azonos kulccsal újrapróbálható");
-    assert.equal(await codes({ ...body, product: "vip_ho" }), "409 KEY_REUSED");
+    assert.equal(await codes({ ...body, product: "alap_ev" }), "409 KEY_REUSED");
     assert.equal((await call("GET", `/orders/${started.orderId}`)).access, false);
     fake.pay(sessionOf(started.url as string));
     await event("checkout.session.completed", sessionOf(started.url as string));

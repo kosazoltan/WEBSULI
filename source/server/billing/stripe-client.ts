@@ -30,7 +30,7 @@ export type StripeSubscription = {
   items: { data: { id: string; current_period_start: number; current_period_end: number; price: StripePrice }[] };
 };
 export type StripeInvoice = {
-  id: string; status: string | null; customer: string; currency: string; amount_paid: number; status_transitions: { paid_at: number | null };
+  id: string; status: string | null; customer: string; currency: string; amount_paid: number; status_transitions: { paid_at: number | null }; hosted_invoice_url?: string | null;
   parent: { subscription_details: { subscription: string } | null } | null;
 };
 

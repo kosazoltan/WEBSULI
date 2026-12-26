@@ -275,9 +275,9 @@ export async function sendAdminNotification(
 export const sendPlayerLoginEmail = (recipientEmail: string, mail: { subject: string; html: string; text: string }) => sendPrivateEmail(recipientEmail, mail, "Játékos belépő levél");
 
 /** Levél, amelynek címzettje és tartalma sehol nem naplózódik (belépő levél, feliratkozás megerősítése); `what` a naplósor neve. */
-export async function sendPrivateEmail(recipientEmail: string, mail: { subject: string; html: string; text: string }, what: string) {
+export async function sendPrivateEmail(recipientEmail: string, mail: { subject: string; html: string; text: string }, what: string, idempotencyKey?: string) {
   const { client, fromEmail } = getResendClient();
-  const result = await client.emails.send({ from: fromEmail, to: [recipientEmail], subject: mail.subject, html: mail.html, text: mail.text });
+  const result = await client.emails.send({ from: fromEmail, to: [recipientEmail], subject: mail.subject, html: mail.html, text: mail.text }, idempotencyKey ? { idempotencyKey } : undefined);
   if (result && 'error' in result && result.error) {
     throw new Error(`Resend error: ${result.error.message || 'Unknown error'}`.replaceAll(recipientEmail, maskEmail(recipientEmail)));
   }

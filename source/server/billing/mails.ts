@@ -1,0 +1,62 @@
+/** Előfizetés F5 — a szülő fizetési levelei: melyik esedékes (tiszta függvény az állapotból), és mi áll benne. Gyerekadat nincs bennük. */
+import { GRACE_DAYS, PRODUCTS, addDays, type SubscriptionView } from "@shared/billing";
+import { FRONTEND_FAMILY_PATH } from "@shared/family";
+import { escapeHtml } from "../lib/error-sanitize";
+
+export type MailKind = "started" | "failed_0" | "failed_7" | "failed_13" | "cancelled" | "renewal";
+export type DueMail = { kind: MailKind; periodKey: string };
+export type MailSubject = SubscriptionView & { createdAt: Date };
+
+const DAY = (date: Date): string => date.toISOString().slice(0, 19);
+/** Régi előfizetéshez (pl. visszaállított adatbázis) nem megy utólag visszaigazolás. */
+const STARTED_WINDOW_DAYS = 3;
+export const RENEWAL_NOTICE_DAYS = 14;
+
+/** Az éppen esedékes levelek; kimaradt futás után a sikertelen fizetésnek csak a legfrissebb szakasza. */
+export function dueMails(sub: MailSubject, now: Date): DueMail[] {
+  if (sub.state === "past_due" && sub.graceUntil && now < sub.graceUntil) {
+    const started = addDays(sub.graceUntil, -GRACE_DAYS);
+    const kind = now >= addDays(started, 13) ? "failed_13" : now >= addDays(started, 7) ? "failed_7" : "failed_0";
+    return [{ kind, periodKey: DAY(sub.graceUntil) }];
+  }
+  if (sub.state !== "active") return [];
+  const due: DueMail[] = [];
+  if (now < addDays(sub.createdAt, STARTED_WINDOW_DAYS)) due.push({ kind: "started", periodKey: "" });
+  if (sub.cancelAtPeriodEnd) due.push({ kind: "cancelled", periodKey: DAY(sub.periodEnd) });
+  else if (PRODUCTS[sub.product].months === 12 && now >= addDays(sub.periodEnd, -RENEWAL_NOTICE_DAYS) && now < sub.periodEnd) due.push({ kind: "renewal", periodKey: DAY(sub.periodEnd) });
+  return due;
+}
+
+const huf = (amount: number) => `${amount.toLocaleString("hu-HU").replace(/\s/g, "\u00a0")}\u00a0Ft`;
+const day = (date: Date) => date.toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric" });
+
+export function buildBillingMail(kind: MailKind, sub: SubscriptionView, links: { baseUrl: string; payUrl: string | null }): { subject: string; html: string; text: string } {
+  const { huf: price, tier, months } = PRODUCTS[sub.product];
+  const pack = `${tier === "vip" ? "VIP" : "Alap"} csomag, ${huf(price)} ${months === 12 ? "évente" : "havonta"}`;
+  const family = `${links.baseUrl}${FRONTEND_FAMILY_PATH}`, until = sub.graceUntil ? day(sub.graceUntil) : "";
+  const pay = { label: "Fizetés rendezése", url: links.payUrl ?? family }, manage = { label: "Előfizetésem", url: family };
+  const how = "Bármelyik kártyával fizethetsz. Ha a bankod jóváhagyást kér, ugyanott megadhatod.";
+  const mails: Record<MailKind, { subject: string; lines: string[]; button: { label: string; url: string } }> = {
+    started: { subject: "Elindult a WebSuli előfizetésed", button: manage, lines: [
+      `Köszönjük az előfizetést! ${pack}.`, `A mostani időszak eddig tart: ${day(sub.periodEnd)}. Utána automatikusan megújul.`,
+      "A Családom oldalon bármikor lemondhatod két kattintással, indoklás nélkül. A kifizetett időszak végéig ilyenkor is minden tananyag elérhető.",
+    ] },
+    failed_0: { subject: "Nem sikerült az előfizetésed megújítása", button: pay, lines: [`A bankod nem engedte a terhelést (${pack}).`, `A tananyagok ${until} napjáig elérhetők maradnak. Addig rendezd a fizetést!`, how] },
+    failed_7: { subject: "Egy hét múlva megszűnik az előfizetésed", button: pay, lines: [`Még mindig nem sikerült a terhelés (${pack}).`, `Ha ${until} napjáig nem rendezed a fizetést, az előfizetés megszűnik.`, how] },
+    failed_13: { subject: "Holnap megszűnik az előfizetésed", button: pay, lines: [`Ez az utolsó emlékeztető: nem sikerült a terhelés (${pack}).`, `Az előfizetés ${until} napján megszűnik, ha addig nem rendezed a fizetést.`, how] },
+    cancelled: { subject: "Lemondtad a WebSuli előfizetésedet", button: manage, lines: [`Az előfizetésed nem újul meg, több terhelés nem lesz. A tananyagok ${day(sub.periodEnd)} napjáig elérhetők.`, "Ha meggondolod magad, addig a Családom oldalon visszavonhatod a lemondást."] },
+    renewal: { subject: `Hamarosan megújul az éves előfizetésed`, button: manage, lines: [`Az éves előfizetésed ${day(sub.periodEnd)} napján automatikusan megújul. Ekkor ${huf(price)} terhelést indítunk a megadott kártyán.`, "Ha nem szeretnéd folytatni, előtte a Családom oldalon két kattintással lemondhatod."] },
+  };
+  const { subject, lines, button } = mails[kind];
+  const text = ["Szia!", "", ...lines, "", `${button.label}: ${button.url}`].join("\n");
+  const html = `<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"></head>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; background: #f9fafb; padding: 24px;">
+  <div style="max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 24px;">
+    <h1 style="font-size: 22px; margin: 0 0 12px;">${escapeHtml(subject)}</h1>
+    ${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n    ")}
+    <p style="margin: 24px 0;"><a href="${escapeHtml(button.url)}" rel="noreferrer" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none;">${escapeHtml(button.label)}</a></p>
+  </div>
+</body></html>`;
+  return { subject, html, text };
+}

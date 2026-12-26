@@ -1575,6 +1575,16 @@ export const billingPayments = pgTable("billing_payments", {
   amountCheck: check("billing_payments_amount_check", sql`amount_huf > 0`),
 }));
 
+/** F5 (migrations/0061): a szülőnek küldött fizetési levelek nyoma, szakaszonként egy; cím nincs benne. */
+export const billingMails = pgTable("billing_mails", {
+  subscriptionId: varchar("subscription_id").notNull().references(() => billingSubscriptions.id, { onDelete: "cascade" }),
+  kind: varchar("kind", { length: 24 }).notNull(),
+  periodKey: varchar("period_key", { length: 32 }).notNull(),
+  attempts: integer("attempts").notNull().default(1),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+}, (table) => ({ pk: primaryKey({ name: "billing_mails_pk", columns: [table.subscriptionId, table.kind, table.periodKey] }) }));
+
 /** A szolgáltató eseményei (ismétlésvédelem, újrapróba); a nyers törzs nem tárolódik. */
 export const billingEvents = pgTable("billing_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

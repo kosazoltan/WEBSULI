@@ -6,6 +6,7 @@ import { getBaseUrl } from "../utils/config";
 import { stripeConfig } from "./config";
 import { createBillingService, type BillingService } from "./service";
 import { createBillingStore } from "./store";
+import { createPlayerAccountStore } from "../player/account-store";
 import { createStripeClient } from "./stripe-client";
 import type { IncomingEvent } from "./stripe-webhook";
 
@@ -21,6 +22,14 @@ function notifyAdmin(subject: string, detail: string): void {
     .catch((error: unknown) => logger.error(`[BILLING] az adminértesítés nem ment ki: ${errorName(error)}`));
 }
 
+async function mailParent(ownerId: string, mail: { subject: string; html: string; text: string }, idempotencyKey: string): Promise<void> {
+  if (process.env.NODE_ENV === "test") throw new Error("Tesztkörnyezetben nincs valódi levél.");
+  const email = await createPlayerAccountStore(dbPool).playerEmailById(ownerId);
+  if (!email) return;
+  const { sendPrivateEmail } = await import("../resend");
+  await sendPrivateEmail(email, mail, "Fizetési levél", idempotencyKey);
+}
+
 /** A szolgáltatás a pillanatnyi kulccsal; nincs (jó módú) kulcs → null. */
 export function billingService(): BillingService | null {
   const config = stripeConfig();
@@ -28,7 +37,7 @@ export function billingService(): BillingService | null {
   if (current?.key !== config.secretKey) {
     const service = createBillingService({
       store: billingStore, stripe: createStripeClient({ secretKey: config.secretKey }), baseUrl: getBaseUrl, termsVersion: BILLING_TERMS_VERSION,
-      notify: notifyAdmin, log: (message) => logger.info(message),
+      mail: mailParent, notify: notifyAdmin, log: (message) => logger.info(message),
     });
     current = { key: config.secretKey, service };
   }
@@ -58,6 +67,7 @@ export function startBillingJobs(): void {
   let ticks = 0;
   setInterval(() => {
     drainBillingEvents();
+    void billingService()?.sendMails().catch((error: unknown) => logger.error(`[BILLING] levelek: ${errorName(error)}`));
     if (ticks++ % 60 === 0) void billingService()?.reconcile().catch((error: unknown) => logger.error(`[BILLING] egyeztetés: ${errorName(error)}`));
   }, MINUTE_MS).unref();
 }

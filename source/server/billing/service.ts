@@ -7,6 +7,7 @@ import {
   type SubscriptionProduct,
 } from "@shared/billing";
 import { FRONTEND_FAMILY_PATH } from "@shared/family";
+import { buildBillingMail, dueMails } from "./mails";
 import { StripeError, type StripeClient, type StripePrice, type StripeSession, type StripeSubscription } from "./stripe-client";
 import type { BillingAddress, BillingStore, Order, StoredEvent } from "./store";
 
@@ -35,6 +36,8 @@ export type BillingDeps = {
   /** Értesítés az adminnak; a hívó dolga, hogy a hibája ne állítsa meg a feldolgozást. */
   notify: (subject: string, detail: string) => void;
   log?: (message: string) => void;
+  /** Levél a szülőnek; a hibája dobott kivétel (a következő futás pótolja). */
+  mail: (ownerId: string, mail: { subject: string; html: string; text: string }, idempotencyKey: string) => Promise<void>;
 };
 
 export function createBillingService(deps: BillingDeps) {
@@ -216,6 +219,24 @@ export function createBillingService(deps: BillingDeps) {
     },
 
     cancelOrphans,
+
+    /** Az esedékes levelek; egy levél hibája nem állítja meg a többit. */
+    async sendMails(now: Date = new Date()): Promise<void> {
+      await store.forgetCancelMails();
+      for (const sub of await store.mailCandidates()) for (const due of dueMails(sub, now)) {
+        if (!await store.claimMail(sub.id, due, now)) continue;
+        await guarded("levél", async () => {
+          let payUrl: string | null = null;
+          if (due.kind.startsWith("failed")) {
+            const { latest_invoice: invoice } = await stripe.getSubscription(sub.externalId);
+            const url = invoice ? (await stripe.getInvoice(invoice)).hosted_invoice_url : null;
+            payUrl = url?.startsWith("https://invoice.stripe.com/") ? url : null;
+          }
+          await deps.mail(sub.ownerId, buildBillingMail(due.kind, sub, { baseUrl: deps.baseUrl(), payUrl }), `billing-${sub.id}-${due.kind}-${due.periodKey}`);
+          await store.mailSent(sub.id, due, now);
+        });
+      }
+    },
 
     /** Óránként: a kimaradt webhookok pótlása, a törölt és tiltott fiókok előfizetéseinek leállítása. */
     async reconcile(now: Date = new Date()): Promise<void> {

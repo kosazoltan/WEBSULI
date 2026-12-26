@@ -85,6 +85,9 @@ export function entitlementOf(sub: SubscriptionView | null, now: Date): Entitlem
   return until && now < until ? { tier: PRODUCTS[sub.product].tier, until } : NO_ACCESS;
 }
 
+/** Ami ma megvásárolható. A VIP a saját tananyag feltöltésével és családon belüli láthatóságával kerül ide. */
+export const SELLABLE_PRODUCTS: readonly SubscriptionProduct[] = ["alap_ho", "alap_ev"];
+
 /** A megrendeléskor elfogadott szövegek változata; a jogilag jóváhagyott szöveg dátuma kerül ide. „tervezet” mellett élesben nincs vásárlás. */
 export const BILLING_TERMS_VERSION: string = "tervezet";
 
@@ -93,6 +96,6 @@ export const priceLookupKey = (product: SubscriptionProduct): string => `websuli
 
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [
-  "szülői csomagválasztó és lemondás", "a Stripe-kapcsolat próbája valódi próbafiókkal",
+  "a Stripe-kapcsolat próbája valódi próbafiókkal",
   "számlázás és áfabeállítás", "elállás és visszatérítés", "végleges jogi szövegek",
 ];

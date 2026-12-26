@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import type { DueMail, MailSubject } from "./mails";
 import {
   GRACE_DAYS, LIVE_STATES, addDays, canTransition,
   type BillingProvider, type ProductCode, type SubscriptionProduct, type SubscriptionState, type SubscriptionView,
@@ -206,6 +207,28 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
         `SELECT s.external_id AS "externalId", a.id AS "accountId" FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id
           WHERE a.owner_account_id = $1 AND s.provider = 'stripe' AND s.state = ANY($2::text[])`, [ownerAccountId, [...LIVE_STATES]])).rows[0] ?? null;
     },
+    /** F5: az élő Stripe-előfizetések a levelekhez; törölt és tiltott fiók nincs köztük. */
+    async mailCandidates(): Promise<(MailSubject & { id: string; externalId: string; ownerId: string })[]> {
+      return (await pool.query<MailSubject & { id: string; externalId: string; ownerId: string }>(
+        `SELECT s.id, s.external_id AS "externalId", s.created_at AS "createdAt", p.id AS "ownerId", ${VIEW_SQL} FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id
+           JOIN player_accounts p ON p.id = a.owner_account_id AND p.banned_at IS NULL WHERE s.provider = 'stripe' AND s.state IN ('active', 'past_due') ORDER BY s.created_at`)).rows;
+    },
+    /** A levél lefoglalása: igaz, ha most kell küldeni. A sikertelen küldés 10 perc után újra foglalható, legfeljebb 8-szor. */
+    async claimMail(subscriptionId: string, mail: DueMail, now: Date): Promise<boolean> {
+      return (await pool.query(
+        `INSERT INTO billing_mails (subscription_id, kind, period_key, claimed_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (subscription_id, kind, period_key) DO UPDATE SET attempts = billing_mails.attempts + 1, claimed_at = EXCLUDED.claimed_at
+           WHERE billing_mails.sent_at IS NULL AND billing_mails.attempts < 8 AND billing_mails.claimed_at <= EXCLUDED.claimed_at - interval '10 minutes'`,
+        [subscriptionId, mail.kind, mail.periodKey, now])).rowCount === 1;
+    },
+    async mailSent(subscriptionId: string, mail: DueMail, now: Date): Promise<void> {
+      await pool.query(`UPDATE billing_mails SET sent_at = $4 WHERE subscription_id = $1 AND kind = $2 AND period_key = $3`, [subscriptionId, mail.kind, mail.periodKey, now]);
+    },
+    /** Visszavont lemondás után egy újabb lemondás megint visszaigazolást kap. */
+    async forgetCancelMails(): Promise<void> {
+      await pool.query(`DELETE FROM billing_mails m USING billing_subscriptions s WHERE s.id = m.subscription_id AND m.kind = 'cancelled' AND NOT s.cancel_at_period_end`);
+    },
+
     /** Gazdátlan, fizetés nélküli számlázási adatok törlése. */
     dropUnusedOrphans: (): Promise<void> => transaction((client) => deleteUnusedAccounts(client, null)),
 

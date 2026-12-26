@@ -11,7 +11,7 @@
  */
 import express, { type Request, type RequestHandler, type Response, type Router } from "express";
 import { z } from "zod";
-import { BILLING_TERMS_VERSION, entitlementOf, isSubscriptionProduct, type SubscriptionProduct } from "@shared/billing";
+import { BILLING_TERMS_VERSION, entitlementOf, SELLABLE_PRODUCTS, isSubscriptionProduct, type SubscriptionProduct } from "@shared/billing";
 import { logger } from "../lib/logger";
 import { enforceOriginAllowlist } from "../lib/origin-guard";
 import { limiter, requireFamilyFlag } from "../player/family-routes";
@@ -54,7 +54,7 @@ export function createBillingRouter(deps: {
     if (!service) return fail(res, 404, "DISABLED");
     if (!consentSchema.safeParse(req.body).success) return fail(res, 400, "CONSENT_REQUIRED");
     const order = orderSchema.safeParse(req.body), address = addressSchema.safeParse((req.body as { address?: unknown }).address);
-    if (!order.success || !isSubscriptionProduct(order.data.product)) return fail(res, 400, "BAD_REQUEST");
+    if (!order.success || !isSubscriptionProduct(order.data.product) || !SELLABLE_PRODUCTS.includes(order.data.product)) return fail(res, 400, "BAD_REQUEST");
     if (!address.success) return fail(res, 400, "BAD_ADDRESS");
     if (!await deps.families.getFamily(ownerId)) return fail(res, 409, "NO_FAMILY");
     const email = await deps.emailOf(ownerId);

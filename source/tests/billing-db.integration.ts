@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { after, beforeEach, describe, it } from "node:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { dbPool } from "./support/authz-db-harness";
-import { billingAccounts, billingEvents, billingOrders, billingPayments, billingSubscriptions } from "../shared/schema";
+import { billingAccounts, billingEvents, billingMails, billingOrders, billingPayments, billingSubscriptions } from "../shared/schema";
 import { LIVE_STATES, SUBSCRIPTION_STATES, addDays, entitlementOf } from "../shared/billing";
 import { mulberry32 } from "../shared/seeded";
 import { createBillingStore, type SubscriptionInput } from "../server/billing/store";
 
-const TABLES = [billingAccounts, billingOrders, billingSubscriptions, billingPayments, billingEvents];
+const TABLES = [billingAccounts, billingOrders, billingSubscriptions, billingPayments, billingEvents, billingMails];
 const store = createBillingStore(dbPool);
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await dbPool.query(text, params)).rows as T[];
 const START = new Date("2027-01-01T00:00:00Z"), END = new Date("2027-02-01T00:00:00Z");
