@@ -5,7 +5,7 @@ import { dailyReminderEmails, learnerActivity, learners } from "../shared/schema
 import { learnerTokenFor } from "./learners";
 import { storage } from "./storage";
 import { withCurriculum } from "./curriculum";
-import { loadCurriculumContent } from "./curriculum/load";
+import { loadCurriculumContent, loadStoredSubjects } from "./curriculum/load";
 import { getMaterialPreviewUrl } from "./utils/config";
 import { isSchoolDay, schoolYearPosition } from "../shared/school-calendar";
 import { displayTopic, firstNameOf, learnerHistoryFrom, NEW_LESSON_FOOTER, NEW_LESSON_LABEL, newLessonRecipients, newLessonSubject, pickSmartMaterial, reminderHtml, reminderSubject, repeatOnlyPlan } from "../shared/daily-reminder";
@@ -66,7 +66,7 @@ export async function planDailyReminders(now: Date): Promise<PlannedReminder[]> 
   const recipients = (await storage.getActiveExtraEmails())
     .filter(r => r.studentName?.trim() && Array.isArray(r.classrooms) && r.classrooms.length > 0);
   if (!recipients.length) return [];
-  const files = await withCurriculum(await storage.getAllHtmlFiles(), loadCurriculumContent);
+  const files = await withCurriculum(await storage.getAllHtmlFiles(), loadCurriculumContent, loadStoredSubjects);
   const since = new Date(date.getTime() - RECENT_DAYS * 86_400_000).toISOString().slice(0, 10);
   const recentRows = await db.select({ email: dailyReminderEmails.email, materialId: dailyReminderEmails.materialId })
     .from(dailyReminderEmails)

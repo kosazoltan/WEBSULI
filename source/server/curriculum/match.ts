@@ -215,12 +215,17 @@ export function subjectOfMaterial(
  * `hints`: a tartalom címsorai / kulcsfogalmai (docs/specs/2026-10-18-tanmenet-kiegeszites.md) — csak akkor számítanak, ha a cím
  * önmagában nem illeszthető; ilyenkor csak az elsődleges tantárgy tanmeneteiben, szigorúbb küszöbbel.
  */
-export function matchMaterial(input: { title: string; classroom: number; hints?: readonly string[] }, index: CurriculumIndex): CurriculumMatch | null {
+export function matchMaterial(
+  input: { title: string; classroom: number; hints?: readonly string[]; /** Known subject key (KARTYA-TARGY-FORRAS): only its plans. */ subject?: string | null },
+  index: CurriculumIndex,
+): CurriculumMatch | null {
   // Évfolyam nélküli (0) anyag semmilyen pozíciót nem kap: ezek a külön informatikai mappa anyagai (tulajdonosi döntés 2026-10-18).
   if (!input.classroom) return null;
   const seasonal = seasonalMatch(input.title);
   if (seasonal) return seasonal;
-  const { words, hintWords, subjects } = subjectCandidates(input, index);
+  const { words, hintWords, subjects: guessed } = subjectCandidates(input, index);
+  // KARTYA-TARGY-FORRAS: the stored lesson subject restricts the match to that subject's plans (not the title guess).
+  const subjects = input.subject ? [input.subject] : guessed;
   const accept = (plan: IndexedPlan) => plan.grade === input.classroom && (!subjects || subjects.includes(plan.subject));
   if (words.length) {
     const byTitle = bestLesson(index, words, [], accept);

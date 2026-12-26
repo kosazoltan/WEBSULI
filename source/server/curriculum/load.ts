@@ -1,7 +1,7 @@
 import { and, desc, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { htmlFiles, lessons } from "../../shared/schema";
-import type { ContentLoader } from "./index";
+import type { ContentLoader, StoredSubjectLoader } from "./index";
 
 /**
  * A tanmenet-illesztés tartalombetöltője (docs/specs/2026-10-18-tanmenet-kiegeszites.md): csak a kért (cím alapján nem
@@ -29,5 +29,20 @@ export const loadCurriculumContent: ContentLoader = async (items) => {
     const rows = await db.select({ id: htmlFiles.id, content: htmlFiles.content }).from(htmlFiles).where(inArray(htmlFiles.id, htmlIds));
     for (const r of rows) out.set(r.id, { html: r.content });
   }
+  return out;
+};
+
+/**
+ * KARTYA-TARGY-FORRAS (docs/specs/2026-12-06-kartya-targy-forras.md): the stored subject text of each material's latest
+ * published lesson — one light query (only `json->>'subject'`), one row per material.
+ */
+export const loadStoredSubjects: StoredSubjectLoader = async (items) => {
+  const out = new Map<string, string | null>();
+  if (!items.length) return out;
+  const rows = await db.selectDistinctOn([lessons.htmlFileId], { fileId: lessons.htmlFileId, subject: sql<string | null>`${lessons.json}->>'subject'` })
+    .from(lessons).where(and(isNotNull(lessons.htmlFileId), isNotNull(lessons.publishedAt)))
+    .orderBy(lessons.htmlFileId, desc(lessons.publishedAt));
+  const wanted = new Set(items.map(i => i.id));
+  for (const r of rows) if (r.fileId && wanted.has(r.fileId)) out.set(r.fileId, r.subject ?? null);
   return out;
 };
