@@ -196,4 +196,25 @@ describe("Előfizetés F1 — tartalomzár", () => {
     await storage.restoreMaterials([file!]);
     assert.equal(await level(), "paid");
   });
+
+  it("J1–J3 (F9a): az admin egy mentéssel jelöli az ingyeneseket; ismeretlen azonosítónál semmi nem változik; az új anyag követi", async () => {
+    const admin: Who = { cookie: await injectSession({ passport: { user: "f1-admin" } }) };
+    const levels = async () => Object.fromEntries((await q<{ id: string; access_level: string }>(`SELECT id, access_level FROM html_files ORDER BY id`)).map((r) => [r.id, r.access_level]));
+    const start = await levels(), put = (freeIds: unknown, who = admin) => call("/api/admin/material-access", who, { method: "PUT", body: { freeIds } });
+    for (const who of [{}, { cookie: await injectSession({ passport: { user: "f1-user" } }) }]) assert.ok([401, 403].includes((await put(["free-html"], who)).status));
+    assert.deepEqual([(await put([])).status, (await put(["free-html", "nincs-ilyen"])).status], [400, 409]);
+    assert.deepEqual(await levels(), start);
+    const saved = await put(["paid-lesson", "paid-lesson"]);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json().paywall, true);
+    assert.deepEqual(Object.entries(await levels()).filter(([, l]) => l === "free").map(([id]) => id), ["paid-lesson"]);
+    const make = async () => (await storage.createHtmlFile({ title: "Új", content: "x" } as Parameters<typeof storage.createHtmlFile>[0], "f1-admin", 4)).id;
+    const paidNew = await make();
+    assert.equal((await levels())[paidNew], "paid");
+    assert.equal((await call("/api/admin/material-access", admin, { method: "DELETE" })).status, 200);
+    const freeNew = await make();
+    assert.deepEqual([...new Set(Object.values(await levels()))], ["free"]);
+    await q(`DELETE FROM html_files WHERE id = ANY($1::text[])`, [[paidNew, freeNew]]);
+    await q(`UPDATE html_files SET access_level = 'paid' WHERE id LIKE 'paid-%'`);
+  });
 });

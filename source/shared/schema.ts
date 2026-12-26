@@ -66,7 +66,9 @@ export const htmlFiles = pgTable("html_files", {
   subjectOverrideBy: varchar("subject_override_by").references(() => users.id, { onDelete: "set null" }),
   subjectOverrideAt: timestamp("subject_override_at", { withTimezone: true }),
   /** Előfizetés F1 (migrations/0059): `paid` = csak jogosultnak adható ki (server/billing/gate.ts), ha a tartalomzár be van kapcsolva. */
-  accessLevel: varchar("access_level", { length: 8 }).notNull().default("free").$type<"free" | "paid">(),
+  accessLevel: varchar("access_level", { length: 8 }).notNull().default("free").$type<"free" | "paid">()
+    // F9a: ha már van fizetős anyag, az új is az — új lecke nem maradhat véletlenül ingyen.
+    .$defaultFn(() => sql`CASE WHEN EXISTS (SELECT 1 FROM html_files WHERE access_level = 'paid') THEN 'paid' ELSE 'free' END`),
 }, (table) => ({
   accessLevelCheck: check("html_files_access_level_check", sql`access_level IN ('free', 'paid')`),
   classroomIdx: index("html_files_classroom_idx").on(table.classroom),

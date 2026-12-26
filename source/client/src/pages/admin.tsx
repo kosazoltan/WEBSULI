@@ -81,6 +81,7 @@ import type { HtmlFileApi } from "@/components/AdminFileDashboard";
 import EmailSendDialog from "@/components/EmailSendDialog";
 import { resolveAdminTab } from "@/lib/admin-tabs";
 import { AdminNavAction, AdminShell } from "@/components/admin/AdminShell";
+import { MaterialAccessPanel } from "@/components/MaterialAccessCard";
 import { TrackAssignmentsCard } from "@/components/TrackAssignmentsCard";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useAuth } from "@/hooks/useAuth";
@@ -732,6 +733,7 @@ export default function Admin() {
         }
       >
           <TabsContent value="files" className="space-y-2">
+            {activeTab === "files" && <MaterialAccessPanel />}
             {activeTab === "files" && <AdminFilesTab onOpenStudio={() => { setActiveTab("lesson-studio"); window.scrollTo({ top: 0 }); }} />}
           </TabsContent>
 

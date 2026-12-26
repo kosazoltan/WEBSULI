@@ -120,6 +120,7 @@ import { deliverPush } from "./push-delivery";
 import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
 import { issueTicket, verifyTicket } from "./billing/ticket";
 import { billingEnabled } from "./billing/config";
+import { registerMaterialAccess } from "./billing/material-access";
 import { createBillingRouter } from "./billing/routes";
 import { billingService, billingStore, cancelOrphanBilling } from "./billing/runtime";
 
@@ -991,6 +992,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Előfizetés S2a: családi fiók (szülő → gyerekprofilok) — FAMILY_ACCOUNTS mögött, alapból KI.
   const families = createFamilyStore(dbPool);
   app.use("/api/player", createFamilyRouter({ store: playerStore, families }));
+  registerMaterialAccess(app, isAuthenticatedAdmin, dbPool); // F9a: az ingyenes tananyagok kijelölése
   // Előfizetés F3: fizetés — BILLING_ENABLED mögött, alapból KI; a lemondás és a lekérdezés a kapcsolótól függetlenül megy.
   app.use("/api/player", createBillingRouter({
     store: playerStore, families, billing: billingStore, emailOf: (id) => playerAccounts.playerEmailById(id), service: billingService, enabled: () => billingEnabled(),
