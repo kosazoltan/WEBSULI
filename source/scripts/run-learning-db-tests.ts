@@ -163,6 +163,11 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   await pool.query("ALTER TABLE families DROP COLUMN IF EXISTS result_emails");
   await pool.query(resultEmailsMigration);
   await pool.query(resultEmailsMigration);
+  // Előfizetés F2: the billing tables (0058) from the migration file itself, twice — idempotent.
+  await pool.query("DROP TABLE billing_events, billing_payments, billing_subscriptions, billing_orders, billing_accounts");
+  const billingMigration = await readFile(new URL("../migrations/0058_billing.sql", import.meta.url), "utf8");
+  await pool.query(billingMigration);
+  await pool.query(billingMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

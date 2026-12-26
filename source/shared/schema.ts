@@ -3,6 +3,7 @@ import { pgTable, varchar, text, integer, bigint, smallint, index, uniqueIndex, 
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { MissedTopic } from "./missed-topics";
+import type { BillingProvider, ProductCode, SubscriptionProduct, SubscriptionState } from "./billing";
 
 // System prompts for AI customization
 export const systemPrompts = pgTable("system_prompts", {
@@ -1491,6 +1492,99 @@ export const familyPairCodes = pgTable("family_pair_codes", {
   codeHash: char("code_hash", { length: 64 }).notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+/**
+ * Előfizetés F2 (migrations/0058): fizetés. Gyerekadat egyikben sincs; a szülői fiók törlése után a számlázási sor hivatkozás nélkül marad.
+ * Az állapotváltás szabályai: shared/billing.ts, az írás: server/billing/store.ts.
+ */
+export const billingAccounts = pgTable("billing_accounts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  ownerAccountId: varchar("owner_account_id").unique().references(() => playerAccounts.id, { onDelete: "set null" }),
+  name: varchar("name", { length: 200 }).notNull(),
+  country: char("country", { length: 2 }).notNull(),
+  postalCode: varchar("postal_code", { length: 16 }).notNull(),
+  city: varchar("city", { length: 100 }).notNull(),
+  address: varchar("address", { length: 200 }).notNull(),
+  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A megrendelés bizonyítéka: ár, árváltozat, elfogadott szövegváltozat és a nyilatkozatok ideje. */
+export const billingOrders = pgTable("billing_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  accountId: varchar("account_id").notNull().references(() => billingAccounts.id, { onDelete: "restrict" }),
+  product: varchar("product", { length: 16 }).notNull().$type<ProductCode>(),
+  amountHuf: integer("amount_huf").notNull(),
+  priceVersion: varchar("price_version", { length: 32 }).notNull(),
+  termsVersion: varchar("terms_version", { length: 32 }).notNull(),
+  consentedAt: timestamp("consented_at", { withTimezone: true }).notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull().unique(),
+  status: varchar("status", { length: 16 }).notNull().default("pending").$type<"pending" | "paid" | "expired">(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  accountIdx: index("billing_orders_account_idx").on(table.accountId),
+  amountCheck: check("billing_orders_amount_check", sql`amount_huf > 0`),
+  statusCheck: check("billing_orders_status_check", sql`status IN ('pending', 'paid', 'expired')`),
+}));
+
+export const billingSubscriptions = pgTable("billing_subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  accountId: varchar("account_id").notNull().references(() => billingAccounts.id, { onDelete: "restrict" }),
+  provider: varchar("provider", { length: 16 }).notNull().$type<BillingProvider>(),
+  externalId: varchar("external_id", { length: 255 }).notNull(),
+  product: varchar("product", { length: 16 }).notNull().$type<SubscriptionProduct>(),
+  state: varchar("state", { length: 16 }).notNull().$type<SubscriptionState>(),
+  periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+  periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+  graceUntil: timestamp("grace_until", { withTimezone: true }),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  externalUnique: uniqueIndex("billing_subscriptions_external_unique").on(table.provider, table.externalId),
+  oneLive: uniqueIndex("billing_subscriptions_one_live").on(table.accountId).where(sql`state IN ('pending', 'active', 'past_due', 'suspended')`),
+  providerCheck: check("billing_subscriptions_provider_check", sql`provider IN ('stripe', 'paypal')`),
+  stateCheck: check("billing_subscriptions_state_check", sql`state IN ('pending', 'active', 'past_due', 'suspended', 'expired', 'ended', 'revoked')`),
+  periodCheck: check("billing_subscriptions_period_check", sql`period_start < period_end`),
+  graceCheck: check("billing_subscriptions_grace_check", sql`(state = 'past_due') = (grace_until IS NOT NULL)`),
+}));
+
+/** Csak hozzáfűzés: javítás új sorral. */
+export const billingPayments = pgTable("billing_payments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  accountId: varchar("account_id").notNull().references(() => billingAccounts.id, { onDelete: "restrict" }),
+  subscriptionId: varchar("subscription_id").references(() => billingSubscriptions.id, { onDelete: "restrict" }),
+  orderId: varchar("order_id").references(() => billingOrders.id, { onDelete: "restrict" }),
+  provider: varchar("provider", { length: 16 }).notNull().$type<BillingProvider>(),
+  externalId: varchar("external_id", { length: 255 }).notNull(),
+  amountHuf: integer("amount_huf").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  externalUnique: uniqueIndex("billing_payments_external_unique").on(table.provider, table.externalId),
+  accountIdx: index("billing_payments_account_idx").on(table.accountId),
+  providerCheck: check("billing_payments_provider_check", sql`provider IN ('stripe', 'paypal')`),
+  amountCheck: check("billing_payments_amount_check", sql`amount_huf > 0`),
+}));
+
+/** A szolgáltató eseményei (ismétlésvédelem, újrapróba); a nyers törzs nem tárolódik. */
+export const billingEvents = pgTable("billing_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  provider: varchar("provider", { length: 16 }).notNull().$type<BillingProvider>(),
+  eventId: varchar("event_id", { length: 255 }).notNull(),
+  type: varchar("type", { length: 100 }).notNull(),
+  objectId: varchar("object_id", { length: 255 }),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+  errorCode: varchar("error_code", { length: 64 }),
+}, (table) => ({
+  eventUnique: uniqueIndex("billing_events_event_unique").on(table.provider, table.eventId),
+  openIdx: index("billing_events_open_idx").on(table.nextAttemptAt).where(sql`processed_at IS NULL`),
+  providerCheck: check("billing_events_provider_check", sql`provider IN ('stripe', 'paypal')`),
+}));
 
 /**
  * JM7a egyszeri belépőkódok (migrations/0040): a kód és a link-token csak HMAC-hash-ként; a megerősítendő cím a rekordban

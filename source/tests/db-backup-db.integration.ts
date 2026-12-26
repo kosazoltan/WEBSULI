@@ -72,6 +72,11 @@ describe("teljes mentés és visszaállítás", () => {
     await q(`INSERT INTO learners (id, name, grade) VALUES ('t1', 'Teszt Tanuló', 5)`);
     await q(`INSERT INTO learner_activity (learner_id, material_id, kind, percent) VALUES ('t1', 'f-lesson', 'result', 87)`);
     await q(`INSERT INTO player_accounts (id, email, linked_learner_id) VALUES ('p1', $1, 't1')`, [`kitalalt.websuli.proba+teszt${GMAIL}`]);
+    // Előfizetés F2: a számlázási lánc (idegen kulcsokkal egymásra épülő sorok) is visszaáll.
+    await q(`INSERT INTO billing_accounts (id, owner_account_id, name, country, postal_code, city, address) VALUES ('b1', 'p1', 'Minta Szülő', 'HU', '1011', 'Budapest', 'Minta utca 1.')`);
+    await q(`INSERT INTO billing_orders (id, account_id, product, amount_huf, price_version, terms_version, consented_at, idempotency_key) VALUES ('o1', 'b1', 'alap_ho', 2990, 'v', 'v', now(), 'k')`);
+    await q(`INSERT INTO billing_subscriptions (id, account_id, provider, external_id, product, state, period_start, period_end) VALUES ('s1', 'b1', 'stripe', 'sub_1', 'alap_ho', 'active', now(), now() + interval '1 month')`);
+    await q(`INSERT INTO billing_payments (account_id, subscription_id, order_id, provider, external_id, amount_huf, paid_at) VALUES ('b1', 's1', 'o1', 'stripe', 'in_1', 2990, now())`);
     await q(`INSERT INTO lesson_clip_media (id, kind, mime, bytes, size) VALUES ('m1', 'image', 'image/png', decode('00ff0a0d5c27', 'hex'), 6)`);
     await q(`INSERT INTO player_auth_codes (email_normalized, email_hash, limit_hash, code_hash, link_hash, expires_at) VALUES ('x', 'x', 'x', 'x', 'x', now())`);
   });
@@ -85,7 +90,7 @@ describe("teljes mentés és visszaállítás", () => {
     const all = (await q(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`)).map((r) => String(r.tablename));
     const saved = new Set(summary.tables.map((t) => t.name));
     assert.deepEqual(all.filter((t) => !saved.has(t) && !["session", "player_auth_codes", "_drizzle_migrations"].includes(t)), []);
-    for (const t of ["lessons", "learners", "learner_activity", "player_accounts", "lesson_clip_media"]) assert.equal(summary.tables.find((x) => x.name === t)?.rows, 1, t);
+    for (const t of ["lessons", "learners", "learner_activity", "player_accounts", "lesson_clip_media", "billing_subscriptions", "billing_payments"]) assert.equal(summary.tables.find((x) => x.name === t)?.rows, 1, t);
     assert.equal(saved.has("player_auth_codes"), false);
     assert.deepEqual((await verifyBackup(file, key)).tables, summary.tables);
   });
@@ -93,7 +98,7 @@ describe("teljes mentés és visszaállítás", () => {
   it("üres célba minden sor azonosan kerül vissza, a generált oszloppal és a bájtokkal együtt", async () => {
     await freshTarget();
     const summary = await onTarget((c) => restoreDatabase(c, file, key, { fingerprint: databaseFingerprint(TARGET) }));
-    assert.ok(summary.rows >= 9);
+    assert.ok(summary.rows >= 13);
     await onTarget(async (c) => {
       for (const { name } of await listBackupTables(c)) {
         const sql = `SELECT to_jsonb(t)::text AS line FROM "${name}" t ORDER BY 1`;
