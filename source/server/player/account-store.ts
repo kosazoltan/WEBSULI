@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { accountEmailKey, banFingerprint, banKeyId, banRetentionMonths, limitKey, mailboxKeySql, playerBanKey } from "./codes";
+import { deleteFamilyOf, exportFamily } from "./family-store";
 
 type Db = Pick<Pool, "query" | "connect">;
 
@@ -330,6 +331,7 @@ export function createPlayerAccountStore(pool: Db) {
       const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
       const doorsAreSound = (doors: unknown): boolean => isObject(doors) && Object.values(doors).every((round) => isObject(round)
         && Object.values(round).every((door) => isObject(door) && Array.isArray(door.attempts) && door.attempts.every((t) => isObject(t) && typeof t.correct === "boolean")));
+      const family = await exportFamily(pool, id);
       return {
         adventCalendar: advent.rows.map((a) => {
           const base = { season: a.season, grade: a.grade, round: a.round, finishedAt: a.finished_at, passedAt: a.passed_at };
@@ -345,6 +347,7 @@ export function createPlayerAccountStore(pool: Db) {
           email: r.email, emailVerifiedAt: r.email_verified_at, nickname: r.nickname, avatar: r.avatar_key,
           googleLinked: r.google, learnerProfileLinked: r.learner, bannedAt: r.banned_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at,
         },
+        ...(family ? { family } : {}),
         loginCodes: { count: Number(codes.rows[0]!.n), note: "Egyszer használható belépőkódok — csak titkosított ujjlenyomatként tároljuk, 24 óra után törlődnek." },
       };
     },
@@ -352,7 +355,7 @@ export function createPlayerAccountStore(pool: Db) {
     /**
      * Fióktörlés egy tranzakcióban: (1) a fiók e-mail-címéhez tartozó belépőkód-rekordok, (2) a fiók MINDEN munkamenete
      * (más eszközön is), (3) maga a fiók. A hivatkozó táblák (JM8+: pontkönyv) `ON DELETE CASCADE`-del követik; a tanulói
-     * profil (`learners`) NEM törlődik — csak a kapcsolat szűnik meg. Nincs ilyen fiók → null.
+     * profil (`learners`) NEM törlődik — csak a kapcsolat szűnik meg; a SAJÁT családi gyerekprofilok (S2a) viszont igen. Nincs ilyen fiók → null.
      */
     async deleteAccount(id: string, emailHashesOf: (email: string) => string[]): Promise<DeleteResult> {
       return inTransaction(pool, async (client) => {
@@ -383,6 +386,7 @@ export function createPlayerAccountStore(pool: Db) {
           [emailHashesOf(email), accountEmailKey(email)],
         );
         const sessions = await client.query(`DELETE FROM session WHERE sess -> 'player' ->> 'id' = $1`, [id]);
+        await deleteFamilyOf(client, id); // S2a: a saját családi gyerekprofilok és a tevékenységük is
         const account = await client.query(`DELETE FROM player_accounts WHERE id = $1`, [id]);
         // #1986 (review #582): a postafiók csoport-hozzárendelése is törlődik — a törlés a címet és a fiókadatokat ígéri.
         await client.query(`DELETE FROM track_assignments WHERE email_key = $1`, [accountEmailKey(email)]);

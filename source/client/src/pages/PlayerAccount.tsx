@@ -8,7 +8,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Award, Download, Flame, Link2, LogOut, Pencil, ShieldCheck, Sparkles, Star, Trash2, Trophy } from "lucide-react";
+import { ArrowLeft, Award, Download, Flame, Link2, LogOut, Pencil, ShieldCheck, Sparkles, Star, Trash2, Trophy, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -26,6 +26,7 @@ import {
   PLAYER_ME_KEY, clearPlayerCache, deletePlayerAccount, requestDeleteCode, playerAccountKey, exportPlayerData, fetchNicknameSuggestions, linkLearnerProfile, logoutPlayer,
   savePlayerProfile, unlinkLearnerProfile, usePlayer, usePlayerAccount, type PlayerAccountView,
 } from "@/hooks/usePlayer";
+import { useFamily } from "@/hooks/useFamily";
 
 const LegacyProfile = lazy(() => import("@/pages/Profile"));
 const DELETE_WORD = "TÖRLÖM";
@@ -75,6 +76,7 @@ function AccountView({ playerId }: { playerId: string }) {
   const { data: fetched, isLoading } = usePlayerAccount(playerId);
   // Kettős védelem: más játékos adata (bármilyen okból) nem jelenhet meg.
   const account = fetched && fetched.id === playerId ? fetched : null;
+  const { data: family } = useFamily(playerId, true);
   const [local] = useState<LocalProgress>(() => readLocalProgress());
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -113,7 +115,8 @@ function AccountView({ playerId }: { playerId: string }) {
       <BadgesCard local={local} />
       {/* A tanulói kapcsolat változása alanyváltás: az adventi állapot (más tanuló ablakai, keresztneve) törlődik (PR-C vak L3). */}
       <LearnerCard account={account} onChanged={async (msg) => { setNotice(msg); await clearAdventCache(queryClient); await refresh(); }} />
-      <AccountActions maskedEmail={account.maskedEmail} googleLinked={account.googleLinked} local={local} />
+      {family?.state === "ready" && <FamilyCard count={family.family?.children.length ?? null} />}
+      <AccountActions maskedEmail={account.maskedEmail} googleLinked={account.googleLinked} local={local} hasFamily={family?.state === "ready" && family.family !== null} />
     </Shell>
   );
 }
@@ -365,7 +368,18 @@ function LearnerCard({ account, onChanged }: { account: PlayerAccountView; onCha
   );
 }
 
-function AccountActions({ maskedEmail, googleLinked, local }: { maskedEmail: string | null; googleLinked: boolean; local: LocalProgress }) {
+/** S2b: csak bekapcsolt családi fióknál jelenik meg. */
+function FamilyCard({ count }: { count: number | null }) {
+  return (
+    <section className="mb-4 rounded-3xl border border-emerald-300/30 bg-emerald-900/20 p-4 text-white" data-testid="player-family">
+      <h2 className="mb-1 flex items-center gap-2 text-base font-extrabold"><Users className="h-5 w-5 text-emerald-300" /> Családi fiók</h2>
+      <p className="text-sm text-white/80">{count !== null ? `${count} gyerekprofil tartozik ehhez a fiókhoz.` : "Szülő vagy? Itt veheted fel a gyerekeidet."}</p>
+      <Button asChild size="sm" variant="outline" className="mt-2 min-h-11"><Link href="/csalad">Szülői oldal</Link></Button>
+    </section>
+  );
+}
+
+function AccountActions({ maskedEmail, googleLinked, local, hasFamily = false }: { maskedEmail: string | null; googleLinked: boolean; local: LocalProgress; hasFamily?: boolean }) {
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -440,7 +454,7 @@ function AccountActions({ maskedEmail, googleLinked, local }: { maskedEmail: str
           <AlertDialogHeader>
             <AlertDialogTitle>Biztosan törlöd a fiókodat?</AlertDialogTitle>
             <AlertDialogDescription>
-              Törlődik a becenév, az avatar, az e-mail-címed és a fiókhoz kötött minden adat, és minden eszközön kilépsz. Ez nem vonható vissza.
+              Törlődik a becenév, az avatar, az e-mail-címed és a fiókhoz kötött minden adat, és minden eszközön kilépsz.{hasFamily && " A családi fiókod, a gyerekprofilok és az eredményeik is törlődnek."} Ez nem vonható vissza.
               Az ezen az eszközön tárolt helyi pontjaid megmaradnak. Letiltott fióknál a tiltás jelzése legfeljebb 12 hónapig marad
               meg, cím nélkül (csak az e-mail-címed visszafejthetetlen ujjlenyomata), hogy ugyanazzal a címmel se lehessen tiltás
               nélkül új fiókot nyitni.

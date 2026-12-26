@@ -55,6 +55,9 @@ const AdventCalendar = ADVENT_BUILD_FLAG ? lazy(() => import("@/pages/AdventCale
 const PlayerAccount = lazy(() => import("@/pages/PlayerAccount"));
 // JM7a: játékos belépés (PLAYER_ACCOUNTS flag mögött; kikapcsolva a „nem található” oldal jelenik meg).
 const PlayerLogin = lazy(() => import("@/pages/PlayerLogin"));
+// Előfizetés S2b: szülői oldal (kikapcsolt FAMILY_ACCOUNTS mellett „nem található”).
+const Family = lazy(() => import("@/pages/Family"));
+const ChildLogin = lazy(() => import("@/pages/ChildLogin"));
 
 function LoadingSpinner() {
   // Review #275 (lecke megnyitása): a /preview/ oldal kódjának letöltése alatt is a közös lecke-töltő látszik — így a megnyitás
@@ -121,6 +124,8 @@ function Router() {
         <Route path="/games/parbaj/:kod" component={DuelOnline} />
         <Route path="/profile" component={PlayerAccount} />
         <Route path="/fiok" component={PlayerAccount} />
+        <Route path="/csalad" component={Family} />
+        <Route path="/gyerek" component={ChildLogin} />
         <Route path="/belepes" component={PlayerLogin} />
         <Route path="/belepes/link" component={PlayerLogin} />
         <Route component={NotFound} />

@@ -28,6 +28,7 @@ import {
 } from "./codes";
 import { buildPlayerLoginEmail, playerLoginLink, type PlayerLoginEmail } from "./email-template";
 import { createRequirePlayer, playerAccountsEnabled, requirePlayerAccountsFlag } from "./require-player";
+import { familyAccountsEnabled } from "./family-routes";
 import { destroyPlayerSession, getPlayerSessionId, setPlayerSession } from "./session";
 import type { PlayerStore } from "./store";
 
@@ -82,7 +83,8 @@ export function createPlayerRouter(deps: PlayerRouterDeps): Router {
   });
 
   router.get("/status", (_req, res) => {
-    res.json({ enabled: playerAccountsEnabled() });
+    const enabled = playerAccountsEnabled();
+    res.json({ enabled, ...(enabled && familyAccountsEnabled() ? { family: true } : {}) });
   });
 
   router.post("/auth/start", requirePlayerAccountsFlag, startIpLimiter, startIpDailyLimiter, async (req: Request, res: Response) => {

@@ -68,6 +68,8 @@ export default function PlayerLogin() {
   const queryClient = useQueryClient();
   const { enabled, player, isLoading } = usePlayer();
   const isLinkRoute = location === "/belepes/link";
+  // S2b: a szülői oldalról érkezve (`?cel=csalad`) szülőnek szóló szöveg, és belépés után a családi oldal nyílik.
+  const [forFamily] = useState(() => new URLSearchParams(window.location.search).get("cel") === "csalad");
   const [step, setStep] = useState<Step>(isLinkRoute ? "link-checking" : "email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -84,7 +86,9 @@ export default function PlayerLogin() {
 
   const finish = async () => {
     await clearPlayerCache(queryClient);
-    if (mounted.current) setStep("done");
+    if (!mounted.current) return;
+    if (forFamily) setLocation("/csalad");
+    else setStep("done");
   };
 
   /** N2: a tiltott fiók korlátozott munkamenetet kap — a fiókoldal csak a letöltést és a törlést kínálja. */
@@ -175,8 +179,8 @@ export default function PlayerLogin() {
     <div className="min-h-screen flex items-center justify-center p-4 bg-background" data-testid="page-player-login">
       <Card className="w-full max-w-sm border-orange-500/20 shadow-xl">
         <CardHeader className="text-center space-y-2 [@media(max-height:480px)]:pb-2 [@media(max-height:480px)]:pt-4">
-          <div className="text-4xl [@media(max-height:480px)]:hidden" aria-hidden="true">🎮</div>
-          <CardTitle className="text-2xl">{signedIn ? "Bent vagy!" : "Belépés a játékokhoz"}</CardTitle>
+          <div className="text-4xl [@media(max-height:480px)]:hidden" aria-hidden="true">{forFamily ? "👪" : "🎮"}</div>
+          <CardTitle className="text-2xl">{signedIn ? "Bent vagy!" : forFamily ? "Szülői belépés" : "Belépés a játékokhoz"}</CardTitle>
           {!signedIn && step === "email" && (
             <CardDescription>Írd be az e-mail-címed, és küldünk egy {CODE_LENGTH} jegyű kódot. Jelszó nem kell.</CardDescription>
           )}
@@ -207,7 +211,7 @@ export default function PlayerLogin() {
               {/* JM7b: a játékos KÜLÖN Google-útja (csak játékos-fiók, admin-jog soha) — teljes oldalas navigáció a Google-hoz. */}
               <div className="flex items-center gap-2 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />vagy<span className="h-px flex-1 bg-border" /></div>
               <Button asChild variant="outline" className="w-full">
-                <a href="/auth/player/google?returnTo=/fiok" data-testid="button-player-google">Belépés Google-fiókkal</a>
+                <a href={`/auth/player/google?returnTo=${forFamily ? "/csalad" : "/fiok"}`} data-testid="button-player-google">Belépés Google-fiókkal</a>
               </Button>
             </form>
           ) : step === "code" ? (
@@ -266,7 +270,7 @@ export default function PlayerLogin() {
           )}
           {!signedIn && (
             <Button asChild variant="ghost" className="w-full">
-              <Link href="/games" data-testid="link-player-login-back">Vissza a játékokhoz</Link>
+              {forFamily ? <Link href="/" data-testid="link-player-login-back">Vissza a főoldalra</Link> : <Link href="/games" data-testid="link-player-login-back">Vissza a játékokhoz</Link>}
             </Button>
           )}
         </CardContent>

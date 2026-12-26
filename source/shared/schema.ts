@@ -1342,7 +1342,11 @@ export const learners = pgTable("learners", {
   newsletter: boolean("newsletter").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  /** Előfizetés S2a (migrations/0055): családi fiók gyereke — a név csak az admin tanulók között egyedi, és az admin listákon nem látszik. */
+  familyManaged: boolean("family_managed").notNull().default(false),
+}, (table) => ({
+  adminNameUnique: uniqueIndex("learners_admin_name_lower_unique").on(sql`lower(name)`).where(sql`NOT family_managed`),
+}));
 export type Learner = typeof learners.$inferSelect;
 
 /** „Mai felfedezés” hírlevél (migrations/0035): tanulónként és naponként egy foglalás → küldés. */
@@ -1447,6 +1451,41 @@ export const playerAccounts = pgTable("player_accounts", {
   emailKeyUnique: uniqueIndex("player_accounts_email_key_unique").on(table.emailKey, table.emailKeyDup),
 }));
 export type PlayerAccount = typeof playerAccounts.$inferSelect;
+
+/**
+ * Előfizetés S2a (migrations/0055): családi fiók. A szülő a `player_accounts` fiókja, a gyerek egy `learners` sor a `family_children`
+ * kapcsolóval. RESTRICT: gyerekprofil nem maradhat gazdátlanul; a törlés sorrendje a server/player/family-store.ts-ben.
+ */
+export const families = pgTable("families", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  ownerAccountId: varchar("owner_account_id").notNull().unique().references(() => playerAccounts.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Az elfogadott szöveg fajtája, változata és időpontja. */
+export const familyConsents = pgTable("family_consents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "cascade" }),
+  kind: varchar("kind", { length: 16 }).notNull().$type<"terms" | "privacy" | "guardian">(),
+  version: varchar("version", { length: 32 }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  unique: uniqueIndex("family_consents_unique").on(table.familyId, table.kind, table.version),
+  kindCheck: check("family_consents_kind_check", sql`kind IN ('terms', 'privacy', 'guardian')`),
+}));
+
+export const familyChildren = pgTable("family_children", {
+  learnerId: varchar("learner_id").primaryKey().references(() => learners.id, { onDelete: "cascade" }),
+  familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({ familyIdx: index("family_children_family_idx").on(table.familyId) }));
+
+/** Előfizetés S2c (migrations/0056): a gyerek eszközének egyszeri belépőkódja — gyerekenként egy, csak HMAC-lenyomatként. */
+export const familyPairCodes = pgTable("family_pair_codes", {
+  learnerId: varchar("learner_id").primaryKey().references(() => learners.id, { onDelete: "cascade" }),
+  codeHash: char("code_hash", { length: 64 }).notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 /**
  * JM7a egyszeri belépőkódok (migrations/0040): a kód és a link-token csak HMAC-hash-ként; a megerősítendő cím a rekordban
