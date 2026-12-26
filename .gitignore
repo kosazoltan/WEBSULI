@@ -79,3 +79,6 @@ qa-evidence/
 .qa-evidence/
 # GH-COST-GUARD local gate output (evidence is produced by runs, never committed)
 /.gate/
+# Teljes adatbázis-mentés (docs/teljes-mentes-uzemeltetes.md): soha nem kerülhet a repóba.
+*.wsbk
+*.wsbk.part

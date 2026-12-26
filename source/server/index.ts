@@ -1,5 +1,7 @@
 // Must stay the first import: it decides whether source/.env is loaded before ./db reads DATABASE_URL.
 import "./lib/load-env";
+// Közvetlenül a .env után, az adatbázis-pool és minden mellékhatásos modul előtt: helyi indítás éles adatbázissal nem lehetséges.
+import "./lib/dev-database-guard-enforce";
 import { randomBytes } from "node:crypto";
 import express, { type Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";

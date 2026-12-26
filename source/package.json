@@ -1,8 +1,9 @@
 {
   "name": "rest-express",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "engines": {
     "node": "24.x"
   },
@@ -17,6 +18,10 @@
     "check:test": "tsc --noEmit -p tsconfig.test.json",
     "db:push": "drizzle-kit push",
     "db:migrate": "tsx server/migrate.ts",
+    "db:backup": "tsx scripts/db-backup.ts create",
+    "db:backup:verify": "tsx scripts/db-backup.ts verify",
+    "db:backup:restore": "tsx scripts/db-backup.ts restore",
+    "db:backup:key": "tsx scripts/db-backup.ts key",
     "lint": "eslint client/src server --max-warnings 0",
     "test": "node --import tsx --test \"tests/*.test.ts\"",
     "smoke:postdeploy": "tsx scripts/smoke/postdeploy-cli.mts",
@@ -27,7 +32,7 @@
     "verify": "npm run doctor:arch && npm run check && npm run lint && npm run check:test && npm test && npm run build"
   },
   "overrides": {
-    "axios": "1.20.0",
+    "axios": "1.23.0",
     "underscore": "^1.13.8",
     "uuid": "^11.1.1",
     "@xmldom/xmldom": "^0.9.8",

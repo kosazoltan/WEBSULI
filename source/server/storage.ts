@@ -120,6 +120,8 @@ export interface IStorage {
   deleteBackup(id: string): Promise<boolean>;
   deleteOldBackups(keepCount: number): Promise<number>;
   restoreBackup(id: string): Promise<boolean>;
+  getAllHtmlFilesWithContent(): Promise<HtmlFile[]>;
+  restoreMaterials(files: readonly HtmlFile[]): Promise<number>;
 
   // Material view tracking operations
   createMaterialView(view: InsertMaterialView): Promise<MaterialView>;
@@ -881,50 +883,45 @@ export class DatabaseStorage implements IStorage {
       return false;
     }
 
-    // Restore files from backup - bulk insert instead of loop
-    const filesToRestore = backup.data as HtmlFile[];
+    await this.restoreMaterials(backup.data as HtmlFile[]);
+    return true;
+  }
 
-    // AUDIT 2026-09-01: kapu — egy régi, listanézetből készült backup üres content-ű
-    // tananyagokat tartalmaz; abból visszaállítani = a teljes állomány elvesztése.
-    assertBackupFilesHaveContent(filesToRestore);
+  /** Teljes sorok a letölthető másolathoz — a `getAllHtmlFiles` listanézete szándékosan üres `content`-et ad. */
+  async getAllHtmlFilesWithContent(): Promise<HtmlFile[]> {
+    return await db.select().from(htmlFiles).orderBy(htmlFiles.displayOrder, desc(htmlFiles.createdAt));
+  }
 
-    return await db.transaction(async (tx) => {
-      // IMPORTANT: Delete all related records first to avoid foreign key constraint violations
-      // Clear all related tables before deleting html_files
-      await tx.delete(emailLogs);
-      await tx.delete(materialStats);
-      await tx.delete(materialTags);
-      await tx.delete(materialLikes);
-      await tx.delete(materialRatings);
-      await tx.delete(materialComments);
-      await tx.delete(materialViews);
-
-      // Now we can safely delete all HTML files
-      await tx.delete(htmlFiles);
-
-      if (filesToRestore.length > 0) {
-        await tx.insert(htmlFiles).values(
-          filesToRestore.map(file => ({
-            id: file.id,
-            userId: file.userId,
-            title: file.title,
-            content: file.content,
-            description: file.description,
-            classroom: file.classroom,
-            // AUDIT 2026-09-01: contentType/displayOrder nélkül a PDF-anyag html-ként
-            // állt vissza, a kézi sorrend elveszett.
-            contentType: file.contentType ?? 'html',
-            displayOrder: file.displayOrder ?? 0,
-            // #1986 (review #582): a csoporttagság is visszaáll (régi mentésben nincs → üres).
-            tracks: Array.isArray(file.tracks) ? file.tracks : [],
-            // A mentés JSON-ból jön: a dátum szövegként érkezik (drizzle Date-et vár) — enélkül a visszaállítás TypeError-ral bukott.
-            createdAt: file.createdAt ? new Date(file.createdAt) : new Date(),
-          }))
-        );
+  /**
+   * Anyagok visszaállítása TÖRLÉS NÉLKÜL (docs/specs/2026-12-26-elofizetes-s1-biztonsagi-alap.md, 4.7): a meglévőt frissíti, a hiányzót
+   * pótolja. Korábban a teljes `html_files` törlődött, és a `lessons.html_file_id` ON DELETE CASCADE miatt vele minden lecke, kupon,
+   * kisfilm és tanulói eredmény is — ezeket az anyag-mentés nem tartalmazza, tehát véglegesen elvesztek volna.
+   */
+  async restoreMaterials(files: readonly HtmlFile[]): Promise<number> {
+    // AUDIT 2026-09-01: kapu — egy régi, listanézetből készült mentés üres tartalmú; abból visszaállítani adatvesztés.
+    assertBackupFilesHaveContent(files);
+    await db.transaction(async (tx) => {
+      // Törölt felhasználóra mutató anyag gazdátlanul áll vissza (különben idegenkulcs-hiba buktatná a teljes visszaállítást).
+      const owners = new Set((await tx.select({ id: users.id }).from(users)).map((u) => u.id));
+      for (const file of files) {
+        const values = {
+          userId: file.userId && owners.has(file.userId) ? file.userId : null,
+          title: file.title,
+          content: file.content,
+          description: file.description,
+          classroom: file.classroom,
+          // AUDIT 2026-09-01: contentType/displayOrder nélkül a PDF-anyag html-ként állt vissza, a kézi sorrend elveszett.
+          contentType: file.contentType ?? 'html',
+          displayOrder: file.displayOrder ?? 0,
+          // #1986 (review #582): a csoporttagság is visszaáll (régi mentésben nincs → üres).
+          tracks: Array.isArray(file.tracks) ? file.tracks : [],
+          // A mentés JSON-ból jön: a dátum szövegként érkezik (drizzle Date-et vár).
+          createdAt: file.createdAt ? new Date(file.createdAt) : new Date(),
+        };
+        await tx.insert(htmlFiles).values({ id: file.id, ...values }).onConflictDoUpdate({ target: htmlFiles.id, set: values });
       }
-
-      return true;
     });
+    return files.length;
   }
 
   // Material view tracking operations

@@ -2843,7 +2843,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   adminRouter.get("/backups/export", async (req: Request, res) => {
     try {
       const userEmail = req.user?.email || "admin";
-      const allFiles = await storage.getAllHtmlFiles({ includeUnpublished: true });
+      const allFiles = await storage.getAllHtmlFilesWithContent();
 
       const backupData = {
         version: "1.0",
@@ -2889,34 +2889,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      // Run full import in a transaction to ensure data integrity
-      const { emailLogs, materialStats, materialTags, materialLikes, materialRatings, materialComments, materialViews } = await import("@shared/schema");
-
-      await db.transaction(async (tx) => {
-        // Delete all related records first to avoid foreign key constraint violations
-        await tx.delete(emailLogs);
-        await tx.delete(materialStats);
-        await tx.delete(materialTags);
-        await tx.delete(materialLikes);
-        await tx.delete(materialRatings);
-        await tx.delete(materialComments);
-        await tx.delete(materialViews);
-
-        // Now we can safely delete all html_files
-        await tx.delete(htmlFiles);
-
-        await tx.insert(htmlFiles).values(
-          materials.map((file: HtmlFile) => ({
-            id: file.id,
-            userId: file.userId,
-            title: file.title,
-            content: file.content,
-            description: file.description,
-            classroom: file.classroom,
-            createdAt: file.createdAt,
-          }))
-        );
-      });
+      // Törlés nélkül: a leckék és a tanulói eredmények érintetlenek (storage.restoreMaterials).
+      await storage.restoreMaterials(materials as HtmlFile[]);
 
       res.json({
         success: true,

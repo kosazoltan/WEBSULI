@@ -169,8 +169,8 @@ export default function BackupManager() {
         </CardHeader>
         <CardContent className="text-sm text-orange-800 dark:text-orange-300 space-y-2">
           <p>• A biztonsági másolat letölthető a mobilodra vagy az asztali gépedre</p>
-          <p>• Az oldal összeomlása esetén a másolat feltöltésével visszaállítható az összes anyag</p>
-          <p>• Az import TÖRLI az összes jelenlegi tananyagot, és a fájlból állítja vissza őket</p>
+          <p>• A másolat a leckék, a tanulók és az eredmények adatait NEM tartalmazza — ezekhez a teljes adatbázis-mentés kell</p>
+          <p>• A feltöltés semmit nem töröl: a meglévő anyagokat a másolat szerint frissíti, a hiányzókat pótolja</p>
           <p>• Ajánlott rendszeresen másolatot készíteni és biztonságos helyen tárolni</p>
         </CardContent>
       </Card>
@@ -229,7 +229,7 @@ export default function BackupManager() {
               <div className="flex-1 text-sm">
                 <p className="font-medium mb-1 text-destructive">Figyelem!</p>
                 <p className="text-muted-foreground">
-                  A feltöltés TÖRLI az összes jelenlegi anyagot, és a másolatfájlból állítja vissza őket.
+                  A feltöltés a másolatban szereplő anyagok mostani címét és tartalmát felülírja. A többi anyagot és a leckéket nem érinti.
                 </p>
               </div>
             </div>
