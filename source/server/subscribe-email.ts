@@ -5,10 +5,13 @@ import { maskEmail } from "./lib/mask-email";
 export type SubscribeEmailDeps = {
   /** Throws on a duplicate address (`storage.addExtraEmail`). */
   addExtraEmail(email: string, classrooms: number[], addedBy: null): Promise<unknown>;
+  /** SEC-06b (server/subscribe-confirm.ts): bekapcsolva a cím csak a levélben kapott linkkel iratkozik fel; addig semmi nem tárolódik. */
+  confirmation?: { enabled(): boolean; request(s: { email: string; classrooms: number[] }): boolean };
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUCCESS = { success: true, message: "Sikeresen feliratkoztál az email értesítésekre" } as const;
+const PENDING = { success: true, pending: true, message: "Megerősítő levelet küldtünk. Kattints benne a gombra, és kész a feliratkozás!" } as const;
 const isDuplicate = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes("duplicate") || message.includes("unique");
@@ -32,6 +35,10 @@ export function createSubscribeEmailHandler(deps: SubscribeEmailDeps): RequestHa
     }
     const address = email.trim();
     if (!EMAIL_RE.test(address)) return res.status(400).json({ message: "Érvénytelen email cím formátum" });
+    if (deps.confirmation?.enabled()) {
+      return deps.confirmation.request({ email: address, classrooms: classrooms as number[] }) ? res.json(PENDING)
+        : res.status(503).json({ message: "A feliratkozás most nem érhető el. Próbáld újra később." });
+    }
     try {
       await deps.addExtraEmail(address, classrooms as number[], null);
       logger.info(`[EMAIL SUBSCRIBE] Public subscription: ${maskEmail(address)}`);

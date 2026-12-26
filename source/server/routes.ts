@@ -12,7 +12,7 @@ import { buildDatabaseInfo } from "./admin-db-info";
 import { insertHtmlFileSchema, insertMaterialCommentSchema, type User, type HtmlFile } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
-import { sendNewMaterialNotification, isResendConfigured, sendAdminNotification, resolveAppBaseUrl } from "./resend";
+import { sendNewMaterialNotification, isResendConfigured, sendAdminNotification, sendPrivateEmail, resolveAppBaseUrl } from "./resend";
 import { learnerLinkSecret } from "./lib/learner-token";
 import { adventNow } from "../shared/advent/calendar";
 import { sendNewMaterialNotification as sendPushNewMaterial } from "./pushNotifications";
@@ -100,6 +100,7 @@ import { createRtRouter } from "./routes/rt";
 import { ViewDedup } from "./lib/view-dedup";
 import { maskEmail } from "./lib/mask-email";
 import { createSubscribeEmailHandler } from "./subscribe-email";
+import { createSubscribeConfirm, subscribeConfirmEnabled } from "./subscribe-confirm";
 import { createGameScoreUserLimiter } from "./lib/game-score-limits";
 import { ScoreRunDedup } from "./lib/score-run-dedup";
 import { getMaterialOrigin } from "./utils/config";
@@ -1669,7 +1670,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // PUBLIC email subscription route (no authentication required)
   // Anyone can subscribe to email notifications
   // SEC-06: no enumeration — a known address gets the same answer as a new one (server/subscribe-email.ts).
-  app.post("/api/subscribe-email", createSubscribeEmailHandler(storage));
+  // SEC-06b: SUBSCRIBE_CONFIRM=on mellett kétlépcsős — idegen cím nem iratkoztatható fel (alapból KI).
+  const subscribeConfirm = createSubscribeConfirm({
+    isSubscribed: async (email) => (await storage.getActiveExtraEmails()).some((e) => e.email.toLowerCase() === email.toLowerCase()),
+    subscribe: ({ email, classrooms }) => storage.confirmExtraEmail(email, classrooms),
+    send: (to, mail) => sendPrivateEmail(to, mail, "Feliratkozást megerősítő levél"),
+    mailReady: () => isResendConfigured().ok,
+  });
+  app.post("/api/subscribe-email", createSubscribeEmailHandler({
+    addExtraEmail: (email, classrooms, addedBy) => storage.addExtraEmail(email, classrooms, addedBy),
+    confirmation: { enabled: () => subscribeConfirmEnabled(), request: subscribeConfirm.request },
+  }));
+  app.post("/api/subscribe-email/confirm", subscribeConfirm.confirm);
 
   // PUBLIC HTML file routes (viewing)
   // Anyone can view materials without authentication

@@ -56,3 +56,54 @@ test("SEC-06: adatbázis-hiba 500, a hiba szövege nélkül", async () => {
     assert.ok(!r.text.includes("ECONNREFUSED"));
   });
 });
+
+/* SEC-06b (docs/specs/2026-12-26-potlas-nyitott-hibak.md, H11): two-step subscription behind SUBSCRIBE_CONFIRM. */
+const { createSubscribeConfirm, readSubscription, signSubscription, subscribeConfirmEnabled, SUBSCRIBE_LINK_TTL_MS } = await import("../server/subscribe-confirm");
+
+test("SEC-06b: alapból KI; a token aláírt, lejár, és nem írható át", () => {
+  assert.deepEqual([{}, { SUBSCRIBE_CONFIRM: "igen" }, { SUBSCRIBE_CONFIRM: "on" }].map((e) => subscribeConfirmEnabled(e as NodeJS.ProcessEnv)), [false, false, true]);
+  const s = { email: "szulo@example.com", classrooms: [3, 5] };
+  const token = signSubscription(s, "titok", 1000);
+  assert.deepEqual(readSubscription(token, "titok", 1000 + SUBSCRIBE_LINK_TTL_MS - 1), s);
+  assert.equal(readSubscription(token, "titok", 1000 + SUBSCRIBE_LINK_TTL_MS), null, "lejárt");
+  assert.equal(readSubscription(token, "másik titok", 1000), null);
+  const [, sig] = token.split(".");
+  const forged = `${Buffer.from(JSON.stringify(["mas@example.com", [1], 9e15])).toString("base64url")}.${sig}`;
+  for (const bad of [forged, "", "a.b", `${token}.x`, token.slice(0, -2), null, 5, "x".repeat(2000)]) assert.equal(readSubscription(bad, "titok", 1000), null, String(bad).slice(0, 20));
+});
+
+test("SEC-06b: megerősítésig semmi nem tárolódik; ismert címre nem megy levél, a válasz azonos; címenként 10 percenként egy levél", async () => {
+  const active = new Set(["ismert@example.com"]);
+  const mails: Array<{ to: string; text: string }> = [];
+  let ready = true;
+  const flow = createSubscribeConfirm({
+    isSubscribed: async (email) => active.has(email), subscribe: async ({ email }) => { active.add(email); },
+    send: async (to, mail) => { mails.push({ to, text: mail.text }); }, mailReady: () => ready, secret: () => "titok", baseUrl: () => "https://websuli.vip",
+  });
+  const app = express();
+  app.use(express.json());
+  app.post("/s", createSubscribeEmailHandler({ addExtraEmail: async () => assert.fail("megerősítés előtt nem tárolhat"), confirmation: { enabled: () => true, request: flow.request } }));
+  app.post("/c", flow.confirm);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  const post = async (path: string, body: unknown) => {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, text: await r.text() };
+  };
+  try {
+    const fresh = await post("/s", { email: "Uj@example.com", classrooms: [3] });
+    assert.equal(fresh.status, 200);
+    assert.equal(JSON.parse(fresh.text).pending, true);
+    assert.deepEqual(await post("/s", { email: "ismert@example.com", classrooms: [3] }), fresh, "ugyanaz a válasz");
+    await post("/s", { email: "uj@example.com", classrooms: [3] });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(mails.map((m) => m.to), ["Uj@example.com"], "ismert címre és 10 percen belül újra nem megy levél");
+    const token = /https:\/\/websuli\.vip\/feliratkozas#t=(\S+)/.exec(mails[0]!.text)![1];
+    assert.equal((await post("/c", { token: `${token}x` })).status, 400);
+    assert.equal(active.has("Uj@example.com"), false);
+    assert.equal((await post("/c", { token })).status, 200);
+    assert.equal(active.has("Uj@example.com"), true);
+    ready = false;
+    assert.equal((await post("/s", { email: "harmadik@example.com", classrooms: [3] })).status, 503, "levélküldés nélkül nem ígér levelet");
+  } finally { server.close(); }
+});

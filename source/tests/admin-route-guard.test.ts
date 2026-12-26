@@ -141,6 +141,7 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "POST /api/games/score": "pontmentés — isAuthenticated + korlátok + runId-dedup (JM0)",
   "GET /api/push/vapid-public-key": "nyilvános VAPID-kulcs",
   "POST /api/subscribe-email": "feliratkozás — CSRF + feliratkozási korlát",
+  "POST /api/subscribe-email/confirm": "SEC-06b: csak a levélben kapott, aláírt, 48 órás linkkel — CSRF + feliratkozási korlát",
   "GET /api/html-files": "publikus tananyaglista",
   "GET /api/html-files/search": "publikus keresés",
   "GET /api/html-files/:id": "publikus tananyag",

@@ -48,6 +48,8 @@ export default function EmailSubscribeDialog() {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  // SEC-06b: kétlépcsős feliratkozásnál a levélben kapott linkkel zárul — addig „nézd meg a postaládád”.
+  const [isPending, setIsPending] = useState(false);
 
   const form = useForm<SubscribeEmailFormValues>({
     resolver: zodResolver(subscribeEmailSchema),
@@ -59,12 +61,13 @@ export default function EmailSubscribeDialog() {
 
   const subscribeMutation = useMutation({
     mutationFn: async (data: SubscribeEmailFormValues) => {
-      return await apiRequest("POST", "/api/subscribe-email", { 
+      return await apiRequest<{ pending?: boolean } | null>("POST", "/api/subscribe-email", { 
         email: data.email,
         classrooms: data.classrooms 
       });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result?.pending) { setIsPending(true); form.reset(); return; }
       setIsSuccess(true);
       toast({
         title: "Sikeres feliratkozás! 🎉",
@@ -97,6 +100,7 @@ export default function EmailSubscribeDialog() {
       // Reset states when closing
       form.reset();
       setIsSuccess(false);
+      setIsPending(false);
     }
   };
 
@@ -123,7 +127,15 @@ export default function EmailSubscribeDialog() {
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[425px]" data-testid="dialog-email-subscribe">
-        {isSuccess ? (
+        {isPending ? (
+          <div className="flex flex-col items-center space-y-4 py-8" data-testid="subscribe-pending">
+            <Mail className="h-12 w-12 text-orange-600" aria-hidden="true" />
+            <DialogTitle className="text-center text-2xl">Nézd meg a postaládád!</DialogTitle>
+            <DialogDescription className="text-center">
+              Küldtünk egy levelet. Kattints benne a gombra, és kész a feliratkozás. Ha nem látod, nézd meg a spam mappát is.
+            </DialogDescription>
+          </div>
+        ) : isSuccess ? (
           // Success state
           <div className="flex flex-col items-center justify-center py-8 space-y-4">
             <div className="rounded-full bg-green-100 dark:bg-green-900/20 p-4">

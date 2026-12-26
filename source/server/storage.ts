@@ -94,6 +94,8 @@ export interface IStorage {
 
   // Extra email operations
   addExtraEmail(email: string, classrooms: number[], addedBy: string | null): Promise<ExtraEmail>;
+  /** SEC-06b: a cím birtokosa által megerősített feliratkozás; a kikapcsolt cím újra aktív, az aktív cím osztályai nem változnak. */
+  confirmExtraEmail(email: string, classrooms: number[]): Promise<void>;
   updateExtraEmailClassrooms(id: string, classrooms: number[]): Promise<ExtraEmail | null>;
   /** Napi emlékeztető: a cím tanulójának neve (null = nem tanuló / nem kap napi levelet). */
   updateExtraEmailStudentName(id: string, studentName: string | null): Promise<ExtraEmail | null>;
@@ -697,6 +699,12 @@ export class DatabaseStorage implements IStorage {
       .where(eq(extraEmailAddresses.id, id))
       .returning();
     return updated || null;
+  }
+
+  async confirmExtraEmail(email: string, classrooms: number[]): Promise<void> {
+    await db.insert(extraEmailAddresses).values({ email, classrooms, isActive: true }).onConflictDoUpdate({
+      target: extraEmailAddresses.email, set: { isActive: true, classrooms, updatedAt: new Date() }, setWhere: eq(extraEmailAddresses.isActive, false),
+    });
   }
 
   async getActiveExtraEmails(): Promise<ExtraEmail[]> {

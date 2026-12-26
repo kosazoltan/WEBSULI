@@ -272,11 +272,14 @@ export async function sendAdminNotification(
  * JM7a: a játékos belépő levele (kód + link). A címzett és a tartalom (kód, link) SOHA nem kerül a naplóba, és az
  * email_logs táblába sem (adattakarékosság: a cím csak a player_accounts / player_auth_codes sorban él).
  */
-export async function sendPlayerLoginEmail(recipientEmail: string, mail: { subject: string; html: string; text: string }) {
+export const sendPlayerLoginEmail = (recipientEmail: string, mail: { subject: string; html: string; text: string }) => sendPrivateEmail(recipientEmail, mail, "Játékos belépő levél");
+
+/** Levél, amelynek címzettje és tartalma sehol nem naplózódik (belépő levél, feliratkozás megerősítése); `what` a naplósor neve. */
+export async function sendPrivateEmail(recipientEmail: string, mail: { subject: string; html: string; text: string }, what: string) {
   const { client, fromEmail } = getResendClient();
   const result = await client.emails.send({ from: fromEmail, to: [recipientEmail], subject: mail.subject, html: mail.html, text: mail.text });
   if (result && 'error' in result && result.error) {
     throw new Error(`Resend error: ${result.error.message || 'Unknown error'}`.replaceAll(recipientEmail, maskEmail(recipientEmail)));
   }
-  logger.info('[RESEND] Játékos belépő levél elküldve');
+  logger.info(`[RESEND] ${what} elküldve`);
 }

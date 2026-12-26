@@ -109,6 +109,17 @@ describe("szerkesztő (PATCH /api/html-files/:id)", () => {
     } finally { delete process.env.PUBLIC_VAPID_KEY; delete process.env.PRIVATE_VAPID_KEY; }
   });
 
+  it("SEC-06b: a megerősített cím egyszer kerül be; a kikapcsolt cím újra aktív; az aktív cím osztályai nem változnak", async () => {
+    const { storage } = await import("../server/storage");
+    const row = async () => (await dbPool.query(`SELECT classrooms, is_active FROM extra_email_addresses WHERE email = 'uj@example.com'`)).rows;
+    await storage.confirmExtraEmail("uj@example.com", [3]);
+    await storage.confirmExtraEmail("uj@example.com", [4]);
+    assert.deepEqual(await row(), [{ classrooms: [3], is_active: true }]);
+    await dbPool.query(`UPDATE extra_email_addresses SET is_active = false WHERE email = 'uj@example.com'`);
+    await storage.confirmExtraEmail("uj@example.com", [4]);
+    assert.deepEqual(await row(), [{ classrooms: [4], is_active: true }]);
+  });
+
   it("érvénytelen évfolyam → 400, semmi nem íródik", async () => {
     const fp = await databaseFingerprint();
     for (const classroom of [13, -1, "x"]) {
