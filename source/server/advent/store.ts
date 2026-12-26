@@ -8,6 +8,7 @@ import type { Pool, PoolClient } from "pg";
 import type { AdventPlan } from "../../shared/advent/assignment";
 import type { DoorRecord } from "../../shared/advent/rules";
 import { firstNameOf } from "../../shared/daily-reminder";
+import type { ResultRecipients } from "../result-recipients";
 
 export type AdventSubjectKind = "learner" | "player" | "device" | "preview";
 export type AdventSubject = { kind: AdventSubjectKind; id: string };
@@ -266,9 +267,9 @@ export function createAdventStore(pool: Pick<Pool, "query" | "connect">) {
      * végleges lehet (megfelelt / végigért) — lezárt évadban (`includeUnfinished`) minden terv nélküli tanulói sor (a döntés
      * a `sendAdventResult`-é).
      */
-    async mailCandidates(season: number, includeUnfinished: boolean): Promise<{ row: AdventRow; firstName: string | null }[]> {
-      const found = await pool.query<DbRow & { learner_name: string | null }>(
-        `SELECT ${COLUMNS.split(", ").map((c) => `p.${c}`).join(", ")}, l.name AS learner_name
+    async mailCandidates(season: number, includeUnfinished: boolean): Promise<{ row: AdventRow; firstName: string | null; family?: boolean }[]> {
+      const found = await pool.query<DbRow & { learner_name: string | null; family_managed: boolean | null }>(
+        `SELECT ${COLUMNS.split(", ").map((c) => `p.${c}`).join(", ")}, l.name AS learner_name, l.family_managed
            FROM advent_progress p LEFT JOIN learners l ON l.id = p.learner_id
           WHERE p.season = $1 AND p.subject_kind = 'learner'
             AND (
@@ -279,7 +280,13 @@ export function createAdventStore(pool: Pick<Pool, "query" | "connect">) {
             )`,
         [season, includeUnfinished],
       );
-      return found.rows.map((r) => ({ row: toRow(r), firstName: r.learner_name ? firstNameOf(r.learner_name) : null }));
+      // Előfizetés S2d: a családi gyerek neve becenév — egészben szólítjuk.
+      return found.rows.map((r) => ({ row: toRow(r), firstName: r.learner_name ? (r.family_managed ? r.learner_name : firstNameOf(r.learner_name)) : null, ...(r.family_managed ? { family: true } : {}) }));
+    },
+
+    /** Előfizetés S2d: a tanulói sor levelének címzettjei (családi gyereknél a szülő). */
+    async mailRecipients(learnerId: string): Promise<ResultRecipients> {
+      return (await import("../result-recipients")).resultRecipientsFor(learnerId);
     },
 
     /** Az admin saját előnézeti sorainak törlése (minden évad; S6 „Előnézet törlése”) — a törölt sorok száma. */

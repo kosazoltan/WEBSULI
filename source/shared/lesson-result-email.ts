@@ -133,7 +133,7 @@ function quizRowHtml(r: GradedQuizRow): string {
 /** A párosítatlan, be nem jelentkezett tanuló neve az eredménylevélben. */
 export const GUEST_LEARNER = "Vendég tanuló";
 
-export function buildResultEmail(input: { lessonTitle: string; classroom: number; learner: string; learnerFirst?: string; guest?: boolean; url: string; graded: GradedTasks | GradedQuiz; sentAt?: Date }): { subject: string; html: string } {
+export function buildResultEmail(input: { lessonTitle: string; classroom: number; learner: string; learnerFirst?: string; guest?: boolean; footer?: string; url: string; graded: GradedTasks | GradedQuiz; sentAt?: Date }): { subject: string; html: string } {
   const { graded } = input;
   const meta = graded.meta ?? {};
   // Bontás B1a: a beküldés ideje mindig, a kör kezdete csak hihető (múltbeli, legfeljebb 400 napos) értékkel — magyar idő szerint.
@@ -153,7 +153,7 @@ ${meta.partial ? `<strong>Állapot:</strong> félbehagyva — ${meta.partial.ans
   // Spec 2026-10-21-tanulo-parositas: vendég eredményénél útmutató — így látszik, melyik gyermek eszköze nincs párosítva. Review #362: a
   // hívó attribúciójából (nincs fiók, nincs párosítás), nem a megjelenített névből (egy fiók neve is lehetne „Vendég tanuló”).
   const guestHint = input.guest ? GUEST_PAIRING_HINT_HTML : "";
-  return { subject, html: `${head}${body}${guestHint}<p><a href="${esc(input.url)}">A lecke megnyitása</a></p>` };
+  return { subject, html: `${head}${body}${guestHint}<p><a href="${esc(input.url)}">A lecke megnyitása</a></p>${input.footer ?? ""}` };
 }
 
 /** A rész törzse (feladatlista a mintaválasszal, ill. a kvíz kérdései) — az egyrészes és az összevont levél közös darabja (U4a). */
@@ -178,7 +178,7 @@ const resultLine = (s: GradedTasks["summary"]) => `${s.points} / ${s.total} pont
  * külön szakaszban (a meglévő törzzsel), fölötte közös összesítő. Ha 7 nap alatt csak az egyik rész készült el, a levél részleges
  * jelölést kap (a tárgyban és a fejlécben); az összesítő ilyenkor a meglévő részből számol. Legalább egy rész kötelező.
  */
-export function buildCombinedResultEmail(input: { lessonTitle: string; classroom: number; learner: string; learnerFirst?: string; guest?: boolean; url: string; tasks: GradedTasks | null; quiz: GradedQuiz | null; sentAt?: Date }): { subject: string; html: string } {
+export function buildCombinedResultEmail(input: { lessonTitle: string; classroom: number; learner: string; learnerFirst?: string; guest?: boolean; footer?: string; url: string; tasks: GradedTasks | null; quiz: GradedQuiz | null; sentAt?: Date }): { subject: string; html: string } {
   const parts = [input.tasks, input.quiz].filter((g): g is GradedTasks | GradedQuiz => g !== null);
   if (!parts.length) throw new Error("buildCombinedResultEmail: legalább egy rész kötelező");
   const all = scoreSummary(parts.reduce((n, g) => n + g.summary.points, 0), parts.reduce((n, g) => n + g.summary.total, 0));
@@ -199,5 +199,5 @@ ${missingLine}<strong>Összesítve:</strong> ${resultLine(all)}</p>`;
   const sections = parts.map((g) => `<h3>${g.kind === "tasks" ? "Feladatok" : "Kvíz"} — ${g.summary.percent}%</h3>
 <p>${supersedesLine(g.meta)}<strong>Eredmény:</strong> ${resultLine(g.summary)}</p>${gradedBodyHtml(g)}`).join("");
   const guestHint = input.guest ? GUEST_PAIRING_HINT_HTML : "";
-  return { subject, html: `${head}${sections}${guestHint}<p><a href="${esc(input.url)}">A lecke megnyitása</a></p>` };
+  return { subject, html: `${head}${sections}${guestHint}<p><a href="${esc(input.url)}">A lecke megnyitása</a></p>${input.footer ?? ""}` };
 }

@@ -12,9 +12,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ChildLoginDialog } from "@/components/ChildLoginDialog";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { familyKey, openFamily, removeChild, saveChild, useFamily, type FamilyChild, type FamilyView } from "@/hooks/useFamily";
+import { familyKey, openFamily, removeChild, saveChild, setResultEmails, useFamily, type FamilyChild, type FamilyView } from "@/hooks/useFamily";
 import { usePlayer } from "@/hooks/usePlayer";
 import NotFound from "@/pages/not-found";
 import { FAMILY_CONSENT_KINDS, type FamilyConsentKind } from "@shared/family";
@@ -172,6 +173,7 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
           <CardContent><ChildForm key={children.length} child={null} onSaved={(name) => done(`${name} profilja elkészült.`)} /></CardContent>
         </Card>
       )}
+      {children.length > 0 && <ResultEmails on={view.family?.resultEmails ?? true} onSaved={done} />}
       {entering && <ChildLoginDialog key={entering.id} child={entering} onClose={() => setEntering(null)} />}
       <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open && !busy) setRemoving(null); }}>
         <AlertDialogContent className="text-foreground">
@@ -187,6 +189,32 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** S2d: a szülő itt kapcsolja ki vagy be a gyerekei eredményleveleit (a levél alja is ide mutat). */
+function ResultEmails({ on, onSaved }: { on: boolean; onSaved: (message: string) => Promise<void> }) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (next: boolean) => {
+    setBusy(true);
+    const failed = await setResultEmails(next);
+    setBusy(false);
+    setError(failed);
+    if (!failed) await onSaved(next ? "Az eredményleveleket bekapcsoltuk." : "Az eredményleveleket kikapcsoltuk.");
+  };
+  return (
+    <Card>
+      <CardContent className="space-y-2 p-4">
+        <div className="flex min-h-11 items-center justify-between gap-4">
+          <Label htmlFor={id} className="cursor-pointer text-base font-bold leading-snug">Levél a gyerekek eredményeiről</Label>
+          <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} aria-describedby={`${id}-help`} data-testid="switch-result-emails" />
+        </div>
+        <p id={`${id}-help`} className="text-sm text-muted-foreground">Ha egy gyerek befejez egy feladatsort vagy kvízt, az eredményét a belépési e-mail-címedre küldjük.</p>
+        <Problem text={error} />
+      </CardContent>
+    </Card>
   );
 }
 

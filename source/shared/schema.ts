@@ -1462,6 +1462,8 @@ export type PlayerAccount = typeof playerAccounts.$inferSelect;
 export const families = pgTable("families", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   ownerAccountId: varchar("owner_account_id").notNull().unique().references(() => playerAccounts.id, { onDelete: "restrict" }),
+  /** Előfizetés S2d (migrations/0057): a szülő kér-e levelet a gyerekei eredményeiről. */
+  resultEmails: boolean("result_emails").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

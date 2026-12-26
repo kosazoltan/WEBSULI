@@ -159,6 +159,10 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const pairCodeMigration = await readFile(new URL("../migrations/0056_family_pair_codes.sql", import.meta.url), "utf8");
   await pool.query(pairCodeMigration);
   await pool.query(pairCodeMigration);
+  const resultEmailsMigration = await readFile(new URL("../migrations/0057_family_result_emails.sql", import.meta.url), "utf8");
+  await pool.query("ALTER TABLE families DROP COLUMN IF EXISTS result_emails");
+  await pool.query(resultEmailsMigration);
+  await pool.query(resultEmailsMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

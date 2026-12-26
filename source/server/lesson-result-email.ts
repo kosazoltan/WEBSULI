@@ -11,7 +11,7 @@ import { buildCombinedResultEmail, buildResultEmail, GUEST_LEARNER, gradePartial
 import { experienceRoundSizes } from "../shared/lesson-experience";
 import { roundTooOld } from "../shared/quiz-round";
 import { isAutomatedClient } from "../shared/automated-client";
-import { resolveAdminRecipients } from "./lib/material-result";
+import { FAMILY_LOG_RECIPIENT, familyMailFooter, resultRecipientsFor } from "./result-recipients";
 import { arbiterCacheKey } from "./arbiter/arbiter";
 import { getMaterialPreviewUrl } from "./utils/config";
 import type { AttemptAnswer, AttemptQuestion } from "../shared/lesson-attempt";
@@ -26,17 +26,17 @@ import { isTwoPartExperience, markPairDelivered, PAIR_WINDOW_DAYS, pairOrPark, r
  * nem függ tőle. Körönként egy levél (lesson_result_emails egyedi kulcs), a pontozás a szerveren fut (a kliens pontszámát nem
  * fogadjuk), a címzettek az ADMIN_EMAILS listája.
  */
-export type Sender = (subject: string, html: string, to: string, idempotencyKey: string) => Promise<unknown>;
+export type Sender = (subject: string, html: string, to: string, idempotencyKey: string, family: boolean) => Promise<unknown>;
 let sender: Sender | null = null;
 /** Teszthez: a valódi Resend-küldő helyett. */
 export function setResultSender(next: Sender | null) { sender = next; }
-async function send(subject: string, html: string, to: string, idempotencyKey: string) {
-  if (sender) return sender(subject, html, to, idempotencyKey);
+async function send(subject: string, html: string, to: string, idempotencyKey: string, family: boolean) {
+  if (sender) return sender(subject, html, to, idempotencyKey, family);
   // Biztonság: tesztfuttatásban (NODE_ENV=test) valódi levél sosem megy, csak a teszt által beállított küldőn át.
   if (process.env.NODE_ENV === "test") throw new Error("Tesztkörnyezetben nincs valódi e-mail-küldés.");
   const { sendAdminNotification } = await import("./resend");
   // Átfogó review: a tárgy a tanuló keresztnevét tartalmazhatja — csendes küldés (a név nem kerül a naplóba).
-  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey });
+  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: FAMILY_LOG_RECIPIENT } : {}) });
 }
 
 /** Review K3: a naplóba csak a hiba osztálya és (ha van) kódja kerül — üzenet, paraméter, cím nem. */
@@ -96,11 +96,11 @@ let releaseBackoffMs = 200;
 let releaseFault: (() => void) | null = null;
 /** Teszthez: hibainjektálás a felszabadítás kísérletei elé (dobhat), és a kísérletek közti várakozás. */
 export function setReleaseFault(fault: (() => void) | null, backoffMs = 200): void { releaseFault = fault; releaseBackoffMs = backoffMs; }
-async function releaseClaim(id: string, to: string): Promise<boolean> {
+async function releaseClaim(id: string, key: string): Promise<boolean> {
   for (let attempt = 1; attempt <= RELEASE_ATTEMPTS; attempt++) {
     try {
       releaseFault?.();
-      await db.update(lessonResultEmails).set({ delivered: sql`array_remove(${lessonResultEmails.delivered}, ${to})` }).where(eq(lessonResultEmails.id, id));
+      await db.update(lessonResultEmails).set({ delivered: sql`array_remove(${lessonResultEmails.delivered}, ${key})` }).where(eq(lessonResultEmails.id, id));
       return true;
     } catch (error) {
       if (attempt === RELEASE_ATTEMPTS) {
@@ -193,6 +193,8 @@ async function claimFinalRound(lessonId: string, kind: "tasks" | "quiz", roundId
  * hívás által éppen küldött) nem kap másodikat. Sosem dob — a hiba a naplóba megy.
  */
 async function sendLessonResultOnce(input: { lessonId: string; roundKey: string; learner: string; learnerFirst?: string; learnerId?: string; guest?: boolean; graded: GradedTasks | GradedQuiz;
+  /** S2d: a címzett megállapításához, ha a hívó tevékenységet nem naplóz (`learnerId` nélkül); a családi gyerek levele a szülőé. */
+  recipientLearnerId?: string;
   /** U4b: összevont levél (a két rész egy levélben); a jelzősor a `graded` (feladat-) részé, a körkulcs a két körből képzett. */
   combined?: { tasks: GradedTasks | null; quiz: GradedQuiz | null } }, retry = true, report?: { failed: number }): Promise<{ sent: number; duplicate: boolean }> {
   try {
@@ -211,35 +213,37 @@ async function sendLessonResultOnce(input: { lessonId: string; roundKey: string;
     }
     const [claim] = await db.select({ id: lessonResultEmails.id, delivered: lessonResultEmails.delivered, createdAt: lessonResultEmails.createdAt }).from(lessonResultEmails)
       .where(and(eq(lessonResultEmails.lessonId, input.lessonId), eq(lessonResultEmails.kind, input.graded.kind), eq(lessonResultEmails.roundKey, input.roundKey)));
-    const recipients = resolveAdminRecipients({ ADMIN_EMAILS: process.env.ADMIN_EMAILS, ADMIN_EMAIL: process.env.ADMIN_EMAIL });
+    const { recipients, family } = await resultRecipientsFor(input.recipientLearnerId ?? input.learnerId);
+    // S2d: a szülő nem kér levelet (vagy a profil / fiók megszűnt) — lezárt eset: nincs újrapróba, a félretett tartalom törölhető.
+    if (family && !recipients.length) return { sent: 0, duplicate: true };
     if (!recipients.length) { logger.warn("[LESSON-RESULT] nincs címzett (ADMIN_EMAILS)"); return { sent: 0, duplicate: false }; }
-    const missing = recipients.filter(r => !claim.delivered.includes(r));
+    const missing = recipients.filter(r => !claim.delivered.includes(r.key));
     if (!missing.length) return { sent: 0, duplicate: true };
     // Review K1: a levél a foglalás ELŐTT áll össze — ha az összeállítás dob, nincs mit felszabadítani.
     const common = { lessonTitle: lesson.data.title, classroom: lesson.data.classroom, learner: input.learner, learnerFirst: input.learnerFirst, guest: input.guest,
       // Codex-review #532: a „Beküldve” ideje a kör ELSŐ beküldéséé (a tárolt sor ideje) — az újrapróba levele így bájtra azonos, és az
       // idempotencia-kulccsal küldött ismétlést a levélszolgáltató nem utasítja el eltérő tartalom miatt.
-      url: row.htmlFileId ? getMaterialPreviewUrl(row.htmlFileId) : "", sentAt: claim.createdAt };
+      url: row.htmlFileId ? getMaterialPreviewUrl(row.htmlFileId) : "", sentAt: claim.createdAt, ...(family ? { footer: familyMailFooter() } : {}) };
     const mail = input.combined ? buildCombinedResultEmail({ ...common, tasks: input.combined.tasks, quiz: input.combined.quiz })
       : buildResultEmail({ ...common, graded: input.graded });
     // Spec 2026-11-17-eredmeny-email-foglalas: atomi FOGLALÁS a küldés előtt — a címzett csak akkor kerül a `delivered` listába, ha még
     // nincs benne; a sorzár miatt két egyidejű hívásból pontosan egy kap sort vissza, az küld (nincs dupla levél).
-    const claimed: string[] = [];
-    const ok: string[] = [];
+    const claimed: typeof missing = [];
+    const ok: typeof missing = [];
     try {
-      for (const to of missing) {
-        const got = await db.update(lessonResultEmails).set({ delivered: sql`array_append(${lessonResultEmails.delivered}, ${to})` })
-          .where(and(eq(lessonResultEmails.id, claim.id), sql`NOT (${to} = ANY(${lessonResultEmails.delivered}))`)).returning({ id: lessonResultEmails.id });
-        if (got.length) claimed.push(to);
+      for (const recipient of missing) {
+        const got = await db.update(lessonResultEmails).set({ delivered: sql`array_append(${lessonResultEmails.delivered}, ${recipient.key})` })
+          .where(and(eq(lessonResultEmails.id, claim.id), sql`NOT (${recipient.key} = ANY(${lessonResultEmails.delivered}))`)).returning({ id: lessonResultEmails.id });
+        if (got.length) claimed.push(recipient);
       }
       if (!claimed.length) return { sent: 0, duplicate: true };
       // Review K2: a lefagyott küldés nem tarthatja a foglalást — időkorlát után bukottnak számít (felszabadul, az újrapróba pótolja).
-      const results = await Promise.allSettled(claimed.map(to => withSendTimeout(send(mail.subject, mail.html, to, resultIdempotencyKey(input.lessonId, input.graded.kind, input.roundKey, to)))));
+      const results = await Promise.allSettled(claimed.map(({ to }) => withSendTimeout(send(mail.subject, mail.html, to, resultIdempotencyKey(input.lessonId, input.graded.kind, input.roundKey, to), family))));
       ok.push(...claimed.filter((_, i) => results[i].status === "fulfilled"));
     } finally {
       // Review K1: a felszabadítás `finally` ágban — bármilyen kivétel (adatbázis, küldő) után a nem kézbesített címzett foglalása
       // felszabadul: a következő azonos hívás vagy az újrapróba pótolja (review #280), levél nem ragad be.
-      for (const to of claimed.filter(to => !ok.includes(to))) await releaseClaim(claim.id, to);
+      for (const { key } of claimed.filter(r => !ok.includes(r))) await releaseClaim(claim.id, key);
     }
     if (ok.length < claimed.length) {
       logger.warn(`[LESSON-RESULT] ${claimed.length - ok.length} címzettnek nem ment el${retry ? " — 60 s múlva újrapróbálja" : ""}.`);
@@ -277,6 +281,8 @@ export function setPartialDelay(ms: number): number { const previous = partialDe
  * (lesson | learner) key, identical on every instance; `handoffId` is set on an adopted row (its atomic claim decides who sends).
  */
 type PartialPayload = { lessonId: string; roundId: string; aliases: string[]; userId: string | null; pairedName: string | null; learnerFirst: string | null;
+  /** S2d: a párosított tanuló — csak a címzetthez (a félbehagyott kör tevékenységet nem naplóz). */
+  learnerId: string | null;
   guest: boolean; graded: GradedQuiz; ownerKey: string; answered: number; startedAt: number | null; receivedAt: number; handoffId?: string };
 /** EMAIL-FELBESZAKADT-DEPLOY: the learner key of the abandoned-mail suppression (hash — the same on every instance and in the DB). */
 export const partialOwnerKeyOf = (lessonId: string, who: string) => roundKeyOf("partial-owner", lessonId, who);
@@ -429,7 +435,8 @@ function partialSend(payload: PartialPayload): (version: number) => Promise<void
   return async version => {
     const learner = payload.pairedName ?? await learnerName(payload.userId ?? undefined);
     await attemptPartial(payload.lessonId, payload.roundId, version, { lessonId: payload.lessonId, roundKey: partialRoundKeyOf(payload.roundId), learner,
-      ...(payload.learnerFirst ? { learnerFirst: payload.learnerFirst } : {}), guest: payload.guest, graded: payload.graded }, 1, payload.aliases, payload);
+      ...(payload.learnerFirst ? { learnerFirst: payload.learnerFirst } : {}), guest: payload.guest, graded: payload.graded,
+      ...(payload.learnerId ? { recipientLearnerId: payload.learnerId } : {}) }, 1, payload.aliases, payload);
   };
 }
 const splitKey = (key: string) => { const at = key.indexOf("|"); return { lessonId: key.slice(0, at), roundId: key.slice(at + 1) }; };
@@ -481,7 +488,7 @@ async function handOffPartials(items: Handoff[]): Promise<void> {
       handoffFault?.();
       await db.execute(sql`INSERT INTO lesson_result_partial_handoff (lesson_id, round_id, owner_key, answered, started_at, received_at, due_at, payload)
         VALUES (${p.lessonId}, ${p.roundId}, ${p.ownerKey}, ${p.answered}, ${p.startedAt}, ${new Date(p.receivedAt)}, ${new Date(item.dueAt)},
-          ${JSON.stringify({ aliases: p.aliases, userId: p.userId, pairedName: p.pairedName, learnerFirst: p.learnerFirst, guest: p.guest, graded: p.graded })}::jsonb)
+          ${JSON.stringify({ aliases: p.aliases, userId: p.userId, pairedName: p.pairedName, learnerFirst: p.learnerFirst, learnerId: p.learnerId, guest: p.guest, graded: p.graded })}::jsonb)
         ON CONFLICT (lesson_id, round_id) WHERE status = 'pending' DO UPDATE SET owner_key = excluded.owner_key, answered = excluded.answered,
           started_at = excluded.started_at, received_at = excluded.received_at, due_at = excluded.due_at, payload = excluded.payload, updated_at = now()
         WHERE excluded.answered >= lesson_result_partial_handoff.answered`);
@@ -496,7 +503,7 @@ let handoffFault: (() => void) | null = null;
 export function setHandoffFault(fault: (() => void) | null): void { handoffFault = fault; }
 const HANDOFF_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 type HandoffRow = { id: string; lesson_id: string; round_id: string; owner_key: string; answered: number; started_at: string | number | null;
-  received_at: Date | string; due_at: Date | string; payload: { aliases?: string[]; userId?: string | null; pairedName?: string | null; learnerFirst?: string | null; guest?: boolean; graded: GradedQuiz } };
+  received_at: Date | string; due_at: Date | string; payload: { aliases?: string[]; userId?: string | null; pairedName?: string | null; learnerFirst?: string | null; learnerId?: string | null; guest?: boolean; graded: GradedQuiz } };
 /**
  * EMAIL-FELBESZAKADT-DEPLOY (decision 2): adopt the handed-off snapshots not held in this instance's memory and schedule them with the
  * REMAINING delay; housekeeping of old rows (decision 5). Returns the number adopted. Only with RESULT_PARTIAL_EMAIL=on, not during shutdown.
@@ -519,7 +526,7 @@ export async function adoptHandedOffPartials(now = Date.now()): Promise<number> 
     if (waiting && row.answered <= waiting.answered) continue;
     if (isSuperseded(key)) { dropHandoffLater(key); continue; }
     const payload: PartialPayload = { lessonId: row.lesson_id, roundId: row.round_id, aliases: row.payload.aliases ?? [], userId: row.payload.userId ?? null,
-      pairedName: row.payload.pairedName ?? null, learnerFirst: row.payload.learnerFirst ?? null, guest: row.payload.guest ?? true, graded: row.payload.graded,
+      pairedName: row.payload.pairedName ?? null, learnerFirst: row.payload.learnerFirst ?? null, learnerId: row.payload.learnerId ?? null, guest: row.payload.guest ?? true, graded: row.payload.graded,
       ownerKey: row.owner_key, answered: row.answered, startedAt: row.started_at === null ? null : Number(row.started_at),
       receivedAt: new Date(row.received_at).getTime(), handoffId: row.id };
     if (schedulePartial(key, payload, Math.max(0, new Date(row.due_at).getTime() - now))) adopted += 1;
@@ -717,7 +724,7 @@ lessonResultsRouter.post("/:lessonId/results", resultLimiter, partialLimiter, as
     // a tanulónkénti korlát leckénként számol (`lecke|tanuló`, #510 forrásspec 240–242).
     const pairedName = paired && !userId ? paired.name : null;
     const scheduled = schedulePartial(lockKey, { lessonId, roundId, aliases: partialAliases, userId: userId ?? null, pairedName,
-      learnerFirst: paired && !userId ? paired.firstName ?? null : null, guest: !userId && !paired, graded: partialGraded,
+      learnerFirst: paired && !userId ? paired.firstName ?? null : null, learnerId: paired?.id ?? null, guest: !userId && !paired, graded: partialGraded,
       ownerKey: partialOwnerKeyOf(lessonId, who), answered: partialGraded.meta?.partial?.answered ?? 0, startedAt: body.startedAt ?? null, receivedAt: Date.now() });
     // EMAIL-FELBESZAKADT: a tanuló újabb körének várakozó pillanatképe mellett a régebbi kör nem ütemeződik.
     if (!scheduled) return res.status(202).json({ queued: false, partial: true, superseded: true });
@@ -896,13 +903,14 @@ async function pairWithRetry(input: Parameters<typeof pairOrPark>[0]): Promise<A
 export async function deliverCombined(lessonId: string, pair: PairedParts, firstTime: boolean) {
   // A levél neve: a kilétet hordozó rész (a fiókos / párosított adat elsőbbséget kap a vendéggel szemben).
   const who = pair.tasksLearner.learnerId || !pair.tasksLearner.guest ? pair.tasksLearner : pair.quizLearner;
+  const recipientLearnerId = who.learnerId ?? pair.tasksLearner.learnerId ?? pair.quizLearner.learnerId;
   await withDeliveryLock(`${lessonId}|${pair.pairKey}`, async () => {
     const report = { failed: 0 };
     // Review #589: retry nélkül — a tartós pótlás a söprőé (a háttér-újrapróba a záron kívül futna, és a „duplikátum” ne jelenthessen
     // folyamatban lévő küldést).
     const result = await sendLessonResult({ lessonId, roundKey: pair.pairKey, learner: who.learner,
       ...(who.learnerFirst ? { learnerFirst: who.learnerFirst } : {}), ...(pair.tasksLearner.learnerId ? { learnerId: pair.tasksLearner.learnerId } : {}),
-      guest: who.guest, graded: pair.tasks, combined: { tasks: pair.tasks, quiz: pair.quiz } }, false, report);
+      ...(recipientLearnerId ? { recipientLearnerId } : {}), guest: who.guest, graded: pair.tasks, combined: { tasks: pair.tasks, quiz: pair.quiz } }, false, report);
     if (report.failed === 0 && (result.sent > 0 || result.duplicate)) await markPairDelivered(lessonId, pair.pairKey);
   });
   // Review #586: a kvízrész is a tanulói naplóba (a jelzősor a feladatrészé, az a sendLessonResult-ban naplózódik) — egyszer, a párosításkor.

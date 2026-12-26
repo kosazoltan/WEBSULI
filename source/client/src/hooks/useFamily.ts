@@ -4,7 +4,7 @@ import { FAMILY_CONSENT_KINDS, FAMILY_MAX_CHILDREN } from "@shared/family";
 import { FAMILY_KEY, playerWrite, type WriteResult } from "@/hooks/usePlayer";
 
 export type FamilyChild = { id: string; name: string; grade: number };
-export type FamilyView = { family: { children: FamilyChild[] } | null; maxChildren: number; consentVersions: Record<string, string> };
+export type FamilyView = { family: { children: FamilyChild[]; resultEmails: boolean } | null; maxChildren: number; consentVersions: Record<string, string> };
 export type FamilyState = { state: "off" } | { state: "signed-out" } | { state: "banned" } | ({ state: "ready" } & FamilyView);
 
 /** A kulcs a fiók azonosítóját is tartalmazza: fiókváltáskor soha nem jelenhet meg az előző család adata. */
@@ -52,6 +52,9 @@ export const openFamily = async () => problem(await playerWrite(FAMILY_KEY, Obje
 /** `id` nélkül új gyerekprofil. */
 export const saveChild = async (id: string | null, child: { name: string; grade: number }) =>
   problem(await (id ? playerWrite(`${FAMILY_KEY}/children/${encodeURIComponent(id)}`, child, {}, "PATCH") : playerWrite(`${FAMILY_KEY}/children`, child)));
+
+/** S2d: eredménylevél a szülőnek. */
+export const setResultEmails = async (on: boolean) => problem(await playerWrite(FAMILY_KEY, { resultEmails: on }, {}, "PATCH"));
 
 export const removeChild = async (id: string) => problem(await playerWrite(`${FAMILY_KEY}/children/${encodeURIComponent(id)}`, { confirm: true }, {}, "DELETE"));
 

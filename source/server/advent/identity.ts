@@ -43,8 +43,8 @@ export function defaultAdventIdentityDeps(pool: Pick<Pool, "query">): AdventIden
     playersEnabled: () => playerAccountsEnabled(),
     sessionPlayerId: getPlayerSessionId,
     async player(playerId) {
-      const found = await pool.query<{ id: string; learner_id: string | null; learner_name: string | null; learner_grade: number | null }>(
-        `SELECT p.id, l.id AS learner_id, l.name AS learner_name, l.grade AS learner_grade
+      const found = await pool.query<{ id: string; learner_id: string | null; learner_name: string | null; learner_grade: number | null; family_managed: boolean | null }>(
+        `SELECT p.id, l.id AS learner_id, l.name AS learner_name, l.grade AS learner_grade, l.family_managed
            FROM player_accounts p LEFT JOIN learners l ON l.id = p.linked_learner_id
           WHERE p.id = $1 AND p.banned_at IS NULL
             AND NOT ${userBannedSql("p")}`,
@@ -53,7 +53,7 @@ export function defaultAdventIdentityDeps(pool: Pick<Pool, "query">): AdventIden
       const row = found.rows[0];
       if (!row) return null;
       const learner = row.learner_id && row.learner_name !== null && row.learner_grade !== null
-        ? { id: row.learner_id, name: row.learner_name, firstName: firstNameOf(row.learner_name), grade: row.learner_grade }
+        ? { id: row.learner_id, name: row.learner_name, firstName: row.family_managed ? row.learner_name : firstNameOf(row.learner_name), grade: row.learner_grade }
         : null;
       return { id: row.id, learner };
     },

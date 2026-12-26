@@ -112,6 +112,8 @@ export const dbResendWebhookStore: ResendWebhookStore = {
       if (rows.length) return false;
       await tx.execute(sql`UPDATE email_subscriptions SET is_subscribed = false, updated_at = now() WHERE lower(email) = ${email} AND is_subscribed`);
       await tx.execute(sql`UPDATE extra_email_addresses SET is_active = false, updated_at = now() WHERE lower(email) = ${email} AND is_active`);
+      // Előfizetés S2d: a szülő címére sem megy több eredménylevél; a családi oldalon visszakapcsolhatja.
+      await tx.execute(sql`UPDATE families SET result_emails = false FROM player_accounts p WHERE p.id = families.owner_account_id AND p.email = ${email} AND families.result_emails`);
       await tx.execute(sql`INSERT INTO email_logs (recipient_email, status, resend_id, error) VALUES (${email}, ${kind}, ${resendId}, ${"resend-webhook"})`);
       return true;
     });

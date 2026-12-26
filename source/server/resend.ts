@@ -220,14 +220,15 @@ export async function sendAdminNotification(
   adminEmail?: string,
   /** Review #292: a tanulói levél címzettje és tárgya (név) nem kerül az alkalmazásnaplóba — a részletek az adatbázisban. */
   /** Review (2026-11-17): `idempotencyKey` — a szolgáltató ugyanazzal a kulccsal érkező ismételt küldést nem kézbesíti másodszor. */
-  opts: { quiet?: boolean; idempotencyKey?: string } = {},
+  /** S2d: `logRecipient` — szülőnél ez kerül a cím helyett az `email_logs`-ba (a cím a fiók törlése után nem maradhat meg). */
+  opts: { quiet?: boolean; idempotencyKey?: string; logRecipient?: string } = {},
 ) {
   const recipientEmail = adminEmail || process.env.ADMIN_EMAIL || 'admin@websuli.org';
   // Admin mails (daily view summary, material results) are logged too, so the diagnostics
   // panel's failure alert sees them. A log-write error never changes the send outcome.
   const logOutcome = async (entry: { status: 'sent' | 'failed'; resendId?: string; error?: string }) => {
     try {
-      await storage.createEmailLog({ htmlFileId: null, recipientEmail, ...entry });
+      await storage.createEmailLog({ htmlFileId: null, recipientEmail: opts.logRecipient ?? recipientEmail, ...entry });
     } catch (logError) {
       logger.error('[RESEND] Admin email log mentési hiba:', logError);
     }
@@ -257,7 +258,7 @@ export async function sendAdminNotification(
     const message = error instanceof Error ? error.message : String(error);
     const safeMessage = message.replaceAll(recipientEmail, opts.quiet ? '[címzett]' : maskEmail(recipientEmail));
     logger.error('[RESEND] Admin értesítés küldési hiba:', safeMessage);
-    await logOutcome({ status: 'failed', error: `admin: ${message}` });
+    await logOutcome({ status: 'failed', error: `admin: ${opts.logRecipient ? safeMessage : message}` });
     throw error;
   }
 

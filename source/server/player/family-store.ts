@@ -36,6 +36,13 @@ async function ownsChild(client: Queryable, ownerId: string, childId: string): P
   return familyId !== null && (await client.query(`SELECT 1 FROM family_children WHERE learner_id = $1 AND family_id = $2`, [childId, familyId])).rows.length === 1;
 }
 
+/** S2d: a gyerekek félretett eredményei (név és válaszok) a profillal együtt törlődnek — a táblákban nincs idegen kulcs a tanulóra. */
+async function deletePendingResults(client: Queryable, childIds: readonly string[]): Promise<void> {
+  if (!childIds.length) return;
+  await client.query(`DELETE FROM lesson_result_pending WHERE owner_key = ANY($1::text[]) OR learner->>'learnerId' = ANY($2::text[])`, [childIds.map((id) => `learner:${id}`), childIds]);
+  await client.query(`DELETE FROM lesson_result_partial_handoff WHERE payload->>'learnerId' = ANY($1::text[])`, [childIds]);
+}
+
 /**
  * A fiók családjának teljes törlése a HÍVÓ tranzakciójában (fióktörlés). A gyerekek előbb: a kapcsoló és a tevékenység a learners sorral
  * megy (CASCADE), utána a család és a hozzájárulásai. A RESTRICT kulcsok miatt a kihagyása hibát ad, nem gazdátlan gyerekprofilt.
@@ -43,6 +50,7 @@ async function ownsChild(client: Queryable, ownerId: string, childId: string): P
 export async function deleteFamilyOf(client: Queryable, ownerId: string): Promise<void> {
   const familyId = await lockFamily(client, ownerId);
   if (!familyId) return;
+  await deletePendingResults(client, (await childrenOf(client, familyId)).map((c) => c.id));
   await client.query(`DELETE FROM learners WHERE id IN (SELECT learner_id FROM family_children WHERE family_id = $1)`, [familyId]);
   await client.query(`DELETE FROM families WHERE id = $1`, [familyId]);
 }
@@ -51,7 +59,7 @@ export async function deleteFamilyOf(client: Queryable, ownerId: string): Promis
 export async function exportFamily(client: Queryable, ownerId: string): Promise<Record<string, unknown> | null> {
   const { rows } = await client.query<{ family: Record<string, unknown> }>(`
     SELECT jsonb_build_object(
-      'createdAt', f.created_at,
+      'createdAt', f.created_at, 'resultEmails', f.result_emails,
       'consents', (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', s.kind, 'version', s.version, 'acceptedAt', s.accepted_at) ORDER BY s.accepted_at, s.kind), '[]') FROM family_consents s WHERE s.family_id = f.id),
       'children', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', l.name, 'grade', l.grade, 'createdAt', l.created_at, 'activity',
           (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', a.kind, 'percent', a.percent, 'summary', a.summary, 'at', a.created_at) ORDER BY a.created_at), '[]') FROM learner_activity a WHERE a.learner_id = l.id)
@@ -94,9 +102,14 @@ export function createFamilyStore(pool: Pick<Pool, "query" | "connect">) {
   });
 
   return {
-    async getFamily(ownerId: string): Promise<{ children: FamilyChild[] } | null> {
-      const id = (await pool.query<{ id: string }>(`SELECT id FROM families WHERE owner_account_id = $1`, [ownerId])).rows[0]?.id;
-      return id ? { children: await childrenOf(pool, id) } : null;
+    async getFamily(ownerId: string): Promise<{ children: FamilyChild[]; resultEmails: boolean } | null> {
+      const row = (await pool.query<{ id: string; result_emails: boolean }>(`SELECT id, result_emails FROM families WHERE owner_account_id = $1`, [ownerId])).rows[0];
+      return row ? { children: await childrenOf(pool, row.id), resultEmails: row.result_emails } : null;
+    },
+
+    /** S2d: kér-e a szülő levelet a gyerekei eredményeiről. Nincs család → false. */
+    async setResultEmails(ownerId: string, on: boolean): Promise<boolean> {
+      return (await pool.query(`UPDATE families SET result_emails = $2 WHERE owner_account_id = $1`, [ownerId, on])).rowCount === 1;
     },
 
     /** Család nyitása a nyilatkozatokkal; ismételve ugyanaz a család marad, az új szövegváltozat elfogadása hozzáadódik. */
@@ -150,6 +163,8 @@ export function createFamilyStore(pool: Pick<Pool, "query" | "connect">) {
     removeChild: (ownerId: string, childId: string): Promise<boolean> => transaction(async (client) => {
       const familyId = await lockFamily(client, ownerId);
       if (!familyId) return false;
+      const owned = (await childrenOf(client, familyId)).some((c) => c.id === childId);
+      if (owned) await deletePendingResults(client, [childId]);
       const { rowCount } = await client.query(`DELETE FROM learners WHERE id = (SELECT learner_id FROM family_children WHERE learner_id = $1 AND family_id = $2)`, [childId, familyId]);
       return rowCount === 1;
     }),

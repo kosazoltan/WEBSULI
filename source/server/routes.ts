@@ -45,7 +45,8 @@ import { logger } from "./lib/logger";
 import rateLimit from "express-rate-limit";
 import { clientIpKey, clientIpKeyGenerator } from "./lib/client-ip";
 import { asyncRoute } from "./lib/async-route";
-import { normalizeMaterialResult, resolveAdminRecipients, buildMaterialResultEmail, materialResultDedupKey, deliverToRecipients, ResultCoalescer, percentOf, withLearnerSubject, type MaterialResultPayload } from "./lib/material-result";
+import { normalizeMaterialResult, buildMaterialResultEmail, materialResultDedupKey, deliverToRecipients, ResultCoalescer, percentOf, withLearnerSubject, type MaterialResultPayload } from "./lib/material-result";
+import { FAMILY_LOG_RECIPIENT, familyMailFooter, resultRecipientsFor } from "./result-recipients";
 import { learnerStreak, learnerTokenFor, recordLearnerActivity, resolveLearner, rotateLearnerToken, syncLearners, type ResolvedLearner } from "./learners";
 import { buildLearnerReports, runWeeklySummary, sendPairingGuides } from "./learner-reports";
 import { withCurriculum } from "./curriculum";
@@ -1100,7 +1101,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Régi anyagok (docs/specs/2026-10-17-regi-anyag-eredmeny.md): egy iskolai hálózat sok tanulója egy IP-n van → 60 / 15 perc,
   // az azonos eredményt pedig az ismétlésvédelem szűri (10 perc).
   const materialResultDedup = new ViewDedup(10 * 60 * 1000, 5000);
-  type QueuedMaterialResult = { value: MaterialResultPayload; ip: string; title: string | null; fileId: string; recipients: string[]; learner: ResolvedLearner | null };
+  type QueuedMaterialResult = { value: MaterialResultPayload; ip: string; title: string | null; fileId: string; recipients: string[]; family: boolean; learner: ResolvedLearner | null };
   // Tanulói profil (S2): a kézbesített eredmény a párosított tanuló tevékenységnaplójába is bekerül. Review #302: saját, tanuló +
   // anyag + eredmény kulcsú ismétlésvédelem (10 perc) — egy címzett pótlása vagy egy ismételt beküldés nem ír második sort.
   const learnerResultDedup = new ViewDedup(10 * 60 * 1000, 5000);
@@ -1115,7 +1116,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       baseKey: materialResultDedupKey(q.value, q.ip),
       dedup: materialResultDedup,
       // Átfogó review: a tárgy a tanuló keresztnevét tartalmazhatja — csendes küldés, a név és a cím nem kerül a naplóba.
-      send: async (to) => ((await sendAdminNotification(mail.subject, mail.html, to, { quiet: true })) as { success?: boolean } | undefined)?.success !== false,
+      send: async (to) => ((await sendAdminNotification(mail.subject, q.family ? mail.html + familyMailFooter() : mail.html, to, { quiet: true, ...(q.family ? { logRecipient: FAMILY_LOG_RECIPIENT } : {}) })) as { success?: boolean } | undefined)?.success !== false,
       scheduleRetry: (run) => { setTimeout(() => { void run().catch((e: unknown) => logger.warn('[MATERIAL-RESULT] pótlás hiba', { error: String(e) })); }, 60_000).unref(); },
       onRetryDone: (stillFailed) => logger.warn('[MATERIAL-RESULT] pótlás kész', { stillFailed }),
     });
@@ -1126,6 +1127,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         // Átfogó review: a tanuló naplója a levéltől függetlenül (a saját ismétlésvédelme miatt az újrapróba nem duplikál).
         await recordMaterialResult(q);
+        if (q.family && q.recipients.length === 0) return true;
         const outcome = await deliverMaterialResult(q);
         if (!outcome.duplicate && outcome.delivered === 0) { logger.warn('[MATERIAL-RESULT] az összevárt eredményt nem sikerült elküldeni (újrapróba)'); return false; }
         return true;
@@ -1169,24 +1171,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).json({ message: "Tananyag nem található" });
       }
-      const recipients = resolveAdminRecipients({ ADMIN_EMAILS: process.env.ADMIN_EMAILS, ADMIN_EMAIL: process.env.ADMIN_EMAIL });
       const learner = value.learner ? await resolveLearner(value.learner).catch(() => null) : null;
+      // Előfizetés S2d: a családi gyerek eredménye a szülőé; a feloldás hibája 500 (soha nem az admin a tartalék).
+      const target = await resultRecipientsFor(learner?.id);
+      const recipients = target.recipients.map((r) => r.to);
+      const queued: QueuedMaterialResult = { value, ip: clientIpKey(req), title: file.title, fileId: file.id, recipients, family: target.family, learner };
+      if (target.family && recipients.length === 0) {
+        // A szülő nem kér levelet: az eredmény a gyerek naplójába kerül (automatikusnál összevárva), levél nem megy.
+        if (value.auto) return res.status(202).json({ success: true, queued: materialResultCoalescer.submit(`${value.materialId}|${value.clientId ?? clientIpKey(req)}`, queued) });
+        await recordMaterialResult(queued);
+        return res.json({ success: true, delivered: 0 });
+      }
       const resendStatus = isResendConfigured();
       if (!resendStatus.ok || recipients.length === 0) {
         logger.warn('[MATERIAL-RESULT] nincs konfigurált küldő/címzett', { resend: resendStatus.reason, recipients: recipients.length });
         // Átfogó review: e-mail-kiesésnél is a tanuló naplójába kerül az eredmény (riport, ismétlés).
-        if (!value.auto) await recordMaterialResult({ value, ip: clientIpKey(req), title: file.title, fileId: file.id, recipients, learner });
+        if (!value.auto) await recordMaterialResult(queued);
         return res.status(503).json({ message: "Az eredményküldés jelenleg nem elérhető." });
       }
       // Spec 2026-10-18-regi-anyag-eredmeny-azonnal: az automatikus beolvasás minden új állapotot azonnal küld; a levél
       // kulcsonként (anyag + kliens) összevárva megy, a legutolsó állapottal.
       if (value.auto) {
-        const queued = materialResultCoalescer.submit(`${value.materialId}|${value.clientId ?? clientIpKey(req)}`, { value, ip: clientIpKey(req), title: file.title, fileId: file.id, recipients, learner });
-        return res.status(202).json({ success: true, queued });
+        return res.status(202).json({ success: true, queued: materialResultCoalescer.submit(`${value.materialId}|${value.clientId ?? clientIpKey(req)}`, queued) });
       }
-      const direct: QueuedMaterialResult = { value, ip: clientIpKey(req), title: file.title, fileId: file.id, recipients, learner };
-      await recordMaterialResult(direct);
-      const outcome = await deliverMaterialResult(direct);
+      await recordMaterialResult(queued);
+      const outcome = await deliverMaterialResult(queued);
       if (outcome.duplicate) {
         return res.json({ success: true, duplicate: true });
       }

@@ -2,8 +2,9 @@
  * Családi fiók végpontjai (docs/specs/2026-12-26-elofizetes-s2a-csaladi-fiok.md), a `/api/player` alatt. Őrsorrend: PLAYER_ACCOUNTS →
  * FAMILY_ACCOUNTS (alapból KI → 404) → Origin (írásnál) → korlát → `requirePlayer` (401 / tiltott 403). A CSRF-őr a routes.ts-ben globális.
  *
- *   GET    /family                → { family: { children } | null, maxChildren, consentVersions }
+ *   GET    /family                → { family: { children, resultEmails } | null, maxChildren, consentVersions }
  *   POST   /family                → { terms: true, privacy: true, guardian: true }
+ *   PATCH  /family                → { resultEmails } (S2d: eredménylevél a szülőnek)
  *   POST   /family/children       → { name, grade }
  *   PATCH  /family/children/:id   → { name?, grade? }
  *   DELETE /family/children/:id   → { confirm: true }
@@ -41,6 +42,7 @@ const requireFamilyFlag: RequestHandler = (_req, res, next) => {
 const consentSchema = z.object({ terms: z.literal(true), privacy: z.literal(true), guardian: z.literal(true) }).strict();
 const childSchema = z.object({ name: z.string().max(64), grade: z.number() }).strict();
 const patchSchema = childSchema.partial().refine((v) => v.name !== undefined || v.grade !== undefined);
+const settingsSchema = z.object({ resultEmails: z.boolean() }).strict();
 const removeSchema = z.object({ confirm: z.literal(true) }).strict();
 const STATUS = { NO_FAMILY: 409, NOT_FOUND: 404, LIMIT: 409, NAME_TAKEN: 409 } as const;
 
@@ -82,6 +84,12 @@ export function createFamilyRouter(deps: { store: Pick<PlayerStore, "getPlayer">
   router.post("/family", ...write, handle("nyitás", async (req, res, ownerId) => {
     if (!consentSchema.safeParse(req.body).success) return bad(res, "CONSENT_REQUIRED");
     return res.json({ ok: true, family: await deps.families.openFamily(ownerId, FAMILY_CONSENT_VERSIONS) });
+  }));
+
+  router.patch("/family", ...write, handle("beállítás", async (req, res, ownerId) => {
+    const parsed = settingsSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, "BAD_REQUEST");
+    return await deps.families.setResultEmails(ownerId, parsed.data.resultEmails) ? res.json({ ok: true }) : res.status(409).json({ ok: false, code: "NO_FAMILY" });
   }));
 
   router.post("/family/children", ...write, handle("gyerek felvétele", async (req, res, ownerId) => {

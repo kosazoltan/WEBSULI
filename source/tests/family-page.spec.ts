@@ -12,7 +12,7 @@ const VERSIONS = { terms: "tervezet", privacy: "tervezet", guardian: "tervezet" 
 const FAMILY = "**/api/player/family";
 
 async function mock(page: Page, start: Child[] | null, opts: { signedIn?: boolean; refuse?: Reply } = {}) {
-  const state = { signedIn: opts.signedIn ?? true, children: start, writes: [] as Array<[string, string, unknown]>, refuse: opts.refuse ?? null as Reply | null };
+  const state = { signedIn: opts.signedIn ?? true, children: start, writes: [] as Array<[string, string, unknown]>, refuse: opts.refuse ?? null as Reply | null, resultEmails: true };
   await page.route("**/api/csrf-token", (r) => r.fulfill({ json: { csrfToken: "t" } }));
   await page.route("**/api/player/status", (r) => r.fulfill({ json: { enabled: true } }));
   await page.route("**/api/player/me", (r) => r.fulfill({ json: state.signedIn ? { id: "p-1", nickname: "Szülő", needsProfile: false } : null }));
@@ -21,7 +21,13 @@ async function mock(page: Page, start: Child[] | null, opts: { signedIn?: boolea
   await page.route(FAMILY, (r) => {
     if (!state.signedIn) return r.fulfill({ status: 401, json: { message: "Unauthorized" } });
     if (r.request().method() === "POST") { state.writes.push(["POST", "", r.request().postDataJSON()]); state.children = []; return r.fulfill({ json: { ok: true, family: { children: [] } } }); }
-    return r.fulfill({ json: { family: state.children && { children: state.children }, maxChildren: 4, consentVersions: VERSIONS } });
+    if (r.request().method() === "PATCH") {
+      state.writes.push(["PATCH", "", r.request().postDataJSON()]);
+      if (state.refuse) return r.fulfill(state.refuse);
+      state.resultEmails = (r.request().postDataJSON() as { resultEmails: boolean }).resultEmails;
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.fulfill({ json: { family: state.children && { children: state.children, resultEmails: state.resultEmails }, maxChildren: 4, consentVersions: VERSIONS } });
   });
   await page.route(`${FAMILY}/children**`, routeChildren);
   await page.route(`${FAMILY}/children/*`, routeChildren);
@@ -143,4 +149,28 @@ test("/fiok: a családi kártya csak bekapcsolva látszik, és a szülői oldalr
   await page.reload();
   await expect(page.getByTestId("player-account-actions")).toBeVisible();
   await expect(page.getByTestId("player-family")).toHaveCount(0);
+});
+
+test("S2d D6: a szülő ki- és bekapcsolja az eredményleveleket; hibánál a kapcsoló nem változik", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const state = await mock(page, kids(1));
+  await page.goto("/csalad");
+  const toggle = page.getByRole("switch", { name: "Levél a gyerekek eredményeiről" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByTestId("family-notice")).toHaveText("Az eredményleveleket kikapcsoltuk.");
+  expect(state.writes).toEqual([["PATCH", "", { resultEmails: false }]]);
+  state.refuse = { status: 500, json: { ok: false, code: "SERVER_ERROR" } };
+  await toggle.click();
+  await expect(page.getByTestId("family-error")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("S2d: gyerekprofil nélkül nincs levélkapcsoló", async ({ page }) => {
+  await mock(page, []);
+  await page.goto("/csalad");
+  await expect(page.getByTestId("form-child-new")).toBeVisible();
+  await expect(page.getByTestId("switch-result-emails")).toHaveCount(0);
 });

@@ -39,7 +39,7 @@ export function adventMailMode(env: Record<string, string | undefined> = process
   return env.ADVENT_RESULT_EMAIL_MODE?.trim().toLowerCase() === "send" ? "send" : "dry-run";
 }
 
-export type AdventSender = (subject: string, html: string, to: string, idempotencyKey: string) => Promise<unknown>;
+export type AdventSender = (subject: string, html: string, to: string, idempotencyKey: string, family: boolean) => Promise<unknown>;
 let sender: AdventSender | null = null;
 /** Teszthez: a valódi Resend-küldő helyett (a `setResultSender` mintája). */
 export function setAdventSender(next: AdventSender | null): void { sender = next; }
@@ -48,13 +48,13 @@ let retryDelayMs = 60_000;
 /** Teszthez: az újrapróba késleltetése; a korábbi értéket adja vissza. */
 export function setAdventRetryDelay(ms: number): number { const previous = retryDelayMs; retryDelayMs = ms; return previous; }
 
-async function send(subject: string, html: string, to: string, idempotencyKey: string): Promise<unknown> {
-  if (sender) return sender(subject, html, to, idempotencyKey);
+async function send(subject: string, html: string, to: string, idempotencyKey: string, family: boolean): Promise<unknown> {
+  if (sender) return sender(subject, html, to, idempotencyKey, family);
   // Biztonság: teszt- és e2e-futásban valódi levél sosem megy, csak a teszt által beállított küldőn át.
   if (process.env.NODE_ENV === "test" || isE2eMode()) throw new Error("Teszt- / e2e-környezetben nincs valódi e-mail-küldés.");
   const { sendAdminNotification } = await import("../resend");
   // A tárgy a tanuló keresztnevét tartalmazza — csendes küldés (a név és a cím nem kerül a naplóba).
-  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey });
+  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: (await import("../result-recipients")).FAMILY_LOG_RECIPIENT } : {}) });
 }
 
 const errorClass = (error: unknown): string => {
@@ -170,7 +170,9 @@ export { ADVENT_MAIL_LEASE_MS };
 /** A `server/resend.ts` hibaneve, ha az idempotencia-kulccsal 24 órán belül már ment levél (Resend `invalid_idempotent_request`). */
 export const ADVENT_IDEMPOTENCY_CONFLICT = "ResendIdempotencyConflict";
 
-type MailStore = Pick<AdventStore, "planMail" | "leaseMail" | "finishMail" | "releaseLease" | "markSent">;
+type MailStore = Pick<AdventStore, "planMail" | "leaseMail" | "finishMail" | "releaseLease" | "markSent">
+  /** Előfizetés S2d: a valódi tárban mindig van; a tár nélküli egységtesztben az ADMIN_EMAILS listája a címzett. */
+  & Partial<Pick<AdventStore, "mailRecipients">>;
 
 /**
  * A levél elküldése, ha az eredmény végleges (18.1). Tartós kézbesítés (S5/S6 1. vak L1): az első döntéskor rögzül a kézbesítési
@@ -185,13 +187,18 @@ export async function sendAdventResult(input: { store: MailStore; row: AdventRow
     if (!reason) return { sent: 0, failed: 0 };
     // P-056: száraz futásban se foglalás, se küldés — a tétel a száraz összesítőben látszik, a jóváhagyás után a pótlás küldi.
     if (adventMailMode() !== "send") return { sent: 0, failed: 0, skipped: "dry-run" };
-    const recipients = resolveAdminRecipients({ ADMIN_EMAILS: process.env.ADMIN_EMAILS, ADMIN_EMAIL: process.env.ADMIN_EMAIL });
+    // Az admin-lista a hívás pillanatáé (az adatbázis-kérdés ELŐTT); családi gyereknél helyette a szülő a címzett.
+    const admins = resolveAdminRecipients({ ADMIN_EMAILS: process.env.ADMIN_EMAILS, ADMIN_EMAIL: process.env.ADMIN_EMAIL });
+    const target = await input.store.mailRecipients?.(input.row.subjectId);
+    const family = target?.family === true;
+    const recipients = family ? target!.recipients.map((r) => r.to) : admins;
     // A modul naplója csak a hiba osztályát írja (A22 forrás-őr): a kihagyás okát a visszatérési érték mondja meg.
     if (!recipients.length) return { sent: 0, failed: 0, skipped: "no-recipients" };
     const secret = learnerLinkSecret();
     if (!secret) return { sent: 0, failed: 0, skipped: "no-secret" };
     const hashOf = (to: string) => adventMailKey(secret, to).slice("final:".length);
     const planned = new Set(await input.store.planMail(input.row.id, recipients.map((to) => `want:${hashOf(to)}`)));
+    const { familyMailFooter } = family ? await import("../result-recipients") : { familyMailFooter: () => "" };
     const { subject, html } = buildAdventResultEmail({ firstName: input.firstName, grade: input.row.grade, season: input.row.season, reason, row: input.row });
     let sent = 0;
     let failed = 0;
@@ -205,7 +212,7 @@ export async function sendAdventResult(input: { store: MailStore; row: AdventRow
       // A bérlet a futó órához kötött (Thread 8): hosszú kézbesítési körben a késői bérletek sem születnek lejárt időponttal.
       if (!(await input.store.leaseMail(input.row.id, hash, clock(), ADVENT_MAIL_LEASE_MS))) continue;
       try {
-        await send(subject, html, to, adventIdempotencyKey(input.row.id, to));
+        await send(subject, html + familyMailFooter(), to, adventIdempotencyKey(input.row.id, to), family);
       } catch (error) {
         // A szolgáltató 409-cel jelzi, hogy ezzel a kulccsal (más tartalommal — pl. a pótlásig változott az eredmény) 24 órán belül
         // már küldött levelet: ez kézbesítés, nem hiba — ugyanúgy rögzítjük, második levél nem megy (#562 A2, Vercel-szál).
@@ -317,7 +324,8 @@ export async function adventMailReport(store: Pick<AdventStore, "mailCandidates"
   const recipients = currentRecipients.length;
   const secret = learnerLinkSecret();
   const results: AdventMailReportItem[] = [];
-  for (const { row, firstName } of await store.mailCandidates(at.season, at.phase === "closed")) {
+  for (const { row, firstName, family } of await store.mailCandidates(at.season, at.phase === "closed")) {
+    if (family) continue; // S2d: a családi gyerek neve és eredménye az admin összesítőjében sem jelenik meg
     const reason = adventResultFinal(row, at.phase);
     if (!reason) continue;
     const wants = row.mailedTo.filter((k) => k.startsWith("want:")).map((k) => k.slice("want:".length));

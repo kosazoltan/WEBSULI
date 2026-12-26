@@ -115,6 +115,7 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "GET /api/player/family": "S2a: a saját család és gyerekprofilok — FAMILY_ACCOUNTS (alapból KI) + requirePlayer",
   "POST /api/player/family": "S2a: család nyitása a három nyilatkozattal — flag + Origin-allowlist + korlát + requirePlayer",
   "POST /api/player/family/children": "S2a: gyerekprofil a saját családba — flag + Origin-allowlist + korlát + requirePlayer",
+  "PATCH /api/player/family": "S2d: csak a saját család levélkapcsolója — flag + Origin-allowlist + korlát + requirePlayer",
   "PATCH /api/player/family/children/:id": "S2a: csak a saját család gyereke (más: 404) — flag + Origin-allowlist + korlát + requirePlayer",
   "DELETE /api/player/family/children/:id": "S2a: csak a saját család gyereke (más: 404), megerősítéssel — flag + Origin-allowlist + korlát + requirePlayer",
   "POST /api/player/account/delete/start": "JM7b: törlési kód a fiók címére — flag + requireOwnData (N2: tiltott is) + CSRF + Origin + korlát, a belépőkód-keret",

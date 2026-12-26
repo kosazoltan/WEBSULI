@@ -15,11 +15,11 @@ export const isFamilyGrade = (grade: unknown): grade is number => typeof grade =
 /** A becenév összevetése családon belül: kis-/nagybetűtől és szélső szóköztől független. */
 export const childNameKey = (name: string): string => name.trim().toLocaleLowerCase("hu");
 
-/**
- * Ami a kész jogi szövegek mellett is hátravan az éles bekapcsolásig. Amíg a lista nem üres, a FAMILY_ACCOUNTS élesben hatástalan.
- * S2d: a párosított gyerek eredménylevele ma névvel együtt az adminokhoz megy — családi gyereknél a szülőhöz kell mennie.
- */
-export const FAMILY_LAUNCH_BLOCKERS: readonly string[] = ["S2d: eredménylevél a szülőnek"];
+/** Ami a kész jogi szövegek mellett is hátravan az éles bekapcsolásig. Amíg a lista nem üres, a FAMILY_ACCOUNTS élesben hatástalan. */
+export const FAMILY_LAUNCH_BLOCKERS: readonly string[] = [];
+
+/** A szülői oldal útvonala (a szülőnek küldött levél is ide mutat). */
+export const FRONTEND_FAMILY_PATH = "/csalad";
 
 /** A gyerek egyszeri belépőkódja: összetéveszthető jelek (0/O, 1/I/L) nélkül. */
 export const PAIR_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
