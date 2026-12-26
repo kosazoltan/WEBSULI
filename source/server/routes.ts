@@ -84,6 +84,8 @@ import { createPlayerRouter, defaultPlayerMailer } from "./player/auth-routes";
 import { createPlayerStore } from "./player/store";
 import { createPlayerAccountStore } from "./player/account-store";
 import { createPlayerAccountRouter } from "./player/account-routes";
+import { createFamilyRouter } from "./player/family-routes";
+import { createFamilyStore } from "./player/family-store";
 import { createPlayerAdminRouter } from "./player/admin-routes";
 import { playerLinkBaseUrl } from "./player/email-template";
 import { playerAccountsEnabled } from "./player/require-player";
@@ -974,6 +976,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     accounts: playerAccounts,
     resolveLearnerId: async (token) => (await resolveLearner(token))?.id ?? null,
   }));
+
+  // Előfizetés S2a: családi fiók (szülő → gyerekprofilok) — FAMILY_ACCOUNTS mögött, alapból KI.
+  app.use("/api/player", createFamilyRouter({ store: playerStore, families: createFamilyStore(dbPool) }));
 
   // JM2 (terv 10.3, 10.8): a valós idejű réteg jegy- és státusz-végpontja; a Socket.IO-t az index.ts csatolja fel a
   // HTTP-szerverre. MP_MODE=off (alap) → a jegy-végpont 404, a státusz { enabled: false }.

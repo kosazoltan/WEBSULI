@@ -60,11 +60,12 @@ async function syncOnce(): Promise<void> {
     await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${SYNC_LOCK_KEY})`);
       const rows = await tx.select({ id: extraEmailAddresses.id, studentName: extraEmailAddresses.studentName, classrooms: extraEmailAddresses.classrooms, isActive: extraEmailAddresses.isActive, updatedAt: extraEmailAddresses.updatedAt, learnerId: extraEmailAddresses.learnerId }).from(extraEmailAddresses);
-      const existing = await tx.select({ id: learners.id, name: learners.name, grade: learners.grade }).from(learners);
+      // Előfizetés S2a: a családi fiók gyereke soha nem párosodik név szerint az admin e-mail-listájával.
+      const existing = await tx.select({ id: learners.id, name: learners.name, grade: learners.grade }).from(learners).where(eq(learners.familyManaged, false));
       const plan = planLearnerSync(rows, existing);
       for (const c of plan.create) await tx.insert(learners).values(c).onConflictDoNothing();
       for (const g of plan.grade) await tx.update(learners).set({ grade: g.grade, updatedAt: new Date() }).where(eq(learners.id, g.id));
-      const all = await tx.select({ id: learners.id, name: learners.name }).from(learners);
+      const all = await tx.select({ id: learners.id, name: learners.name }).from(learners).where(eq(learners.familyManaged, false));
       const idByKey = new Map(all.map((l) => [keyOf(l.name), l.id]));
       for (const l of plan.link) {
         const learnerId = l.name ? idByKey.get(keyOf(l.name)) ?? null : null;

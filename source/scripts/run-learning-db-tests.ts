@@ -95,6 +95,8 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   // törlődnek; a 0040 után a 0042 migrációs fájl hozza létre őket újra.
   await pool.query("DROP TABLE advent_announcements; DROP TABLE advent_progress");
   // JM7a: a játékos-fiók táblái (0040) a migrációs fájlból (nem a séma-exportból), kétszer — idempotens.
+  // Előfizetés S2a: the family tables (0055, re-created at the end) reference player_accounts — dropped first.
+  await pool.query("DROP TABLE family_children; DROP TABLE family_consents; DROP TABLE families");
   await pool.query("DROP TABLE player_auth_codes; DROP TABLE player_accounts");
   const playerMigration = await readFile(new URL("../migrations/0040_player_accounts.sql", import.meta.url), "utf8");
   await pool.query(playerMigration);
@@ -147,6 +149,13 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const clipVoiceMigration = await readFile(new URL("../migrations/0052_lesson_clip_voice.sql", import.meta.url), "utf8");
   await pool.query(clipVoiceMigration);
   await pool.query(clipVoiceMigration);
+  // Előfizetés S2a: the family tables (0055) from the migration file itself, twice — idempotent.
+  await pool.query("ALTER TABLE learners DROP COLUMN family_managed");
+  // The name rule of 0032 lives only in that migration (not in the schema export): 0055 must replace it.
+  await pool.query("CREATE UNIQUE INDEX learners_name_lower_unique ON learners (lower(name))");
+  const familyMigration = await readFile(new URL("../migrations/0055_families.sql", import.meta.url), "utf8");
+  await pool.query(familyMigration);
+  await pool.query(familyMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

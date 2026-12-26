@@ -34,7 +34,7 @@ export async function buildLearnerReports(now = new Date()): Promise<LearnerOver
       (SELECT count(DISTINCT (a.created_at AT TIME ZONE 'Europe/Budapest')::date)::int FROM learner_activity a WHERE a.learner_id = l.id AND (a.created_at AT TIME ZONE 'Europe/Budapest')::date >= ${weekStart}::date) AS active7,
       (SELECT count(*)::int FROM learner_activity a WHERE a.learner_id = l.id AND a.kind = 'view' AND (a.created_at AT TIME ZONE 'Europe/Budapest')::date >= ${weekStart}::date) AS views7,
       (SELECT count(*)::int FROM extra_email_addresses e WHERE e.learner_id = l.id) AS emails
-    FROM learners l ORDER BY l.grade DESC, l.name`);
+    FROM learners l WHERE NOT l.family_managed ORDER BY l.grade DESC, l.name`);
   // Review #304: tanulónként a valóban legutolsó 10 eredmény (a megőrzött 365 napból), időkorlát nélkül.
   const resultRows = await db.execute<{ learner_id: string; summary: string | null; percent: number | null; created_at: Date }>(sql`
     SELECT learner_id, summary, percent, created_at FROM (
