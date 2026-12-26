@@ -31,7 +31,7 @@ STUDIO-TERKEP-EVFOLYAM-JAVITAS · MOBIL-TANTARGY-ADAT (kódrész) · LANC-PARHUZ
 
 Egyenként a kódban ellenőrizve: MOBIL-KIERTEKELES-LATOTER (`revealInViewport.ts`), STUDIO-SALVAGE-VALASZKULCS, MOBIL-PDF-PREVIEW
 (`preview-redirect.ts`), MOBIL-EREDMENY-UTJA (`next-lesson.ts`), PERF-MERO-GRADE-VALIDACIO, JATEK-VEZERLO-OLDALCSERE (#905),
-HALMAZ-ABRA-FELIRAT-ATFEDES (#904), KISFILM-AKCENTUS-HANGCSERE kódrésze (#918), REVIEW-KOVETO-888.
+HALMAZ-ABRA-FELIRAT-ATFEDES (#904), KISFILM-AKCENTUS-HANGCSERE kódrésze (#918).
 
 Commit alapján (a `main` naplójában a tétel kódjával): STUDIO-GYARTAS-MEGALL, STUDIO-RESUME-BANK-UJRA, IDEZET-KAPU-TOBB-MU, WEB-GYARTAS-MELLEKLET,
 KIADAS-FORRASUTALAS-2, EGYFUTAS-EVFOLYAM-KERES-KAPU, IRODALOM-SZOVEG-AUTO-LETOLTES, ADMIN-TARGY-FELULIRAS, PONTOZO-SZOREND-MERES,
@@ -54,7 +54,7 @@ Lezárás a gépen: `feladat.py szinkron`, majd tételenként `feladat.py allapo
 - **Játékok** (tulajdonos, 2026-11-26: a sor végén): P-009-S3, P-012 – P-016, P-018, P-019 (JM7c – JM11), P-021, K-031 – K-040, FOTERV-D5.
 - **Főverziós függőségek:** SEC-04b, SEC-04b-3c, SEC-04b-5, FUGGOSEG-AUDIT-C3-VITE8, FUGGOSEG-LEGACY-PEER-DEPS, FUGGOSEG-MODERATE-QS-ARCHIVER.
 - **Nagy források feldolgozása:** BL-S3, BL-S4 – mérés kell a mai Stúdión.
-- **Ingadozó tesztek és kapuk:** FLAKE-*, FLAKY-KARANTEN, GATE-*, G43-UJRAHASZNALAS, REVIEW-KOVETO-887, P-045, P-051, P-053, P-060.
+- **Ingadozó tesztek és kapuk:** FLAKE-*, FLAKY-KARANTEN, GATE-*, G43-UJRAHASZNALAS, REVIEW-KOVETO-887, REVIEW-KOVETO-888, P-045, P-051, P-053, P-060.
 - **KERDESBANK-TIER-SZURES-NELKUL:** a kliensoldali szűrést a `game-quiz-contract.test.ts` írja elő; elvetésre javasolt.
 - **P-054-J7B:** az előfeltétele (J7 írásőr, #786) nincs a `main`-ben; önálló terv kell.
 

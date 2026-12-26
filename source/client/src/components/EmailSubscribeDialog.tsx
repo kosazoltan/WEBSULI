@@ -61,7 +61,7 @@ export default function EmailSubscribeDialog() {
 
   const subscribeMutation = useMutation({
     mutationFn: async (data: SubscribeEmailFormValues) => {
-      return await apiRequest<{ pending?: boolean } | null>("POST", "/api/subscribe-email", { 
+      return await apiRequest<{ pending?: boolean } | null>("POST", "/api/subscribe-email", {
         email: data.email,
         classrooms: data.classrooms 
       });
