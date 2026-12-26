@@ -23,3 +23,7 @@ Tulajdonosi döntés (2026-12-06, űrlap): „Igen, a rendszer saját adminútj�
   `setMaterialClassroomTx`: tranzakció, foglaltság-őr, közös forrásjegyzék-őr, lecke-arculat) szkriptből; feltételes
   (`from` ellenőrzés, cím-egyezés, csoportos anyagot elutasít), idempotens, `--dry`, mentés, visszaolvasás.
 - Alkalmazva: 15d4b54d „2. osztály - 🎮 Matek Aréna - 10-es Átlépés Mester” 3 → 2; élő DB és élő API visszaolvasva.
+
+## Az évfolyamváltás ellenőrzése
+
+A 0 a fájl kategóriája. Ilyenkor a lecke és a térkép évfolyama megmarad. Pozitív célértéknél a fájl, minden kapcsolt lecke és térkép egyezése kell az „already” és a sikeres visszaolvasás minősítéséhez. Eltérés esetén a jóváhagyott kiinduló évfolyam ellenőrzése továbbra is kötelező.

@@ -10,6 +10,7 @@ import path from "node:path";
 import { eq, inArray } from "drizzle-orm";
 import { db, dbPool } from "../../server/db";
 import { setMaterialClassroom } from "../../server/material-classroom";
+import { classroomFixMatches } from "./classroom-fix-state";
 import { htmlFiles, knowledgeMaps, lessons } from "../../shared/schema";
 
 type Item = { htmlFileId: string; from: number; to: number; title?: string };
@@ -39,7 +40,7 @@ for (const item of file.items) {
     if (!before.file) throw new Error("Az anyag nem található.");
     Object.assign(out, { title: before.file.title, classroomBefore: before.file.classroom, lessonGradesBefore: lessonGrades(before), mapGradesBefore: before.maps.map((m) => m.classroom) });
     if (item.title && item.title !== before.file.title) throw new Error(`A cím eltér a jóváhagyottól: ${before.file.title}`);
-    if (before.file.classroom === item.to && lessonGrades(before).every((g) => g === item.to)) { console.log(JSON.stringify({ ...out, status: "already" })); continue; }
+    if (classroomFixMatches(before, item.to)) { console.log(JSON.stringify({ ...out, status: "already" })); continue; }
     // Same guard as the admin PATCH route (#1986): a track member keeps the track's content grade — refuse instead of bypassing it.
     if (before.file.tracks.length) throw new Error(`Csoportos anyag (${before.file.tracks.join(",")}); az évfolyamot az admin felületen kell rendezni.`);
     if (before.file.classroom !== item.from) throw new Error(`A jelenlegi évfolyam ${before.file.classroom}, nem a várt ${item.from}.`);
@@ -49,7 +50,7 @@ for (const item of file.items) {
     if (dry) { console.log(JSON.stringify({ ...out, status: "dry-ok" })); continue; }
     const result = await setMaterialClassroom([item.htmlFileId], item.to);
     const after = await snapshot(item.htmlFileId);
-    const ok = after.file?.classroom === item.to && lessonGrades(after).every((g) => g === item.to) && after.maps.every((m) => m.classroom === item.to);
+    const ok = classroomFixMatches(after, item.to, before);
     if (!ok) throw new Error(`Visszaolvasás eltér: file=${after.file?.classroom} lessons=${lessonGrades(after).join(",")} maps=${after.maps.map((m) => m.classroom).join(",")}`);
     console.log(JSON.stringify({ ...out, status: "applied", result, classroomAfter: after.file?.classroom, lessonVersionsAfter: after.lessons.map((l) => l.version) }));
   } catch (error) {
