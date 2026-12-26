@@ -46,7 +46,7 @@ const isStyleList = (list: string[]) => list.some(t => STYLE_ITEM_RE.test(t));
 function topicsOf(sentence: string): string[] {
   for (const m of sentence.matchAll(/\(([^()]+)\)/g)) { const list = listOf(m[1]); if (list.length >= 2 && !isStyleList(list)) return list; }
   const colon = sentence.lastIndexOf(":");
-  if (colon >= 0) { const list = listOf(sentence.slice(colon + 1)); if (list.length >= 2) return list; }
+  if (colon >= 0) { const list = listOf(sentence.slice(colon + 1)); if (list.length >= 2 && !isStyleList(list)) return list; }
   return [];
 }
 const isCountSentence = (s: string) => COUNT_RE.test(s) || BREAK_RE.test(s) || ONLY_ONE_RE.test(s) || SEPARATE_ONE_RE.test(s);
@@ -60,7 +60,7 @@ const BREAK_PHRASE_RE = new RegExp(`(?:bont|oszd|oszt)[${L}]*\\s+(?:fel\\s+)?(?:
 function commonPartOf(sentence: string): string {
   let s = sentence.replace(/\(([^()]+)\)/g, (m, inner: string) => (listOf(inner).length >= 2 && !isStyleList(listOf(inner)) ? " " : m));
   const colon = s.lastIndexOf(":");
-  if (colon >= 0 && listOf(s.slice(colon + 1)).length >= 2) s = s.slice(0, colon);
+  if (colon >= 0 && listOf(s.slice(colon + 1)).length >= 2 && !isStyleList(listOf(s.slice(colon + 1)))) s = s.slice(0, colon);
   s = s.replace(COUNT_PHRASE_RE, "$1 ").replace(SEPARATE_PHRASE_RE, " ").replace(BREAK_PHRASE_RE, " ");
   s = s.replace(/\s+és\s*(?=[,.;!?]|$)/gi, " ").replace(/\s+/g, " ").replace(/\s+([,.;!?:])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1")
     .replace(/^[\s,;:]+/, "").replace(/[\s,;:]+([.!?]?)$/, "$1").trim();

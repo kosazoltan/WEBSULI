@@ -179,6 +179,20 @@ export async function runCapped<T>(items: readonly T[], cap: number, work: (item
 }
 
 /** The audited narration is still the clip's current narration (unit count and text): an old audit never voices a changed clip. */
+/**
+ * Codex #882: the re-voice run's "done" mark belongs to the narration it voiced — a clip regenerated later (new audit, new text) is voiced
+ * again. A mark without a stored narration (state files before this change) stays done.
+ */
+export function revoiceDone(state: { done: readonly string[]; doneTexts?: Readonly<Record<string, readonly string[]>> }, key: string, texts: readonly string[]): boolean {
+  if (!state.done.includes(key)) return false;
+  const voiced = state.doneTexts?.[key];
+  return !voiced || sameNarration(voiced, texts);
+}
+export function markRevoiceDone(state: { done: string[]; doneTexts?: Record<string, string[]> }, key: string, texts: readonly string[]): void {
+  if (!state.done.includes(key)) state.done.push(key);
+  (state.doneTexts ??= {})[key] = [...texts];
+}
+
 export function sameNarration(audited: readonly string[], current: readonly string[]): boolean {
   return audited.length === current.length && audited.every((t, i) => t.trim() === current[i].trim());
 }

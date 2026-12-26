@@ -87,6 +87,28 @@ describe("szerkesztő (PATCH /api/html-files/:id)", () => {
     assert.deepEqual({ html: after.html, json: after.json, map: after.map, version: after.version }, { html: 0, json: 8, map: 8, version: before.version });
   });
 
+  it("MOBIL-DEV-HTML-ROUTE-TESZT: a /dev/:id ténylegesen kiszolgált oldala engedi a nagyítást; a szkript szövege érintetlen", async () => {
+    const inScript = `const minta = '<meta name="viewport" content="user-scalable=no">';`;
+    await dbPool.query(`INSERT INTO html_files (id, title, content, classroom) VALUES ('mc-zoom', 'Nagyítás', $1, 5)`,
+      [`<!DOCTYPE html><html><head><script>${inScript}</script><meta name="viewport" content="width=device-width, maximum-scale=1.0, user-scalable=no"></head><body><p>Lecke</p></body></html>`]);
+    const page = await new Client(app.base).request("GET", "/dev/mc-zoom");
+    assert.equal(page.status, 200, page.text.slice(0, 200));
+    assert.match(page.text, /<meta name="viewport" content="width=device-width, maximum-scale=5\.0, user-scalable=yes">/);
+    assert.ok(page.text.includes(inScript), "a szkript szövege változatlan");
+  });
+
+  it("P-054-J8C: az admin próbaértesítése nem küld érvénytelen tárolt címre, és törli a sort", async () => {
+    const webPush = (await import("web-push")).default;
+    const keys = webPush.generateVAPIDKeys();
+    Object.assign(process.env, { PUBLIC_VAPID_KEY: keys.publicKey, PRIVATE_VAPID_KEY: keys.privateKey });
+    try {
+      await dbPool.query(`INSERT INTO push_subscriptions (endpoint, keys) VALUES ('https://127.0.0.1:9/belso', '{"p256dh":"x","auth":"y"}')`);
+      const r = await admin.request("POST", "/api/admin/push/test", {});
+      assert.deepEqual([r.status, r.json], [200, { success: true, sent: 0, failed: 1, total: 1 }], r.text);
+      assert.equal((await dbPool.query(`SELECT 1 FROM push_subscriptions`)).rowCount, 0);
+    } finally { delete process.env.PUBLIC_VAPID_KEY; delete process.env.PRIVATE_VAPID_KEY; }
+  });
+
   it("érvénytelen évfolyam → 400, semmi nem íródik", async () => {
     const fp = await databaseFingerprint();
     for (const classroom of [13, -1, "x"]) {

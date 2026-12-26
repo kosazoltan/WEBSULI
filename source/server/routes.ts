@@ -115,6 +115,7 @@ import { normalizeFingerprint, normalizeMaterialIdBatch } from "./lib/public-inp
 import { hasHtmlLessonData } from "../shared/lesson-html-data";
 import { extractClassroomFromTitle } from "@shared/classrooms";
 import { allowViewportZoom } from "./material-viewport";
+import { deliverPush } from "./push-delivery";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -3093,35 +3094,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       });
 
-      let successCount = 0;
-      let failCount = 0;
-
-      for (const sub of subscriptions) {
-        try {
-          const pushSubscription = {
-            endpoint: sub.endpoint,
-            keys: sub.keys as { p256dh: string; auth: string }
-          };
-
-          await webPush.sendNotification(pushSubscription, payload);
-          successCount++;
-        } catch (error: unknown) {
-          logger.error('[PUSH] Failed to send to subscription:', error);
-          failCount++;
-
-          // Remove invalid subscriptions (410 = endpoint expired)
-          if (error instanceof Error && 'statusCode' in error && (error as { statusCode: number }).statusCode === 410) {
-            await storage.deletePushSubscription(sub.endpoint);
-          }
-        }
-      }
-
-      res.json({
-        success: true,
-        sent: successCount,
-        failed: failCount,
-        total: subscriptions.length
+      // P-054 J8c: the same guarded delivery as the real notifications (endpoint re-validated before the send, 404 / 410 cleanup).
+      const result = await deliverPush(subscriptions, payload, {
+        send: async (sub, body) => { await webPush.sendNotification(sub, body); },
+        remove: (endpoint) => storage.deletePushSubscription(endpoint).then(() => undefined),
       });
+      res.json({ success: true, sent: result.sent, failed: result.failed + result.skipped, total: result.total });
     } catch (error: unknown) {
       const errMsg = error instanceof Error ? error.message : String(error);
       logger.error('[PUSH] Test notification error:', error);

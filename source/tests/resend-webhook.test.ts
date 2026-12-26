@@ -58,8 +58,8 @@ test("classifyResendEvent: kemény visszapattanás és panasz tiltás, átmeneti
   assert.deepEqual(classifyResendEvent(JSON.parse(bounced("Permanent"))), { action: "suppress", kind: "bounced", recipients: ["tanulo@pelda.hu"], resendId: "em_1" });
   assert.deepEqual(classifyResendEvent(JSON.parse(bounced())), { action: "suppress", kind: "bounced", recipients: ["tanulo@pelda.hu"], resendId: "em_1" });
   assert.equal(classifyResendEvent(JSON.parse(bounced("Transient"))).action, "log");
-  const complained = { type: "email.complained", data: { email_id: "em_2", to: "szulo@pelda.hu" } };
-  assert.deepEqual(classifyResendEvent(complained), { action: "suppress", kind: "complained", recipients: ["szulo@pelda.hu"], resendId: "em_2" });
+  const complained = { type: "email.complained", data: { email_id: "em_2", to: "szulo@example.com" } };
+  assert.deepEqual(classifyResendEvent(complained), { action: "suppress", kind: "complained", recipients: ["szulo@example.com"], resendId: "em_2" });
   assert.equal(classifyResendEvent({ type: "email.delivered", data: { to: ["a@pelda.hu"] } }).action, "ignore");
   // Érvénytelen címet nem tiltunk.
   assert.deepEqual(classifyResendEvent(JSON.parse(bounced("Permanent", ["nem-cim", " x@pelda.hu "]))), { action: "suppress", kind: "bounced", recipients: ["x@pelda.hu"], resendId: "em_1" });
@@ -121,4 +121,21 @@ test("review #783: a tiltás tranzakciója az ellenőrzés ELŐTT eseménykulcso
   const src = readFileSync(new URL("../server/email/resend-webhook.ts", import.meta.url), "utf8");
   const lock = src.indexOf("pg_advisory_xact_lock"), check = src.indexOf("SELECT 1 FROM email_logs");
   assert.ok(lock > 0 && check > lock);
+});
+
+test("P054-J3-DOMAINSZURO: csak a saját feladótartomány eseménye tilt; ismeretlen feladójú vagy tartomány nélküli beállításnál a régi viselkedés", async () => {
+  const event = (from?: string) => JSON.stringify({ type: "email.bounced", data: { email_id: "em_9", to: ["szulo@example.com"], ...(from ? { from } : {}), bounce: { type: "Permanent" } } });
+  const run = async (from: string | undefined, sender: string | undefined) => {
+    const { store, calls } = memoryStore();
+    const body = event(from);
+    const r = await handleResendWebhook({ headers: sign(body), body }, { secret: SECRET, store, sender, now: () => NOW * 1000, log: () => undefined });
+    return [r.status, r.body.action, calls.length];
+  };
+  const own = "WEBSULI <noreply@websuli.vip>";
+  assert.deepEqual(await run("WEBSULI <noreply@websuli.vip>", own), [200, "suppressed", 1]);
+  assert.deepEqual(await run("noreply@WebSuli.VIP", own), [200, "suppressed", 1], "másik saját feladó, kis-nagybetű");
+  assert.deepEqual(await run("Másik projekt <info@masik.example>", own), [200, "foreign-sender", 0]);
+  assert.deepEqual(await run("info@websuli.vip.example", own), [200, "foreign-sender", 0]);
+  assert.deepEqual(await run(undefined, own), [200, "suppressed", 1]);
+  assert.deepEqual(await run("info@masik.example", undefined), [200, "suppressed", 1]);
 });

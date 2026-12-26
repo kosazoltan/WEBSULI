@@ -140,3 +140,29 @@ test("B1/B2/B3: a bank skill a típusos rubrikát, az oral+written csomagonként
   assert.doesNotMatch(lektor, /köztes sor helyes → language/, "a téves „első menet” példa törölve (H53)");
   assert.match(lektor, /KÖZTES műveleti állapotot kér .* HIBÁS → blokkoló/);
 });
+
+test("review #868: azonos kérdésű módszernél a kihagyott options / correctIndex / steps az eredetiből jön; új opciólistánál vagy új fajtánál nem", () => {
+  const e = standardFusionFixture().experience!;
+  const packet = { methods: e.methods, tasks: e.tasks, quiz: e.quiz, glossary: [] };
+  const gate = e.methods.find((m) => m.options && m.correctIndex !== undefined)!, ordered = e.methods.find((m) => m.steps)!;
+  const all = new Set([gate.id, ordered.id]);
+  const { options: _o, correctIndex: _c, ...gateRest } = gate;
+  const { steps: _s, ...orderedRest } = ordered;
+  const fixed = applyBankPacketRepair(packet, { methods: [{ ...gateRest, answer: "Javított magyarázat." }, { ...orderedRest, answer: "Javított sorrend." }], tasks: [], quiz: [] }, all);
+  const at = (id: string) => fixed.methods.find((m) => m.id === id)!;
+  assert.deepEqual([at(gate.id).answer, at(gate.id).options, at(gate.id).correctIndex], ["Javított magyarázat.", gate.options, gate.correctIndex]);
+  assert.deepEqual([at(ordered.id).answer, at(ordered.id).steps], ["Javított sorrend.", ordered.steps]);
+  // Új opciólista kulcs nélkül: a régi kulcs hibásan jelölhetne helyesnek — látható hiba marad.
+  assert.throws(() => applyBankPacketRepair(packet, { methods: [{ ...gateRest, options: ["egy", "kettő"] }], tasks: [], quiz: [] }, all), /A kérdéshez options és érvényes correctIndex kell/);
+  // Átírt kérdés: a régi válaszlehetőség a régi kérdésé.
+  assert.throws(() => applyBankPacketRepair(packet, { methods: [{ ...gateRest, prompt: "Egészen más kérdés?" }], tasks: [], quiz: [] }, all), /A kérdéshez options és érvényes correctIndex kell/);
+});
+
+test("Codex #868: a javítás szélső szóközös azonosítója az eredeti tételhez illeszkedik, eltérő sorrendben is", () => {
+  const e = standardFusionFixture().experience!;
+  const packet = { methods: e.methods, tasks: e.tasks, quiz: e.quiz, glossary: [] };
+  const [a, b] = e.quiz;
+  const fixed = applyBankPacketRepair(packet, { methods: [], tasks: [], quiz: [{ ...b, id: `${b.id} `, feedbackPerOption: ["B javítva", ...b.feedbackPerOption.slice(1)] }, { ...a, id: ` ${a.id}`, feedbackPerOption: ["A javítva", ...a.feedbackPerOption.slice(1)] }] }, new Set([a.id, b.id]));
+  assert.deepEqual([fixed.quiz[0].id, fixed.quiz[0].feedbackPerOption[0], fixed.quiz[1].id, fixed.quiz[1].feedbackPerOption[0]], [a.id, "A javítva", b.id, "B javítva"]);
+  assert.equal(fixed.quiz.length, e.quiz.length);
+});

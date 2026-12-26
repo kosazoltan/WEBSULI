@@ -195,9 +195,13 @@ function namedTargets(clause: string, p: Prepared): Prepared["works"] {
   const n = normalizeQuoteText(clause);
   const byTitle = p.works.filter((w) => w.title.length >= 3 && contains(n, w.title));
   // Same title, different authors: the author named in the clause picks the work (available or not); otherwise all stay (ambiguous).
-  const byAuthor = byTitle.length > 1 ? byTitle.filter((w) => w.author.length >= 3 && contains(n, w.author)) : [];
-  if (byAuthor.length) return byAuthor;
-  return byTitle.length ? byTitle : p.works.filter((w) => w.author.length >= 3 && contains(n, w.author));
+  // Review #894: only within the same-title group — a second, differently titled work named in the clause stays a target.
+  const named = byTitle.filter((w) => {
+    const group = byTitle.filter((x) => x.title === w.title);
+    const picked = group.filter((x) => x.author.length >= 3 && contains(n, x.author));
+    return !picked.length || picked.includes(w);
+  });
+  return named.length ? named : p.works.filter((w) => w.author.length >= 3 && contains(n, w.author));
 }
 
 function partFound(part: string, p: Pick<Prepared, "normalized">): boolean {
@@ -229,7 +233,7 @@ const NUMBER_WORDS: Record<string, number> = { egy: 1, két: 2, kettő: 2, háro
 const numberOf = (x: string): number | undefined => (/^\d+$/u.test(x) ? Number(x) : NUMBER_WORDS[x.toLowerCase()]);
 
 /** „az első két versszakból” — részhalmazra utal, nem a vers szerkezetére. */
-const SUBSET_BEFORE = /(első|utolsó|következő|előző|fenti|alábbi|egyik|másik|ezen|e)\s+$/iu;
+const SUBSET_BEFORE = /(?<!\p{L})(első|utolsó|következő|előző|fenti|alábbi|egyik|másik|ezen|e)\s+$/iu; // whole words only: „című verse 7 versszakból” is a claim
 const subsetClaim = (text: string, index: number | undefined) => SUBSET_BEFORE.test(text.slice(Math.max(0, (index ?? 0) - 20), index ?? 0));
 
 function structuralFindings(strings: ReadonlyArray<{ path: string; text: string }>, verse: NonNullable<ReturnType<typeof verseStructure>>): StructureFinding[] {
@@ -324,18 +328,26 @@ export function quoteGate(input: { lesson: unknown; authentic: ReadonlyArray<Aut
   }
   const main0 = candidates.length === 1 ? candidates[0] : null;
   const rivalUnavailable = !!main0 && !authorNamed(main0.author) && unavailable.some((u) => normalizeQuoteText(u.title) === normalizeQuoteText(main0.title) && normalizeQuoteText(u.author ?? "") !== normalizeQuoteText(main0.author ?? ""));
-  const main = rivalUnavailable ? null : main0;
+  // Review #894: a differently titled work the lesson title names is a second main work even when its text could not be fetched.
+  const mainTitle = main0 ? normalizeQuoteText(main0.title) : "";
+  const secondNamed = !!main0 && unavailable.map((u) => normalizeQuoteText(u.title)).some((t) => t.length >= 3 && t !== mainTitle && titlesNorm.some((x) => contains(x, t)));
+  const main = rivalUnavailable || secondNamed ? null : main0;
   const verse = main ? verseStructure(main.text) : null;
   // Review #862: a merely MENTIONED work (strict) is measured only in the sentences that name it — „A szonett 14 sorból áll.” is not
   // a claim about the Füstbement terv mentioned next to it.
   const title = main ? normalizeQuoteText(main.title) : "";
   // IDEZET-KAPU-TOBB-MU: a sentence naming ANOTHER work (and not the main one) is not a claim about the main work.
   const others = [...works.filter((w) => w !== main), ...unavailable].map((w) => normalizeQuoteText(w.title)).filter((t) => t.length >= 3 && t !== title);
+  // Review #894: a same-title work of another author is told apart by that author's name in the sentence.
+  const mainAuthor = main?.author ? normalizeQuoteText(main.author) : "";
+  const rivalAuthors = [...works.filter((w) => w !== main), ...unavailable].filter((w) => normalizeQuoteText(w.title) === title)
+    .map((w) => normalizeQuoteText(w.author ?? "")).filter((a) => a.length >= 3 && a !== mainAuthor);
+  const aboutOther = (n: string) => others.some((o) => contains(n, o)) || rivalAuthors.some((a) => contains(n, a));
   const sentencesWhere = (keep: (normalized: string) => boolean) =>
     strings.flatMap((s) => sentencesOf(s.text).filter((x) => keep(normalizeQuoteText(x))).map((x) => ({ path: s.path, text: x })));
   // A sentence naming the main work AND another one (a comparison) is not measured: its numbers may belong to either work.
-  const scoped = input.attribution === "strict" ? sentencesWhere((n) => contains(n, title) && !others.some((o) => contains(n, o)))
-    : others.length ? sentencesWhere((n) => !others.some((o) => contains(n, o)))
+  const scoped = input.attribution === "strict" ? sentencesWhere((n) => contains(n, title) && !aboutOther(n))
+    : others.length || rivalAuthors.length ? sentencesWhere((n) => !aboutOther(n))
     : strings;
   const structural = verse ? structuralFindings(scoped, verse) : [];
   const uniqueBad = [...new Set(bad.map((b) => b.quote))];

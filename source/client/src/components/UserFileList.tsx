@@ -486,7 +486,7 @@ function UserFileList({ files, isLoading, isError = false, isRetrying = false, o
               placeholder="Keresés: cím, tantárgy, osztály…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="touch-target pl-8 h-8 text-xs bg-white/20 border-white/40 text-white placeholder:text-white/60 focus:bg-white/30 focus:border-white/60 focus-visible:ring-white/50"
+              className="touch-target pl-8 h-8 text-base md:text-xs bg-white/20 border-white/40 text-white placeholder:text-white/60 focus:bg-white/30 focus:border-white/60 focus-visible:ring-white/50"
               data-testid="input-search"
             />
           </div>

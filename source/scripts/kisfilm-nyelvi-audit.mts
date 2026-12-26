@@ -224,7 +224,9 @@ ${units.map((u, i) => `${i}: ${u.say} | ${u.screen.join(" · ") || "-"}`).join("
       audit.totalUsd = round4(audit.totalUsd + meter.usd);
     } finally { inflight.delete(meter); }
     n++;
-    if (n % 10 === 0) { save(); console.log(`[audit] ${n}/${todo.length} — ${audit.totalUsd.toFixed(3)} USD`); }
+    // Codex #882: every finished clip is paid work — saved at once, an interrupted run never pays for it again.
+    save();
+    if (n % 10 === 0) { console.log(`[audit] ${n}/${todo.length} — ${audit.totalUsd.toFixed(3)} USD`); }
   };
   const queue = [...todo];
   await Promise.all(Array.from({ length: 4 }, async () => {

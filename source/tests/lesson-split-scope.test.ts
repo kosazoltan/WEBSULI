@@ -109,3 +109,10 @@ test("review #832: a resumed split part replaces its run id in the list; the vis
   assert.match(station, /visualsOn && scope \?/);
   assert.match(station, /scope \? visuals\.filter\(\(v\) => v\.conceptIds\.length > 0\)/);
 });
+
+test("review #832: a style list after the colon is not a topic list — the parts stay generic and keep the style", () => {
+  const p = lessonSplitOf("Készíts két leckét a forrásból: rövid, érthető.")!;
+  assert.deepEqual(p.items.map((i) => i.title), ["1. lecke", "2. lecke"]);
+  for (const item of p.items) assert.match(item.instructions, /rövid, érthető/);
+  assert.deepEqual(lessonSplitOf("Készíts két leckét: törtek, tizedes törtek.")!.items.map((i) => i.title), ["Törtek", "Tizedes törtek"], "real topics unchanged");
+});

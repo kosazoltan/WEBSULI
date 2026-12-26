@@ -69,12 +69,19 @@ export function maskEmail(email: string): string {
   return at > 0 ? `${email[0]}***${email.slice(at)}` : "***";
 }
 
+/** The domain of `Name <user@domain>` or `user@domain`; null when there is none. */
+export function senderDomain(address: unknown): string | null {
+  if (typeof address !== "string") return null;
+  return /@([^\s@<>]+)>?\s*$/.exec(address)?.[1]?.toLowerCase() ?? null;
+}
+
 type Headers = Record<string, string | string[] | undefined>;
 const header = (h: Headers, name: string) => { const v = h[name]; return Array.isArray(v) ? v[0] : v; };
 
 export async function handleResendWebhook(
   req: { headers: Headers; body: string },
-  deps: { secret: string | undefined; store: ResendWebhookStore; now?: () => number; log?: (message: string) => void },
+  /** `sender`: our own `RESEND_FROM_EMAIL` — the webhook is account-wide, another project's bounce must not switch our addresses off. */
+  deps: { secret: string | undefined; store: ResendWebhookStore; sender?: string; now?: () => number; log?: (message: string) => void },
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const secret = deps.secret?.trim();
   if (!secret) return { status: 503, body: { ok: false, reason: "disabled" } };
@@ -86,6 +93,8 @@ export async function handleResendWebhook(
   let payload: unknown;
   try { payload = JSON.parse(req.body); } catch { return { status: 400, body: { ok: false, reason: "invalid-json" } }; }
   const log = deps.log ?? ((m: string) => logger.warn(m));
+  const own = senderDomain(deps.sender), from = senderDomain((payload as { data?: { from?: unknown } } | null)?.data?.from);
+  if (own && from && own !== from) return { status: 200, body: { ok: true, action: "foreign-sender", recipients: 0 } };
   const event = classifyResendEvent(payload);
   if (event.action === "ignore") return { status: 200, body: { ok: true, action: "ignored", recipients: 0 } };
   const masked = event.recipients.map(maskEmail).join(", ");
@@ -125,7 +134,7 @@ export function mountResendWebhook(app: Express, store: ResendWebhookStore = dbR
   app.post("/api/webhooks/resend", express.raw({ type: "*/*", limit: "256kb" }), async (req, res) => {
     try {
       const body = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
-      const r = await handleResendWebhook({ headers: req.headers, body }, { secret: process.env.RESEND_WEBHOOK_SECRET, store });
+      const r = await handleResendWebhook({ headers: req.headers, body }, { secret: process.env.RESEND_WEBHOOK_SECRET, store, sender: process.env.RESEND_FROM_EMAIL });
       res.status(r.status).json(r.body);
     } catch (error) {
       // Review #783: a DB error message carries the SQL parameters (the address) — only the error class is logged.

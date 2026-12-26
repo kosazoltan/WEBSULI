@@ -304,7 +304,10 @@ function retainsRequiredGroups(before: string[][], after: string[][]): boolean {
  * párosíthatók a maradék ismeretlen javításokkal (azonos darabszám, sorrendben). Ami így sem
  * oldódik fel, azt a hívó elutasítja — a kapott azonosítókkal a hibaüzenetben.
  */
-function resolvePatchIds<T extends { id: string }>(items: T[], known: ReadonlySet<string>, reviewedIds?: ReadonlySet<string>): T[] {
+function resolvePatchIds<T extends { id: string }>(received: T[], known: ReadonlySet<string>, reviewedIds?: ReadonlySet<string>): T[] {
+  // Codex #868: surrounding whitespace is not part of an ID — matched before the suffix / order rules, which could pair the wrong item.
+  const byTrimmed = new Map([...known].map(id => [id.trim(), id]));
+  const items = received.map(item => { const id = known.has(item.id) ? item.id : byTrimmed.get(item.id.trim()); return id === undefined || id === item.id ? item : { ...item, id }; });
   if (items.every(item => known.has(item.id))) return items;
   const taken = new Set(items.map(item => item.id).filter(id => known.has(id)));
   const resolved = items.map(item => {
@@ -339,7 +342,10 @@ const STRUCTURAL_REPAIR_FIELDS: Readonly<Record<typeof BANKS[number], readonly s
  * Review #868: same-question fields the schema defaults (so a missing one is never reported): an omitted task `bonus` would
  * silently become `[]` and drop its bonus scoring. It is part of the rubric, so a rewritten question does not inherit it.
  */
-const SAME_QUESTION_DEFAULTED_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = { methods: [], tasks: ["bonus"], quiz: [] };
+const SAME_QUESTION_DEFAULTED_FIELDS: Readonly<Record<typeof BANKS[number], readonly string[]>> = {
+  // Review #868: a method's options / key / steps are optional in the schema, required only by its kind (gate, sorting…).
+  methods: ["options", "correctIndex", "steps"], tasks: ["bonus"], quiz: [],
+};
 /**
  * Review #868 (correctness): the answer key and per-option feedback belong to one option list. New or reordered `options` with an
  * omitted key would inherit the old index and could grade a wrong answer as correct — so they are inherited only when `options`

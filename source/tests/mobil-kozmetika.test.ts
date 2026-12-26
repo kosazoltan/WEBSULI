@@ -154,3 +154,20 @@ test("C5: no 11 px learner text on the home sponsor label, the grade badge and t
   assert.doesNotMatch(src("../client/src/components/UserFileList.tsx"), /text-\[11px\][^"]*">Egyszerre mindkettő/, "the home filter hint");
   assert.doesNotMatch(src("../client/src/lesson-runtime/clips/code/code-clip.css"), /\.cc-role[^}]*clamp\(11px/);
 });
+
+test("MOBIL-VIEWPORT-RAWTEXT: script, style, textarea, title and comment text is never rewritten; the real meta after it is", () => {
+  const meta = '<meta name="viewport" content="width=device-width, user-scalable=no">';
+  const fixed = '<meta name="viewport" content="width=device-width, user-scalable=yes">';
+  for (const raw of [`<script>const t = '${meta}';</script>`, `<SCRIPT type="text/template">${meta}</SCRIPT >`, `<style>/* ${meta} */</style>`, `<textarea>${meta}</textarea>`, `<title>${meta}</title>`, `<!-- ${meta} -->`]) {
+    assert.equal(allowViewportZoom(`${raw}${meta}`), `${raw}${fixed}`, raw);
+    assert.equal(allowViewportZoom(`${meta}${raw}`), `${fixed}${raw}`, raw);
+  }
+  // Unclosed raw text swallows the rest of the document in the browser too; look-alike tag names are not raw text.
+  assert.equal(allowViewportZoom(`<script>${meta}`), `<script>${meta}`);
+  assert.equal(allowViewportZoom(`<!-- ${meta}`), `<!-- ${meta}`);
+  assert.equal(allowViewportZoom(`<scripted>${meta}</scripted>`), `<scripted>${fixed}</scripted>`);
+  const started = performance.now();
+  allowViewportZoom("<script></script".repeat(60_000));
+  allowViewportZoom("<!--".repeat(200_000));
+  assert.ok(performance.now() - started < 1500, "linear on hostile input");
+});

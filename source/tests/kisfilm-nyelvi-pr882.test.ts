@@ -48,3 +48,18 @@ test("unifyVoice: a native-only step (native provider tag) is no narrator — no
   assert.deepEqual(spoken, []);
   assert.equal(scenes[1].audio, "a2");
 });
+
+test("Codex #882: the re-voice 'done' mark is bound to the voiced narration; the audit saves after every paid clip", async () => {
+  const { markRevoiceDone, revoiceDone } = await import("../scripts/kisfilm-nyelvi-lib");
+  const state: { done: string[]; doneTexts?: Record<string, string[]> } = { done: ["regi:1"] };
+  assert.equal(revoiceDone(state, "regi:1", ["bármi"]), true, "a state file from before the change keeps its marks");
+  markRevoiceDone(state, "l:0", ["The cat", "Egy macska"]);
+  assert.equal(revoiceDone(state, "l:0", ["The cat", "Egy macska"]), true);
+  assert.equal(revoiceDone(state, "l:0", ["The dog", "Egy kutya"]), false, "a regenerated clip is voiced again");
+  markRevoiceDone(state, "l:0", ["The dog", "Egy kutya"]);
+  assert.deepEqual(state.done, ["regi:1", "l:0"], "no duplicate mark");
+  assert.equal(revoiceDone(state, "l:0", ["The dog", "Egy kutya"]), true);
+  const { readFileSync } = await import("node:fs");
+  const audit = readFileSync(new URL("../scripts/kisfilm-nyelvi-audit.mts", import.meta.url), "utf8");
+  assert.match(audit, /n\+\+;\s*(\/\/[^\n]*\s*)?save\(\);/, "saved after each clip");
+});

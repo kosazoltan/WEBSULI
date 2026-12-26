@@ -402,3 +402,33 @@ test("IDEZET-KAPU-TOBB-MU (review #894 r4): the unavailable work's full (3-part)
     assert.equal(v.badQuotes.length, 0, attribution + ": " + JSON.stringify(v.badQuotes));
   }
 });
+
+test("review #894: the author narrows only within a same-title group — two named works both stay targets", () => {
+  const [, estem] = fetchedWorks();
+  const line = estem.text.split("\n").map((l) => l.trim()).find((l) => l.split(" ").length >= 4)!;
+  const lesson = { text: `Az Arany János: Családi kör és az Egy estém otthon közül ez az utóbbi kezdete: „${line}”.` };
+  const v = quoteGate({ lesson, authentic: [...csaladiKor(), estem], attribution: "strict" });
+  assert.equal(v.ok, true, JSON.stringify(v.problems));
+});
+
+test("review #894: a structure claim about a same-title work of another author is not measured against the main work", () => {
+  const other = { title: "Családi kör", author: "Másik Szerző", text: "Egy sor\nKét sor\n\nHárom sor\nNégy sor" };
+  const lesson = { title: "Arany János: Családi kör", sections: [{ blocks: [
+    { kind: "explain", text: "Másik Szerző Családi kör című verse 2 versszakból áll. Arany János Családi kör című verse 7 versszakból áll." },
+  ] }] };
+  for (const attribution of ["default", "strict"] as const) {
+    const v = quoteGate({ lesson, authentic: [...csaladiKor(), other], titles: ["Arany János: Családi kör"], attribution });
+    assert.deepEqual(v.structural.map((s) => s.claim), ["7 versszakból"], attribution);
+  }
+});
+
+test("review #894: a work named in the title whose text could not be fetched counts for the main work — no structure verdict", () => {
+  const unavailable = [{ title: "Egy estém otthon", author: "Petőfi Sándor" }];
+  const lesson = { title: "x", sections: [{ blocks: [{ kind: "explain", text: "A vers 7 versszakból áll." }] }] };
+  for (const title of ["Arany János: Családi kör és Petőfi Sándor: Egy estém otthon", "Petőfi Sándor: Egy estém otthon"]) {
+    const v = quoteGate({ lesson, authentic: csaladiKor(), titles: [title], unavailable });
+    assert.equal(v.structural.length, 0, title);
+    assert.equal(v.verse, null, title);
+  }
+  assert.equal(quoteGate({ lesson, authentic: csaladiKor(), titles: ["Arany János: Családi kör"], unavailable }).structural.length, 1, "an unavailable work the title does not name changes nothing");
+});

@@ -6,8 +6,19 @@
  * Review PR #867: this runs on every public `/dev/:id` render of uploaded HTML, so the scan is linear — each `<meta` start is
  * found by a forward search, its end is the first `>` after it, and the scan stops when no `>` is left (no complete tag can
  * follow). Attributes are tokenized, so only a real `name` / `content` attribute counts (`data-content` is not `content`).
+ * Codex #867: the text of comments and raw-text elements (script, style, textarea, title) is not markup — skipped to their end; an
+ * unclosed one swallows the rest of the document, as in the browser.
  */
-const META_START = /<meta(?=[\s/>])/giu;
+const SCAN = /<!--|<(script|style|textarea|title|meta)(?=[\s/>])/giu;
+const RAW_TEXT_END: Readonly<Record<string, RegExp>> = Object.fromEntries(["script", "style", "textarea", "title"].map((name) => [name, new RegExp(`</${name}(?=[\\s/>])`, "giu")]));
+
+/** The position after the comment / raw text starting at `from`; -1 when it is never closed. */
+function rawTextEnd(html: string, name: string | undefined, from: number): number {
+  if (name === undefined) { const end = html.indexOf("-->", from); return end < 0 ? -1 : end + 3; }
+  const close = RAW_TEXT_END[name]!;
+  close.lastIndex = from;
+  return close.exec(html) ? close.lastIndex : -1;
+}
 // name[=value]; value: "…", '…' or unquoted. No nested quantifiers — every attempt is bounded by the next quote or delimiter.
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/gu;
 
@@ -38,8 +49,15 @@ function rewriteMetaTag(tag: string): string {
 export function allowViewportZoom(html: string): string {
   let out = "";
   let copied = 0;
-  META_START.lastIndex = 0;
-  for (let start = META_START.exec(html); start; start = META_START.exec(html)) {
+  SCAN.lastIndex = 0;
+  for (let start = SCAN.exec(html); start; start = SCAN.exec(html)) {
+    const name = start[1]?.toLowerCase();
+    if (name !== "meta") {
+      const next = rawTextEnd(html, name, SCAN.lastIndex);
+      if (next < 0) break;
+      SCAN.lastIndex = next;
+      continue;
+    }
     const end = html.indexOf(">", start.index);
     if (end < 0) break;
     const tag = html.slice(start.index, end + 1);
@@ -48,7 +66,7 @@ export function allowViewportZoom(html: string): string {
       out += html.slice(copied, start.index) + rewritten;
       copied = end + 1;
     }
-    META_START.lastIndex = end + 1;
+    SCAN.lastIndex = end + 1;
   }
   return copied === 0 ? html : out + html.slice(copied);
 }

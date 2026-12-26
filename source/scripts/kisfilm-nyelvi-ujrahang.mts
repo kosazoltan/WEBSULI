@@ -18,10 +18,10 @@ import path from "node:path";
 import { clipForeignLang, parseLangMarks } from "../shared/clip-lang";
 import { LANG_GATE } from "../shared/clip-lang-gate";
 import { clipVoiceHasNative } from "../shared/clip-voice";
-import { acquireLock, nativeRevoiceRow, planRevoice, revoiceLangGate, sameNarration, type AuditClip } from "./kisfilm-nyelvi-lib";
+import { acquireLock, nativeRevoiceRow, planRevoice, revoiceDone, markRevoiceDone, revoiceLangGate, sameNarration, type AuditClip } from "./kisfilm-nyelvi-lib";
 
 /** `pending`: the paid spend of the clip being written (saved BEFORE the DB write; an interrupted run adds it on resume). */
-type State = { pending?: { key: string; usd: number }; totalUsd: number; done: string[]; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
+type State = { pending?: { key: string; usd: number }; totalUsd: number; done: string[]; doneTexts?: Record<string, string[]>; failed: Array<{ key: string; problem: string }>; log: Array<{ key: string; usd: number; ms?: number; fixes: number; at: string }>; stoppedBy?: string; updatedAt: string };
 
 function args() {
   const a = process.argv.slice(2);
@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   const only = "openrouter-elevenlabs";
   let n = 0;
   for (const { clip: a, plan } of plans) {
-    if (state.done.includes(plan.key)) continue;
+    if (revoiceDone(state, plan.key, a.texts)) continue;
     if (n >= opt.max) { state.stoppedBy = `--max ${opt.max}`; break; }
     // worst case: every speech check retried CLIP_SPEECH_ATTEMPTS times, and a text fix falls back to a second full attempt
     const voiceReserve = CLIP_SPEECH_ATTEMPTS * plan.estimateUsd;
@@ -171,9 +171,9 @@ async function main(): Promise<void> {
     delete state.pending; // the spend is booked just below, in the same save
     state.totalUsd = Math.round((state.totalUsd + outcome.usd) * 10000) / 10000;
     if (outcome.stopped) { state.stoppedBy = outcome.stopped; save(); break; }
-    if (outcome.skipped) { state.done.push(plan.key); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: kihagyva (${outcome.skipped})`); continue; }
+    if (outcome.skipped) { markRevoiceDone(state, plan.key, a.texts); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: kihagyva (${outcome.skipped})`); continue; }
     if (outcome.problem) { state.failed.push({ key: plan.key, problem: outcome.problem }); save(); console.log(`[nyelvi-ujrahang] ${plan.key}: HIBA ${outcome.problem}`); continue; }
-    state.done.push(plan.key);
+    markRevoiceDone(state, plan.key, a.texts);
     state.log.push({ key: plan.key, usd: outcome.usd, ms: outcome.ms, fixes: plan.fixes, at: new Date().toISOString() });
     save();
     console.log(`[nyelvi-ujrahang] ${plan.key}: kész ${Math.round((outcome.ms ?? 0) / 100) / 10} mp ≈${outcome.usd} USD (össz. ${state.totalUsd.toFixed(3)})`);
