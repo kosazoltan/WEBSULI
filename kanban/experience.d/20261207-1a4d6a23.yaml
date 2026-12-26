@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261207-1a4d6a23"
+    status: rule
+    date: "2026-12-07"
+    observed: "Élő API-visszaolvasás az adminút-írás után a régi értéket adta (stale-while-revalidate gyorsítótár)"
+    fix: "DB-visszaolvasás azonnal, API a TTL után két kéréssel"
+    rule: "Élő listaváltozást a gyorsítótár TTL-je + egy második kérés után ítélj"
