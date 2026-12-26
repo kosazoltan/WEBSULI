@@ -23,6 +23,7 @@ collections:
     files:
       - code-analysis-report.md
       - code-review-2024-12.md
+      - legacy-html-szovegcsere.md
       - readme-local.md
     tags: [development, local-setup, code-review]
 

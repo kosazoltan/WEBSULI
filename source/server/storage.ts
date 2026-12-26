@@ -208,6 +208,8 @@ export interface IStorage {
   
   // Apply improved file to original (TRANSACTION)
   applyImprovedFileToOriginal(improvedFileId: string, userId: string, createBackup: boolean, notes?: string): Promise<{ success: boolean; originalFile: HtmlFile; backupId?: string }>;
+  /** docs/specs/2026-12-07-html-szovegcsere-eszkoz.md — text-literal-only fixes of a legacy HTML material (no lesson row). */
+  applyHtmlTextFix(fileId: string, userId: string, input: { fixes: Array<{ find: string; replace: string; label?: string }>; expectedContentSha256: string; notes?: string }): Promise<{ success: true; originalFile: HtmlFile; backupId: string; content: string }>;
   
   // Material improvement backup operations
   createMaterialImprovementBackup(backup: InsertMaterialImprovementBackup): Promise<MaterialImprovementBackup>;
@@ -1624,6 +1626,57 @@ export class DatabaseStorage implements IStorage {
         originalFile: updated,
         backupId,
       };
+    });
+  }
+
+  /**
+   * docs/specs/2026-12-07-html-szovegcsere-eszkoz.md — the narrow write path for legacy HTML materials whose content cannot pass
+   * verifyLessonMethodHtml for structural reasons. It does NOT take a new HTML: it takes find/replace pairs, re-plans them under the
+   * row lock with planHtmlTextFixes (every find exactly once; only text nodes / attribute values / script string literals may
+   * change; identical DOM structure), refuses lesson-backed and bank-carrying (fusion) materials, refuses a content that changed
+   * since the dry run, keeps a full backup row and verifies the write. General HTML writes keep going through
+   * applyImprovedFileToOriginal and its gate.
+   */
+  async applyHtmlTextFix(
+    fileId: string,
+    userId: string,
+    input: { fixes: Array<{ find: string; replace: string; label?: string }>; expectedContentSha256: string; notes?: string }
+  ): Promise<{ success: true; originalFile: HtmlFile; backupId: string; content: string }> {
+    const { planHtmlTextFixes, sha256Hex } = await import('./improve/html-text-fix');
+    const { hasHtmlLessonData } = await import('../shared/lesson-html-data');
+    return await db.transaction(async (tx) => {
+      const [original] = await tx.select().from(htmlFiles).where(eq(htmlFiles.id, fileId)).for('update');
+      if (!original) throw new Error('Original file not found');
+      const [lesson] = await tx.select({ id: lessons.id }).from(lessons).where(eq(lessons.htmlFileId, fileId)).limit(1);
+      if (lesson) throw new Error('Ehhez az anyaghoz Stúdió-lecke tartozik: a szövegét a lecke-javító út írja, nem ez.');
+      if (hasHtmlLessonData(original.content)) throw new Error('Az anyag lecke-bankot hordoz: a régi-HTML szövegcsere erre nem használható.');
+      if (sha256Hex(original.content) !== input.expectedContentSha256) {
+        throw new Error('Az anyag tartalma a száraz futás óta megváltozott — futtasd újra a --dry lépést.');
+      }
+      const plan = planHtmlTextFixes(original.content, input.fixes);
+      const [backup] = await tx
+        .insert(materialImprovementBackups)
+        .values({
+          originalFileId: original.id,
+          backupData: {
+            id: original.id,
+            title: original.title,
+            content: original.content,
+            description: original.description,
+            classroom: original.classroom,
+            contentType: original.contentType,
+            displayOrder: original.displayOrder,
+            userId: original.userId,
+            createdAt: original.createdAt,
+          },
+          createdBy: userId,
+          notes: (input.notes || `Régi HTML szövegcsere (${plan.changes.length} csere, determinisztikus)`).slice(0, 4000),
+        })
+        .returning();
+      const [updated] = await tx.update(htmlFiles).set({ content: plan.html }).where(eq(htmlFiles.id, original.id)).returning();
+      if (!updated || updated.content !== plan.html) throw new Error('Content verification failed after the text fix write.');
+      logger.info(`[HTML-TEXT-FIX] htmlFiles.id=${original.id}: ${plan.changes.length} text-literal fix(es), backup=${backup.id}`);
+      return { success: true as const, originalFile: updated, backupId: backup.id, content: updated.content };
     });
   }
 
