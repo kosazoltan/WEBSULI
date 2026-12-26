@@ -41,7 +41,27 @@ export function repoSlug(cwd = process.cwd()) {
   return basename(dirname(resolve(common))).toLowerCase();
 }
 
-export function lockPath(slug, dir = tmpdir()) { return join(dir, `e2e-${slug}.lock`); }
+/** E2E-PARHUZAMOS (owner 2026-12-14 #399): slot N>1 is `e2e-<slug>.s<N>.lock` (still matches the `e2e-*.lock` live-lock scan). */
+export function lockPath(slug, dir = tmpdir(), slot = 1) { return join(dir, slot > 1 ? `e2e-${slug}.s${slot}.lock` : `e2e-${slug}.lock`); }
+
+/** E2E-PARHUZAMOS: concurrent E2E / `repo-lock run` holders per repo — `E2E_REPO_SLOTS` 1..8, default 3 (was 1). */
+export const REPO_SLOTS_DEFAULT = 3;
+export function repoSlots(env = process.env) {
+  const n = Number(env.E2E_REPO_SLOTS);
+  return Number.isInteger(n) && n >= 1 && n <= 8 ? n : REPO_SLOTS_DEFAULT;
+}
+
+/** The lock content for inheritance: the slot held by `GATE_E2E_LOCK_HELD`'s pid, else slot 1 ('' when none). */
+export function lockContentFor({ slug = repoSlug(), dir = tmpdir(), env = process.env, slots = repoSlots(env) } = {}) {
+  let first = null;
+  for (let i = 1; i <= slots; i++) {
+    let c = '';
+    try { c = readFileSync(lockPath(slug, dir, i), 'utf8'); } catch { /* no lock file */ }
+    if (first === null) first = c;
+    try { if (c && env[HELD_ENV] && JSON.parse(c).pid === Number(env[HELD_ENV])) return c; } catch { /* half-written */ }
+  }
+  return first ?? '';
+}
 
 export function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -172,31 +192,46 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  */
 export async function acquireRepoLock({ slug = repoSlug(), dir = tmpdir(), kind = 'e2e', worktree = process.cwd(), agent = process.env.GATE_AGENT || 'hermes',
   repo = slug, nehez = false, waitMs = waitMinutes(process.env, ['GATE_E2E_LOCK_WAIT_MIN']) * 60e3, pollMs = 15e3, heartbeatMs = HEARTBEAT_MS,
-  isAlive = pidAlive, log = console.log } = {}) {
-  const file = lockPath(slug, dir);
+  isAlive = pidAlive, log = console.log, slots = repoSlots() } = {}) {
   const t0 = Date.now();
   let lastLog = 0;
+  let file = '';
   for (;;) {
     const started = new Date().toISOString();
     const body = { repo, worktree, agent, pid: process.pid, started_utc: started, heartbeat_utc: started, kind, nehez: nehez === true };
-    try {
-      createComplete(file, JSON.stringify(body));
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      const content = readOrEmpty(file);
-      if (content === null) continue; // released in between
-      let mtime = Date.now();
-      try { mtime = statSync(file).mtimeMs; } catch { continue; }
-      const orphanEmpty = content === '' && Date.now() - mtime > GUARD_STALE_MS;
-      if (orphanEmpty || (content !== '' && lockState(content, Date.now(), isAlive) === 'stale')) {
-        const r = removeStaleLock(file, content, { isAlive });
-        if (r === 'removed') log(`repo-lock: removed stale ${file} (${describeHolder(content)})`);
-        else await sleep(Math.min(pollMs, 50)); // replaced / refreshed meanwhile, or another contender is checking it
-        continue;
+    // E2E-PARHUZAMOS: the first free (or stale) slot of `slots`; all held by live runs -> wait as before.
+    let got = false;
+    let retry = false;
+    const holders = [];
+    for (let i = 1; i <= slots && !got && !retry; i++) {
+      const f = lockPath(slug, dir, i);
+      try {
+        createComplete(f, JSON.stringify(body));
+        file = f;
+        got = true;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        const content = readOrEmpty(f);
+        if (content === null) { retry = true; break; } // released in between
+        let mtime = Date.now();
+        try { mtime = statSync(f).mtimeMs; } catch { retry = true; break; }
+        const orphanEmpty = content === '' && Date.now() - mtime > GUARD_STALE_MS;
+        if (orphanEmpty || (content !== '' && lockState(content, Date.now(), isAlive) === 'stale')) {
+          const r = removeStaleLock(f, content, { isAlive });
+          if (r === 'removed') log(`repo-lock: removed stale ${f} (${describeHolder(content)})`);
+          else await sleep(Math.min(pollMs, 50)); // replaced / refreshed meanwhile, or another contender is checking it
+          retry = true;
+          break;
+        }
+        holders.push(`${f} — ${describeHolder(content)}`);
       }
-      if (Date.now() - t0 >= waitMs) throw Object.assign(new Error(`repo lock ${file} held too long (${describeHolder(content)})`), { env: true });
+    }
+    if (retry) continue;
+    if (!got) {
+      const held = holders.join('; ');
+      if (Date.now() - t0 >= waitMs) throw Object.assign(new Error(`repo lock held too long (${slots} slot(s): ${held})`), { env: true });
       if (waitLogDue(Date.now(), lastLog)) {
-        log(`repo-lock: waiting for ${file} — held by ${describeHolder(content)} (${Math.floor((Date.now() - t0) / 60e3)} min)`);
+        log(`repo-lock: waiting for a repo-lock slot (${slots}) — held: ${held} (${Math.floor((Date.now() - t0) / 60e3)} min)`);
         lastLog = Date.now();
       }
       await sleep(Math.min(pollMs, Math.max(1, waitMs - (Date.now() - t0))));
@@ -243,9 +278,8 @@ export function lockInheritance({ env = process.env, content = '', now = Date.no
 
 /** Repo lock for a run that may be a child of the holder: inherit (no-op release) or acquire (waiting like everyone else). */
 export async function acquireOrInheritRepoLock({ env = process.env, slug = repoSlug(), dir = tmpdir(), log = console.log, ...rest } = {}) {
+  const content = lockContentFor({ slug, dir, env, ...(rest.slots ? { slots: rest.slots } : {}) });
   const file = lockPath(slug, dir);
-  let content = '';
-  try { content = readFileSync(file, 'utf8'); } catch { /* no lock file */ }
   const { inherit, reason } = lockInheritance({ env, content });
   if (inherit) { log(`repo-lock: ${file} ${reason} — not acquiring again`); return Object.assign(() => {}, { inherited: true, file, setChild: () => {} }); }
   return acquireRepoLock({ slug, dir, log, ...rest });

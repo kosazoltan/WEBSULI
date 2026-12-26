@@ -681,6 +681,17 @@ async function measureGame(page: Page, g: GameSpec, cpu: number) {
       // Ütemezett kérdésű játéknál MINDEN darab ugyanabban a fázisban indul (közvetlenül egy helyesen megválaszolt kérdés után):
       // így a darab belefér a kérdés nélküli szakaszba, és az álló / rezgő darabok alatt a játék ugyanazt csinálja.
       if (chunks > 1) await alignToQuizGap(page, g, quizSel);
+      // FLAKE-JOY-TORNADO (12-14, 3 parallel chains: 2/2 on e2eparhuzamos 18:01, flaky 06:56): a question that opened in a
+      // window stays on screen until answered, so every later try saw it too ("5 próbából sincs … utolsó ok: kérdés").
+      // Before a retry, answer / dismiss a lingering question and wait until it is gone (cheap when none is shown).
+      else if (i > 1 && (await clearQuiz(page, g))) {
+        await page
+          .waitForFunction((sel) => !Array.from(document.querySelectorAll(sel)).some((el) => el.getClientRects().length > 0), quizSel, {
+            timeout: 6_000,
+            polling: 50,
+          })
+          .catch(() => undefined);
+      }
       pairs += 1;
       const w = await hold(jiggle, events, extraMs);
       if (!w.quiz && !w.gone) return w;

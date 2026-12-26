@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { holdNehez, nehezFlag, NEHEZ_SH } from './gate-e2e.mjs';
 import { runsInsideNehez } from './proc-tree.mjs';
-import { acquireRepoLock, currentBudget, killTree, lockInheritance, lockPath, repoSlug } from './repo-lock.mjs';
+import { acquireRepoLock, currentBudget, killTree, lockContentFor, lockInheritance, lockPath, repoSlug } from './repo-lock.mjs';
 
 /** True when the Playwright arguments already set a worker count (`--workers N`, `--workers=N`, `-j N`, `-jN`). */
 export function hasWorkersArg(argv) {
@@ -29,7 +29,7 @@ export async function acquireHarnessLocks({ cwd = process.cwd(), argv = [], env 
   log = console.log, nehezSh = NEHEZ_SH, hold = holdNehez, insideNehez = () => runsInsideNehez(), budget = () => currentBudget({ dir }),
   flagDir = join(cwd, '..', '.gate'), waitMs, pollMs } = {}) {
   let content = '';
-  try { content = readFileSync(lockPath(slug, dir), 'utf8'); } catch { /* no lock file */ }
+  content = lockContentFor({ slug, dir, env });
   const inh = lockInheritance({ env, content });
   if (inh.inherit) {
     log(`repo-lock: ${lockPath(slug, dir)} ${inh.reason} — not acquiring again`);
@@ -39,12 +39,17 @@ export async function acquireHarnessLocks({ cwd = process.cwd(), argv = [], env 
   let nehez = false;
   if (env.GATE_E2E_NO_NEHEZ !== '1' && existsSync(nehezSh)) {
     const inside = insideNehez();
-    if (inside === null) {
+    const exclusive = env.E2E_NEHEZ_KIZAR === '1';
+    // E2E-PARHUZAMOS: an unreadable process table (CIM busy under 3 parallel chains, 12-14 mobileredmeny 3x) only blocks the
+    // EXCLUSIVE request (it could wait for our own wrapper's slot); one normal slot of 4 cannot wait for itself.
+    if (inside === null && !exclusive) log('test:e2e: nehez.sh ancestry unknown (process table unreadable) — asking one normal nehez.sh slot');
+    if (inside === null && exclusive) {
       throw Object.assign(new Error('test:e2e: nehez.sh ancestry unknown (the process table could not be read) — not started: asking the exclusive nehez.sh lock could wait for our own nehez.sh wrapper'), { env: true });
     }
     if (inside) log('test:e2e: runs inside a nehez.sh slot — the exclusive nehez.sh lock is not asked (it would wait for that slot)');
     else {
-      releaseNehez = await hold({ env, log, nehezSh, exclusive: true, label: 'test:e2e', flag: nehezFlag(process.pid, flagDir) });
+      // E2E-PARHUZAMOS (12-14): one normal slot by default; E2E_NEHEZ_KIZAR=1 = the exclusive lock (E2E-UNIT-NEM-FED, 12-05)
+      releaseNehez = await hold({ env, log, nehezSh, exclusive, label: 'test:e2e', flag: nehezFlag(process.pid, flagDir) });
       nehez = !releaseNehez.skipped;
     }
   }

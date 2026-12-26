@@ -17,7 +17,7 @@ import { createHangGuard, ENV_HANG, minutesEnv, superviseChild } from './hang-gu
 export { ENV_HANG };
 import { digest } from './gate-evidence.mjs';
 import { holdNehez, nehezFlag, NEHEZ_SH } from './gate-e2e.mjs';
-import { lockInheritance, lockPath, repoSlug, waitMinutes } from './repo-lock.mjs';
+import { lockContentFor, lockInheritance, repoSlug, waitMinutes } from './repo-lock.mjs';
 import { processTable, runsInsideNehez } from './proc-tree.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -64,7 +64,7 @@ export { processTable, runsInsideNehez };
  */
 function inheritsE2eHolder(env = process.env) {
   if (!env.GATE_E2E_LOCK_HELD) return false;
-  return lockInheritance({ env, content: readText(lockPath(repoSlug(root))) }).nehez;
+  return lockInheritance({ env, content: lockContentFor({ slug: repoSlug(root), env }) }).nehez; // any repo-lock slot (E2E-PARHUZAMOS)
 }
 
 /** The WEBSULI_NEHEZ_HELD marker names the held slot's flag file; only a live flag (`held <pid>`) is an inherited slot. */
