@@ -206,10 +206,10 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
 
   // STUDIO-TERKEP-EVFOLYAM-JAVITAS: the map's target grade is what remake / from-map / continue inherit — correctable here,
   // on approved maps too (only the target grade changes; the source and its concepts stay).
-  const [gradeDraft, setGradeDraft] = useState<string | null>(null);
+  const [gradeDraft, setGradeDraft] = useState<{ classroom: number; expectedClassroom: number } | null>(null);
   const changeGrade = useMutation({
-    mutationFn: (classroom: number) =>
-      apiRequest<{ map: { classroom: number; previousClassroom: number }; unchanged?: boolean }>("PATCH", `/api/studio/maps/${mapId}/classroom`, { classroom }),
+    mutationFn: (draft: { classroom: number; expectedClassroom: number }) =>
+      apiRequest<{ map: { classroom: number; previousClassroom: number }; unchanged?: boolean }>("PATCH", `/api/studio/maps/${mapId}/classroom`, draft),
     onSuccess: (r) => {
       setGradeDraft(null);
       queryClient.invalidateQueries({ queryKey: ["/api/studio/maps", mapId] });
@@ -219,7 +219,13 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
         description: `A forrásjegyzék célévfolyama: ${r.map.classroom}. — az újragyártás és a térképről indított gyártás ezzel megy.`,
       });
     },
-    onError: (e: Error) => toast({ title: "Az évfolyam nem módosítható", description: e.message, variant: "destructive" }),
+    onError: (e: Error & { status?: number }) => {
+      if (e.status === 409) {
+        setGradeDraft(null);
+        queryClient.invalidateQueries({ queryKey: ["/api/studio/maps"] });
+      }
+      toast({ title: "Az évfolyam nem módosítható", description: e.message, variant: "destructive" });
+    },
   });
 
   const recheck = useMutation({
@@ -264,7 +270,7 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
                 variant="outline"
                 size="sm"
                 className="min-h-11 gap-1"
-                onClick={() => setGradeDraft(String(data.map.classroom))}
+                onClick={() => setGradeDraft({ classroom: data.map.classroom, expectedClassroom: data.map.classroom })}
                 data-testid="map-classroom-edit"
               >
                 <GraduationCap className="w-4 h-4" />
@@ -273,7 +279,7 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2" data-testid="map-classroom-form">
-              <Select value={gradeDraft} onValueChange={setGradeDraft}>
+              <Select value={String(gradeDraft.classroom)} onValueChange={(value) => setGradeDraft({ ...gradeDraft, classroom: Number(value) })}>
                 <SelectTrigger className="min-h-11 w-56" data-testid="map-classroom-select" aria-label="Új évfolyam">
                   <SelectValue />
                 </SelectTrigger>
@@ -287,7 +293,7 @@ export function KnowledgeMapEditor({ mapId }: { mapId: string }) {
                 size="sm"
                 className="min-h-11 gap-1"
                 disabled={changeGrade.isPending}
-                onClick={() => changeGrade.mutate(Number(gradeDraft))}
+                onClick={() => changeGrade.mutate(gradeDraft)}
                 data-testid="map-classroom-save"
               >
                 {changeGrade.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -384,7 +390,7 @@ export function KnowledgeMapPanel() {
         <Button variant="ghost" size="sm" className="h-8" onClick={() => setSelected(null)}>
           ← Vissza a listához
         </Button>
-        <KnowledgeMapEditor mapId={selected} />
+        <KnowledgeMapEditor key={selected} mapId={selected} />
       </div>
     );
   }

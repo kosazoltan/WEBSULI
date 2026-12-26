@@ -27,13 +27,14 @@ export type MapClassroomResult = { status: number; body: Record<string, unknown>
 
 const RANGE_MESSAGE = `Az évfolyam ${MIN_CLASSROOM} és ${MAX_CLASSROOM} közötti egész szám legyen.`;
 
-/** Body `{ classroom }`: an integer 0-12 only (no numeric strings, fractions or missing value). */
-export function parseMapClassroomBody(body: unknown): { ok: true; classroom: number } | { ok: false; message: string } {
-  const value = body && typeof body === "object" ? (body as { classroom?: unknown }).classroom : undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < MIN_CLASSROOM || value > MAX_CLASSROOM) {
-    return { ok: false, message: RANGE_MESSAGE };
-  }
-  return { ok: true, classroom: value };
+function isGrade(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_CLASSROOM && value <= MAX_CLASSROOM;
+}
+
+export function parseMapClassroomBody(body: unknown): { ok: true; classroom: number; expectedClassroom: number } | { ok: false; message: string } {
+  const { classroom, expectedClassroom } = (body ?? {}) as { classroom?: unknown; expectedClassroom?: unknown };
+  if (!isGrade(classroom) || !isGrade(expectedClassroom)) return { ok: false, message: RANGE_MESSAGE };
+  return { ok: true, classroom, expectedClassroom };
 }
 
 export async function changeMapClassroom(
@@ -45,11 +46,13 @@ export async function changeMapClassroom(
   if (!parsed.ok) return { status: 400, body: { message: parsed.message } };
   const map = await store.load(input.mapId);
   if (!map) return { status: 404, body: { message: "A térkép nem található." } };
+  const conflict = { status: 409, body: { message: "A térkép évfolyama közben módosult — frissítsd az oldalt, és próbáld újra." } };
+  if (map.classroom !== parsed.expectedClassroom) return conflict;
   if (map.classroom === parsed.classroom) {
     return { status: 200, body: { map: { id: map.id, classroom: map.classroom, previousClassroom: map.classroom, status: map.status }, unchanged: true } };
   }
   const written = await store.update(map.id, map.classroom, parsed.classroom);
-  if (!written) return { status: 409, body: { message: "A térkép évfolyama közben módosult — frissítsd az oldalt, és próbáld újra." } };
+  if (!written) return conflict;
   log(`[STUDIO] Térkép évfolyama módosítva: ${map.id} ${map.classroom}. → ${parsed.classroom}. osztály (admin ${input.actorId ?? "ismeretlen"}, állapot ${map.status})`);
   return { status: 200, body: { map: { id: map.id, classroom: parsed.classroom, previousClassroom: map.classroom, status: map.status } } };
 }

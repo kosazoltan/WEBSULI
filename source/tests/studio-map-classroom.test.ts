@@ -57,11 +57,12 @@ function asUser(user: Record<string, unknown> | null) {
 
 describe("parseMapClassroomBody — only an integer grade 0-12 is accepted", () => {
   for (const ok of [0, 1, 7, 12]) {
-    it(`accepts ${ok}`, () => assert.deepEqual(parseMapClassroomBody({ classroom: ok }), { ok: true, classroom: ok }));
+    it(`accepts ${ok}`, () => assert.deepEqual(parseMapClassroomBody({ classroom: ok, expectedClassroom: ok }), { ok: true, classroom: ok, expectedClassroom: ok }));
   }
   for (const bad of [-1, 13, 7.5, "7", null, undefined, Number.NaN]) {
     it(`rejects ${String(bad)} (${typeof bad})`, () => {
-      const r = parseMapClassroomBody({ classroom: bad });
+      const r = parseMapClassroomBody({ classroom: bad, expectedClassroom: 4 });
+      assert.equal(parseMapClassroomBody({ classroom: 4, expectedClassroom: bad }).ok, false);
       assert.equal(r.ok, false);
       assert.match((r as { message: string }).message, /0 és 12/);
     });
@@ -73,7 +74,7 @@ describe("changeMapClassroom — endpoint logic", () => {
   it("rewrites only the target grade with a conditional write and one audit line", async () => {
     const store = memoryStore([{ id: "m1", classroom: 4, status: "approved" }]);
     const lines: string[] = [];
-    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7 }, actorId: "admin-1" }, (l) => lines.push(l));
+    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7, expectedClassroom: 4 }, actorId: "admin-1" }, (l) => lines.push(l));
     assert.equal(r.status, 200);
     assert.deepEqual(r.body, { map: { id: "m1", classroom: 7, previousClassroom: 4, status: "approved" } });
     assert.deepEqual(store.writes, [{ id: "m1", from: 4, to: 7 }]);
@@ -85,7 +86,7 @@ describe("changeMapClassroom — endpoint logic", () => {
 
   it("invalid grade → 400 without reading or writing", async () => {
     const store = memoryStore([{ id: "m1", classroom: 4, status: "approved" }]);
-    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 13 }, actorId: "admin-1" }, () => {});
+    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 13, expectedClassroom: 4 }, actorId: "admin-1" }, () => {});
     assert.equal(r.status, 400);
     assert.equal(store.loads.length, 0);
     assert.equal(store.writes.length, 0);
@@ -93,7 +94,7 @@ describe("changeMapClassroom — endpoint logic", () => {
 
   it("unknown map → 404", async () => {
     const store = memoryStore([]);
-    const r = await changeMapClassroom(store, { mapId: "nope", body: { classroom: 7 }, actorId: "admin-1" }, () => {});
+    const r = await changeMapClassroom(store, { mapId: "nope", body: { classroom: 7, expectedClassroom: 4 }, actorId: "admin-1" }, () => {});
     assert.equal(r.status, 404);
     assert.equal(store.writes.length, 0);
   });
@@ -101,17 +102,35 @@ describe("changeMapClassroom — endpoint logic", () => {
   it("same grade → 200 unchanged, no write and no audit line", async () => {
     const store = memoryStore([{ id: "m1", classroom: 7, status: "draft" }]);
     const lines: string[] = [];
-    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7 }, actorId: "admin-1" }, (l) => lines.push(l));
+    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7, expectedClassroom: 7 }, actorId: "admin-1" }, (l) => lines.push(l));
     assert.equal(r.status, 200);
     assert.equal((r.body as { unchanged?: boolean }).unchanged, true);
     assert.equal(store.writes.length, 0);
     assert.equal(lines.length, 0);
   });
 
+  it("missing initial grade → 400 without reading", async () => {
+    const store = memoryStore([]);
+    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7 }, actorId: "admin-1" }, () => {});
+    assert.equal(r.status, 400);
+    assert.deepEqual(store.loads, []);
+  });
+
+  it("a stale editor cannot overwrite another admin's grade before the first server read", async () => {
+    const store = memoryStore([{ id: "m1", classroom: 5, status: "approved" }]);
+    const lines: string[] = [];
+    for (const classroom of [7, 5]) {
+      const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom, expectedClassroom: 4 }, actorId: "admin-1" }, (l) => lines.push(l));
+      assert.equal(r.status, 409);
+    }
+    assert.deepEqual(store.writes, []);
+    assert.deepEqual(lines, []);
+  });
+
   it("grade changed meanwhile → 409, nothing overwritten silently", async () => {
     const store = memoryStore([{ id: "m1", classroom: 4, status: "approved" }], { raceTo: 5 });
     const lines: string[] = [];
-    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7 }, actorId: "admin-1" }, (l) => lines.push(l));
+    const r = await changeMapClassroom(store, { mapId: "m1", body: { classroom: 7, expectedClassroom: 4 }, actorId: "admin-1" }, (l) => lines.push(l));
     assert.equal(r.status, 409);
     assert.equal(lines.length, 0);
   });
@@ -126,7 +145,7 @@ describe("HTTP wiring", () => {
     app.use(asUser({ id: "admin-9", isAdmin: true }));
     app.patch("/maps/:id/classroom", mapClassroomHandler(store, (l) => lines.push(l)));
     await withApp(app, async (base) => {
-      const res = await fetch(`${base}/maps/m1/classroom`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ classroom: 7 }) });
+      const res = await fetch(`${base}/maps/m1/classroom`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ classroom: 7, expectedClassroom: 4 }) });
       assert.equal(res.status, 200);
       assert.equal(((await res.json()) as { map: { classroom: number } }).map.classroom, 7);
     });
@@ -146,7 +165,7 @@ describe("HTTP wiring", () => {
       app.use(asUser(user));
       app.use("/api/studio", studioRouter);
       await withApp(app, async (base) => {
-        const res = await fetch(`${base}/api/studio/maps/m1/classroom`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ classroom: 7 }) });
+        const res = await fetch(`${base}/api/studio/maps/m1/classroom`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ classroom: 7, expectedClassroom: 4 }) });
         assert.equal(res.status, status);
       });
     });

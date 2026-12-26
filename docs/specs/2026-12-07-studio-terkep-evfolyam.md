@@ -35,11 +35,11 @@ a javított térkép jön vissza (ez a kívánt).
 
 ## Döntés
 
-1. **Végpont:** `PATCH /api/studio/maps/:id/classroom`, törzs `{ "classroom": <egész 0–12> }`. A `studioRouter`-en (a meglévő
+1. **Végpont:** `PATCH /api/studio/maps/:id/classroom`, törzs `{ "classroom": <egész 0–12>, "expectedClassroom": <egész 0–12> }`. A `studioRouter`-en (a meglévő
    `studioRouter.use(isAuthenticatedAdmin)` minta): belépés nélkül 401, nem-admin 403 (a kezelő le sem fut).
 2. **Validáció:** csak egész szám 0–12 (szöveg, tört, hiányzó, tartományon kívüli → 400, magyar üzenet). Nem létező térkép → 404.
 3. **Írás:** feltételes `UPDATE knowledge_maps SET classroom = <új>, updated_at = now() WHERE id = <id> AND classroom = <régi>`
-   (közben módosult térkép → 409, nem írja felül csendben). Azonos évfolyam → 200 `unchanged: true`, írás és napló nélkül.
+   A szerkesztés megnyitásakor látott évfolyam az `expectedClassroom`. Ha a mentés előtt vagy közben változott, a szerver 409-et ad, a szerkesztő bezárja az űrlapot és frissíti a térképet. Egyező kiinduló és célértéknél 200 `unchanged: true` érkezik, írás és napló nélkül.
 4. **Napló (audit sor):** `[STUDIO] Térkép évfolyama módosítva: <id> <régi>. → <új>. osztály (admin <userId>, állapot <status>)`
    (`logger.info`, Render-napló). Külön audit-tábla a sémában nincs — új tábla migrációt kérne, ami e tételben tilos/nem kell.
 5. **Stúdió-UI:** a térképnézet (`KnowledgeMapEditor`, „Haladó: forrásjegyzék és ellenőrzés” → térkép) fejlécében
@@ -53,7 +53,7 @@ a javított térkép jön vissza (ez a kívánt).
 
 ## Elfogadás
 
-- [ ] admin `PATCH … { classroom: 7 }` egy 4-es térképen → 200, `classroom: 7`, `previousClassroom: 4`, egy feltételes írás, egy naplósor.
+- [ ] admin `PATCH … { classroom: 7, expectedClassroom: 4 }` egy 4-es térképen → 200, `classroom: 7`, `previousClassroom: 4`, egy feltételes írás, egy naplósor.
 - [ ] érvénytelen évfolyam (−1, 13, 7.5, "7", hiányzó) → 400, írás nélkül.
 - [ ] nem létező térkép → 404; közben módosult → 409; azonos évfolyam → 200 `unchanged`, írás és napló nélkül.
 - [ ] nem-admin → 403, belépés nélkül → 401 (a valódi `studioRouter`-en); az útvonal a `studioRouter`-en van.

@@ -26,8 +26,11 @@ test("admin a térképnézetben átállítja a tananyagtérkép évfolyamát (j�
       };
     }
     if (path === "/api/studio/maps/map-1/classroom" && req.method() === "PATCH") {
-      const body = req.postDataJSON() as { classroom: number };
+      const body = req.postDataJSON() as { classroom: number; expectedClassroom: number };
       patches.push(body);
+      if (body.expectedClassroom !== state.classroom) {
+        return route.fulfill({ status: 409, json: { message: "Közben más módosította az évfolyamot." } });
+      }
       const previousClassroom = state.classroom;
       state.classroom = body.classroom;
       return route.fulfill({ json: { map: { id: "map-1", classroom: body.classroom, previousClassroom, status: "approved" } } });
@@ -48,6 +51,15 @@ test("admin a térképnézetben átállítja a tananyagtérkép évfolyamát (j�
   await page.getByTestId("map-classroom-save").click();
 
   await expect(header).toHaveText("7. osztály");
-  expect(patches).toEqual([{ classroom: 7 }]);
+  expect(patches).toEqual([{ classroom: 7, expectedClassroom: 4 }]);
   await expect(page.getByRole("button", { name: "Évfolyam módosítása" })).toBeVisible();
+
+  await page.getByTestId("map-classroom-edit").click();
+  await page.getByTestId("map-classroom-select").click();
+  await page.getByRole("option", { name: "8. osztály" }).click();
+  state.classroom = 6; // A second admin saves before this draft reaches the server.
+  await page.getByTestId("map-classroom-save").click();
+  await expect(header).toHaveText("6. osztály");
+  await expect(page.getByTestId("map-classroom-edit")).toBeVisible();
+  expect(patches).toEqual([{ classroom: 7, expectedClassroom: 4 }, { classroom: 8, expectedClassroom: 7 }]);
 });
