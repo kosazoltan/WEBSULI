@@ -1345,7 +1345,7 @@ export const learners = pgTable("learners", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   /** Előfizetés S2a (migrations/0055): családi fiók gyereke — a név csak az admin tanulók között egyedi, és az admin listákon nem látszik. */
   familyManaged: boolean("family_managed").notNull().default(false),
-}, (table) => ({
+}, () => ({
   adminNameUnique: uniqueIndex("learners_admin_name_lower_unique").on(sql`lower(name)`).where(sql`NOT family_managed`),
 }));
 export type Learner = typeof learners.$inferSelect;

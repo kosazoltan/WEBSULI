@@ -68,7 +68,7 @@ describe("teljes mentés és visszaállítás", () => {
     await q(`INSERT INTO html_files (id, user_id, title, content, content_type, classroom, tracks) VALUES
       ('f-lesson', 'u1', 'Törtek', 'Lecke', 'lesson', 5, '{gimi6}'), ('f-pdf', 'u1', 'Nagy PDF', $1, 'pdf', 6, '{}'), ('f-html', NULL, 'Régi', E'<b>\\n\\t\\\\ő</b>', 'html', 4, '{}')`, [PDF]);
     await q(`INSERT INTO knowledge_maps (id, title, subject, classroom, source_files, input_hash, created_by) VALUES ('k1', 'Törtek', 'matematika', 5, '[]', 'h1', 'u1')`);
-    await q(`INSERT INTO lessons (id, map_id, html_file_id, json, published_at) VALUES ('l1', 'k1', 'f-lesson', $1, now())`, [JSON.stringify({ title: "Törtek", n: 1.5, nagy: 12345678901234567, sor: "a\nb" })]);
+    await q(`INSERT INTO lessons (id, map_id, html_file_id, json, published_at) VALUES ('l1', 'k1', 'f-lesson', $1, now())`, ['{"title":"Törtek","n":1.5,"nagy":12345678901234567890,"sor":"a\\nb"}']);
     await q(`INSERT INTO learners (id, name, grade) VALUES ('t1', 'Teszt Tanuló', 5)`);
     await q(`INSERT INTO learner_activity (learner_id, material_id, kind, percent) VALUES ('t1', 'f-lesson', 'result', 87)`);
     await q(`INSERT INTO player_accounts (id, email, linked_learner_id) VALUES ('p1', $1, 't1')`, [`kitalalt.websuli.proba+teszt${GMAIL}`]);
