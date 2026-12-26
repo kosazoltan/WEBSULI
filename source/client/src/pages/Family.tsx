@@ -12,7 +12,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { ChildLoginDialog } from "@/components/ChildLoginDialog";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { familyKey, openFamily, removeChild, saveChild, setResultEmails, useFamily, type FamilyChild, type FamilyView } from "@/hooks/useFamily";
@@ -207,10 +206,13 @@ function ResultEmails({ on, onSaved }: { on: boolean; onSaved: (message: string)
   return (
     <Card>
       <CardContent className="space-y-2 p-4">
-        <div className="flex min-h-11 items-center justify-between gap-4">
-          <Label htmlFor={id} className="cursor-pointer text-base font-bold leading-snug">Levél a gyerekek eredményeiről</Label>
-          <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} aria-describedby={`${id}-help`} data-testid="switch-result-emails" />
-        </div>
+        <button type="button" role="switch" aria-checked={on} aria-describedby={`${id}-help`} disabled={busy} onClick={() => void change(!on)} data-testid="switch-result-emails"
+          className="flex min-h-11 w-full items-center justify-between gap-4 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60">
+          <span className="text-base font-bold leading-snug">Levél a gyerekek eredményeiről</span>
+          <span aria-hidden="true" className={`flex h-7 w-12 shrink-0 items-center rounded-full border-2 px-0.5 transition-colors ${on ? "justify-end border-primary bg-primary" : "justify-start border-muted-foreground bg-background"}`}>
+            <span className={`h-5 w-5 rounded-full ${on ? "bg-primary-foreground" : "bg-muted-foreground"}`} />
+          </span>
+        </button>
         <p id={`${id}-help`} className="text-sm text-muted-foreground">Ha egy gyerek befejez egy feladatsort vagy kvízt, az eredményét a belépési e-mail-címedre küldjük.</p>
         <Problem text={error} />
       </CardContent>
