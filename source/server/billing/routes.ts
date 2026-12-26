@@ -2,11 +2,12 @@
  * Előfizetés F3 (docs/specs/2026-12-26-elofizetes-f3-stripe.md) — a szülő fizetési végpontjai, a `/api/player` alatt. Őrsorrend, mint a családi
  * fióknál: PLAYER_ACCOUNTS → FAMILY_ACCOUNTS → Origin (írásnál) → korlát → `requirePlayer`. A CSRF-őr a routes.ts-ben globális.
  *
- *   GET  /billing               → { enabled, termsVersion, subscription, address, payments }
+ *   GET  /billing               → { enabled, termsVersion, subscription, withdrawUntil, withdrawal, address, payments }
  *   POST /billing/checkout      → { product, address, terms, immediateStart, withdrawalNotice, idempotencyKey } → { url, orderId }
  *   GET  /billing/orders/:id    → { status, access } (a fizetés utáni oldal ezt kérdezi; a visszatérés önmagában semmit nem ad)
  *   POST /billing/cancel        → { cancel: boolean } (lemondás az időszak végére / visszavonás)
  *   POST /billing/card          → { url } (kártyacsere a Stripe oldalán)
+ *   POST /billing/withdraw      → { name, confirm: true } (F7: elállás; a vásárlás kapcsolója és a szolgáltató elérhetősége nem zárja)
  * Napló: név, cím, e-mail soha.
  */
 import express, { type Request, type RequestHandler, type Response, type Router } from "express";
@@ -20,15 +21,16 @@ import { createRequirePlayer, requirePlayerAccountsFlag } from "../player/requir
 import type { PlayerStore } from "../player/store";
 import type { BillingService } from "./service";
 import type { BillingStore } from "./store";
+import type { WithdrawalStore } from "./withdrawals";
 
 const line = (max: number) => z.string().trim().min(1).max(max).refine((v) => ![...v].some((c) => c < " " || c === "\u007f"));
 export const addressSchema = z.object({ name: line(200), postalCode: z.string().trim().regex(/^[1-9]\d{3}$/), city: line(100), address: line(200) }).strict();
 const consentSchema = z.object({ terms: z.literal(true), immediateStart: z.literal(true), withdrawalNotice: z.literal(true) });
 const orderSchema = z.object({ product: z.string(), idempotencyKey: z.string().uuid() });
-const STATUS = { ALREADY_SUBSCRIBED: 409, KEY_REUSED: 409, NO_SUBSCRIPTION: 409, PRICE_MISMATCH: 503, PROVIDER_UNAVAILABLE: 502 } as const;
+const STATUS = { ALREADY_SUBSCRIBED: 409, KEY_REUSED: 409, NO_SUBSCRIPTION: 409, WITHDRAWAL_EXPIRED: 409, PRICE_MISMATCH: 503, PROVIDER_UNAVAILABLE: 502 } as const;
 
 export function createBillingRouter(deps: {
-  store: Pick<PlayerStore, "getPlayer">; families: Pick<FamilyStore, "getFamily">; billing: BillingStore; emailOf: (id: string) => Promise<string | null>;
+  store: Pick<PlayerStore, "getPlayer">; families: Pick<FamilyStore, "getFamily">; billing: BillingStore; withdrawals: WithdrawalStore; emailOf: (id: string) => Promise<string | null>;
   service: () => BillingService | null; enabled: () => boolean;
 }): Router {
   const router = express.Router();
@@ -45,8 +47,10 @@ export function createBillingRouter(deps: {
   const fail = (res: Response, status: number, code: string) => res.status(status).json({ ok: false, code });
 
   router.get("/billing", ...read, handle("lekérés", async (_req, res, ownerId) => {
-    const [subscription, account, payments] = await Promise.all([deps.billing.liveSubscriptionOf(ownerId), deps.billing.accountOf(ownerId), deps.billing.paymentsOf(ownerId)]);
-    return res.json({ enabled: deps.enabled(), termsVersion: BILLING_TERMS_VERSION, subscription, address: account?.address ?? null, payments });
+    const [subscription, account, payments, withdrawUntil, withdrawal] = await Promise.all([
+      deps.billing.liveSubscriptionOf(ownerId), deps.billing.accountOf(ownerId), deps.billing.paymentsOf(ownerId), deps.withdrawals.deadlineOf(ownerId), deps.withdrawals.statusOf(ownerId, new Date()),
+    ]);
+    return res.json({ enabled: deps.enabled(), termsVersion: BILLING_TERMS_VERSION, subscription, withdrawUntil, withdrawal, address: account?.address ?? null, payments });
   }));
 
   router.post("/billing/checkout", ...write, handle("fizetés indítása", async (req, res, ownerId) => {
@@ -75,6 +79,17 @@ export function createBillingRouter(deps: {
     if (!parsed.success) return fail(res, 400, "BAD_REQUEST");
     const result = await deps.service()?.setCancel(ownerId, parsed.data.cancel) ?? { ok: false as const, code: "PROVIDER_UNAVAILABLE" as const };
     return result.ok ? res.json({ ok: true, subscription: await deps.billing.liveSubscriptionOf(ownerId) }) : fail(res, STATUS[result.code], result.code);
+  }));
+
+  router.post("/billing/withdraw", ...write, handle("elállás", async (req, res, ownerId) => {
+    const now = new Date(), parsed = z.object({ name: line(200), confirm: z.literal(true) }).strict().safeParse(req.body);
+    if (!parsed.success) return fail(res, 400, "BAD_REQUEST");
+    const result = await deps.withdrawals.declare(ownerId, parsed.data.name, now);
+    if (!result.ok) return fail(res, STATUS[result.code], result.code);
+    logger.info(`[BILLING] elállás rögzítve: ${result.id}`);
+    // Az elismervény és a leállítás a válasz után megy; ha most nem sikerül, a percenkénti futás pótolja.
+    void deps.service()?.withdrawals.run(result.id).catch((error: unknown) => logger.error(`[BILLING] elállás ${result.id}: ${error instanceof Error ? error.name : "hiba"}`));
+    return res.json({ ok: true, withdrawal: await deps.withdrawals.statusOf(ownerId, now) });
   }));
 
   router.post("/billing/card", ...write, handle("kártyacsere", async (_req, res, ownerId) => {

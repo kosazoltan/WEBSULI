@@ -10,11 +10,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { billingKey, cardUpdateUrl, setCancel, startCheckout, useBilling, useOrder, type BillingAddress, type BillingView } from "@/hooks/useBilling";
+import { billingKey, cardUpdateUrl, setCancel, startCheckout, useBilling, useOrder, withdraw, type BillingAddress, type BillingView } from "@/hooks/useBilling";
 import { PRODUCTS, type SubscriptionProduct } from "@shared/billing";
 
 const huf = (amount: number) => `${amount.toLocaleString("hu-HU")} Ft`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric" });
+const moment = (iso: string) => new Date(iso).toLocaleString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const tierName = (product: SubscriptionProduct) => (PRODUCTS[product].tier === "vip" ? "VIP csomag" : "Alap csomag");
 const period = (product: SubscriptionProduct) => (PRODUCTS[product].months === 12 ? "évente" : "havonta");
 
@@ -47,7 +48,18 @@ export function FamilyBilling({ playerId }: { playerId: string | null }) {
   const settled = order !== undefined && order.status !== "pending";
   useEffect(() => { if (settled) void queryClient.invalidateQueries({ queryKey: billingKey(playerId) }); }, [settled, dataUpdatedAt, queryClient, playerId]);
 
-  if (!view || (!view.enabled && !view.subscription)) return null;
+  const { withdrawal } = view ?? {};
+  // Az elállás a beérkezéskor érvényes; a leállításáig a szolgáltatónál még élhet az előfizetés.
+  const subscription = withdrawal && !withdrawal.stopped ? null : view?.subscription;
+  // Amíg az elállt előfizetés nincs leállítva, 5 másodpercenként frissül.
+  const stopping = !!withdrawal && !withdrawal.stopped;
+  useEffect(() => {
+    if (!stopping) return;
+    const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: billingKey(playerId) }), 5_000);
+    return () => clearInterval(timer);
+  }, [stopping, queryClient, playerId]);
+
+  if (!view || (!view.enabled && !view.subscription && !withdrawal)) return null;
   const waiting = orderId !== null && !settled && !orderFailed && !view.subscription;
   return (
     <section aria-labelledby="family-billing" data-testid="family-billing">
@@ -55,9 +67,14 @@ export function FamilyBilling({ playerId }: { playerId: string | null }) {
       <div role="status">
         {waiting && <Message testId="billing-waiting" title="A fizetés feldolgozás alatt van">Ez általában néhány másodperc. Nem kell újra fizetned, az oldal magától frissül.</Message>}
         {orderId && settled && order.status === "paid" && order.access && <Message testId="billing-thanks" title="Köszönjük, az előfizetésed él!">A gyerekek mostantól minden kész tananyagot megnyithatnak.</Message>}
-        {(back === "megszakitva" || order?.status === "expired") && !view.subscription && <Message testId="billing-aborted" title="A fizetés nem fejeződött be">Nem terheltünk semmit. Ha szeretnéd, kezdd újra lent.</Message>}
+        {(back === "megszakitva" || order?.status === "expired") && !subscription && <Message testId="billing-aborted" title="A fizetés nem fejeződött be">Nem terheltünk semmit. Ha szeretnéd, kezdd újra lent.</Message>}
       </div>
-      {view.subscription ? <Current view={view} subscription={view.subscription} playerId={playerId} /> : !waiting && <Order view={view} />}
+      {withdrawal && <Message testId="billing-withdrawal" title={withdrawal.refundedAt ? "Visszautaltuk a pénzed" : "Megkaptuk az elállásodat"}>
+        Beérkezett: {moment(withdrawal.receivedAt)}. {withdrawal.refundedAt
+          ? "A teljes befizetett összeget visszaküldtük ugyanoda, ahonnan fizettél. A bankodtól függően néhány napba telhet, mire megjelenik."
+          : `A teljes befizetett összeget legkésőbb ${day(withdrawal.refundBy)} napjáig visszautaljuk ugyanoda, ahonnan fizettél. Az igazolást e-mailben is elküldjük.`}
+      </Message>}
+      {subscription ? <Current view={view} subscription={subscription} playerId={playerId} /> : view.enabled && !waiting && !stopping && <Order view={view} />}
     </section>
   );
 }
@@ -176,7 +193,7 @@ function Current({ view, subscription: sub, playerId }: { view: BillingView; sub
       <CardContent className="space-y-4">
         {failing && <p role="alert" className="rounded-md border border-destructive/60 bg-destructive/5 p-3 text-base" data-testid="billing-past-due"><strong>Nem sikerült a legutóbbi terhelés.</strong> Cseréld ki a kártyát{sub.graceUntil ? ` ${day(sub.graceUntil)} napjáig` : ""}, különben az előfizetés megszűnik.</p>}
         {!live && <p className="text-base" data-testid="billing-inactive">Az előfizetésed most nem ad hozzáférést. A fizetés rendezése folyamatban van.</p>}
-        {sub.state === "active" && <p className="text-base" data-testid="billing-period">{sub.cancelAtPeriodEnd ? <>Lemondtad. A tananyagok <strong>{day(sub.periodEnd)}</strong> napjáig elérhetők, több terhelés nem lesz.</> : <>A következő terhelés napja: <strong>{day(sub.periodEnd)}</strong>.</>}</p>}
+        {sub.state === "active" && <p className="text-base" data-testid="billing-period">{sub.cancelAtPeriodEnd ? <>Lemondtad. A tananyagok <strong>{day(sub.periodEnd)}</strong> napjáig elérhetők, több terhelés nem lesz.</> : <>A következő terhelés napja: <strong>{day(sub.periodEnd)}</strong></>}</p>}
         {!asking && <Problem text={error} />}
         {live && <div className="flex flex-wrap gap-2">
           <Button variant={failing ? "default" : "outline"} className="min-h-11" disabled={busy} onClick={() => void card()} data-testid="button-card">Kártya cseréje</Button>
@@ -190,6 +207,7 @@ function Current({ view, subscription: sub, playerId }: { view: BillingView; sub
             <ul className="divide-y">{view.payments.map((p, i) => <li key={i} className="flex justify-between gap-4 py-2"><span>{day(p.paidAt)}</span><span className="font-medium">{huf(p.amountHuf)}</span></li>)}</ul>
           </details>
         )}
+        {view.withdrawUntil && <Withdraw until={view.withdrawUntil} billingName={view.address?.name ?? ""} playerId={playerId} />}
         <AlertDialog open={asking} onOpenChange={(open) => { if (!open && !busy) setAsking(false); }}>
           <AlertDialogContent className="text-foreground">
             <AlertDialogHeader>
@@ -205,5 +223,53 @@ function Current({ view, subscription: sub, playerId }: { view: BillingView; sub
         </AlertDialog>
       </CardContent>
     </Card>
+  );
+}
+
+/** F7: külön a lemondástól — az elállás azonnal megszünteti az előfizetést, és a teljes összeg visszajár. */
+function Withdraw({ until, billingName, playerId }: { until: string; billingName: string; playerId: string | null }) {
+  const id = useId(), queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(billingName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    const failed = await withdraw(name.trim());
+    if (!failed) await queryClient.invalidateQueries({ queryKey: billingKey(playerId) });
+    setBusy(false);
+    setError(failed);
+    if (!failed) setOpen(false);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+      {/* A határidő az utolsó nap végén éjfél, ezért az előző pillanat napját írjuk ki. */}
+      <p className="text-sm" data-testid="billing-withdraw-until"><strong>{day(new Date(new Date(until).getTime() - 1).toISOString())}</strong> végéig indoklás nélkül elállhatsz, és visszakapod a teljes összeget.</p>
+      <Button variant="outline" className="min-h-11" onClick={() => { setError(null); setOpen(true); }} data-testid="button-withdraw">Elállás a szerződéstől</Button>
+      <AlertDialog open={open} onOpenChange={(next) => { if (!next && !busy) setOpen(false); }}>
+        <AlertDialogContent className="text-foreground">
+          <form onSubmit={(e) => void submit(e)} className="space-y-4">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Elállás a szerződéstől</AlertDialogTitle>
+              <AlertDialogDescription>Az előfizetés azonnal megszűnik, a fizetős tananyagok bezárulnak. A teljes befizetett összeget 14 napon belül visszautaljuk ugyanoda, ahonnan fizettél. Ez nem vonható vissza, de később újra előfizethetsz.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="space-y-1.5">
+              <Label htmlFor={`${id}-name`}>A neved</Label>
+              <Input id={`${id}-name`} className="h-12 text-base md:text-base" value={name} maxLength={200} autoComplete="name" required onChange={(e) => setName(e.target.value)} data-testid="input-withdraw-name" />
+            </div>
+            <p className="text-sm">Kijelentem, hogy elállok a WebSuli előfizetésre kötött szerződéstől.</p>
+            <Problem text={error} />
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button" className="min-h-11" disabled={busy}>Mégse</AlertDialogCancel>
+              <Button type="submit" variant="destructive" className="min-h-11" disabled={busy || !name.trim()} data-testid="button-withdraw-confirm">{busy ? "Küldés…" : "Elállás megerősítése"}</Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }

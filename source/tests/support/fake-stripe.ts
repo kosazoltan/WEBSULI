@@ -15,6 +15,9 @@ export class FakeStripe {
   sessions = new Map<string, Json>();
   subscriptions = new Map<string, Json>();
   invoices = new Map<string, Json>();
+  refunds: Json[] = [];
+  /** Az új visszatérítések állapota. */
+  refundStatus = "succeeded";
   private replies = new Map<string, Json>();
   private n = 0;
   constructor(readonly start = Math.floor(Date.now() / 1000)) {}
@@ -80,6 +83,19 @@ export class FakeStripe {
       return sub;
     }
     if (kind === "invoices") return this.invoices.get(a!) ?? null;
+    if (path === "invoice_payments") {
+      const invoice = this.invoices.get(q.get("invoice")!);
+      return { data: invoice?.status === "paid" ? [{ id: `inpay_${invoice.id}`, status: "paid", amount_paid: invoice.amount_paid, payment: { type: "payment_intent", payment_intent: `pi_${invoice.id}` } }] : [] };
+    }
+    if (path === "refunds") {
+      const intent = q.get("payment_intent")!, of = this.refunds.filter((r) => r.payment_intent === intent);
+      if (method === "GET") return { data: of };
+      const amount = Number(q.get("amount")), paid = this.invoices.get(intent.slice(3))!.amount_paid as number;
+      if (amount > paid - of.filter((r) => !["failed", "canceled"].includes(r.status as string)).reduce((sum, r) => sum + (r.amount as number), 0)) return { error: { type: "invalid_request_error", code: "charge_already_refunded" } };
+      const made = { id: this.next("re"), payment_intent: intent, amount, status: this.refundStatus };
+      this.refunds.push(made);
+      return made;
+    }
     if (path === "billing_portal/sessions") return { url: `https://billing.stripe.com/p/${q.get("customer")}` };
     return null;
   }

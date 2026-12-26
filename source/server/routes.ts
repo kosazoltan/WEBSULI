@@ -121,8 +121,9 @@ import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/g
 import { issueTicket, verifyTicket } from "./billing/ticket";
 import { billingEnabled } from "./billing/config";
 import { registerMaterialAccess } from "./billing/material-access";
+import { registerWithdrawalAdmin } from "./billing/withdrawal-admin";
 import { createBillingRouter } from "./billing/routes";
-import { billingService, billingStore, cancelOrphanBilling } from "./billing/runtime";
+import { billingService, billingStore, cancelOrphanBilling, withdrawalStore } from "./billing/runtime";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -993,9 +994,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const families = createFamilyStore(dbPool);
   app.use("/api/player", createFamilyRouter({ store: playerStore, families }));
   registerMaterialAccess(app, isAuthenticatedAdmin, dbPool); // F9a: az ingyenes tananyagok kijelölése
+  registerWithdrawalAdmin(app, isAuthenticatedAdmin, { store: withdrawalStore, service: billingService }); // F7: elállások, visszatérítés jóváhagyása
   // Előfizetés F3: fizetés — BILLING_ENABLED mögött, alapból KI; a lemondás és a lekérdezés a kapcsolótól függetlenül megy.
   app.use("/api/player", createBillingRouter({
-    store: playerStore, families, billing: billingStore, emailOf: (id) => playerAccounts.playerEmailById(id), service: billingService, enabled: () => billingEnabled(),
+    store: playerStore, families, billing: billingStore, withdrawals: withdrawalStore, emailOf: (id) => playerAccounts.playerEmailById(id), service: billingService, enabled: () => billingEnabled(),
   }));
   app.use("/api/learner", createChildPairRouter({ families, tokenFor: learnerTokenFor }));
 

@@ -13,6 +13,7 @@ import { mulberry32 } from "../shared/seeded";
 import { addDays, entitlementOf } from "../shared/billing";
 
 const { createBillingStore } = await import("../server/billing/store");
+const { createWithdrawalStore } = await import("../server/billing/withdrawals");
 const { createBillingService, MAX_ATTEMPTS } = await import("../server/billing/service");
 const { createStripeClient } = await import("../server/billing/stripe-client");
 const { createBillingRouter } = await import("../server/billing/routes");
@@ -20,7 +21,7 @@ const { createFamilyStore } = await import("../server/player/family-store");
 const { createPlayerStore } = await import("../server/player/store");
 const { createPlayerAccountStore } = await import("../server/player/account-store");
 
-const store = createBillingStore(dbPool), families = createFamilyStore(dbPool), accounts = createPlayerAccountStore(dbPool);
+const store = createBillingStore(dbPool), withdrawals = createWithdrawalStore(dbPool), families = createFamilyStore(dbPool), accounts = createPlayerAccountStore(dbPool);
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await dbPool.query(text, params)).rows as T[];
 const ADDRESS = { name: "Minta Szülő", country: "HU", postalCode: "1011", city: "Budapest", address: "Minta utca 1." };
 const CHILD = "Zsebibaba";
@@ -54,7 +55,7 @@ const count = async (table: string) => Number((await q<{ n: string }>(`SELECT co
 beforeEach(async () => {
   await dbPool.query("DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts");
   fake = new FakeStripe(); notes = []; mails = []; mailDown = false; enabled = true;
-  service = createBillingService({ store, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
+  service = createBillingService({ store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
 });
 // A munkamenet-tábla az éles indításkor jön létre; a fióktörlés olvassa.
 before(() => dbPool.query(`CREATE TABLE IF NOT EXISTS session (sid varchar PRIMARY KEY, sess json NOT NULL, expire timestamp(6) NOT NULL)`));
@@ -301,7 +302,7 @@ describe("Előfizetés F3 — a szülő végpontjai (P10)", () => {
     Object.assign(process.env, { PLAYER_ACCOUNTS: "on", FAMILY_ACCOUNTS: "on" });
     const app = express();
     app.use(express.json(), (req, _res, next) => { (req as unknown as { session: unknown }).session = session ? { player: { id: session, at: Date.now() } } : {}; next(); });
-    app.use("/api/player", createBillingRouter({ store: createPlayerStore(dbPool), families, billing: store, emailOf: (id) => accounts.playerEmailById(id), service: () => service, enabled: () => enabled }));
+    app.use("/api/player", createBillingRouter({ store: createPlayerStore(dbPool), families, billing: store, withdrawals, emailOf: (id) => accounts.playerEmailById(id), service: () => service, enabled: () => enabled }));
     const server = app.listen(0, "127.0.0.1");
     await new Promise((ok) => server.once("listening", ok));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

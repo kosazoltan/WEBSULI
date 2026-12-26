@@ -9,8 +9,10 @@ import { createBillingStore } from "./store";
 import { createPlayerAccountStore } from "../player/account-store";
 import { createStripeClient } from "./stripe-client";
 import type { IncomingEvent } from "./stripe-webhook";
+import { createWithdrawalStore } from "./withdrawals";
 
 export const billingStore = createBillingStore(dbPool);
+export const withdrawalStore = createWithdrawalStore(dbPool);
 let current: { key: string; service: BillingService } | null = null;
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : "hiba");
@@ -36,7 +38,7 @@ export function billingService(): BillingService | null {
   if (!config) return null;
   if (current?.key !== config.secretKey) {
     const service = createBillingService({
-      store: billingStore, stripe: createStripeClient({ secretKey: config.secretKey }), baseUrl: getBaseUrl, termsVersion: BILLING_TERMS_VERSION,
+      store: billingStore, withdrawals: withdrawalStore, stripe: createStripeClient({ secretKey: config.secretKey }), baseUrl: getBaseUrl, termsVersion: BILLING_TERMS_VERSION,
       mail: mailParent, notify: notifyAdmin, log: (message) => logger.info(message),
     });
     current = { key: config.secretKey, service };
@@ -62,12 +64,13 @@ export function cancelOrphanBilling(): void {
 }
 
 const MINUTE_MS = 60_000;
-/** Percenként az elmaradt események, óránként az egyeztetés. */
+/** Percenként az elmaradt események, levelek és elállások, óránként az egyeztetés. */
 export function startBillingJobs(): void {
   let ticks = 0;
   setInterval(() => {
     drainBillingEvents();
     void billingService()?.sendMails().catch((error: unknown) => logger.error(`[BILLING] levelek: ${errorName(error)}`));
+    void billingService()?.withdrawals.runDue().catch((error: unknown) => logger.error(`[BILLING] elállások: ${errorName(error)}`));
     if (ticks++ % 60 === 0) void billingService()?.reconcile().catch((error: unknown) => logger.error(`[BILLING] egyeztetés: ${errorName(error)}`));
   }, MINUTE_MS).unref();
 }

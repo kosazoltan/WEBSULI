@@ -1,5 +1,5 @@
 /**
- * Előfizetés F4 (docs/specs/2026-12-26-elofizetes-f4-f5-szuloi-fizetes.md) S1–S6: a szülői fizetési oldal a böngészőben. A kapcsolók az e2e-ben KI
+ * Előfizetés F4 (docs/specs/2026-12-26-elofizetes-f4-f5-szuloi-fizetes.md) S1–S6 és F7 E9: a szülői fizetési oldal a böngészőben. A kapcsolók az e2e-ben KI
  * vannak, a /api/player/* válaszai helyettesítettek; a szerveroldalt a billing-stripe-db.integration.ts méri.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -8,17 +8,23 @@ const ORDER = "5b0f3c1e-0000-4000-8000-000000000001";
 type Sub = { product: string; state: string; periodEnd: string; graceUntil: string | null; cancelAtPeriodEnd: boolean };
 const active: Sub = { product: "alap_ho", state: "active", periodEnd: "2027-01-26T10:00:00Z", graceUntil: null, cancelAtPeriodEnd: false };
 
-async function open(page: Page, opts: { enabled?: boolean; subscription?: Sub | null; path?: string; order?: () => { status: string; access: boolean }; checkout?: () => { status: number; json: unknown } } = {}) {
-  const state = { subscription: opts.subscription ?? null, bodies: [] as Record<string, unknown>[], cancels: [] as unknown[] };
+async function open(page: Page, opts: { enabled?: boolean; subscription?: Sub | null; path?: string; order?: () => { status: string; access: boolean }; checkout?: () => { status: number; json: unknown }; withdrawUntil?: string; withdraw?: () => { status: number; json: unknown } } = {}) {
+  const state = { subscription: opts.subscription ?? null, bodies: [] as Record<string, unknown>[], cancels: [] as unknown[], withdrawal: null as Record<string, unknown> | null, withdraws: [] as unknown[] };
   await page.route("**/api/auth/user", (r) => r.fulfill({ json: null }));
   await page.route("**/api/csrf-token", (r) => r.fulfill({ json: { csrfToken: "t" } }));
   await page.route("**/api/player/status", (r) => r.fulfill({ json: { enabled: true } }));
   await page.route("**/api/player/me", (r) => r.fulfill({ json: { id: "p-1", nickname: "Szülő", needsProfile: false } }));
   await page.route("**/api/player/family", (r) => r.fulfill({ json: { family: { children: [{ id: "c-1", name: "Panni", grade: 4 }], resultEmails: true }, maxChildren: 4, consentVersions: { terms: "t", privacy: "t", guardian: "t" } } }));
-  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: opts.enabled ?? true, termsVersion: "tervezet", subscription: state.subscription, address: null, payments: state.subscription ? [{ amountHuf: 2990, paidAt: "2026-12-26T10:00:00Z" }] : [] } }));
+  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: opts.enabled ?? true, termsVersion: "tervezet", subscription: state.subscription, withdrawUntil: state.withdrawal ? null : opts.withdrawUntil ?? null, withdrawal: state.withdrawal, address: null, payments: state.subscription ? [{ amountHuf: 2990, paidAt: "2026-12-26T10:00:00Z" }] : [] } }));
   await page.route("**/api/player/billing/orders/*", (r) => { const o = opts.order!(); if (o.access) state.subscription = active; return r.fulfill({ json: o }); });
   await page.route("**/api/player/billing/checkout", (r) => { state.bodies.push(r.request().postDataJSON() as Record<string, unknown>); return r.fulfill(opts.checkout?.() ?? { status: 200, json: { ok: true, url: "https://checkout.stripe.com/c/x", orderId: ORDER } }); });
   await page.route("**/api/player/billing/cancel", (r) => { const { cancel } = r.request().postDataJSON() as { cancel: boolean }; state.cancels.push(cancel); state.subscription = { ...state.subscription!, cancelAtPeriodEnd: cancel }; return r.fulfill({ json: { ok: true } }); });
+  await page.route("**/api/player/billing/withdraw", (r) => {
+    state.withdraws.push(r.request().postDataJSON());
+    const reply = opts.withdraw?.() ?? { status: 200, json: { ok: true } };
+    if (reply.status === 200) state.withdrawal = { receivedAt: "2026-12-27T09:05:07Z", refundBy: "2027-01-10T09:05:07Z", refundedAt: null, stopped: false };
+    return r.fulfill(reply);
+  });
   await page.route("https://checkout.stripe.com/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>Fizetőoldal</h1>" }));
   await page.goto(opts.path ?? "/csalad");
   await expect(page.getByTestId("family-child")).toBeVisible();
@@ -108,6 +114,53 @@ test("Sikertelen terhelésnél határidő és kártyacsere látszik", async ({ p
   await open(page, { subscription: { ...active, state: "past_due", graceUntil: "2027-02-09T10:00:00Z" } });
   await expect(page.getByTestId("billing-past-due")).toContainText("2027. február 9.");
   await expect(page.getByTestId("button-card")).toBeVisible();
+});
+
+for (const width of [360, 1280]) {
+  test(`F7 E9: ${width} képpontnál külön elállás gomb, két lépés, beérkezés ideje és visszatérítési határidő`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    let late = true;
+    const state = await open(page, { subscription: active, withdrawUntil: "2027-01-11T23:00:00Z", withdraw: () => (late ? { status: 409, json: { ok: false, code: "WITHDRAWAL_EXPIRED" } } : { status: 200, json: { ok: true } }) });
+    await expect(page.getByTestId("button-cancel")).toBeVisible();
+    await expect(page.getByTestId("billing-withdraw-until")).toContainText("2027. január 11. végéig indoklás nélkül elállhatsz");
+    await expect(page.getByTestId("button-withdraw")).toHaveText("Elállás a szerződéstől");
+    await page.getByTestId("button-withdraw").click();
+    const confirm = page.getByTestId("button-withdraw-confirm");
+    await expect(confirm).toHaveText("Elállás megerősítése");
+    await expect(confirm).toBeDisabled();
+    await page.getByTestId("input-withdraw-name").fill("Minta Szülő");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await confirm.click();
+    await expect(page.getByTestId("billing-error")).toContainText("határideje lejárt");
+    late = false;
+    await confirm.click();
+    await expect(page.getByTestId("billing-withdrawal")).toContainText(/Megkaptuk az elállásodat.*2026\. december 27\. 10:05.*2027\. január 10\. napjáig/s);
+    await expect(page.getByTestId("button-cancel")).toHaveCount(0);
+    await expect(page.getByTestId("form-billing")).toHaveCount(0);
+    expect(state.withdraws).toEqual([{ name: "Minta Szülő", confirm: true }, { name: "Minta Szülő", confirm: true }]);
+    // A leállítás után újra előfizethet; az oldal magától frissül.
+    state.subscription = null;
+    Object.assign(state.withdrawal!, { stopped: true, refundedAt: "2026-12-28T10:00:00Z" });
+    await expect(page.getByTestId("form-billing")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("billing-withdrawal")).toContainText("Visszautaltuk a pénzed");
+  });
+}
+
+test("F7 E8: kikapcsolt vásárlásnál is látszik az elállás állapota; határidőn túl nincs elállás gomb", async ({ page }) => {
+  const state = await open(page, { enabled: false, subscription: active, withdrawUntil: "2027-01-11T23:00:00Z" });
+  await page.getByTestId("button-withdraw").click();
+  await page.getByTestId("input-withdraw-name").fill("Minta Szülő");
+  await page.getByTestId("button-withdraw-confirm").click();
+  await expect(page.getByTestId("billing-withdrawal")).toBeVisible();
+  state.subscription = null;
+  Object.assign(state.withdrawal!, { stopped: true });
+  await page.reload();
+  await expect(page.getByTestId("billing-withdrawal")).toBeVisible();
+  await expect(page.getByTestId("form-billing")).toHaveCount(0);
+  await page.unrouteAll();
+  await open(page, { subscription: active });
+  await expect(page.getByTestId("button-cancel")).toBeVisible();
+  await expect(page.getByTestId("button-withdraw")).toHaveCount(0);
 });
 
 for (const [width, height] of [[360, 740], [1440, 900]] as const) {

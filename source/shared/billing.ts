@@ -47,7 +47,7 @@ export const LIVE_STATES = ["pending", "active", "past_due", "suspended"] as con
 const NEXT: Readonly<Record<SubscriptionState, readonly SubscriptionState[]>> = {
   pending: ["active", "expired"],
   active: ["past_due", "ended", "revoked", "suspended"],
-  past_due: ["active", "ended"],
+  past_due: ["active", "ended", "revoked"],
   suspended: ["active", "ended"],
   expired: [], ended: [], revoked: [],
 };
@@ -85,6 +85,35 @@ export function entitlementOf(sub: SubscriptionView | null, now: Date): Entitlem
   return until && now < until ? { tier: PRODUCTS[sub.product].tier, until } : NO_ACCESS;
 }
 
+/** F7: az elállás és a pénz visszaadásának határideje napban. */
+export const WITHDRAWAL_DAYS = 14;
+export const refundDeadline = (receivedAt: Date): Date => addDays(receivedAt, WITHDRAWAL_DAYS);
+
+const BUDAPEST = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const FIXED_HOLIDAYS = new Set(["01-01", "03-15", "05-01", "08-20", "10-23", "11-01", "12-25", "12-26"]);
+/** Húsvétvasárnap a Gergely-naptárban (UTC éjfél). */
+function easter(year: number): Date {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return new Date(Date.UTC(year, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1));
+}
+/** `date`: a naptári nap UTC éjfélként. Nagypéntek, húsvéthétfő, pünkösdhétfő is munkaszüneti nap. */
+const isRestDay = (date: Date): boolean => [0, 6].includes(date.getUTCDay()) || FIXED_HOLIDAYS.has(date.toISOString().slice(5, 10))
+  || [-2, 1, 50].some((offset) => addDays(easter(date.getUTCFullYear()), offset).getTime() === date.getTime());
+
+/**
+ * F7: eddig a pillanatig (ezt már nem beleértve) lehet elállni. A szerződéskötés napja nem számít; a 14. nap vége magyar idő szerint, és ha az
+ * nem munkanap, a következő munkanap vége.
+ */
+export function withdrawalDeadline(contractAt: Date): Date {
+  let last = addDays(new Date(`${BUDAPEST.format(contractAt).slice(0, 10)}T00:00:00Z`), WITHDRAWAL_DAYS);
+  while (isRestDay(last)) last = addDays(last, 1);
+  const midnight = addDays(last, 1), wanted = `${midnight.toISOString().slice(0, 10)} 00:00`;
+  // Magyarországon a helyi éjfél 1 vagy 2 órával előzi meg az UTC éjfélt.
+  return [2, 1].map((hours) => new Date(midnight.getTime() - hours * 3_600_000)).find((at) => BUDAPEST.format(at) === wanted)!;
+}
+
 /** Ami ma megvásárolható. A VIP a saját tananyag feltöltésével és családon belüli láthatóságával kerül ide. */
 export const SELLABLE_PRODUCTS: readonly SubscriptionProduct[] = ["alap_ho", "alap_ev"];
 
@@ -97,5 +126,5 @@ export const priceLookupKey = (product: SubscriptionProduct): string => `websuli
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [
   "a Stripe-kapcsolat próbája valódi próbafiókkal",
-  "számlázás és áfabeállítás", "elállás és visszatérítés", "végleges jogi szövegek",
+  "számlázás és áfabeállítás", "végleges jogi szövegek",
 ];

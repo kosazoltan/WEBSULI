@@ -82,6 +82,7 @@ import EmailSendDialog from "@/components/EmailSendDialog";
 import { resolveAdminTab } from "@/lib/admin-tabs";
 import { AdminNavAction, AdminShell } from "@/components/admin/AdminShell";
 import { MaterialAccessPanel } from "@/components/MaterialAccessCard";
+import { WithdrawalsCard } from "@/components/WithdrawalsCard";
 import { TrackAssignmentsCard } from "@/components/TrackAssignmentsCard";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useAuth } from "@/hooks/useAuth";
@@ -895,6 +896,7 @@ export default function Admin() {
       </TabsContent>
 
       <TabsContent value="parent-dashboard" className="space-y-2">
+        {activeTab === "parent-dashboard" && <WithdrawalsCard />}
         {activeTab === "parent-dashboard" && <ParentDashboardPanel />}
       </TabsContent>
 

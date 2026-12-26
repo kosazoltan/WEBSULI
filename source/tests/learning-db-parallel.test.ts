@@ -68,9 +68,9 @@ test("freshDatabaseStatements: every file gets its own database cloned from the 
   assert.throws(() => freshDatabaseStatements('x"; DROP', TEMPLATE_DATABASE), /Unexpected database name/);
 });
 
-test("coverage unchanged: the same 36 integration files run, each exactly once", () => {
+test("coverage unchanged: the same 37 integration files run, each exactly once", () => {
   assert.equal(new Set(INTEGRATION_FILES).size, INTEGRATION_FILES.length);
-  assert.equal(INTEGRATION_FILES.length, 36);
+  assert.equal(INTEGRATION_FILES.length, 37);
   const onDisk = new Set(readdirSync(`${sourceDir}tests`).filter(f => f.endsWith(".integration.ts")).map(f => `tests/${f}`));
   for (const file of INTEGRATION_FILES) assert.ok(onDisk.has(file), file);
   // Not part of this suite before the change either (they have their own harnesses / no disposable-DB guard).
@@ -100,6 +100,7 @@ const MEASURED_FILE_SECONDS: Record<string, number> = {
   "tests/learning-db.integration.ts": 14.5,
   "tests/lesson-result-combined-db.integration.ts": 12.8,
   "tests/admin-authz-matrix-db.integration.ts": 12.1,
+  "tests/billing-withdrawal-db.integration.ts": 9.0, // added 2026-12-27: same box
   "tests/lesson-result-email-db.integration.ts": 8.9,
   "tests/player-auth-db.integration.ts": 8.1,
   "tests/newsletter-db.integration.ts": 8.0,

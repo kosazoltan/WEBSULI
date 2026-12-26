@@ -10,6 +10,7 @@ import { FRONTEND_FAMILY_PATH } from "@shared/family";
 import { buildBillingMail, dueMails } from "./mails";
 import { StripeError, type StripeClient, type StripePrice, type StripeSession, type StripeSubscription } from "./stripe-client";
 import type { BillingAddress, BillingStore, Order, StoredEvent } from "./store";
+import { createWithdrawalRunner, type WithdrawalStore } from "./withdrawals";
 
 const MINUTE_MS = 60_000;
 /** A fizetőoldal élettartama (a Stripe legalább 30 percet kér; a határidő a megrendeléstől számít, így az ismétlés is azonos kérés). */
@@ -32,7 +33,7 @@ export function priceMatches(product: SubscriptionProduct, price: StripePrice): 
 }
 
 export type BillingDeps = {
-  store: BillingStore; stripe: StripeClient; baseUrl: () => string; termsVersion: string;
+  store: BillingStore; withdrawals: WithdrawalStore; stripe: StripeClient; baseUrl: () => string; termsVersion: string;
   /** Értesítés az adminnak; a hívó dolga, hogy a hibája ne állítsa meg a feldolgozást. */
   notify: (subject: string, detail: string) => void;
   log?: (message: string) => void;
@@ -85,6 +86,21 @@ export function createBillingService(deps: BillingDeps) {
     if (fresh && price !== invoice.amount_paid) deps.notify("Eltérő összegű fizetés", `A befizetett összeg (${amountHuf} Ft) eltér a csomag árától. Számla a Stripe-ban: ${invoice.id}`);
   }
 
+  /** Azonnali lemondás; ha a szolgáltatónál már nem él, az nem hiba. */
+  async function cancelQuietly(externalId: string): Promise<void> {
+    try { await stripe.cancelNow(externalId); } catch (error) { if (!(error instanceof StripeError) || error.status < 400 || error.status >= 500 || error.status === 429) throw error; }
+  }
+
+  const withdrawals = createWithdrawalRunner({
+    store: deps.withdrawals, locks: store, stripe, baseUrl: deps.baseUrl, mail: deps.mail, notify: deps.notify, log,
+    async stop(externalId, now) {
+      await cancelQuietly(externalId);
+      const { sub } = await syncSubscription(externalId, now);
+      if (stateFromStripe(sub.status) !== "ended") throw new StripeError(0, "still_live");
+      if (sub.latest_invoice) await syncInvoice(sub.latest_invoice, now);
+    },
+  });
+
   /** A fizetőoldal állapotának átvezetése a megrendelésre; teljesült fizetésnél az előfizetésére is. */
   async function applySession(order: Order | null, session: StripeSession, now: Date): Promise<void> {
     if (session.status === "complete" && session.subscription) {
@@ -98,7 +114,8 @@ export function createBillingService(deps: BillingDeps) {
     if (event.type.startsWith("customer.subscription.")) return void await syncSubscription(event.objectId, now);
     if (event.type.startsWith("checkout.session.")) return applySession(await store.orderByCheckout(event.objectId), await stripe.getSession(event.objectId), now);
     if (event.type.startsWith("invoice.")) return syncInvoice(event.objectId, now);
-    // Vitatott fizetés, sikertelen visszatérítés: kézi teendő (az elállás és a visszatérítés szelete dolgozza fel).
+    if (event.type.startsWith("refund.") && (await withdrawals.onRefundEvent(event.objectId, now) || event.type === "refund.updated")) return;
+    // Vitatott fizetés, a Stripe felületén indított és meghiúsult visszatérítés: kézi teendő.
     deps.notify("Fizetési teendő a Stripe-ban", `Esemény: ${event.type}, azonosító: ${event.objectId}`);
   }
 
@@ -128,7 +145,7 @@ export function createBillingService(deps: BillingDeps) {
     for (const order of orders) await guarded("gazdátlan megrendelés", () => closeCheckout(order, now));
     for (const sub of (await store.subscriptionsToCheck(new Date(0))).filter((s) => s.orphan)) {
       await guarded("gazdátlan előfizetés", async () => {
-        try { await stripe.cancelNow(sub.externalId); } catch (error) { if (!(error instanceof StripeError) || error.status < 400 || error.status >= 500 || error.status === 429) throw error; }
+        await cancelQuietly(sub.externalId);
         await syncSubscription(sub.externalId, now);
       });
     }
@@ -143,6 +160,9 @@ export function createBillingService(deps: BillingDeps) {
   }
 
   return {
+    /** F7: elállás és visszatérítés. */
+    withdrawals,
+
     async startCheckout(owner: { id: string; email: string }, input: { product: SubscriptionProduct; address: BillingAddress; idempotencyKey: string }, now: Date = new Date()): Promise<CheckoutResult> {
       return store.withLock("checkout", owner.id, async (): Promise<CheckoutResult> => {
         const accountId = await store.ensureAccount(owner.id, input.address);

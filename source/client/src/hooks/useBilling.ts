@@ -8,6 +8,9 @@ export type BillingAddress = { name: string; postalCode: string; city: string; a
 export type BillingView = {
   enabled: boolean; termsVersion: string; address: BillingAddress | null; payments: { amountHuf: number; paidAt: string }[];
   subscription: { product: SubscriptionProduct; state: SubscriptionState; periodEnd: string; graceUntil: string | null; cancelAtPeriodEnd: boolean } | null;
+  /** Eddig a pillanatig lehet elállni; null: nincs mitől. */
+  withdrawUntil: string | null;
+  withdrawal: { receivedAt: string; refundBy: string; refundedAt: string | null; stopped: boolean } | null;
 };
 export const billingKey = (playerId: string | null) => [BILLING_KEY, playerId ?? "vendeg"] as const;
 
@@ -31,6 +34,7 @@ const MESSAGES: Record<string, string> = {
   CONSENT_REQUIRED: "A megrendeléshez mindhárom nyilatkozat kell.",
   NO_FAMILY: "Előbb nyisd meg a családi fiókot!",
   NO_SUBSCRIPTION: "Nincs élő előfizetésed. Frissítsd az oldalt!",
+  WITHDRAWAL_EXPIRED: "Az elállás határideje lejárt. Az előfizetést továbbra is bármikor lemondhatod.",
   PRICE_MISMATCH: "A fizetés most nem indítható. Már dolgozunk rajta, próbáld újra később!",
   PROVIDER_UNAVAILABLE: "A fizetési szolgáltató most nem érhető el. Próbáld újra egy kicsit később! Nem terheltünk semmit.",
   DISABLED: "Az előfizetés most nem elérhető.",
@@ -53,6 +57,11 @@ export async function startCheckout(form: OrderForm, idempotencyKey: string): Pr
 
 export async function setCancel(cancel: boolean): Promise<string | null> {
   const result = await playerWrite(`${BILLING_KEY}/cancel`, { cancel });
+  return result.status === 200 ? null : problem(result);
+}
+
+export async function withdraw(name: string): Promise<string | null> {
+  const result = await playerWrite(`${BILLING_KEY}/withdraw`, { name, confirm: true });
   return result.status === 200 ? null : problem(result);
 }
 

@@ -25,6 +25,8 @@ const ACCOUNT_SQL = `a.id, a.stripe_customer_id AS "stripeCustomerId",
   json_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address) AS address`;
 const ORDER_SQL = `o.id, o.account_id AS "accountId", o.product, o.status, o.checkout_id AS "checkoutId", o.created_at AS "createdAt"`;
 const VIEW_SQL = `s.product, s.state, s.period_end AS "periodEnd", s.grace_until AS "graceUntil", s.cancel_at_period_end AS "cancelAtPeriodEnd"`;
+/** A „withdrawal” zár alatt „sub” zár kérhető; fordítva nem. */
+type LockKind = "checkout" | "sub" | "withdrawal";
 type Row = { id: string; account_id: string; state: SubscriptionState; grace_until: Date | null };
 
 /**
@@ -53,12 +55,13 @@ export async function exportBilling(client: Pick<PoolClient, "query">, ownerAcco
     SELECT jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address, 'createdAt', a.created_at,
       'orders', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', o.product, 'amountHuf', o.amount_huf, 'termsVersion', o.terms_version, 'consentedAt', o.consented_at, 'status', o.status) ORDER BY o.created_at), '[]') FROM billing_orders o WHERE o.account_id = a.id),
       'subscriptions', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'state', s.state, 'periodStart', s.period_start, 'periodEnd', s.period_end, 'cancelAtPeriodEnd', s.cancel_at_period_end) ORDER BY s.created_at), '[]') FROM billing_subscriptions s WHERE s.account_id = a.id),
-      'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id)
+      'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id),
+      'withdrawals', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'name', w.name, 'receivedAt', w.received_at, 'refundedAt', w.refunded_at) ORDER BY w.received_at), '[]') FROM billing_withdrawals w JOIN billing_subscriptions s ON s.id = w.subscription_id WHERE s.account_id = a.id)
     ) AS billing FROM billing_accounts a WHERE a.owner_account_id = $1`, [ownerAccountId])).rows[0]?.billing ?? null;
 }
 
 export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
-  const queues: Record<"checkout" | "sub", Promise<unknown>> = { checkout: Promise.resolve(), sub: Promise.resolve() };
+  const queues: Record<LockKind, Promise<unknown>> = { checkout: Promise.resolve(), sub: Promise.resolve(), withdrawal: Promise.resolve() };
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     try {
@@ -93,7 +96,10 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
       // A türelmi idő az első sikertelen próbától számít: ismételt jelzés nem tolja ki.
       const graceUntil = input.state === "past_due" ? current?.grace_until ?? addDays(now, GRACE_DAYS) : null;
       // A meg nem fizetett előfizetés lezárása lejárat, nem lejárt hozzáférés (a szolgáltató mindkettőre „canceled”-et mondhat).
-      const state = current?.state === "pending" && input.state === "ended" ? "expired" : input.state;
+      // Elállás után a megszűnés oka az elállás (F7); az ismételt jelzés is ezt az állapotot adja.
+      const revoked = input.state === "ended" && current && ["active", "past_due", "revoked"].includes(current.state)
+        && (await client.query(`SELECT 1 FROM billing_withdrawals WHERE subscription_id = $1`, [current.id])).rows.length > 0;
+      const state = current?.state === "pending" && input.state === "ended" ? "expired" : revoked ? "revoked" : input.state;
       const values = [input.product, state, input.periodStart, input.periodEnd, graceUntil, input.cancelAtPeriodEnd];
       if (current) {
         const same = current.state === state;
@@ -119,7 +125,7 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
      * Kizárólagos futás kulcsonként, példányok között is; a munka maga más kapcsolatokon dolgozik. A várakozók nem fognak kapcsolatot:
      * fajtánként egyszerre egy futás kér zárat, különben a sorban állók elvehetnék a zár birtokosa elől a kapcsolatokat.
      */
-    withLock<T>(kind: "checkout" | "sub", key: string, work: () => Promise<T>): Promise<T> {
+    withLock<T>(kind: LockKind, key: string, work: () => Promise<T>): Promise<T> {
       const run = () => transaction(async (client) => {
         await client.query(`SELECT pg_advisory_xact_lock($1::bigint)`, [createHash("sha256").update(`billing|${kind}|${key}`).digest().readBigInt64BE(0).toString()]);
         return work();

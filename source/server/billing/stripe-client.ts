@@ -34,6 +34,9 @@ export type StripeInvoice = {
   parent: { subscription_details: { subscription: string } | null } | null;
 };
 
+export type StripeInvoicePayment = { id: string; status: string; amount_paid: number | null; payment: { type: string; payment_intent?: string | null } };
+export type StripeRefund = { id: string; status: string | null; amount: number };
+
 export function createStripeClient(opts: { secretKey: string; fetch?: typeof fetch; baseUrl?: string }) {
   const send = opts.fetch ?? fetch, base = opts.baseUrl ?? "https://api.stripe.com";
   async function call<T>(method: "GET" | "POST" | "DELETE", path: string, params: Record<string, FormValue> = {}, idempotencyKey?: string): Promise<T> {
@@ -67,6 +70,9 @@ export function createStripeClient(opts: { secretKey: string; fetch?: typeof fet
     setCancelAtPeriodEnd: (sub: string, on: boolean) => call<StripeSubscription>("POST", `subscriptions/${id(sub)}`, { cancel_at_period_end: on }),
     cancelNow: (sub: string) => call<StripeSubscription>("DELETE", `subscriptions/${id(sub)}`),
     getInvoice: (invoice: string) => call<StripeInvoice>("GET", `invoices/${id(invoice)}`),
+    invoicePayments: (invoice: string) => call<{ data: StripeInvoicePayment[] }>("GET", "invoice_payments", { invoice, status: "paid", limit: 100 }).then((r) => r.data),
+    refundsOf: (paymentIntent: string) => call<{ data: StripeRefund[] }>("GET", "refunds", { payment_intent: paymentIntent, limit: 100 }).then((r) => r.data),
+    createRefund: (params: Record<string, FormValue>, key: string) => call<StripeRefund>("POST", "refunds", params, key),
     cardUpdateSession: (customer: string, returnUrl: string) =>
       call<{ url: string }>("POST", "billing_portal/sessions", { customer, return_url: returnUrl, locale: "hu", flow_data: { type: "payment_method_update" } }),
   };

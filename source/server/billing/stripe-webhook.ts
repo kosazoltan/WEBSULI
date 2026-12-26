@@ -27,7 +27,7 @@ export function verifyStripeSignature(input: { secret: string; header: string | 
 /** A feldolgozott típusok; minden más tudomásul véve, mentés nélkül. */
 export const HANDLED_EVENTS = [
   "checkout.session.completed", "checkout.session.expired", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
-  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "refund.failed", "charge.dispute.created", "charge.dispute.closed",
+  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "refund.updated", "refund.failed", "charge.dispute.created", "charge.dispute.closed",
 ] as const;
 export type HandledEvent = (typeof HANDLED_EVENTS)[number];
 export type IncomingEvent = { eventId: string; type: HandledEvent; objectId: string };

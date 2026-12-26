@@ -1587,6 +1587,45 @@ export const billingMails = pgTable("billing_mails", {
   sentAt: timestamp("sent_at", { withTimezone: true }),
 }, (table) => ({ pk: primaryKey({ name: "billing_mails_pk", columns: [table.subscriptionId, table.kind, table.periodKey] }) }));
 
+/** F7 (migrations/0062): elállási nyilatkozat, előfizetésenként egy; a hátralévő teendőket a `next_run_at` ütemezi (server/billing/withdrawals.ts). */
+export const billingWithdrawals = pgTable("billing_withdrawals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  subscriptionId: varchar("subscription_id").notNull().unique().references(() => billingSubscriptions.id, { onDelete: "restrict" }),
+  name: varchar("name", { length: 200 }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+  ackSentAt: timestamp("ack_sent_at", { withTimezone: true }),
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  /** Az admin azonosítója; hivatkozás nélkül, hogy a fiókja törlése után is megmaradjon. */
+  approvedBy: varchar("approved_by"),
+  failedAt: timestamp("failed_at", { withTimezone: true }),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  refundMailAt: timestamp("refund_mail_at", { withTimezone: true }),
+  attempts: integer("attempts").notNull().default(0),
+  nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+}, (table) => ({
+  dueIdx: index("billing_withdrawals_due_idx").on(table.nextRunAt).where(sql`next_run_at IS NOT NULL`),
+  approvedCheck: check("billing_withdrawals_approved_check", sql`(approved_at IS NULL) = (approved_by IS NULL) AND (refunded_at IS NULL OR failed_at IS NULL)`),
+}));
+
+/** F7: a visszatérítések a szolgáltató állapotával. `approved_by` üres, ha a szolgáltató felületén indították. */
+export const billingRefunds = pgTable("billing_refunds", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  withdrawalId: varchar("withdrawal_id").notNull().references(() => billingWithdrawals.id, { onDelete: "restrict" }),
+  paymentId: varchar("payment_id").notNull().references(() => billingPayments.id, { onDelete: "restrict" }),
+  provider: varchar("provider", { length: 16 }).notNull().$type<BillingProvider>(),
+  externalId: varchar("external_id", { length: 255 }).notNull(),
+  amountHuf: integer("amount_huf").notNull(),
+  status: varchar("status", { length: 24 }).notNull(),
+  approvedBy: varchar("approved_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  externalUnique: uniqueIndex("billing_refunds_external_unique").on(table.provider, table.externalId),
+  providerCheck: check("billing_refunds_provider_check", sql`provider IN ('stripe', 'paypal')`),
+  amountCheck: check("billing_refunds_amount_check", sql`amount_huf > 0`),
+}));
+
 /** A szolgáltató eseményei (ismétlésvédelem, újrapróba); a nyers törzs nem tárolódik. */
 export const billingEvents = pgTable("billing_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
