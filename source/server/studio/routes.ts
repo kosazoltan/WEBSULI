@@ -23,6 +23,7 @@ import {
   parseConceptPatch,
 } from "./request";
 import { parseOneStepRequest } from "./one-step";
+import { mapClassroomHandler } from "./map-classroom";
 import {
   LEGACY_MODELS,
   LESSON_MODELS,
@@ -365,6 +366,12 @@ studioRouter.post("/maps/:id/recheck", async (req: Request, res: Response) => {
     res.status(500).json({ message: "Az újraellenőrzés nem sikerült. Próbáld újra." });
   }
 });
+
+/**
+ * PATCH /api/studio/maps/:id/classroom — correct the map's target grade (STUDIO-TERKEP-EVFOLYAM-JAVITAS). Remake / from-map /
+ * continue inherit it; the source, its grade estimate, the concepts and the approval are kept (see map-classroom.ts).
+ */
+studioRouter.patch("/maps/:id/classroom", mapClassroomHandler());
 
 /** DELETE /api/studio/maps/:id — drafts only; concepts cascade. */
 studioRouter.delete("/maps/:id", async (req: Request, res: Response) => {
