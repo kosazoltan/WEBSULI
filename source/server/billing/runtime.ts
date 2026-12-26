@@ -1,0 +1,63 @@
+/** Előfizetés F3 — a fizetés futó példánya és ütemezése. Kulcs nélkül minden belépési pont tétlen. */
+import { BILLING_TERMS_VERSION } from "@shared/billing";
+import { dbPool } from "../db";
+import { logger } from "../lib/logger";
+import { getBaseUrl } from "../utils/config";
+import { stripeConfig } from "./config";
+import { createBillingService, type BillingService } from "./service";
+import { createBillingStore } from "./store";
+import { createStripeClient } from "./stripe-client";
+import type { IncomingEvent } from "./stripe-webhook";
+
+export const billingStore = createBillingStore(dbPool);
+let current: { key: string; service: BillingService } | null = null;
+
+const errorName = (error: unknown): string => (error instanceof Error ? error.name : "hiba");
+
+function notifyAdmin(subject: string, detail: string): void {
+  logger.warn(`[BILLING] ${subject}: ${detail}`);
+  if (process.env.NODE_ENV === "test") return; // tesztben nincs valódi levél
+  void import("../resend").then(({ sendAdminNotification }) => sendAdminNotification(`WebSuli fizetés – ${subject}`, `<p>${detail}</p>`))
+    .catch((error: unknown) => logger.error(`[BILLING] az adminértesítés nem ment ki: ${errorName(error)}`));
+}
+
+/** A szolgáltatás a pillanatnyi kulccsal; nincs (jó módú) kulcs → null. */
+export function billingService(): BillingService | null {
+  const config = stripeConfig();
+  if (!config) return null;
+  if (current?.key !== config.secretKey) {
+    const service = createBillingService({
+      store: billingStore, stripe: createStripeClient({ secretKey: config.secretKey }), baseUrl: getBaseUrl, termsVersion: BILLING_TERMS_VERSION,
+      notify: notifyAdmin, log: (message) => logger.info(message),
+    });
+    current = { key: config.secretKey, service };
+  }
+  return current!.service;
+}
+
+export const saveStripeEvent = (event: IncomingEvent): Promise<void> => billingStore.saveEvent({ provider: "stripe", ...event });
+
+let draining = false;
+/** A várakozó események feldolgozása, amíg van; egyszerre egy futás. */
+export function drainBillingEvents(): void {
+  const service = billingService();
+  if (!service || draining) return;
+  draining = true;
+  void (async () => { while (await service.processEvents()) { /* a következő adag */ } })()
+    .catch((error: unknown) => logger.error(`[BILLING] eseményfeldolgozás: ${errorName(error)}`)).finally(() => { draining = false; });
+}
+
+/** Fióktörlés után azonnal; hiba esetén az óránkénti egyeztetés pótolja. */
+export function cancelOrphanBilling(): void {
+  void billingService()?.cancelOrphans(new Date()).catch((error: unknown) => logger.error(`[BILLING] gazdátlan előfizetés: ${errorName(error)}`));
+}
+
+const MINUTE_MS = 60_000;
+/** Percenként az elmaradt események, óránként az egyeztetés. */
+export function startBillingJobs(): void {
+  let ticks = 0;
+  setInterval(() => {
+    drainBillingEvents();
+    if (ticks++ % 60 === 0) void billingService()?.reconcile().catch((error: unknown) => logger.error(`[BILLING] egyeztetés: ${errorName(error)}`));
+  }, MINUTE_MS).unref();
+}

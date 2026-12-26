@@ -119,6 +119,9 @@ import { allowViewportZoom } from "./material-viewport";
 import { deliverPush } from "./push-delivery";
 import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
 import { issueTicket, verifyTicket } from "./billing/ticket";
+import { billingEnabled } from "./billing/config";
+import { createBillingRouter } from "./billing/routes";
+import { billingService, billingStore, cancelOrphanBilling } from "./billing/runtime";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -982,11 +985,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     mailer: defaultPlayerMailer,
     accounts: playerAccounts,
     resolveLearnerId: async (token) => (await resolveLearner(token))?.id ?? null,
+    onDeleted: cancelOrphanBilling,
   }));
 
   // Előfizetés S2a: családi fiók (szülő → gyerekprofilok) — FAMILY_ACCOUNTS mögött, alapból KI.
   const families = createFamilyStore(dbPool);
   app.use("/api/player", createFamilyRouter({ store: playerStore, families }));
+  // Előfizetés F3: fizetés — BILLING_ENABLED mögött, alapból KI; a lemondás és a lekérdezés a kapcsolótól függetlenül megy.
+  app.use("/api/player", createBillingRouter({
+    store: playerStore, families, billing: billingStore, emailOf: (id) => playerAccounts.playerEmailById(id), service: billingService, enabled: () => billingEnabled(),
+  }));
   app.use("/api/learner", createChildPairRouter({ families, tokenFor: learnerTokenFor }));
 
   // JM2 (terv 10.3, 10.8): a valós idejű réteg jegy- és státusz-végpontja; a Socket.IO-t az index.ts csatolja fel a

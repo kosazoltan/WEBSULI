@@ -169,6 +169,9 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const billingMigration = await readFile(new URL("../migrations/0058_billing.sql", import.meta.url), "utf8");
   await pool.query(billingMigration);
   await pool.query(billingMigration);
+  const checkoutMigration = await readFile(new URL("../migrations/0060_billing_checkout.sql", import.meta.url), "utf8");
+  await pool.query(checkoutMigration);
+  await pool.query(checkoutMigration);
   // Előfizetés F1: the paid / free column (0059) from the migration file itself, twice — idempotent.
   await pool.query("ALTER TABLE html_files DROP COLUMN access_level");
   const accessMigration = await readFile(new URL("../migrations/0059_material_access.sql", import.meta.url), "utf8");

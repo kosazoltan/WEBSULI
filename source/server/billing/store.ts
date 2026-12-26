@@ -2,10 +2,11 @@
  * Előfizetés F2 (docs/specs/2026-12-26-elofizetes-f2-adatmodell.md, 5. szerződés) — a számlázás adatbázis-műveletei. Az előfizetés sorát
  * csak a `saveSubscription` írja, a számlázási fiók zára alatt; a tiltott állapotváltás írás nélkül elutasított.
  */
+import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   GRACE_DAYS, LIVE_STATES, addDays, canTransition,
-  type BillingProvider, type SubscriptionProduct, type SubscriptionState, type SubscriptionView,
+  type BillingProvider, type ProductCode, type SubscriptionProduct, type SubscriptionState, type SubscriptionView,
 } from "@shared/billing";
 
 export type BillingAddress = { name: string; country: string; postalCode: string; city: string; address: string };
@@ -14,10 +15,49 @@ export type SubscriptionInput = {
   periodStart: Date; periodEnd: Date; cancelAtPeriodEnd: boolean;
 };
 export type SaveResult = { ok: true } | { ok: false; code: "NO_ACCOUNT" | "ACCOUNT_MISMATCH" | "FORBIDDEN_TRANSITION" | "ALREADY_LIVE" };
+export type BillingAccount = { id: string; stripeCustomerId: string | null; address: BillingAddress };
+export type OrderStatus = "pending" | "paid" | "expired";
+export type Order = { id: string; accountId: string; product: ProductCode; status: OrderStatus; checkoutId: string | null; createdAt: Date };
+export type PaymentView = { amountHuf: number; paidAt: Date };
+export type StoredEvent = { id: string; type: string; objectId: string; attempts: number };
+const ACCOUNT_SQL = `a.id, a.stripe_customer_id AS "stripeCustomerId",
+  json_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address) AS address`;
+const ORDER_SQL = `o.id, o.account_id AS "accountId", o.product, o.status, o.checkout_id AS "checkoutId", o.created_at AS "createdAt"`;
 const VIEW_SQL = `s.product, s.state, s.period_end AS "periodEnd", s.grace_until AS "graceUntil", s.cancel_at_period_end AS "cancelAtPeriodEnd"`;
 type Row = { id: string; account_id: string; state: SubscriptionState; grace_until: Date | null };
 
+/**
+ * F3: fióktörlés a HÍVÓ tranzakciójában. Fizetés, előfizetés és nyitott fizetőoldal nélkül a számlázási név és cím is törlődik; különben a sor
+ * gazdátlanul megmarad (bizonylatőrzés), és az egyeztetés (service.ts `cancelOrphans`) lemondja, ami még terhelhetne.
+ */
+export async function releaseBillingOf(client: Pick<PoolClient, "query">, ownerAccountId: string): Promise<void> {
+  const { rows } = await client.query<{ id: string }>(`SELECT id FROM billing_accounts WHERE owner_account_id = $1 FOR UPDATE`, [ownerAccountId]);
+  if (rows[0]) await deleteUnusedAccounts(client, rows[0].id);
+}
+
+async function deleteUnusedAccounts(client: Pick<PoolClient, "query">, accountId: string | null): Promise<void> {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT a.id FROM billing_accounts a WHERE CASE WHEN $1::text IS NULL THEN a.owner_account_id IS NULL ELSE a.id = $1 END
+        AND NOT EXISTS (SELECT 1 FROM billing_payments p WHERE p.account_id = a.id) AND NOT EXISTS (SELECT 1 FROM billing_subscriptions s WHERE s.account_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM billing_orders o WHERE o.account_id = a.id AND o.status = 'pending' AND o.checkout_id IS NOT NULL) FOR UPDATE`, [accountId]);
+  const ids = rows.map((r) => r.id);
+  if (!ids.length) return;
+  await client.query(`DELETE FROM billing_orders WHERE account_id = ANY($1::text[])`, [ids]);
+  await client.query(`DELETE FROM billing_accounts WHERE id = ANY($1::text[])`, [ids]);
+}
+
+/** Adatletöltés: a számlázási adatok, megrendelések, előfizetések és fizetések — szolgáltatói azonosító nélkül. */
+export async function exportBilling(client: Pick<PoolClient, "query">, ownerAccountId: string): Promise<Record<string, unknown> | null> {
+  return (await client.query<{ billing: Record<string, unknown> }>(`
+    SELECT jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address, 'createdAt', a.created_at,
+      'orders', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', o.product, 'amountHuf', o.amount_huf, 'termsVersion', o.terms_version, 'consentedAt', o.consented_at, 'status', o.status) ORDER BY o.created_at), '[]') FROM billing_orders o WHERE o.account_id = a.id),
+      'subscriptions', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'state', s.state, 'periodStart', s.period_start, 'periodEnd', s.period_end, 'cancelAtPeriodEnd', s.cancel_at_period_end) ORDER BY s.created_at), '[]') FROM billing_subscriptions s WHERE s.account_id = a.id),
+      'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id)
+    ) AS billing FROM billing_accounts a WHERE a.owner_account_id = $1`, [ownerAccountId])).rows[0]?.billing ?? null;
+}
+
 export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
+  const queues: Record<"checkout" | "sub", Promise<unknown>> = { checkout: Promise.resolve(), sub: Promise.resolve() };
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     try {
@@ -51,10 +91,12 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
       if (current && current.account_id !== input.accountId) return { ok: false, code: "ACCOUNT_MISMATCH" };
       // A türelmi idő az első sikertelen próbától számít: ismételt jelzés nem tolja ki.
       const graceUntil = input.state === "past_due" ? current?.grace_until ?? addDays(now, GRACE_DAYS) : null;
-      const values = [input.product, input.state, input.periodStart, input.periodEnd, graceUntil, input.cancelAtPeriodEnd];
+      // A meg nem fizetett előfizetés lezárása lejárat, nem lejárt hozzáférés (a szolgáltató mindkettőre „canceled”-et mondhat).
+      const state = current?.state === "pending" && input.state === "ended" ? "expired" : input.state;
+      const values = [input.product, state, input.periodStart, input.periodEnd, graceUntil, input.cancelAtPeriodEnd];
       if (current) {
-        const same = current.state === input.state;
-        if (!same && !canTransition(current.state, input.state)) return { ok: false, code: "FORBIDDEN_TRANSITION" };
+        const same = current.state === state;
+        if (!same && !canTransition(current.state, state)) return { ok: false, code: "FORBIDDEN_TRANSITION" };
         if (same && !(LIVE_STATES as readonly string[]).includes(current.state)) return { ok: true };
         await client.query(
           `UPDATE billing_subscriptions SET product = $1, state = $2, period_start = $3, period_end = $4, grace_until = $5, cancel_at_period_end = $6, updated_at = now() WHERE id = $7`,
@@ -71,6 +113,101 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
       if (rowCount) return { ok: true };
       return { ok: false, code: await find() ? "ACCOUNT_MISMATCH" : "ALREADY_LIVE" };
     }),
+
+    /**
+     * Kizárólagos futás kulcsonként, példányok között is; a munka maga más kapcsolatokon dolgozik. A várakozók nem fognak kapcsolatot:
+     * fajtánként egyszerre egy futás kér zárat, különben a sorban állók elvehetnék a zár birtokosa elől a kapcsolatokat.
+     */
+    withLock<T>(kind: "checkout" | "sub", key: string, work: () => Promise<T>): Promise<T> {
+      const run = () => transaction(async (client) => {
+        await client.query(`SELECT pg_advisory_xact_lock($1::bigint)`, [createHash("sha256").update(`billing|${kind}|${key}`).digest().readBigInt64BE(0).toString()]);
+        return work();
+      });
+      const result = queues[kind].then(run, run);
+      queues[kind] = result.catch(() => undefined);
+      return result;
+    },
+
+    async accountOf(ownerAccountId: string): Promise<BillingAccount | null> {
+      return (await pool.query<BillingAccount>(`SELECT ${ACCOUNT_SQL} FROM billing_accounts a WHERE a.owner_account_id = $1`, [ownerAccountId])).rows[0] ?? null;
+    },
+    async accountIdByCustomer(customerId: string): Promise<string | null> {
+      return (await pool.query<{ id: string }>(`SELECT id FROM billing_accounts WHERE stripe_customer_id = $1`, [customerId])).rows[0]?.id ?? null;
+    },
+    async setCustomer(accountId: string, customerId: string): Promise<void> {
+      await pool.query(`UPDATE billing_accounts SET stripe_customer_id = $2, updated_at = now() WHERE id = $1 AND stripe_customer_id IS NULL`, [accountId, customerId]);
+    },
+
+    /** A megrendelés az ismétlésvédő kulccsal; ismételt kulcsnál a meglévő sor jön vissza, változtatás nélkül. */
+    async createOrder(input: { accountId: string; product: ProductCode; amountHuf: number; priceVersion: string; termsVersion: string; idempotencyKey: string; at: Date }): Promise<Order> {
+      await pool.query(
+        `INSERT INTO billing_orders (account_id, product, amount_huf, price_version, terms_version, consented_at, idempotency_key, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $6) ON CONFLICT (idempotency_key) DO NOTHING`,
+        [input.accountId, input.product, input.amountHuf, input.priceVersion, input.termsVersion, input.at, input.idempotencyKey]);
+      return (await pool.query<Order>(`SELECT ${ORDER_SQL} FROM billing_orders o WHERE o.idempotency_key = $1`, [input.idempotencyKey])).rows[0]!;
+    },
+    async setCheckout(orderId: string, checkoutId: string): Promise<void> {
+      await pool.query(`UPDATE billing_orders SET checkout_id = $2 WHERE id = $1`, [orderId, checkoutId]);
+    },
+    async closeOrder(orderId: string, status: Exclude<OrderStatus, "pending">): Promise<void> {
+      await pool.query(`UPDATE billing_orders SET status = $2 WHERE id = $1 AND status = 'pending'`, [orderId, status]);
+    },
+    async orderByCheckout(checkoutId: string): Promise<Order | null> {
+      return (await pool.query<Order>(`SELECT ${ORDER_SQL} FROM billing_orders o WHERE o.checkout_id = $1`, [checkoutId])).rows[0] ?? null;
+    },
+    async orderOf(ownerAccountId: string, orderId: string): Promise<Order | null> {
+      return (await pool.query<Order>(`SELECT ${ORDER_SQL} FROM billing_orders o JOIN billing_accounts a ON a.id = o.account_id WHERE a.owner_account_id = $1 AND o.id = $2`, [ownerAccountId, orderId])).rows[0] ?? null;
+    },
+    /** Függő megrendelések: egy fióké, vagy `createdBefore` előttiek; gazdátlan fióknál a kortól függetlenül. */
+    async pendingOrders(filter: { accountId: string } | { createdBefore: Date }): Promise<(Order & { orphan: boolean })[]> {
+      const [where, value] = "accountId" in filter ? ["o.account_id = $1", filter.accountId] : ["(o.created_at < $1 OR a.owner_account_id IS NULL)", filter.createdBefore];
+      return (await pool.query<Order & { orphan: boolean }>(
+        `SELECT ${ORDER_SQL}, a.owner_account_id IS NULL AS orphan FROM billing_orders o JOIN billing_accounts a ON a.id = o.account_id
+          WHERE o.status = 'pending' AND ${where} ORDER BY o.created_at LIMIT 200`, [value])).rows;
+    },
+
+    async recordPayment(input: { accountId: string; provider: BillingProvider; externalId: string; subscriptionExternalId: string | null; amountHuf: number; paidAt: Date }): Promise<boolean> {
+      return (await pool.query(
+        `INSERT INTO billing_payments (account_id, provider, external_id, subscription_id, amount_huf, paid_at)
+         VALUES ($1, $2::varchar, $3, (SELECT id FROM billing_subscriptions WHERE provider = $2::varchar AND external_id = $4), $5, $6) ON CONFLICT (provider, external_id) DO NOTHING`,
+        [input.accountId, input.provider, input.externalId, input.subscriptionExternalId, input.amountHuf, input.paidAt])).rowCount === 1;
+    },
+    async paymentsOf(ownerAccountId: string): Promise<PaymentView[]> {
+      return (await pool.query<PaymentView>(`SELECT p.amount_huf AS "amountHuf", p.paid_at AS "paidAt" FROM billing_payments p JOIN billing_accounts a ON a.id = p.account_id WHERE a.owner_account_id = $1 ORDER BY p.paid_at DESC LIMIT 100`, [ownerAccountId])).rows;
+    },
+
+    async saveEvent(event: { provider: BillingProvider; eventId: string; type: string; objectId: string }): Promise<void> {
+      await pool.query(`INSERT INTO billing_events (provider, event_id, type, object_id) VALUES ($1, $2, $3, $4) ON CONFLICT (provider, event_id) DO NOTHING`, [event.provider, event.eventId, event.type, event.objectId]);
+    },
+    /** Esedékes események lefoglalása 2 percre: egy eseményt egyszerre egy futás dolgoz fel, elhalt futás után újra sorra kerül. */
+    async claimEvents(now: Date, limit = 20): Promise<StoredEvent[]> {
+      return (await pool.query<StoredEvent>(
+        `UPDATE billing_events SET attempts = attempts + 1, next_attempt_at = $1::timestamptz + interval '2 minutes' WHERE id IN (
+           SELECT id FROM billing_events WHERE provider = 'stripe' AND processed_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= $1) ORDER BY received_at, id LIMIT $2 FOR UPDATE SKIP LOCKED)
+         RETURNING id, type, object_id AS "objectId", attempts`, [now, limit])).rows;
+    },
+    async finishEvent(id: string, now: Date, errorCode: string | null): Promise<void> {
+      await pool.query(`UPDATE billing_events SET processed_at = $2, error_code = $3, next_attempt_at = NULL WHERE id = $1`, [id, now, errorCode]);
+    },
+    async retryEvent(id: string, at: Date, errorCode: string): Promise<void> {
+      await pool.query(`UPDATE billing_events SET next_attempt_at = $2, error_code = $3 WHERE id = $1`, [id, at, errorCode]);
+    },
+
+    /** Az élő Stripe-előfizetések, amelyeket `before` óta nem írtunk; a gazdátlan és a tiltott fióké mindig. */
+    async subscriptionsToCheck(before: Date): Promise<{ externalId: string; orphan: boolean; banned: boolean; cancelAtPeriodEnd: boolean }[]> {
+      return (await pool.query<{ externalId: string; orphan: boolean; banned: boolean; cancelAtPeriodEnd: boolean }>(
+        `SELECT s.external_id AS "externalId", a.owner_account_id IS NULL AS orphan, p.banned_at IS NOT NULL AS banned, s.cancel_at_period_end AS "cancelAtPeriodEnd"
+           FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id LEFT JOIN player_accounts p ON p.id = a.owner_account_id
+          WHERE s.provider = 'stripe' AND s.state = ANY($2::text[]) AND (s.updated_at < $1 OR a.owner_account_id IS NULL OR (p.banned_at IS NOT NULL AND NOT s.cancel_at_period_end))
+          ORDER BY (a.owner_account_id IS NULL) DESC, s.updated_at LIMIT 500`, [before, [...LIVE_STATES]])).rows;
+    },
+    async liveExternalIdOf(ownerAccountId: string): Promise<{ externalId: string; accountId: string } | null> {
+      return (await pool.query<{ externalId: string; accountId: string }>(
+        `SELECT s.external_id AS "externalId", a.id AS "accountId" FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id
+          WHERE a.owner_account_id = $1 AND s.provider = 'stripe' AND s.state = ANY($2::text[])`, [ownerAccountId, [...LIVE_STATES]])).rows[0] ?? null;
+    },
+    /** Gazdátlan, fizetés nélküli számlázási adatok törlése. */
+    dropUnusedOrphans: (): Promise<void> => transaction((client) => deleteUnusedAccounts(client, null)),
 
     /** A szülői fiók élő előfizetése; nincs, vagy a fiók tiltott → null. */
     async liveSubscriptionOf(ownerAccountId: string): Promise<SubscriptionView | null> {

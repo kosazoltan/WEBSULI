@@ -1526,6 +1526,8 @@ export const billingOrders = pgTable("billing_orders", {
   consentedAt: timestamp("consented_at", { withTimezone: true }).notNull(),
   idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull().unique(),
   status: varchar("status", { length: 16 }).notNull().default("pending").$type<"pending" | "paid" | "expired">(),
+  /** F3 (migrations/0060): a szolgáltató fizetőoldalának azonosítója. */
+  checkoutId: varchar("checkout_id", { length: 255 }).unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   accountIdx: index("billing_orders_account_idx").on(table.accountId),

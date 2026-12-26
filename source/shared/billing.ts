@@ -85,8 +85,14 @@ export function entitlementOf(sub: SubscriptionView | null, now: Date): Entitlem
   return until && now < until ? { tier: PRODUCTS[sub.product].tier, until } : NO_ACCESS;
 }
 
+/** A megrendeléskor elfogadott szövegek változata; a jogilag jóváhagyott szöveg dátuma kerül ide. „tervezet” mellett élesben nincs vásárlás. */
+export const BILLING_TERMS_VERSION: string = "tervezet";
+
+/** A Stripe-ban ezzel a kulccsal áll az ár; árváltozásnál új kulcs, így a régi előfizető a régi árán marad. */
+export const priceLookupKey = (product: SubscriptionProduct): string => `websuli_${product}_${PRICE_VERSION}`;
+
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [
-  "fizetőoldal és webhook", "szülői csomagválasztó és lemondás", "fióktörléskor az előfizetés megszüntetése a szolgáltatónál",
-  "adatletöltés a fizetésekkel", "számlázás és áfabeállítás", "elállás és visszatérítés", "végleges jogi szövegek",
+  "szülői csomagválasztó és lemondás", "a Stripe-kapcsolat próbája valódi próbafiókkal",
+  "számlázás és áfabeállítás", "elállás és visszatérítés", "végleges jogi szövegek",
 ];

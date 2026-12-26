@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { accountEmailKey, banFingerprint, banKeyId, banRetentionMonths, limitKey, mailboxKeySql, playerBanKey } from "./codes";
 import { deleteFamilyOf, exportFamily } from "./family-store";
+import { exportBilling, releaseBillingOf } from "../billing/store";
 
 type Db = Pick<Pool, "query" | "connect">;
 
@@ -331,7 +332,7 @@ export function createPlayerAccountStore(pool: Db) {
       const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
       const doorsAreSound = (doors: unknown): boolean => isObject(doors) && Object.values(doors).every((round) => isObject(round)
         && Object.values(round).every((door) => isObject(door) && Array.isArray(door.attempts) && door.attempts.every((t) => isObject(t) && typeof t.correct === "boolean")));
-      const family = await exportFamily(pool, id);
+      const family = await exportFamily(pool, id), billing = await exportBilling(pool, id);
       return {
         adventCalendar: advent.rows.map((a) => {
           const base = { season: a.season, grade: a.grade, round: a.round, finishedAt: a.finished_at, passedAt: a.passed_at };
@@ -348,6 +349,7 @@ export function createPlayerAccountStore(pool: Db) {
           googleLinked: r.google, learnerProfileLinked: r.learner, bannedAt: r.banned_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at,
         },
         ...(family ? { family } : {}),
+        ...(billing ? { billing } : {}),
         loginCodes: { count: Number(codes.rows[0]!.n), note: "Egyszer használható belépőkódok — csak titkosított ujjlenyomatként tároljuk, 24 óra után törlődnek." },
       };
     },
@@ -386,6 +388,7 @@ export function createPlayerAccountStore(pool: Db) {
           [emailHashesOf(email), accountEmailKey(email)],
         );
         const sessions = await client.query(`DELETE FROM session WHERE sess -> 'player' ->> 'id' = $1`, [id]);
+        await releaseBillingOf(client, id); // F3: fizetés nélkül a számlázási adatok is; élő előfizetést a hívó mond le
         await deleteFamilyOf(client, id); // S2a: a saját családi gyerekprofilok és a tevékenységük is
         const account = await client.query(`DELETE FROM player_accounts WHERE id = $1`, [id]);
         // #1986 (review #582): a postafiók csoport-hozzárendelése is törlődik — a törlés a címet és a fiókadatokat ígéri.

@@ -106,6 +106,11 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "GET /api/player/account": "JM7b: saját fiók — flag + requirePlayer, maszkolt cím",
   "GET /api/player/nickname-suggestions": "JM7b: becenév-ajánlás — flag + requirePlayer + korlát",
   "POST /api/player/profile": "JM7b: becenév / avatar — flag + requirePlayer + CSRF + Origin + korlát, szűrő",
+  "GET /api/player/billing": "F3: a szülő saját előfizetése, számlázási címe, fizetései — flag + requirePlayer",
+  "POST /api/player/billing/checkout": "F3: fizetőoldal indítása — BILLING_ENABLED (alapból KI) + flag + requirePlayer + CSRF + Origin + korlát",
+  "GET /api/player/billing/orders/:id": "F3: a szülő saját megrendelésének állapota — flag + requirePlayer",
+  "POST /api/player/billing/cancel": "F3: a saját előfizetés lemondása / visszavonása — flag + requirePlayer + CSRF + Origin + korlát",
+  "POST /api/player/billing/card": "F3: kártyacsere a szolgáltató oldalán — flag + requirePlayer + CSRF + Origin + korlát",
   // Review #449 (K2): a link-learner csak a kapcsolatot rögzíti — a játékos-felületre tanulói adat (név, évfolyam, eredmény)
   // ebben a szeletben NEM kerül. Ha egy későbbi szelet ilyet hozna (a végpont válasza vagy egy új /api/player/* végpont), az
   // ÚJ független biztonsági review-t igényel (közös eszköz, testvér-forgatókönyv).

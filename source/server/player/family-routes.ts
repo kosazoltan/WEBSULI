@@ -34,7 +34,7 @@ export function familyAccountsEnabled(
   return env.NODE_ENV !== "production" || (blockers.length === 0 && !Object.values(versions).includes("tervezet"));
 }
 
-const requireFamilyFlag: RequestHandler = (_req, res, next) => {
+export const requireFamilyFlag: RequestHandler = (_req, res, next) => {
   if (!familyAccountsEnabled()) return res.status(404).json({ message: "Not found" });
   next();
 };
@@ -46,7 +46,8 @@ const settingsSchema = z.object({ resultEmails: z.boolean() }).strict();
 const removeSchema = z.object({ confirm: z.literal(true) }).strict();
 const STATUS = { NO_FAMILY: 409, NOT_FOUND: 404, LIMIT: 409, NAME_TAKEN: 409 } as const;
 
-function limiter(max: number): RequestHandler {
+/** Fiókonkénti (belépés nélkül IP-nkénti) korlát; a fizetés végpontjai is ezt használják, saját számlálóval. */
+export function limiter(max: number): RequestHandler {
   return rateLimit({
     windowMs: 15 * 60_000, max, standardHeaders: true, legacyHeaders: false, message: { ok: false, code: "RATE_LIMITED", message: "Túl sok kérés. Próbáld újra egy kicsit később!" },
     keyGenerator: (req) => { const id = getPlayerSessionId(req as Request); return id ? `family:${id}` : `ip:${clientIpKeyGenerator(req as Request)}`; },

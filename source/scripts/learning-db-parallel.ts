@@ -32,6 +32,7 @@ export const INTEGRATION_FILES: readonly string[] = [
   "tests/lesson-draft-db.integration.ts",
   "tests/workflow-db.integration.ts",
   "tests/billing-db.integration.ts",
+  "tests/billing-stripe-db.integration.ts",
   "tests/lesson-clips-db.integration.ts",
   "tests/lesson-skill-db.integration.ts",
   "tests/design-assets-db.integration.ts",

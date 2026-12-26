@@ -43,6 +43,8 @@ export const DELETED_NOTICE_DAILY_MAX = 50;
 const DELETE_CODE_PREFIX = "del:";
 
 export type PlayerAccountDeps = {
+  /** Előfizetés F3: a törlés véglegesítése után — a gazdátlanná vált előfizetés lemondása. */
+  onDeleted?: () => void;
   store: Pick<PlayerStore, "getPlayer" | "reserveCode" | "consumeCode">;
   /** A fiók e-mail-címére menő levelek (törlési kód, törlés-értesítő) — a belépő levelek küldője. */
   mailer: PlayerMailer;
@@ -294,6 +296,7 @@ export function createPlayerAccountRouter(deps: PlayerAccountDeps): Router {
       }
       const result = await deps.accounts.deleteAccount(id, (e) => allPurposeEmailHashes(key, e));
       if (!result) return res.status(401).json({ message: "Unauthorized" });
+      deps.onDeleted?.();
       await destroyPlayerSession(req);
       res.clearCookie("connect.sid", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" });
       logger.info(`[PLAYER] fiók törölve: ${maskEmail(email)} (kódrekord: ${result.codes}, munkamenet: ${result.sessions})`);
