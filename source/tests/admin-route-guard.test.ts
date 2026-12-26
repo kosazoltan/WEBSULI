@@ -173,6 +173,11 @@ describe("JM7a — admin-útvonal regressziós őr", () => {
     assert.ok(adminCount >= 90, `legalább 90 admin-előtagú végpont várt, ennyi lett: ${adminCount}`);
   });
 
+  it("P-018: a többjátékos hibák összesítőjét az admin-őr védi", () => {
+    const endpoint = inventory.find((e) => key(e) === "GET /api/admin/mp-errors");
+    assert.ok(endpoint?.chain.includes(isAuthenticatedAdmin));
+  });
+
   it("adventi naptár S6 (A16): az admin-előnézet minden végpontja — az olvasás, az írások és a saját előnézeti sor törlése (DELETE), valamint a levelek száraz összesítője (P-056) — admin előtag alatt, isAuthenticatedAdmin-nal", () => {
     const byKey = new Map(inventory.map((e) => [key(e), e]));
     const expected = [

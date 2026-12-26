@@ -2,12 +2,14 @@
  * P-018 — multiplayer (live match) error log (docs/specs/2026-12-02-p018-mp-hibanaplo.md). Owner decision 2026-12-02: MP stays
  * on for everyone; we measure with an error log whether anything needs fixing.
  *
- * Events (side × kind × code) are aggregated in memory and flushed (one UPSERT per key) into the existing `error_logs` table:
+ * Events (side × kind × code) are aggregated in memory and flushed (one UPSERT per batch) into the existing `error_logs` table:
  * `error_type = mp:<side>:<kind>`, `fingerprint = md5(side|kind|code)`, `occurrence_count += n`, `email_sent = true` (no mail).
  * Only enumerated kinds and sanitised codes are stored — never a name, e-mail, IP or room code. Retention: the `error_logs`
  * policy of P-054 J10B (90 days after the last occurrence). Without a configured writer (tests, E2E) nothing reaches the DB.
  */
 import { createHash } from "node:crypto";
+import { sanitizeMpCode } from "../../shared/duel/mp-error-code";
+export { sanitizeMpCode };
 
 export const MP_ERROR_KINDS = ["connect", "sync", "disconnect", "invalid-state", "socket", "internal", "other"] as const;
 export type MpErrorKind = (typeof MP_ERROR_KINDS)[number];
@@ -33,15 +35,6 @@ export function classifyRtCode(code: string): MpErrorKind {
   return "other";
 }
 
-const CODE_RE = /^[A-Za-z0-9_.:-]{1,40}$/;
-
-/** Free text → a short code: spaces become `_`; anything else unexpected (e-mail, long text) → `OTHER`. */
-export function sanitizeMpCode(code: unknown): string {
-  if (typeof code !== "string") return "OTHER";
-  const c = code.trim().replace(/\s+/g, "_");
-  return CODE_RE.test(c) ? c : "OTHER";
-}
-
 /** Client report body → `{ kind, code }` (extra fields dropped); unknown kind → null. */
 export function parseMpClientError(body: unknown): { kind: MpErrorKind; code: string } | null {
   if (!body || typeof body !== "object") return null;
@@ -54,14 +47,38 @@ export type MpErrorWriter = (rows: MpErrorRow[]) => Promise<void>;
 
 export function createMpErrorLog(opts: { maxKeys?: number; writer?: MpErrorWriter }) {
   const maxKeys = opts.maxKeys ?? 200;
+  if (!Number.isSafeInteger(maxKeys) || maxKeys < 2) throw new RangeError("maxKeys must reserve both sides");
   let writer = opts.writer ?? null;
   const buf = new Map<string, MpErrorRow>();
+  let ordinary = 0;
   const add = (row: MpErrorRow) => {
     const key = `${row.side}|${row.kind}|${row.code}`;
     const cur = buf.get(key);
     if (cur) cur.count += row.count;
-    else if (buf.size < maxKeys || row.code === "OVERFLOW") buf.set(key, { ...row });
-    else add({ ...row, kind: "other", code: "OVERFLOW" });
+    else if (row.code === "OVERFLOW") buf.set(key, { ...row });
+    else if (ordinary < maxKeys - 2) {
+      ordinary++;
+      buf.set(key, { ...row });
+    } else add({ ...row, kind: "other", code: "OVERFLOW" });
+  };
+  // Serialize periodic, admin and shutdown writes, including the final batch received in flight.
+  let pending = Promise.resolve(0);
+  const flushOrThrow = () => {
+    const batch = pending.then(async () => {
+      if (!writer || buf.size === 0) return 0;
+      const rows = [...buf.values()];
+      buf.clear();
+      ordinary = 0;
+      try {
+        await writer(rows);
+        return rows.length;
+      } catch {
+        for (const r of rows) add(r);
+        throw new Error("Multiplayer error log write failed");
+      }
+    });
+    pending = batch.catch(() => 0);
+    return batch;
   };
   return {
     record(side: MpErrorSide, kind: MpErrorKind, code: unknown): void {
@@ -70,19 +87,8 @@ export function createMpErrorLog(opts: { maxKeys?: number; writer?: MpErrorWrite
     setWriter(w: MpErrorWriter | null): void {
       writer = w;
     },
-    /** Writes the buffer; returns the number of rows written (0 without a writer or on error — counts are kept). */
-    async flush(): Promise<number> {
-      if (!writer || buf.size === 0) return 0;
-      const rows = [...buf.values()];
-      buf.clear();
-      try {
-        await writer(rows);
-        return rows.length;
-      } catch {
-        for (const r of rows) add(r);
-        return 0;
-      }
-    },
+    flushOrThrow,
+    flush: () => flushOrThrow().catch(() => 0),
   };
 }
 
@@ -95,10 +101,11 @@ export function mpErrorFingerprint(r: Pick<MpErrorRow, "side" | "kind" | "code">
   return createHash("md5").update(`mp|${r.side}|${r.kind}|${r.code}`).digest("hex");
 }
 
-/** One row per call: $1 fingerprint, $2 error_type, $3 message, $4 count, $5 environment. */
+/** One atomic statement, so a failed batch never replays a committed prefix. */
 export function mpErrorUpsertSql(): string {
   return "INSERT INTO error_logs (fingerprint, error_type, severity, message, environment, occurrence_count, email_sent,"
-    + " first_seen_at, last_seen_at) VALUES ($1, $2, 'WARN', $3, $5, $4, true, now(), now())"
+    + " first_seen_at, last_seen_at) SELECT fp, typ, 'WARN', msg, $2, n, true, now(), now()"
+    + " FROM jsonb_to_recordset($1::jsonb) AS batch(fp text, typ text, msg text, n integer)"
     + " ON CONFLICT (fingerprint) DO UPDATE SET occurrence_count = error_logs.occurrence_count + EXCLUDED.occurrence_count,"
     + " last_seen_at = now()";
 }
@@ -107,11 +114,11 @@ type PgLike = { query: (text: string, values?: unknown[]) => Promise<{ rows: unk
 
 export function pgMpErrorWriter(pool: PgLike, environment = process.env.NODE_ENV ?? "production"): MpErrorWriter {
   return async (rows) => {
-    for (const r of rows) {
-      await pool.query(mpErrorUpsertSql(), [
-        mpErrorFingerprint(r), `mp:${r.side}:${r.kind}`.slice(0, 50), `MP ${r.side} ${r.kind} ${r.code}`, r.count, environment.slice(0, 20),
-      ]);
-    }
+    if (!rows.length) return;
+    const batch = rows.map((r) => ({
+      fp: mpErrorFingerprint(r), typ: `mp:${r.side}:${r.kind}`, msg: `MP ${r.side} ${r.kind} ${r.code}`, n: r.count,
+    }));
+    await pool.query(mpErrorUpsertSql(), [JSON.stringify(batch), environment.slice(0, 20)]);
   };
 }
 

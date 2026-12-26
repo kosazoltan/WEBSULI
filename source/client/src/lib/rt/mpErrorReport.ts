@@ -3,13 +3,10 @@
  * unrequested disconnects, server `error` events and out-of-order room states are sent as `{ kind, code }` to /api/mp-error.
  * Never a name, e-mail or room code. Per page: at most 20 reports, the same kind + code at most once per 30 s.
  */
+import { sanitizeMpCode as shortCode } from "../../../../shared/duel/mp-error-code";
+
 export type MpClientErrorKind = "connect" | "sync" | "disconnect" | "invalid-state" | "socket" | "internal" | "other";
 export type MpReport = (kind: MpClientErrorKind, code: unknown) => void;
-
-const shortCode = (code: unknown): string => {
-  const c = typeof code === "string" ? code.trim().replace(/\s+/g, "_") : "";
-  return /^[A-Za-z0-9_.:-]{1,40}$/.test(c) ? c : "OTHER";
-};
 
 export function createMpErrorReporter(opts: {
   send: (body: { kind: MpClientErrorKind; code: string }) => void; now?: () => number; max?: number; dedupeMs?: number;

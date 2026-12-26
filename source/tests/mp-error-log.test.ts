@@ -1,8 +1,9 @@
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   MP_ERROR_KINDS, classifyRtCode, createMpErrorLog, mpErrorFingerprint, mpErrorSummaryFromRows, mpErrorUpsertSql,
-  parseMpClientError, sanitizeMpCode,
+  parseMpClientError, sanitizeMpCode, pgMpErrorWriter,
 } from "../server/realtime/mp-error-log";
 import { createMetrics } from "../server/realtime/metrics";
 import { createMpErrorReporter, disconnectReasonCode } from "../client/src/lib/rt/mpErrorReport";
@@ -36,7 +37,7 @@ test("E4: codes are sanitised — no free text, no personal data", () => {
 
 test("E5: aggregates in memory, one flush writes one row per key with its count", async () => {
   const writes: Array<Array<{ side: string; kind: string; code: string; count: number }>> = [];
-  const log = createMpErrorLog({ maxKeys: 3 });
+  const log = createMpErrorLog({ maxKeys: 5 });
   log.record("server", "connect", "INVALID_TICKET");
   log.record("server", "connect", "INVALID_TICKET");
   log.record("client", "disconnect", "ping timeout");
@@ -46,10 +47,12 @@ test("E5: aggregates in memory, one flush writes one row per key with its count"
   assert.deepEqual(writes[0].map((r) => `${r.side}|${r.kind}|${r.code}|${r.count}`).sort(),
     ["client|disconnect|ping_timeout|1", "server|connect|INVALID_TICKET|2"]);
   assert.equal(await log.flush(), 0, "flushed buffer is empty");
-  for (const c of ["A", "B", "C", "D", "E"]) log.record("server", "other", c);
+  for (const c of ["BAD_PHASE", "ROOM_FULL", "BAD_MESSAGE", "STALE_STATE", "KICKED"]) log.record("server", "other", c);
+  log.record("client", "socket", "SLOW_CLIENT");
   await log.flush();
-  assert.deepEqual(writes[1].map((r) => r.code).sort(), ["A", "B", "C", "OVERFLOW"].sort());
-  assert.equal(writes[1].find((r) => r.code === "OVERFLOW")?.count, 2);
+  assert.deepEqual(writes[1].map((r) => r.code).sort(), ["BAD_PHASE", "ROOM_FULL", "BAD_MESSAGE", "OVERFLOW", "OVERFLOW"].sort());
+  assert.equal(writes[1].find((r) => r.code === "OVERFLOW" && r.side === "server")?.count, 2);
+  assert.equal(writes[1].find((r) => r.code === "OVERFLOW" && r.side === "client")?.count, 1);
 });
 
 test("E5: a failed write keeps the counts for the next flush", async () => {
@@ -105,7 +108,7 @@ test("E3: client reporter — dedupe 30 s per key, max 20 per page", () => {
   t = 31_000;
   r("connect", "xhr poll error");
   assert.equal(sent.length, 2);
-  for (let i = 0; i < 40; i++) r("sync", `S${i}`);
+  for (let i = 0; i < 40; i++) { t += 31_000; r("sync", "STALE_STATE"); }
   assert.equal(sent.length, 20);
 });
 
@@ -113,4 +116,68 @@ test("E3: client disconnect reasons — own close is not an error", () => {
   assert.equal(disconnectReasonCode("io client disconnect"), null);
   assert.equal(disconnectReasonCode("transport close"), "transport_close");
   assert.equal(disconnectReasonCode("ping timeout"), "ping_timeout");
+});
+
+test("E3: connectRt forwards server error events without free text", async () => {
+  const { connectRt } = await import("../client/src/lib/rt/rtClient");
+  const socket = new EventEmitter();
+  const reports: unknown[] = [];
+  const ioFactory = () => {
+    queueMicrotask(() => socket.emit("connect"));
+    return socket;
+  };
+  await connectRt({
+    ticket: "test", ioFactory: ioFactory as unknown as typeof import("socket.io-client").io,
+    reportError: (kind, code) => reports.push([kind, code]),
+  });
+  socket.emit("error", { code: "BAD_MESSAGE" });
+  socket.emit("error", { code: "123456" });
+  assert.deepEqual(reports, [["socket", "BAD_MESSAGE"], ["socket", "OTHER"]]);
+});
+
+test("E4: the browser filters private values before sending", () => {
+  const sent: string[] = [];
+  const report = createMpErrorReporter({ send: ({ code }) => sent.push(code), dedupeMs: 0 });
+  for (const value of ["Anna", "123456", "192.0.2.1", "2001:db8::1"]) report("connect", value);
+  assert.deepEqual(sent, ["OTHER", "OTHER", "OTHER", "OTHER"]);
+});
+
+test("E5: two keys use one atomic statement, retried once with the same counts on failure", async () => {
+  const batches: string[] = [];
+  const log = createMpErrorLog({ writer: pgMpErrorWriter({
+    async query(sql, values) {
+      assert.match(sql, /jsonb_to_recordset/);
+      batches.push(String(values?.[0]));
+      if (batches.length === 1) throw new Error("DB offline");
+      return { rows: [] };
+    },
+  }) });
+  log.record("server", "internal", "INTERNAL");
+  log.record("client", "socket", "ACK_TIMEOUT");
+  await assert.rejects(log.flushOrThrow(), /write failed/);
+  assert.equal(await log.flushOrThrow(), 2);
+  assert.equal(batches.length, 2);
+  assert.equal(batches[0], batches[1]);
+  assert.deepEqual(JSON.parse(batches[1]).map((row: { n: number }) => row.n), [1, 1]);
+});
+
+test("E5: a final flush waits for the ongoing write and includes later events", async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const log = createMpErrorLog({ writer: async ([row]) => {
+    order.push(row.code);
+    await gate;
+    order.push("done");
+  } });
+  log.record("server", "internal", "INTERNAL");
+  const first = log.flush();
+  await Promise.resolve();
+  log.record("client", "sync", "STALE_STATE");
+  const final = log.flushOrThrow();
+  await Promise.resolve();
+  assert.deepEqual(order, ["INTERNAL"]);
+  release();
+  assert.deepEqual(await Promise.all([first, final]), [1, 1]);
+  assert.deepEqual(order, ["INTERNAL", "done", "STALE_STATE", "done"]);
 });

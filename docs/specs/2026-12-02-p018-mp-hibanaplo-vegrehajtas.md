@@ -10,3 +10,7 @@ Terv: docs/specs/2026-12-02-p018-mp-hibanaplo.md
 4. Ellenőrzés: célzott tesztek (mp-error-log, rt-gateway, rt-routes-guard), `npx tsc --noEmit -p .`, `npm run check:test`, eslint,
    preflight.
 Eltérés a tervtől: nincs.
+
+## Beolvasztás előtti ellenőrzés
+
+A közös kódszűrővel fedjük le a böngésző és a szerver határát. A kliens eseménykezelőt, a korlátot, az atomi írás hibáját és az admin jogosultságát ellenőrizzük a mp-error-log, mp-error-route, admin-route-guard és client-csrf-guard tesztekkel. A záró ürítés a meglévő szerverleállási időkerethez igazodjon. A teljes ellenőrzést a koordinátor indítja a főág összevezetése után.

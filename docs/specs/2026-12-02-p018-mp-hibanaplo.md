@@ -27,3 +27,8 @@ admin-pilot PR (#830) lezárva, ága törölve. Helyette: a meccs-hibák strukt�
 ## Hatókörön kívül
 Az `MP_MODE` értékének módosítása; a meccs-logika javítása (a napló mutatja meg, kell-e); kliens-felület az admin-összesítőhöz
 (az admin API elég az első méréshez).
+
+## Beolvasztás előtti pontosítás
+
+E3–E4. A szerver error eseményéről is érkezzen jelzés. A formailag helyes kód is tartalmazhat nevet, szobakódot vagy IP-címet, ezért csak az ismert protokoll- és kapcsolathibák mehetnek át. Ismeretlen értékből OTHER lesz.
+E5–E6. A túlcsordulás a teljes keret része, oldalanként egy fenntartott hellyel. Egyetlen atomi SQL-művelet írja a teljes köteget. A soros ürítés hiba esetén visszateszi a számlálókat, az admin összesítő hibát jelez. Leálláskor a kapcsolat lezárása előtt legyen záró ürítés.

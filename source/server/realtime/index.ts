@@ -63,7 +63,7 @@ export function createRealtimeService(opts: RealtimeOptions = {}) {
     now,
     onEffects: (room, effects) => gateway?.onEffects(room, effects),
     onError: (where, room, error) => {
-      mpErrorLog.record("server", "internal", `ROOM_${where}`);
+      mpErrorLog.record("server", "internal", `ROOM_${where.split(":")[0]}`);
       log.warn("rt.error", { where, room: room ? roomHash(room.code) : null, error: error instanceof Error ? error.message : String(error) });
     },
   });
