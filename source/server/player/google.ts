@@ -80,10 +80,10 @@ export class PlayerStateStore {
   }
 }
 
-/** Belső, engedélylistás visszatérési cél: `/fiok`, `/profile`, `/games` és a `/games/<játék>` oldalak. Minden más → null. */
+/** Belső, engedélylistás visszatérési cél: `/fiok`, `/profile`, `/csalad`, `/games` és a `/games/<játék>` oldalak. Minden más → null. */
 export function sanitizePlayerReturnTo(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  if (value === "/fiok" || value === "/profile" || value === "/games") return value;
+  if (value === "/fiok" || value === "/profile" || value === "/games" || value === "/csalad") return value;
   return /^\/games\/[a-z0-9-]{1,40}$/.test(value) ? value : null;
 }
 

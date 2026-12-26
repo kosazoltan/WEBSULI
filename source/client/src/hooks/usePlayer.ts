@@ -20,6 +20,7 @@ export const PLAYER_REQUEST_TIMEOUT_MS = 15_000;
 
 export const PLAYER_STATUS_KEY = ["/api/player/status"] as const;
 export const PLAYER_ME_KEY = ["/api/player/me"] as const;
+export const FAMILY_KEY = "/api/player/family";
 
 async function getJson<T>(url: string, fallback: T): Promise<T> {
   const res = await fetch(url, { credentials: "include", headers: { accept: "application/json" } });
@@ -141,6 +142,7 @@ export const playerAccountKey = (playerId: string) => [PLAYER_ACCOUNT_KEY[0], pl
  */
 export async function clearPlayerCache(queryClient: QueryClient): Promise<void> {
   queryClient.removeQueries({ queryKey: PLAYER_ACCOUNT_KEY });
+  queryClient.removeQueries({ queryKey: [FAMILY_KEY] });
   // #1986 (review #582): a saját tananyagcsoportok is fiókhoz kötöttek.
   await queryClient.cancelQueries({ queryKey: ["/api/tracks/mine"] });
   queryClient.removeQueries({ queryKey: ["/api/tracks/mine"] });
@@ -164,7 +166,7 @@ export function usePlayerAccount(playerId: string | null) {
   });
 }
 
-type WriteResult = { status: number; data: Record<string, unknown> | null };
+export type WriteResult = { status: number; data: Record<string, unknown> | null };
 
 /** Friss CSRF-token (GET, a munkamenethez kötött). */
 async function freshCsrfToken(): Promise<string> {
@@ -177,12 +179,12 @@ async function freshCsrfToken(): Promise<string> {
  * A /api/player/* írásai CSRF-tokenesek. A tokent minden íráskor frissen kérjük: a játékos-belépés újragenerálja a
  * munkamenetet, így egy korábban gyorsítótárazott token érvénytelen lenne. Hálózati hiba → status 0 (nem dob).
  */
-async function playerWrite(url: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<WriteResult> {
+export async function playerWrite(url: string, body: unknown, extraHeaders: Record<string, string> = {}, method: "POST" | "PATCH" | "DELETE" = "POST"): Promise<WriteResult> {
   try {
     const csrfToken = await freshCsrfToken();
     const res = await fetch(url, {
       headers: { ...JSON_HEADERS, "x-csrf-token": csrfToken, ...extraHeaders },
-      method: "POST", credentials: "include", body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(PLAYER_REQUEST_TIMEOUT_MS),
+      method, credentials: "include", body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(PLAYER_REQUEST_TIMEOUT_MS),
     });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     return { status: res.status, data };

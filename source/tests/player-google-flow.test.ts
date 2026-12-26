@@ -65,7 +65,7 @@ describe("JM7b — játékos Google verify (csak player_accounts)", () => {
 
 describe("JM7b — visszatérési cél: csak belső engedélylista (nyílt átirányítás ellen)", () => {
   it("engedett belső célok", () => {
-    for (const p of ["/fiok", "/profile", "/games", "/games/tsunami-english", "/games/speed-quiz-math"]) assert.equal(sanitizePlayerReturnTo(p), p);
+    for (const p of ["/fiok", "/profile", "/csalad", "/games", "/games/tsunami-english", "/games/speed-quiz-math"]) assert.equal(sanitizePlayerReturnTo(p), p);
   });
   it("minden más elutasítva: külső, protokoll-relatív, admin, lekérdezés, vezérlőjel, nem szöveg", () => {
     for (const p of ["https://evil.example", "//evil.example", "/\\evil.example", "/admin", "/admin/stats", "/fiok?x=1", "/games/../admin",
