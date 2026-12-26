@@ -65,7 +65,10 @@ export const htmlFiles = pgTable("html_files", {
   subjectOverride: varchar("subject_override", { length: 32 }),
   subjectOverrideBy: varchar("subject_override_by").references(() => users.id, { onDelete: "set null" }),
   subjectOverrideAt: timestamp("subject_override_at", { withTimezone: true }),
+  /** Előfizetés F1 (migrations/0059): `paid` = csak jogosultnak adható ki (server/billing/gate.ts), ha a tartalomzár be van kapcsolva. */
+  accessLevel: varchar("access_level", { length: 8 }).notNull().default("free").$type<"free" | "paid">(),
 }, (table) => ({
+  accessLevelCheck: check("html_files_access_level_check", sql`access_level IN ('free', 'paid')`),
   classroomIdx: index("html_files_classroom_idx").on(table.classroom),
   createdAtIdx: index("html_files_created_at_idx").on(table.createdAt),
   classroomCreatedIdx: index("html_files_classroom_created_idx").on(table.classroom, table.createdAt),
@@ -80,6 +83,8 @@ export const insertHtmlFileSchema = createInsertSchema(htmlFiles).omit({
   subjectOverride: true,
   subjectOverrideBy: true,
   subjectOverrideAt: true,
+  // Előfizetés F1: a feltöltő kérés nem dönthet arról, hogy az anyag fizetős-e.
+  accessLevel: true,
 }).extend({
   title: z.string().min(1, "A cím nem lehet üres"),
   content: z.string().min(1, "A tartalom nem lehet üres"),

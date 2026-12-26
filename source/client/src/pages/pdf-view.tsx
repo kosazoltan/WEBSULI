@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import ReactPdfViewer from "@/components/ReactPdfViewer";
 import LikeButton from "@/components/LikeButton";
 import { PdfViewHeader } from "./pdf-view-header";
-import type { HtmlFile } from "@shared/schema";
+import { LockedMaterial } from "@/components/LockedMaterial";
+import { useMaterialTicket, withTicket, type MaterialResponse } from "@/lib/material-ticket";
 import { getClassroomLabel } from "@shared/classrooms";
 
 const CLASSROOM_COLORS = [
@@ -23,15 +24,16 @@ const CLASSROOM_COLORS = [
 
 export default function PdfView() {
   const { id } = useParams<{ id: string }>();
-  // Tanulói profil (review #302): a PDF megnyitása a párosított tanuló naplójába.
-  useRecordLearnerView(id);
   const [, setLocation] = useLocation();
 
   // Fetch material metadata
-  const { data: material, isLoading, error } = useQuery<HtmlFile>({
+  const { data: material, isLoading, error, dataUpdatedAt, refetch } = useQuery<MaterialResponse>({
     queryKey: ['/api/html-files', id],
     enabled: !!id,
   });
+  const ticket = useMaterialTicket(id, material, dataUpdatedAt, refetch);
+  // Tanulói profil (review #302): a PDF megnyitása a párosított tanuló naplójába (F1: a zárt anyagé nem megnyitás).
+  useRecordLearnerView(material && !material.locked ? id : null);
 
   const handleBack = () => {
     setLocation('/');
@@ -57,7 +59,7 @@ export default function PdfView() {
   };
 
   // Loading state
-  if (isLoading) {
+  if (isLoading || ticket.waiting) {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
@@ -87,6 +89,8 @@ export default function PdfView() {
     );
   }
 
+  if (material.locked) return <LockedMaterial title={material.title} description={material.description} classroom={material.classroom} />;
+
   // Check if it's actually a PDF
   if (material.contentType !== 'pdf') {
     return (
@@ -112,7 +116,7 @@ export default function PdfView() {
     text: "text-white",
     name: getClassroomLabel(material.classroom),
   };
-  const pdfUrl = `/api/pdf/${id}`;
+  const pdfUrl = withTicket(`/api/pdf/${id}`, ticket.ticket);
 
   return (
     <div className="h-screen h-dvh flex flex-col bg-background text-foreground" data-testid="pdf-page">

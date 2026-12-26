@@ -117,6 +117,8 @@ import { hasHtmlLessonData } from "../shared/lesson-html-data";
 import { extractClassroomFromTitle } from "@shared/classrooms";
 import { allowViewportZoom } from "./material-viewport";
 import { deliverPush } from "./push-delivery";
+import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
+import { issueTicket, verifyTicket } from "./billing/ticket";
 
 // ========== AI Configuration Validation ==========
 function validateAIConfig() {
@@ -1322,12 +1324,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         classroom = Number(rawClassroom);
       }
       // #67: a kész válasz gyorsítótárból, előre tömörítve (a régi út kérésenként minden lecke teljes JSON-ját olvasta → OOM).
-      const cached = await gameQuizBankService.gameQuizBankResponse(gameId, classroom);
+      const freeOnly = await freeContentOnly(req); // F1: jogosultság nélkül csak az ingyenes anyagok kérdései
+      const cached = await gameQuizBankService.gameQuizBankResponse(gameId, classroom, freeOnly);
       if (!cached) { res.setHeader("Cache-Control", "no-store"); return res.json({ gameId, items: [] }); }
       // Kanban #101: feltételes kérés. A válasz nyilvános és felhasználótól független (nem olvas munkamenetet); `no-cache`:
       // minden használat előtt újraérvényesít (a bank naponta többször frissül), a változatlanra 304 megy test nélkül.
       res.vary("Accept-Encoding");
-      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Cache-Control", contentPaywallEnabled() ? "private, no-cache" : "no-cache");
       res.setHeader("ETag", cached.etag);
       if (etagMatches(req.headers["if-none-match"], cached.etag)) return res.status(304).end();
       res.type("json");
@@ -1401,7 +1404,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const limit = Number.isFinite(limitRaw) ? limitRaw : 3;
       const lessonId = typeof req.query.lessonId === "string" && req.query.lessonId.length <= 128 ? req.query.lessonId : undefined;
-      const result = await gameQuizBankService.listLatestMaterialQuizzes(classroomRaw, limit, lessonId);
+      const result = await gameQuizBankService.listLatestMaterialQuizzes(classroomRaw, limit, lessonId, await freeContentOnly(req));
+      if (contentPaywallEnabled()) res.setHeader("Cache-Control", "private, no-store");
       res.json({
         classroom: result.classroom,
         materials: result.materials,
@@ -1769,7 +1773,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "File not found" });
       }
       // ADMIN-TARGY-FELULIRAS: who set the subject override is admin audit data, not public.
-      const { subjectOverrideBy: _overrideBy, ...publicFile } = file;
+      const { subjectOverrideBy: _overrideBy, accessLevel, ...publicFile } = file;
+      // Előfizetés F1: a zárt anyag címe és leírása nyilvános, a tartalma nem; a jogosult a kerethez / PDF-hez rövid életű jegyet kap.
+      if (contentPaywallEnabled() && accessLevel === 'paid') {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.json(await mayOpenPaid(req) ? { ...publicFile, ticket: issueTicket(file.id) } : { ...publicFile, content: '', locked: true });
+      }
       res.json(publicFile);
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
@@ -3127,6 +3136,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).send("<html><body><h1>Fájl nem található</h1></body></html>");
       }
+      // Előfizetés F1: a keret más eredeten fut (nincs munkamenet) — a fizetős anyaghoz jegy kell.
+      const ticketQuery = contentPaywallEnabled() && file.accessLevel === 'paid' ? `?jegy=${encodeURIComponent(String(req.query.jegy ?? ''))}` : '';
+      if (ticketQuery && !verifyTicket(file.id, req.query.jegy)) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(403).type('html').send(`<!DOCTYPE html><html lang="hu"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;padding:2rem"><h1>Ez a link már nem érvényes</h1><p><a target="_top" href="${sanitizeText(getMaterialPreviewUrl(file.id))}">A tananyag megnyitása a WebSuliban</a></p></body></html>`);
+      }
 
       // Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S2): a párosított eszköz tokenje (?lt=) — csak ellenőrzötten.
       const learnerToken = typeof req.query.lt === 'string' ? req.query.lt : undefined;
@@ -3202,7 +3217,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   </style>
 </head>
 <body>
-  <embed src="/api/pdf/${sanitizeText(req.params.id)}" type="application/pdf" width="100%" height="100%" />
+  <embed src="/api/pdf/${sanitizeText(req.params.id)}${ticketQuery}" type="application/pdf" width="100%" height="100%" />
 </body>
 </html>
         `;
@@ -3249,6 +3264,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (file.contentType !== 'pdf') {
         return res.status(400).send("Not a PDF file");
       }
+      const paid = contentPaywallEnabled() && file.accessLevel === 'paid';
+      if (paid && !verifyTicket(file.id, req.query.jegy)) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(403).send("Ez a link már nem érvényes. Nyisd meg újra a tananyagot!");
+      }
 
       // Decode base64 PDF data
       const base64Data = file.content.includes(',')
@@ -3261,7 +3281,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.title)}.pdf"`);
       res.setHeader('Content-Length', pdfBuffer.length.toString());
-      res.setHeader('Cache-Control', 'public, max-age=31536000'); // Cache for 1 year
+      // Bekapcsolt zárnál az ingyenes PDF is csak egy óráig tárolható: a később fizetőssé tett anyag ne maradjon egy évig a gyorsítótárakban.
+      res.setHeader('Cache-Control', paid ? 'private, no-store' : contentPaywallEnabled() ? 'public, max-age=3600' : 'public, max-age=31536000'); // Cache for 1 year
 
       // Send PDF binary data
       res.send(pdfBuffer);

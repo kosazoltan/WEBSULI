@@ -19,6 +19,7 @@ import {
   type SeenItem,
 } from "@/game-engine/no-repeat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { learnerHeaders } from "@/lib/learnerProfile";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Check, Flame, X } from "lucide-react";
@@ -386,7 +387,7 @@ export default function WordLadderHuEn() {
   const { data: quizBankResponse } = useQuery<GameQuizBankResponse>({
     queryKey: ["/api/games/quiz-bank/word-ladder-hu-en"],
     queryFn: async () => {
-      const r = await fetch("/api/games/quiz-bank/word-ladder-hu-en", { credentials: "include" });
+      const r = await fetch("/api/games/quiz-bank/word-ladder-hu-en", { credentials: "include", headers: learnerHeaders() });
       if (!r.ok) return { gameId: "word-ladder-hu-en", items: [] };
       return r.json() as Promise<GameQuizBankResponse>;
     },

@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { HtmlFile } from "@shared/schema";
+import { LockedMaterial } from "@/components/LockedMaterial";
+import { useMaterialTicket, withTicket, type MaterialResponse } from "@/lib/material-ticket";
 import { useConfig } from "@/lib/useConfig";
 import { LessonView } from "@/lesson-runtime/LessonView";
 import { LessonLoading } from "@/lesson-runtime/LessonLoading";
@@ -32,11 +33,14 @@ export default function Preview() {
   const { baseUrl, materialOrigin, isLoading: configLoading } = useConfig();
   
   // Fetch full material data (including content for inline rendering)
-  const { data: material, isLoading: materialLoading } = useQuery<HtmlFile>({
+  const { data: material, isLoading: materialLoading, dataUpdatedAt, refetch } = useQuery<MaterialResponse>({
     queryKey: [`/api/html-files/${params?.id}`],
     enabled: !!params?.id,
   });
   
+  // Előfizetés F1: a fizetős HTML-anyag kerete rövid életű jeggyel töltődik; a jegy a megnyitáskor rögzül.
+  const ticket = useMaterialTicket(params?.id, material, dataUpdatedAt, refetch);
+
   // Full URL for sharing/copying (absolute URL with baseUrl)
   const fullUrl = `${baseUrl}/preview/${params?.id}`;
   
@@ -69,7 +73,7 @@ export default function Preview() {
   }, [params?.id, listed?.contentType, material, isLesson, queryClient]);
 
   // Combined loading state — a leckéhez a config nem kell (az csak a megosztási linkhez és az iframe-hez).
-  const isLoading = materialLoading || (!lessonExpected && configLoading);
+  const isLoading = materialLoading || (!lessonExpected && ticket.waiting) || (!lessonExpected && configLoading);
   // Tanmenet-rendezés (docs/specs/2026-10-17-tanmenet-rendezes.md): az előző/következő az évfolyam listájának sorrendjében.
   const today = todayPosition();
   const ordered = useMemo(() => {
@@ -91,8 +95,8 @@ export default function Preview() {
   // Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S2): a párosított eszköz tokenje a keretnek (más eredetű, nem látja a localStorage-ot).
   const learnerToken = getLearnerToken();
   // Review #302: a megnyitás jelzése (a Stúdió-lecke nem a /dev/:id-n át nyílik); a szerver tanuló + anyag szerint óránként egyszer ír.
-  useRecordLearnerView(material && !pdfRedirect ? params?.id : null);
-  const renderUrl = `${materialOrigin}/dev/${params?.id}${learnerToken ? `?lt=${encodeURIComponent(learnerToken)}` : ""}`;
+  useRecordLearnerView(material && !material.locked && !pdfRedirect ? params?.id : null);
+  const renderUrl = withTicket(`${materialOrigin}/dev/${params?.id}${learnerToken ? `?lt=${encodeURIComponent(learnerToken)}` : ""}`, ticket.ticket);
   // Spec 2026-10-21-diktalas-hid: a kereszt-domaines tananyag-keret diktálását (beszédfelismerés) a főoldal futtatja.
   useSpeechBridgeHost(iframeRef, materialOrigin);
   
@@ -100,7 +104,9 @@ export default function Preview() {
     if (isLesson) {
       void queryClient.invalidateQueries({ queryKey: ["/api/lessons/by-file", material?.id] });
     }
-    if (iframeRef.current) {
+    if (ticket.ticket) {
+      void ticket.renew(); // az új jegy új címet ad a keretnek: ettől töltődik újra
+    } else if (iframeRef.current) {
       // Force reload iframe by changing src to empty and back
       const currentSrc = iframeRef.current.src;
       iframeRef.current.src = 'about:blank';
@@ -186,6 +192,8 @@ export default function Preview() {
   // MOBIL-PDF-PREVIEW: neutral loader until the redirect lands — never the blank PDF iframe.
   if (pdfRedirect) return <LessonLoading fullScreen />;
 
+  if (material?.locked) return <LockedMaterial title={material.title} description={material.description} classroom={material.classroom} />;
+
   return (
     <div className={isLesson ? "min-h-screen bg-background" : "h-screen supports-[height:100dvh]:h-dvh flex flex-col overflow-hidden bg-background"}>
       {/* The lesson owns sticky navigation; a fixed preview toolbar would cover its tabs. */}
@@ -231,7 +239,7 @@ export default function Preview() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => window.open(isLesson ? fullUrl : renderUrl, '_blank', 'noopener,noreferrer')}
+              onClick={() => window.open(isLesson || ticket.ticket ? fullUrl : renderUrl, '_blank', 'noopener,noreferrer')}
               data-testid="button-open-new-tab"
               className="shrink-0"
             >

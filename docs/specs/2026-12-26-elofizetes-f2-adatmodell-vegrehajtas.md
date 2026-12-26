@@ -1,6 +1,6 @@
 # Előfizetés F2 – adatmodell – végrehajtás
 
-Terv: docs/specs/2026-12-26-elofizetes-f2-adatmodell.md · Ág: `elofizetes/f2-adatmodell` (a `potlas/2026-12-26` ágra épül)
+Terv: docs/specs/2026-12-26-elofizetes-f2-adatmodell.md · Ág: `elofizetes/f1-f2-tartalomzar` (a `potlas/2026-12-26` ágra épül)
 
 1. **`shared/billing.ts`:** csomaglista, `toProviderAmount` / `fromProviderAmount`, `canTransition`, `stateFromStripe`, `entitlementOf`,
    `BILLING_LAUNCH_BLOCKERS`. Tiszta függvények, óra csak paraméterként.

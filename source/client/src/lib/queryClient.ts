@@ -2,6 +2,7 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { supportsResultApi } from "@shared/result-compat";
 import { resultBodyForServer } from "@shared/round-id";
 import { logger } from "./logger";
+import { learnerHeaders } from "./learnerProfile";
 import { LESSON_SCORING_VERSION } from "@shared/answer-value";
 import { isRetryableRequestError } from "@shared/request-retry";
 
@@ -195,7 +196,7 @@ export async function apiRequest<T = unknown>(
           return fetch(url, { ...init, body: serialize(false) });
         };
         let capable = false;
-        const headers: Record<string, string> = { "X-Websuli-Scoring": String(LESSON_SCORING_VERSION), ...(data ? { "Content-Type": "application/json" } : {}) };
+        const headers: Record<string, string> = { "X-Websuli-Scoring": String(LESSON_SCORING_VERSION), ...learnerHeaders(), ...(data ? { "Content-Type": "application/json" } : {}) };
         if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
           try {
             const csrfToken = await csrfTokenManager.getToken();
@@ -296,6 +297,7 @@ export const getQueryFn: <T>(options: {
   async ({ queryKey }) => {
     const res = await fetch(queryKey.join("/") as string, {
       credentials: "include",
+      headers: learnerHeaders(),
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {

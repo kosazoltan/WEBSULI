@@ -5,6 +5,7 @@ import { REVIEW_RATINGS } from "../../shared/review-schedule";
 import { FLASHCARD_ID_MAX } from "../../shared/lesson-flashcards";
 import { rateCard, readReview, ReviewError } from "./review-store";
 import { logger } from "../lib/logger";
+import { requireLessonAccess } from "../billing/gate";
 
 /** Websuli Design §7 — a memóriakártya-ismétlés mentése bejelentkezett tanulónak (vendég: csak a böngészőben). */
 export const reviewRouter = express.Router();
@@ -34,7 +35,7 @@ const reviewLimiter = rateLimit({
   message: { message: "Túl sok értékelés rövid idő alatt. Pihenj egy kicsit, és próbáld újra!" },
   standardHeaders: true, legacyHeaders: false,
 });
-reviewRouter.get("/:lessonId", handle((userId, req) => readReview(userId, req.params.lessonId)));
+reviewRouter.get("/:lessonId", requireLessonAccess("lessonId"), handle((userId, req) => readReview(userId, req.params.lessonId)));
 reviewRouter.post("/:lessonId/rate", reviewLimiter, handle((userId, req) => {
   const data = rateBody.safeParse(req.body);
   if (!data.success) throw new ReviewError(400, "Hibás értékelés.");

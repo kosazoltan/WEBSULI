@@ -141,11 +141,15 @@ function sanitizeRow(r: typeof gameQuizItems.$inferSelect): GameQuizBankRow | nu
 
 const isCouponGame = (gameId: string) => (COUPON_GAME_IDS as readonly string[]).includes(gameId);
 
+/** Előfizetés F1: ingyenes anyagból való, vagy se anyaghoz, se leckéhez nem kötött (általános) kérdés. */
+const FREE_SOURCE = sql`CASE WHEN ${gameQuizItems.sourceMaterialId} IS NULL THEN ${gameQuizItems.lessonId} IS NULL
+  ELSE EXISTS (SELECT 1 FROM ${htmlFiles} src WHERE src.id = ${gameQuizItems.sourceMaterialId} AND src.access_level = 'free') END`;
+
 /**
  * A régi (nem kanonikus) exportok egy játékra — a kanonikus bankkal fedett lecke / anyag elavult másolatai nélkül.
  * Kanban #101: `materialIds` megadásával csak ezeknek az anyagoknak a sorai (az évfolyam-változathoz; a szűrés az adatbázisban fut).
  */
-async function legacyRows(gameId: string, canonical: CanonicalBank, materialIds?: readonly string[]): Promise<GameQuizBankRow[]> {
+async function legacyRows(gameId: string, canonical: CanonicalBank, materialIds?: readonly string[], freeOnly = false): Promise<GameQuizBankRow[]> {
   if (materialIds && materialIds.length === 0) return [];
   const rows = await db
     .select()
@@ -154,6 +158,7 @@ async function legacyRows(gameId: string, canonical: CanonicalBank, materialIds?
       eq(gameQuizItems.gameId, gameId),
       eq(gameQuizItems.isActive, true),
       materialIds ? inArray(gameQuizItems.sourceMaterialId, [...materialIds]) : undefined,
+      freeOnly ? FREE_SOURCE : undefined,
     ));
   const out: GameQuizBankRow[] = [];
   for (const r of rows) {
@@ -260,7 +265,7 @@ async function quizBankFingerprint(): Promise<{ fingerprint: string; fpAt: numbe
       || '|' ||
       -- Review #101 K2: az évfolyam-változat az anyag évfolyamából számol; egy régi (lecke nélküli) anyag áthelyezése csak a
       -- html_files sort írja. Csak az id:classroom pár számít (nem az xmin), így más oszlop írása nem érvényteleníti a bankot.
-      coalesce((SELECT string_agg(${htmlFiles.id} || ':' || ${htmlFiles.classroom}::text, ',' ORDER BY ${htmlFiles.id}) FROM ${htmlFiles}), '')
+      coalesce((SELECT string_agg(${htmlFiles.id} || ':' || ${htmlFiles.classroom}::text || ':' || ${htmlFiles.accessLevel}, ',' ORDER BY ${htmlFiles.id}) FROM ${htmlFiles}), '')
     ) AS fp`);
   return { fingerprint: rows[0].fp, fpAt };
 }
@@ -369,15 +374,25 @@ async function buildGame(snap: Snapshot, gameId: string): Promise<GameQuizBankRe
   return response;
 }
 
+/** Előfizetés F1: az ingyenes anyagok kérdései (évfolyam-szűrés nélkül); a teljes bank részhalmaza, ugyanabban a sorrendben. */
+async function buildFree(snap: Snapshot, gameId: string): Promise<GameQuizBankResponse> {
+  stats.variantBuilds++;
+  const free = new Set((await db.select({ id: htmlFiles.id }).from(htmlFiles).where(eq(htmlFiles.accessLevel, "free"))).map((f) => f.id));
+  const legacy = uniqueQuizContent(await legacyRows(gameId, { ...snap.canonical, items: [] }, undefined, true));
+  const response = serializeResponse(gameId, snap.canonicalParts.filter((p) => p.materialId !== null && free.has(p.materialId)), legacy);
+  snap.variantBytes += response.gzip.length;
+  return response;
+}
+
 /**
  * Kanban #101: az évfolyam-változat. Az anyag → évfolyam térkép két oszlopos lekérdezés; a régi exportok csak a szomszédos évfolyamok
  * anyagaira (adatbázis-oldali szűrés). A változat a teljes válasz részhalmaza: a kanonikus darabok sorrendje megmarad, a régi exportok
  * egyedisítő kulcsa az anyagot is tartalmazza, ezért az anyag szerinti szűrés és az egyedisítés felcserélhető. Ha a szabály a teljes
  * bankot adja (`null`), a teljes válasz objektuma megy (nincs külön tárolt példány). Anyag nélküli lecke tétele csak a teljes bankban van.
  */
-async function buildVariant(snap: Snapshot, gameId: string, classroom: number, full: () => Promise<GameQuizBankResponse>): Promise<GameQuizBankResponse> {
+async function buildVariant(snap: Snapshot, gameId: string, classroom: number, full: () => Promise<GameQuizBankResponse>, freeOnly = false): Promise<GameQuizBankResponse> {
   stats.variantBuilds++;
-  const files = await db.select({ id: htmlFiles.id, classroom: htmlFiles.classroom }).from(htmlFiles);
+  const files = await db.select({ id: htmlFiles.id, classroom: htmlFiles.classroom }).from(htmlFiles).where(freeOnly ? eq(htmlFiles.accessLevel, "free") : undefined);
   const classroomOf = new Map(files.map((f) => [f.id, f.classroom]));
   const near = new Set([classroom - 1, classroom, classroom + 1]);
   const nearMaterials = files.filter((f) => near.has(f.classroom)).map((f) => f.id);
@@ -406,31 +421,44 @@ async function buildVariant(snap: Snapshot, gameId: string, classroom: number, f
  */
 const legacyOnly = new Map<string, { fingerprint: string; builtAt: number; promise: Promise<GameQuizBankResponse> }>();
 
-async function legacyOnlyResponse(gameId: string): Promise<GameQuizBankResponse> {
+async function legacyOnlyResponse(gameId: string, freeOnly: boolean): Promise<GameQuizBankResponse> {
   const { rows } = await db.execute<{ fp: string }>(sql`
-    SELECT md5(coalesce((SELECT string_agg(id || ':' || xmin::text, ',' ORDER BY id) FROM ${gameQuizItems} WHERE ${eq(gameQuizItems.gameId, gameId)}), '')) AS fp`);
+    SELECT md5(coalesce((SELECT string_agg(id || ':' || xmin::text, ',' ORDER BY id) FROM ${gameQuizItems} WHERE ${eq(gameQuizItems.gameId, gameId)}), '')
+      ${freeOnly ? sql`|| '|' || coalesce((SELECT string_agg(id, ',' ORDER BY id) FROM ${htmlFiles} WHERE ${eq(htmlFiles.accessLevel, "paid")}), '')` : sql``}) AS fp`);
   const fingerprint = rows[0].fp;
-  const hit = legacyOnly.get(gameId);
+  const key = freeOnly ? `${gameId}#free` : gameId;
+  const hit = legacyOnly.get(key);
   if (hit && hit.fingerprint === fingerprint && Date.now() - hit.builtAt < QUIZ_BANK_CACHE_TTL_MS) { stats.hits++; return hit.promise; }
   stats.gameBuilds++;
-  const promise = legacyRows(gameId, emptyBank()).then(legacy => serializeResponse(gameId, [], uniqueQuizContent(legacy)));
+  const promise = legacyRows(gameId, emptyBank(), undefined, freeOnly).then(legacy => serializeResponse(gameId, [], uniqueQuizContent(legacy)));
   const entry = { fingerprint, builtAt: Date.now(), promise };
-  legacyOnly.set(gameId, entry);
-  promise.catch(() => { if (legacyOnly.get(gameId) === entry) legacyOnly.delete(gameId); });
+  legacyOnly.set(key, entry);
+  promise.catch(() => { if (legacyOnly.get(key) === entry) legacyOnly.delete(key); });
   return promise;
 }
 
 /**
  * A `GET /api/games/quiz-bank/:gameId` kész, gzip-pel tömörített válasza; `null` = ismeretlen játék.
  * A kibontott tartalom bájtra azonos a `listGameQuizBank` + `quizBankApiItem` leképezéssel.
+ * Előfizetés F1: `freeOnly` — csak ingyenes anyagok (és általános) kérdései, ugyanabban a gyorsítótárban, külön kulccsal.
  */
-export async function gameQuizBankResponse(gameId: string, classroom?: number): Promise<GameQuizBankResponse | null> {
+export async function gameQuizBankResponse(gameId: string, classroom?: number, freeOnly = false): Promise<GameQuizBankResponse | null> {
   if (!ALLOWED_GAME_IDS.has(gameId)) return null;
   // A nem kupon-játék (Szólétra) bankja a saját régi exportjaiból áll (néhány tétel): az évfolyam-paraméter rá nem vonatkozik.
-  if (!isCouponGame(gameId)) return legacyOnlyResponse(gameId);
+  if (!isCouponGame(gameId)) return legacyOnlyResponse(gameId, freeOnly);
   const { fingerprint, fpAt } = await quizBankFingerprint();
   const snap = await snapshotFor(fingerprint, fpAt);
+  const variantOf = (key: string, build: () => Promise<GameQuizBankResponse>): Promise<GameQuizBankResponse> => {
+    let variant = snap.variants.get(key);
+    if (!variant) {
+      variant = build();
+      snap.variants.set(key, variant);
+      variant.catch(() => { if (snap.variants.get(key) === variant) snap.variants.delete(key); });
+    }
+    return variant;
+  };
   const full = (): Promise<GameQuizBankResponse> => {
+    if (freeOnly) return variantOf(`${gameId}#free`, () => buildFree(snap, gameId));
     let game = snap.games.get(gameId);
     if (!game) {
       game = buildGame(snap, gameId);
@@ -443,14 +471,7 @@ export async function gameQuizBankResponse(gameId: string, classroom?: number): 
   if (!Number.isInteger(classroom) || classroom < MIN_CLASSROOM || classroom > MAX_CLASSROOM) {
     throw new RangeError(`quiz-bank: érvénytelen évfolyam: ${classroom}`);
   }
-  const key = `${gameId}#c${classroom}`;
-  let variant = snap.variants.get(key);
-  if (!variant) {
-    variant = buildVariant(snap, gameId, classroom, full);
-    snap.variants.set(key, variant);
-    variant.catch(() => { if (snap.variants.get(key) === variant) snap.variants.delete(key); });
-  }
-  return variant;
+  return variantOf(`${gameId}#c${classroom}${freeOnly ? "#free" : ""}`, () => buildVariant(snap, gameId, classroom, full, freeOnly));
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ *
@@ -530,6 +551,7 @@ export async function listLatestMaterialQuizzes(
   classroom: number,
   materialLimit = 3,
   lessonId?: string,
+  freeOnly = false,
 ): Promise<LatestMaterialQuizzes> {
   const cls = Math.max(0, Math.min(12, Math.floor(classroom)));
   const limit = Math.max(1, Math.min(10, Math.floor(materialLimit)));
@@ -539,6 +561,7 @@ export async function listLatestMaterialQuizzes(
     const [lesson] = await db.select().from(lessons).where(and(eq(lessons.id, lessonId), isNotNull(lessons.publishedAt))).limit(1);
     if (!lesson) return { classroom: cls, materials: [], items: [] };
     const [material] = lesson.htmlFileId ? await db.select().from(htmlFiles).where(eq(htmlFiles.id, lesson.htmlFileId)).limit(1) : [];
+    if (freeOnly && material?.accessLevel !== "free") return { classroom: cls, materials: [], items: [] };
     const canonical = canonicalLessonQuiz(lesson);
     const legacy = canonical === null ? await db.select().from(gameQuizItems).where(and(eq(gameQuizItems.lessonId, lessonId), eq(gameQuizItems.isActive, true))) : [];
     const subjectOf = await legacySubjects(legacy);
@@ -559,7 +582,7 @@ export async function listLatestMaterialQuizzes(
       createdAt: htmlFiles.createdAt,
     })
     .from(htmlFiles)
-    .where(eq(htmlFiles.classroom, cls))
+    .where(and(eq(htmlFiles.classroom, cls), freeOnly ? eq(htmlFiles.accessLevel, "free") : undefined))
     .orderBy(desc(htmlFiles.createdAt))
     .limit(limit);
 

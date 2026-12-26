@@ -925,6 +925,8 @@ export class DatabaseStorage implements IStorage {
           displayOrder: file.displayOrder ?? 0,
           // #1986 (review #582): a csoporttagság is visszaáll (régi mentésben nincs → üres).
           tracks: Array.isArray(file.tracks) ? file.tracks : [],
+          // Előfizetés F1: a jelölés nélküli (régi) mentés nem oldhat fel fizetős anyagot — a mező ilyenkor kimarad.
+          ...(file.accessLevel === 'free' || file.accessLevel === 'paid' ? { accessLevel: file.accessLevel } : {}),
           // A mentés JSON-ból jön: a dátum szövegként érkezik (drizzle Date-et vár).
           createdAt: file.createdAt ? new Date(file.createdAt) : new Date(),
         };

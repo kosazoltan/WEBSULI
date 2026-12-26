@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { learnerHeaders } from "@/lib/learnerProfile";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import * as THREE from "three";
@@ -1477,6 +1478,7 @@ function PlayScreen(props: {
     queryFn: async () => {
       const res = await fetch(`/api/games/material-quizzes?classroom=${primaryGrade}&limit=3${props.coupon.lessonId ? `&lessonId=${encodeURIComponent(props.coupon.lessonId)}` : ""}`, {
         credentials: "include",
+        headers: learnerHeaders(),
       });
       if (!res.ok) return { items: [] };
       return res.json();

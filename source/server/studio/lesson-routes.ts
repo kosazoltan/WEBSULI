@@ -27,6 +27,7 @@ import { practiceRouter } from "../rewards/practice-router";
 import { reviewRouter } from "../rewards/review-router";
 import { clipsMode, lessonClipsResponse } from "../lesson-clips";
 import { dbClipStore } from "../lesson-clips-db";
+import { requireLessonAccess } from "../billing/gate";
 
 /**
  * Public read side of the Lesson Studio (LS-2).
@@ -44,7 +45,7 @@ lessonPublicRouter.use("/practice", practiceRouter);
 lessonPublicRouter.use("/review", reviewRouter);
 
 /** GET /api/lessons/by-file/:htmlFileId — the lesson behind a `contentType:'lesson'` material. */
-lessonPublicRouter.get("/by-file/:htmlFileId", asyncRoute(async (req: Request, res: Response) => {
+lessonPublicRouter.get("/by-file/:htmlFileId", requireLessonAccess("htmlFileId", "file"), asyncRoute(async (req: Request, res: Response) => {
   const [row] = await db
     .select({
       id: lessons.id,
@@ -98,7 +99,7 @@ lessonPublicRouter.get("/", asyncRoute(async (_req: Request, res: Response) => {
  * GET /api/lessons/:id/clips — a fejezetek rajzfilmes kisfilmjei (spec 2026-11-10-fejezet-kisfilmek, 4.4). Csak publikált lecke; a kész,
  * a fejezet mostani címéhez és szövegéhez illő kisfilmek mennek ki. `pending`: készül még kisfilm, a kliens újra kérdezhet. Nincs mellékhatás.
  */
-lessonPublicRouter.get("/:id/clips", asyncRoute(async (req: Request, res: Response) => {
+lessonPublicRouter.get("/:id/clips", requireLessonAccess("id"), asyncRoute(async (req: Request, res: Response) => {
   const mode = clipsMode();
   // Vészfék (LESSON_CLIPS=0): adatbázis-olvasás nélkül üres válasz.
   if (mode === "off") return res.json({ clips: [], pending: false });
@@ -164,7 +165,7 @@ function learnerOf(req: Request, fingerprint?: string): Learner | null {
 }
 
 /** POST /api/lessons/:id/proba — the server marks the section and decides the reward. */
-lessonPublicRouter.post("/:id/proba", asyncRoute(async (req: Request, res: Response) => {
+lessonPublicRouter.post("/:id/proba", requireLessonAccess("id"), asyncRoute(async (req: Request, res: Response) => {
   const parsed = probaBody.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Hibás beküldés." });

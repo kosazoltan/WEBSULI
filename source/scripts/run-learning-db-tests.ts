@@ -95,6 +95,8 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   // törlődnek; a 0040 után a 0042 migrációs fájl hozza létre őket újra.
   await pool.query("DROP TABLE advent_announcements; DROP TABLE advent_progress");
   // JM7a: a játékos-fiók táblái (0040) a migrációs fájlból (nem a séma-exportból), kétszer — idempotens.
+  // Előfizetés F2: the billing tables (0058, re-created at the end) reference player_accounts — dropped first.
+  await pool.query("DROP TABLE billing_events, billing_payments, billing_subscriptions, billing_orders, billing_accounts");
   // Előfizetés S2a: the family tables (0055, re-created at the end) reference player_accounts — dropped first.
   await pool.query("DROP TABLE family_pair_codes; DROP TABLE family_children; DROP TABLE family_consents; DROP TABLE families");
   await pool.query("DROP TABLE player_auth_codes; DROP TABLE player_accounts");
@@ -164,10 +166,14 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   await pool.query(resultEmailsMigration);
   await pool.query(resultEmailsMigration);
   // Előfizetés F2: the billing tables (0058) from the migration file itself, twice — idempotent.
-  await pool.query("DROP TABLE billing_events, billing_payments, billing_subscriptions, billing_orders, billing_accounts");
   const billingMigration = await readFile(new URL("../migrations/0058_billing.sql", import.meta.url), "utf8");
   await pool.query(billingMigration);
   await pool.query(billingMigration);
+  // Előfizetés F1: the paid / free column (0059) from the migration file itself, twice — idempotent.
+  await pool.query("ALTER TABLE html_files DROP COLUMN access_level");
+  const accessMigration = await readFile(new URL("../migrations/0059_material_access.sql", import.meta.url), "utf8");
+  await pool.query(accessMigration);
+  await pool.query(accessMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

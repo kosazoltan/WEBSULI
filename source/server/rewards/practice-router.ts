@@ -2,6 +2,7 @@ import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { answerPractice, beginPractice, finishPractice, markPracticeHint, PracticeError, practiceReview, readPractice } from "./lesson-attempts";
 import { logger } from "../lib/logger";
+import { requireLessonAccess } from "../billing/gate";
 
 export const practiceRouter = express.Router();
 function handle(action: (userId: string, req: Request) => Promise<unknown>) {
@@ -17,8 +18,8 @@ function handle(action: (userId: string, req: Request) => Promise<unknown>) {
   };
 }
 const answerBody = z.object({ questionId: z.string().length(64), pickedIndex: z.number().int().min(0).max(3), usedHint: z.boolean().default(false) }).strict();
-practiceRouter.post("/:lessonId/start", handle((userId, req) => beginPractice(userId, req.params.lessonId)));
-practiceRouter.get("/:lessonId/review", handle((userId, req) => practiceReview(userId, req.params.lessonId)));
+practiceRouter.post("/:lessonId/start", requireLessonAccess("lessonId"), handle((userId, req) => beginPractice(userId, req.params.lessonId)));
+practiceRouter.get("/:lessonId/review", requireLessonAccess("lessonId"), handle((userId, req) => practiceReview(userId, req.params.lessonId)));
 practiceRouter.get("/:id", handle((userId, req) => readPractice(userId, req.params.id)));
 practiceRouter.post("/:id/answer", handle((userId, req) => {
   const data = answerBody.safeParse(req.body);

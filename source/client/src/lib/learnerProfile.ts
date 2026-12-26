@@ -40,6 +40,12 @@ export function getLearnerToken(): string | null {
   }
 }
 
+/** A párosított tanuló jele fejlécként (F1: a szerver ebből tudja, hogy a gyerek családja előfizet-e); párosítás nélkül üres. */
+export function learnerHeaders(): Record<string, string> {
+  const token = getLearnerToken();
+  return token ? { "X-Learner-Token": token } : {};
+}
+
 export function clearLearnerToken(): void {
   try {
     window.localStorage.removeItem(LEARNER_TOKEN_KEY);

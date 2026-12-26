@@ -14,6 +14,7 @@ export type SubscriptionInput = {
   periodStart: Date; periodEnd: Date; cancelAtPeriodEnd: boolean;
 };
 export type SaveResult = { ok: true } | { ok: false; code: "NO_ACCOUNT" | "ACCOUNT_MISMATCH" | "FORBIDDEN_TRANSITION" | "ALREADY_LIVE" };
+const VIEW_SQL = `s.product, s.state, s.period_end AS "periodEnd", s.grace_until AS "graceUntil", s.cancel_at_period_end AS "cancelAtPeriodEnd"`;
 type Row = { id: string; account_id: string; state: SubscriptionState; grace_until: Date | null };
 
 export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
@@ -71,13 +72,28 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
       return { ok: false, code: await find() ? "ACCOUNT_MISMATCH" : "ALREADY_LIVE" };
     }),
 
-    /** A szülői fiók élő előfizetése; nincs → null. */
+    /** A szülői fiók élő előfizetése; nincs, vagy a fiók tiltott → null. */
     async liveSubscriptionOf(ownerAccountId: string): Promise<SubscriptionView | null> {
       return (await pool.query<SubscriptionView>(
-        `SELECT s.product, s.state, s.period_end AS "periodEnd", s.grace_until AS "graceUntil", s.cancel_at_period_end AS "cancelAtPeriodEnd"
-           FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id
-          WHERE a.owner_account_id = $1 AND s.state = ANY($2::text[])`, [ownerAccountId, [...LIVE_STATES]],
+        `SELECT ${VIEW_SQL} FROM billing_subscriptions s JOIN billing_accounts a ON a.id = s.account_id
+           JOIN player_accounts p ON p.id = a.owner_account_id AND p.banned_at IS NULL
+          WHERE p.id = $1 AND s.state = ANY($2::text[])`, [ownerAccountId, [...LIVE_STATES]],
       )).rows[0] ?? null;
+    },
+
+    /** F1: a tanuló családi gyerek-e, és a (nem tiltott) szülője élő előfizetése. Nincs ilyen tanuló → null. */
+    async accessOfLearner(learnerId: string): Promise<{ familyManaged: boolean; subscription: SubscriptionView | null } | null> {
+      const row = (await pool.query<Partial<SubscriptionView> & { familyManaged: boolean }>(
+        `SELECT l.family_managed AS "familyManaged", ${VIEW_SQL} FROM learners l
+           LEFT JOIN family_children c ON c.learner_id = l.id LEFT JOIN families f ON f.id = c.family_id
+           LEFT JOIN player_accounts p ON p.id = f.owner_account_id AND p.banned_at IS NULL
+           LEFT JOIN billing_accounts a ON a.owner_account_id = p.id
+           LEFT JOIN billing_subscriptions s ON s.account_id = a.id AND s.state = ANY($2::text[])
+          WHERE l.id = $1`, [learnerId, [...LIVE_STATES]],
+      )).rows[0];
+      if (!row) return null;
+      const { familyManaged, ...subscription } = row;
+      return { familyManaged, subscription: subscription.product ? subscription as SubscriptionView : null };
     },
   };
 }

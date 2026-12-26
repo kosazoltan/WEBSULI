@@ -17,6 +17,7 @@ import { GradeLevelPicker } from "@/game-engine/GradeLevelPicker";
 import { HandednessPicker } from "@/game-engine/HandednessPicker";
 import { useHandedness } from "@/game-engine/handedness";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { learnerHeaders } from "@/lib/learnerProfile";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import * as THREE from "three";
@@ -1165,6 +1166,7 @@ export default function SpaceAsteroidQuiz() {
     queryFn: async () => {
       const res = await fetch(`/api/games/material-quizzes?classroom=${grade ?? 0}&limit=3${coupon.lessonId ? `&lessonId=${encodeURIComponent(coupon.lessonId)}` : ""}`, {
         credentials: "include",
+        headers: learnerHeaders(),
       });
       if (!res.ok) return { classroom: grade ?? 0, materials: [], items: [] };
       return res.json();

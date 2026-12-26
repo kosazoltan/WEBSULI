@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { learnerHeaders } from "@/lib/learnerProfile";
 import type { Clip2, LessonClipsResponse } from "@shared/lesson-clip";
 import { servedClipSchema, type CodeClip } from "@shared/clip-scene";
 
@@ -52,7 +53,7 @@ export function useLessonClips(lessonId: string | undefined, preset?: LessonClip
     const load = async () => {
       let next = EMPTY, failed = false;
       try {
-        const res = await fetch(`/api/lessons/${encodeURIComponent(lessonId)}/clips`, { credentials: "same-origin", signal: controller.signal });
+        const res = await fetch(`/api/lessons/${encodeURIComponent(lessonId)}/clips`, { credentials: "same-origin", headers: learnerHeaders(), signal: controller.signal });
         if (res.ok) next = toState(await res.json());
         else failed = true;
       } catch {

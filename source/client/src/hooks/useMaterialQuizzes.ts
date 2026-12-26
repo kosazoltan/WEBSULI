@@ -1,6 +1,7 @@
 import { isPlayableQuestion, uniqueQuizContent } from "@shared/game-quiz-contract";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { learnerHeaders } from "@/lib/learnerProfile";
 
 /**
  * Tananyag-alapú kvíz-tételek lekérése a játékos osztályának legutóbbi N
@@ -58,6 +59,7 @@ export function useMaterialQuizzes(grade: number | null, topicFilter?: MaterialQ
     queryFn: async () => {
       const res = await fetch(`/api/games/material-quizzes?classroom=${grade ?? 0}&limit=3${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`, {
         credentials: "include",
+        headers: learnerHeaders(),
       });
       if (!res.ok) throw new Error("A tananyag kérdéseit nem sikerült betölteni.");
       return res.json();
