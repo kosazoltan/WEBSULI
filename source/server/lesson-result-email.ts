@@ -17,6 +17,7 @@ import { getMaterialPreviewUrl } from "./utils/config";
 import type { AttemptAnswer, AttemptQuestion } from "../shared/lesson-attempt";
 import { logger } from "./lib/logger";
 import { recordLearnerActivity, resolveLearner } from "./learners";
+import { missedQuizTopics } from "../shared/missed-topics";
 import { contributorKey, maybeRelaxTightening, recordTaskResults } from "./task-results";
 import { isTwoPartExperience, markPairDelivered, PAIR_WINDOW_DAYS, pairOrPark, resultCombinedEmailEnabled, takeParkedForLegacy, type PairedParts, type PendingLearner, type StoredPart } from "./lesson-result-combine";
 
@@ -204,7 +205,9 @@ async function sendLessonResultOnce(input: { lessonId: string; roundKey: string;
     // Tanulói profil (S2): a kör első beküldésekor a párosított tanuló tevékenységnaplójába (az újrapróba nem duplikál).
     if (fresh.length && input.learnerId) {
       await recordLearnerActivity({ learnerId: input.learnerId, materialId: row.htmlFileId, kind: "result", percent: input.graded.summary.percent,
-        summary: `${lesson.data.title} — ${input.graded.kind === "tasks" ? "Feladatok" : "Kvíz"}` });
+        summary: `${lesson.data.title} — ${input.graded.kind === "tasks" ? "Feladatok" : "Kvíz"}`,
+        // SZULOI-HETI-KERDESTEMA: at most 3 missed question topics of a quiz round (never the child's answer).
+        missedTopics: missedQuizTopics(lesson.data, input.graded) });
     }
     const [claim] = await db.select({ id: lessonResultEmails.id, delivered: lessonResultEmails.delivered, createdAt: lessonResultEmails.createdAt }).from(lessonResultEmails)
       .where(and(eq(lessonResultEmails.lessonId, input.lessonId), eq(lessonResultEmails.kind, input.graded.kind), eq(lessonResultEmails.roundKey, input.roundKey)));
@@ -903,7 +906,7 @@ export async function deliverCombined(lessonId: string, pair: PairedParts, first
     if (report.failed === 0 && (result.sent > 0 || result.duplicate)) await markPairDelivered(lessonId, pair.pairKey);
   });
   // Review #586: a kvízrész is a tanulói naplóba (a jelzősor a feladatrészé, az a sendLessonResult-ban naplózódik) — egyszer, a párosításkor.
-  if (firstTime && pair.quizLearner.learnerId) await recordQuizActivity(lessonId, pair.quizLearner.learnerId, pair.quiz.summary.percent);
+  if (firstTime && pair.quizLearner.learnerId) await recordQuizActivity(lessonId, pair.quizLearner.learnerId, pair.quiz);
 }
 
 /**
@@ -943,9 +946,10 @@ async function withDeliveryLock<T>(key: string, fn: () => Promise<T>): Promise<T
   });
 }
 
-async function recordQuizActivity(lessonId: string, learnerId: string, percent: number) {
+async function recordQuizActivity(lessonId: string, learnerId: string, quiz: GradedQuiz) {
   const [row] = await db.select({ json: lessons.json, htmlFileId: lessons.htmlFileId }).from(lessons).where(eq(lessons.id, lessonId));
   const lesson = row ? lessonSchema.safeParse(row.json) : null;
   if (!row || !lesson?.success) return;
-  await recordLearnerActivity({ learnerId, materialId: row.htmlFileId, kind: "result", percent, summary: `${lesson.data.title} — Kvíz` });
+  await recordLearnerActivity({ learnerId, materialId: row.htmlFileId, kind: "result", percent: quiz.summary.percent, summary: `${lesson.data.title} — Kvíz`,
+    missedTopics: missedQuizTopics(lesson.data, quiz) });
 }

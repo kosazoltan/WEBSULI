@@ -5,6 +5,7 @@ import { firstNameOf } from "../shared/daily-reminder";
 import { learningStreak, type LearningStreak } from "../shared/learner-streak";
 import { learnerLinkSecret, parseLearnerToken, signLearnerToken } from "./lib/learner-token";
 import { logger } from "./lib/logger";
+import { sanitizeMissedTopics, type MissedTopic } from "../shared/missed-topics";
 
 /**
  * Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S1): a nevesített e-mail-címekből tanulók, a személyes link tokenje
@@ -108,9 +109,12 @@ export async function learnerStreak(id: string, now = new Date()): Promise<Learn
 }
 
 /** Tevékenység (megtekintés / eredmény) a tanuló naplójába; sosem dob — a tanuló felülete nem függ tőle. */
-export async function recordLearnerActivity(entry: { learnerId: string; materialId: string | null; kind: "view" | "result"; percent?: number | null; summary?: string | null }): Promise<void> {
+export async function recordLearnerActivity(entry: { learnerId: string; materialId: string | null; kind: "view" | "result"; percent?: number | null; summary?: string | null;
+  /** SZULOI-HETI-KERDESTEMA: at most 3 missed quiz topics — sanitized here, so the child's answer can never be written. */
+  missedTopics?: readonly MissedTopic[] | null }): Promise<void> {
   try {
-    await db.insert(learnerActivity).values({ learnerId: entry.learnerId, materialId: entry.materialId, kind: entry.kind, percent: entry.percent ?? null, summary: entry.summary ? entry.summary.slice(0, 200) : null });
+    await db.insert(learnerActivity).values({ learnerId: entry.learnerId, materialId: entry.materialId, kind: entry.kind, percent: entry.percent ?? null, summary: entry.summary ? entry.summary.slice(0, 200) : null,
+      missedTopics: sanitizeMissedTopics(entry.missedTopics) });
   } catch (error) {
     logger.warn("[LEARNERS] tevékenység rögzítési hiba", { error: error instanceof Error ? error.message : String(error) });
   }

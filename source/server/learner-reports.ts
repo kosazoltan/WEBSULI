@@ -11,6 +11,8 @@ import { learnerTokenFor } from "./learners";
 import { getBaseUrl } from "./utils/config";
 import { resolveAdminRecipients } from "./lib/material-result";
 import { logger } from "./lib/logger";
+import { shouldRunLegacyWeeklySummary } from "../shared/parent-weekly-digest";
+import { setupParentWeeklyDigest } from "./parent-weekly-digest";
 
 /**
  * Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S4): tanulónkénti összesítő az adminnak, heti összefoglaló, inaktivitás-
@@ -144,7 +146,9 @@ export async function pruneLearnerActivity(now = new Date()): Promise<void> {
 export function setupLearnerReports(): void {
   if (process.env.NODE_ENV !== "production") return;
   const safe = (name: string, run: () => Promise<unknown>) => () => { void run().catch((e: unknown) => logger.warn(`[LEARNER-REPORT] ${name} hiba`, { error: String(e) })); };
-  cron.schedule("0 18 * * 0", safe("heti összefoglaló", () => withJobLock(WEEKLY_LOCK, () => runWeeklySummary())), { timezone: TZ });
+  // docs/specs/2026-12-05-szuloi-heti-osszegzo.md: while PARENT_WEEKLY_DIGEST=on the parent digest replaces this scheduled run.
+  cron.schedule("0 18 * * 0", safe("heti összefoglaló", async () => (shouldRunLegacyWeeklySummary() ? withJobLock(WEEKLY_LOCK, () => runWeeklySummary()) : null)), { timezone: TZ });
+  setupParentWeeklyDigest();
   cron.schedule("0 18 * * 1-5", safe("riasztás", () => withJobLock(ALERT_LOCK, () => runInactivityAlerts())), { timezone: TZ });
   // Review #304: a 365 napos megőrzés minden nap (hétvégén is) érvényesül.
   cron.schedule("30 3 * * *", safe("törlés", () => pruneLearnerActivity()), { timezone: TZ });

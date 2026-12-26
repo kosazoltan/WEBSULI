@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, varchar, text, integer, bigint, smallint, index, uniqueIndex, boolean, timestamp, jsonb, real, primaryKey, date, char, customType, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type { MissedTopic } from "./missed-topics";
 
 // System prompts for AI customization
 export const systemPrompts = pgTable("system_prompts", {
@@ -1382,6 +1383,8 @@ export const learnerActivity = pgTable(
     kind: varchar("kind", { length: 16 }).notNull().$type<"view" | "result">(),
     percent: integer("percent"),
     summary: text("summary"),
+    /** SZULOI-HETI-KERDESTEMA (migrations/0053): at most 3 missed quiz questions `{ topic, question }` — never the child's answer. */
+    missedTopics: jsonb("missed_topics").$type<MissedTopic[] | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({ learnerCreated: index("learner_activity_learner_created_idx").on(table.learnerId, table.createdAt) }),
