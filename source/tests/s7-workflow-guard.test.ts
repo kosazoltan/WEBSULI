@@ -33,6 +33,9 @@ const ALLOWLIST: Record<string, Allowed> = {
   "route:POST /api/html-files/reorder@server/routes.ts": { category: "manual-admin", reason: "Kézi sorrendezés (displayOrder); a tananyag tartalma nem változik." },
   "value:setMaterialSubjectOverride@server/routes.ts": { category: "manual-admin", reason: "Kézi tantárgy-felülírás (ADMIN-TARGY-FELULIRAS): az admin a fájlszerkesztőben a PUT /api/html-files/:id/subject úton állítja a kártya tárgyát; csak a subject_override oszlopok változnak, a tartalom nem." },
   "route:PUT /api/html-files/:id/tracks@server/tracks-routes.ts": { category: "manual-admin", reason: "Kézi csoporttagság (tracks, #1986): az admin a fájlszerkesztőben teszi csoportba az anyagot; a tartalom nem változik." },
+  // Spec 2026-12-26-elofizetes-f9a-ingyenes-jeloles: csak az access_level oszlop íródik.
+  "route:PUT /api/admin/material-access@server/billing/material-access.ts": { category: "manual-admin", reason: "Az admin kézzel jelöli ki az ingyenes anyagokat; csak az access_level változik, a tananyag tartalma nem." },
+  "route:DELETE /api/admin/material-access@server/billing/material-access.ts": { category: "manual-admin", reason: "Az admin kézzel mindent ingyenesre állít vissza; csak az access_level változik, a tananyag tartalma nem." },
   "route:DELETE /api/html-files/:id@server/routes.ts": { category: "manual-admin", reason: "Kézi anyagtörlés az admin felületről; nincs gépi tartalom-módosítás." },
   "route:POST /materials/bulk-delete@server/routes.ts": { category: "manual-admin", reason: "Kézi tömeges törlés az admin felületről; nincs gépi tartalom-módosítás." },
   "route:POST /materials/bulk-move@server/routes.ts": { category: "manual-admin", reason: "Kézi tömeges áthelyezés (osztály); a tananyag tartalma nem változik." },
