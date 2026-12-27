@@ -96,6 +96,8 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   await pool.query("DROP TABLE advent_announcements; DROP TABLE advent_progress");
   // JM7a: a játékos-fiók táblái (0040) a migrációs fájlból (nem a séma-exportból), kétszer — idempotens.
   // Előfizetés F2: the billing tables (0058, re-created at the end) reference player_accounts — dropped first.
+  // Előfizetés F8: the own-material tables (0064, re-created at the end) reference the family and billing tables — dropped first.
+  await pool.query("DROP TABLE own_material_credits, own_material_files, own_material_requests; ALTER TABLE html_files DROP COLUMN family_id");
   await pool.query("DROP TABLE billing_documents, billing_refunds, billing_withdrawals, billing_mails, billing_events, billing_payments, billing_subscriptions, billing_orders, billing_accounts");
   // Előfizetés S2a: the family tables (0055, re-created at the end) reference player_accounts — dropped first.
   await pool.query("DROP TABLE family_pair_codes; DROP TABLE family_children; DROP TABLE family_consents; DROP TABLE families");
@@ -186,6 +188,9 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const accessMigration = await readFile(new URL("../migrations/0059_material_access.sql", import.meta.url), "utf8");
   await pool.query(accessMigration);
   await pool.query(accessMigration);
+  const ownMaterialsMigration = await readFile(new URL("../migrations/0064_own_materials.sql", import.meta.url), "utf8");
+  await pool.query(ownMaterialsMigration);
+  await pool.query(ownMaterialsMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

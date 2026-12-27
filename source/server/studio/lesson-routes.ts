@@ -1,5 +1,5 @@
 import express, { type Request, type Response } from "express";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "../db";
@@ -88,7 +88,7 @@ lessonPublicRouter.get("/", asyncRoute(async (_req: Request, res: Response) => {
     })
     .from(lessons)
     .leftJoin(htmlFiles, eq(lessons.htmlFileId, htmlFiles.id))
-    .where(isNotNull(lessons.publishedAt))
+    .where(and(isNotNull(lessons.publishedAt), isNull(htmlFiles.familyId))) // F8: a családi lecke nem nyilvános
     .orderBy(desc(lessons.publishedAt))
     .limit(200);
 

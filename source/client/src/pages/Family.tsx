@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChildLoginDialog } from "@/components/ChildLoginDialog";
 import { FamilyBilling } from "@/components/FamilyBilling";
+import { OwnMaterials } from "@/components/OwnMaterials";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { familyKey, openFamily, removeChild, saveChild, setResultEmails, useFamily, type FamilyChild, type FamilyView } from "@/hooks/useFamily";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -173,6 +174,7 @@ function Children({ view, playerId }: { view: FamilyView; playerId: string | nul
           <CardContent><ChildForm key={children.length} child={null} onSaved={(name) => done(`${name} profilja elkészült.`)} /></CardContent>
         </Card>
       )}
+      <OwnMaterials playerId={playerId} familyChildren={children} />
       <FamilyBilling playerId={playerId} />
       {children.length > 0 && <ResultEmails on={view.family?.resultEmails ?? true} onSaved={done} />}
       {entering && <ChildLoginDialog key={entering.id} child={entering} onClose={() => setEntering(null)} />}

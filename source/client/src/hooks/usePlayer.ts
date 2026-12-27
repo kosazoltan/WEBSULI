@@ -169,7 +169,7 @@ export function usePlayerAccount(playerId: string | null) {
 export type WriteResult = { status: number; data: Record<string, unknown> | null };
 
 /** Friss CSRF-token (GET, a munkamenethez kötött). */
-async function freshCsrfToken(): Promise<string> {
+export async function freshCsrfToken(): Promise<string> {
   const res = await fetch("/api/csrf-token", { credentials: "include", signal: AbortSignal.timeout(PLAYER_REQUEST_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { csrfToken: string }).csrfToken;

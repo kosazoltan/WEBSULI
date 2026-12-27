@@ -31,6 +31,11 @@ const FIELDS = [
   { key: "address", label: "Utca, házszám", autoComplete: "street-address", max: 200, wide: true },
 ] as const;
 
+const PACKS = [
+  { tier: "alap", name: "Alap", text: "Minden kész tananyag." },
+  { tier: "vip", name: "VIP", text: "Minden kész tananyag, és havonta egy saját: a gyerek tankönyvi vagy füzetlapjaiból készítjük, csak a családotok látja." },
+] as const;
+
 const Problem = ({ text }: { text: string | null }) => (text ? <p role="alert" className="text-sm font-medium text-destructive" data-testid="billing-error">{text}</p> : null);
 
 /** A Stripe-ról visszatérve a cím `?fizetes=<megrendelés>` vagy `?fizetes=megszakitva`; egyszer olvassuk ki, utána a címsorból eltűnik. */
@@ -86,6 +91,7 @@ function Message({ title, children, testId }: { title: string; children: ReactNo
 function Order({ view }: { view: BillingView }) {
   const id = useId();
   const [product, setProduct] = useState<SubscriptionProduct>("alap_ho");
+  const { tier, months } = PRODUCTS[product], yearly = months === 12;
   const [address, setAddress] = useState<BillingAddress>({ name: view.address?.name ?? "", postalCode: view.address?.postalCode ?? "", city: view.address?.city ?? "", address: view.address?.address ?? "" });
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -111,22 +117,32 @@ function Order({ view }: { view: BillingView }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Alap csomag</CardTitle>
-        <CardDescription className="text-base">Minden kész tananyag, a család összes gyerekének.</CardDescription>
+        <CardTitle className="text-xl">Válassz csomagot</CardTitle>
+        <CardDescription className="text-base">Mindkettő a család összes gyerekének szól.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={(e) => void submit(e)} className="space-y-5" data-testid="form-billing">
           <fieldset>
-            <legend className="mb-2 text-sm font-medium">Melyiket választod?</legend>
+            <legend className="mb-2 text-sm font-medium">Mit szeretnél?</legend>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(["alap_ho", "alap_ev"] as const).map((code) => (
-                <label key={code} className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-md border-2 p-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${product === code ? "border-primary bg-primary/5" : "border-input"}`}>
-                  <input type="radio" name={`${id}-product`} value={code} checked={product === code} onChange={() => setProduct(code)} className="h-5 w-5 accent-primary" data-testid={`product-${code}`} />
-                  <span><span className="block text-lg font-bold leading-tight">{huf(PRODUCTS[code].huf)}</span><span className="text-sm">{period(code)}{code === "alap_ev" ? `, havi ${huf(PRODUCTS.alap_ev.huf / 12)}` : ""}</span></span>
+              {PACKS.map(({ tier: pack, name, text }) => (
+                <label key={pack} className={`flex cursor-pointer items-start gap-3 rounded-md border-2 p-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${tier === pack ? "border-primary bg-primary/5" : "border-input"}`}>
+                  <input type="radio" name={`${id}-tier`} value={pack} checked={tier === pack} onChange={() => setProduct(`${pack}_${yearly ? "ev" : "ho"}`)} className="mt-1 h-5 w-5 shrink-0 accent-primary" data-testid={`tier-${pack}`} />
+                  <span><span className="block text-lg font-bold leading-tight">{name}</span><span className="text-sm">{text}</span></span>
                 </label>
               ))}
             </div>
-            <p className="mt-3 text-sm text-muted-foreground">A VIP csomag, amelyben saját tananyagot is kérhetsz, hamarosan érkezik.</p>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">Hogyan fizetnél?</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([`${tier}_ho`, `${tier}_ev`] as const).map((code) => (
+                <label key={code} className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-md border-2 p-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${product === code ? "border-primary bg-primary/5" : "border-input"}`}>
+                  <input type="radio" name={`${id}-product`} value={code} checked={product === code} onChange={() => setProduct(code)} className="h-5 w-5 accent-primary" data-testid={`product-${code}`} />
+                  <span><span className="block text-lg font-bold leading-tight">{huf(PRODUCTS[code].huf)}</span><span className="text-sm">{period(code)}{PRODUCTS[code].months === 12 ? `, havi ${huf(PRODUCTS[code].huf / 12)}` : ""}</span></span>
+                </label>
+              ))}
+            </div>
           </fieldset>
           <fieldset>
             <legend className="mb-2 text-sm font-medium">Kinek állítsuk ki a számlát?</legend>

@@ -64,6 +64,16 @@ export function buildWithdrawalMail(kind: "received" | "refunded", w: { product:
   ] });
 }
 
+/** F8: elkészült vagy nem teljesíthető saját tananyag. */
+export function buildOwnMaterialMail(kind: "done" | "rejected", request: { topic: string; reason: string }, baseUrl: string): { subject: string; html: string; text: string } {
+  const button = { label: "Családom", url: `${baseUrl}${FRONTEND_FAMILY_PATH}` };
+  return render(kind === "done" ? { subject: "Elkészült a saját tananyagotok", button, lines: [
+    `Kész a tananyag, amelyet kértél: ${request.topic}.`, "Csak a ti családotok látja. A gyerek a főoldal tetején találja, te pedig a Családom oldalon nyithatod meg.", "Az előfizetés lejárta után is a tiétek marad.",
+  ] } : { subject: "Ezt a tananyagot most nem tudjuk elkészíteni", button, lines: [
+    `Nem tudjuk elkészíteni, amit kértél: ${request.topic}.`, `Az ok: ${request.reason}`, "A felhasznált lehetőség visszajár, és még legalább 30 napig élhetsz vele.",
+  ] });
+}
+
 function render({ subject, lines, button }: { subject: string; lines: string[]; button: { label: string; url: string } }): { subject: string; html: string; text: string } {
   const text = ["Szia!", "", ...lines, "", `${button.label}: ${button.url}`].join("\n");
   const html = `<!DOCTYPE html>

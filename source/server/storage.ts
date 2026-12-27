@@ -1,6 +1,7 @@
 import {
   htmlFiles,
   users,
+  families,
   emailSubscriptions,
   extraEmailAddresses,
   emailLogs,
@@ -59,7 +60,8 @@ import { thumbUrlFor } from "./design-assets";
 // PostgreSQL native arrays and jsonb - no JSON parsing helpers needed
 
 // Egy fájlhoz több lecke is tartozhat. A piszkozat nem takarhatja el a kiadott változatot.
-export const publicMaterial = sql`(${htmlFiles.contentType} <> 'lesson' OR EXISTS (
+// F8: a családi anyag egyik nyilvános lekérdezésben sincs benne.
+export const publicMaterial = sql`${htmlFiles.familyId} IS NULL AND (${htmlFiles.contentType} <> 'lesson' OR EXISTS (
   SELECT 1 FROM ${lessons} WHERE ${lessons.htmlFileId} = ${htmlFiles.id} AND ${lessons.publishedAt} IS NOT NULL
 ))`;
 
@@ -910,10 +912,15 @@ export class DatabaseStorage implements IStorage {
   async restoreMaterials(files: readonly HtmlFile[]): Promise<number> {
     // AUDIT 2026-09-01: kapu — egy régi, listanézetből készült mentés üres tartalmú; abból visszaállítani adatvesztés.
     assertBackupFilesHaveContent(files);
+    let restored = 0;
     await db.transaction(async (tx) => {
+      const familyIds = new Set((await tx.select({ id: families.id }).from(families)).map((f) => f.id));
       // Törölt felhasználóra mutató anyag gazdátlanul áll vissza (különben idegenkulcs-hiba buktatná a teljes visszaállítást).
       const owners = new Set((await tx.select({ id: users.id }).from(users)).map((u) => u.id));
       for (const file of files) {
+        // F8: a megszűnt család anyaga nem áll vissza — gazdátlanul nyilvánossá válna. A meglévő sor családja nem változik.
+        if (file.familyId && !familyIds.has(file.familyId)) continue;
+        restored++;
         const values = {
           userId: file.userId && owners.has(file.userId) ? file.userId : null,
           title: file.title,
@@ -930,10 +937,12 @@ export class DatabaseStorage implements IStorage {
           // A mentés JSON-ból jön: a dátum szövegként érkezik (drizzle Date-et vár).
           createdAt: file.createdAt ? new Date(file.createdAt) : new Date(),
         };
-        await tx.insert(htmlFiles).values({ id: file.id, ...values }).onConflictDoUpdate({ target: htmlFiles.id, set: values });
+        const { accessLevel, ...rest } = values;
+        await tx.insert(htmlFiles).values({ id: file.id, ...values, ...(file.familyId ? { familyId: file.familyId, accessLevel: 'free' as const } : {}) })
+          .onConflictDoUpdate({ target: htmlFiles.id, set: { ...rest, ...(accessLevel ? { accessLevel: sql`CASE WHEN ${htmlFiles.familyId} IS NULL THEN ${accessLevel} ELSE 'free' END` } : {}) } });
       }
     });
-    return files.length;
+    return restored;
   }
 
   // Material view tracking operations

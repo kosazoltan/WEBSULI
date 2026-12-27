@@ -69,7 +69,7 @@ import { CHRISTMAS_ITEMS } from "../shared/advent/christmasBank/index";
 
 import { isOpenRouterConfigured } from "./ai/OpenRouterProvider";
 import { studioRouter } from "./studio/routes";
-import { lessonPipelineRouter } from "./studio/lesson-pipeline-routes";
+import { lessonPipelineRouter, startOneStepRun } from "./studio/lesson-pipeline-routes";
 import { webResearchRouter } from "./studio/web-research-routes";
 import { workflowRouter } from "./workflows/routes";
 import { applyTrackedImprovement } from "./workflows/apply";
@@ -118,6 +118,10 @@ import { extractClassroomFromTitle } from "@shared/classrooms";
 import { allowViewportZoom } from "./material-viewport";
 import { deliverPush } from "./push-delivery";
 import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
+import { registerOwnMaterialAdmin } from "./own-materials/admin";
+import { createLearnerOwnMaterialRouter, createOwnMaterialRouter } from "./own-materials/routes";
+import { mailClosed, notifySubmitted, ownMaterialStore } from "./own-materials/runtime";
+import { FAMILY_GUARDED_PATHS, FAMILY_TICKET_PATHS, familyMaterialGuard, familyTicketGuard, mayReadLesson } from "./own-materials/visibility";
 import { issueTicket, verifyTicket } from "./billing/ticket";
 import { billingEnabled } from "./billing/config";
 import { registerDocumentAdmin } from "./billing/document-admin";
@@ -917,6 +921,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // LS-2: a lecke olvasó oldala PUBLIKUS (ezt tölti a gyerek böngészője), és csak
   // publikált, sémára újraellenőrzött leckét ad ki.
+  // Előfizetés F8: a családi anyag csak a saját családnak létezik — minden azonosítós útvonal ELŐTT, a tartalomzártól függetlenül.
+  app.use(FAMILY_GUARDED_PATHS, familyMaterialGuard);
+  app.use(FAMILY_TICKET_PATHS, familyTicketGuard);
   app.use("/api/lessons", createArbiterRouter());
   // Tanulói eredmény e-mailben az adminoknak (docs/specs/2026-10-17-eredmeny-email.md) — CSRF-fel, mint a Próba (vendég is).
   app.use("/api/lessons", lessonResultsRouter);
@@ -1002,6 +1009,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     store: playerStore, families, billing: billingStore, withdrawals: withdrawalStore, emailOf: (id) => playerAccounts.playerEmailById(id), service: billingService, enabled: () => billingEnabled(),
   }));
   app.use("/api/learner", createChildPairRouter({ families, tokenFor: learnerTokenFor }));
+  // Előfizetés F8: saját tananyag — a szülő kérései, a gyerek listája, az admin várólistája.
+  app.use("/api/player", createOwnMaterialRouter({ store: playerStore, materials: ownMaterialStore, onSubmitted: notifySubmitted }));
+  app.use("/api/learner", createLearnerOwnMaterialRouter({ materials: ownMaterialStore, learnerIdOf: async (token) => (await resolveLearner(token))?.id ?? null }));
+  registerOwnMaterialAdmin(app, isAuthenticatedAdmin, {
+    pool: dbPool, materials: ownMaterialStore, onClosed: mailClosed, start: (request, adminId, target, runId) => { startOneStepRun(request, adminId, target, runId); },
+  });
 
   // JM2 (terv 10.3, 10.8): a valós idejű réteg jegy- és státusz-végpontja; a Socket.IO-t az index.ts csatolja fel a
   // HTTP-szerverre. MP_MODE=off (alap) → a jegy-végpont 404, a státusz { enabled: false }.
@@ -1418,7 +1431,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const limit = Number.isFinite(limitRaw) ? limitRaw : 3;
       const lessonId = typeof req.query.lessonId === "string" && req.query.lessonId.length <= 128 ? req.query.lessonId : undefined;
-      const result = await gameQuizBankService.listLatestMaterialQuizzes(classroomRaw, limit, lessonId, await freeContentOnly(req));
+      const visible = lessonId === undefined || await mayReadLesson(req, lessonId); // F8: más család leckéje nem létezik
+      const result = visible ? await gameQuizBankService.listLatestMaterialQuizzes(classroomRaw, limit, lessonId, await freeContentOnly(req)) : { classroom: classroomRaw, materials: [], items: [] };
       if (contentPaywallEnabled()) res.setHeader("Cache-Control", "private, no-store");
       res.json({
         classroom: result.classroom,
@@ -1787,7 +1801,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "File not found" });
       }
       // ADMIN-TARGY-FELULIRAS: who set the subject override is admin audit data, not public.
-      const { subjectOverrideBy: _overrideBy, accessLevel, ...publicFile } = file;
+      const { subjectOverrideBy: _overrideBy, accessLevel, familyId: _familyId, ...publicFile } = file;
+      if (res.locals.familyMaterial) return res.json({ ...publicFile, ticket: issueTicket(file.id) }); // F8: a jogosultságot az őr ellenőrizte
       // Előfizetés F1: a zárt anyag címe és leírása nyilvános, a tartalma nem; a jogosult a kerethez / PDF-hez rövid életű jegyet kap.
       if (contentPaywallEnabled() && accessLevel === 'paid') {
         res.setHeader('Cache-Control', 'private, no-store');
@@ -2169,6 +2184,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).json({ message: "Fájl nem található" });
       }
+      if (file.familyId) return res.status(409).json({ message: "Ez egy család saját tananyaga, másnak nem küldhető el." });
 
       // Add email to extra emails for future notifications (with file's classroom)
       try {

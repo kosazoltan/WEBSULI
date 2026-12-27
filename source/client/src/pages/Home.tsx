@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ChildOwnMaterials } from "@/components/ChildOwnMaterials";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/useAuth";
@@ -53,6 +54,7 @@ export default function Home() {
       <CosmicBackground />
       
       <main className="relative z-10">
+        <ChildOwnMaterials />
         <UserFileList
           files={files}
           isLoading={isLoading}

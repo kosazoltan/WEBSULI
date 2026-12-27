@@ -130,7 +130,7 @@ export const THUMB_HEIGHT = 320;
  */
 const BLOCKED_LOADERS = ["VipsForeignLoadNsgif", "VipsForeignLoadTiff", "VipsForeignLoadVips", "VipsForeignLoadHeif", "VipsForeignLoadSvg"];
 let sharpLoad: Promise<typeof import("sharp")["default"]> | null = null;
-function loadSharp() {
+export function loadSharp() {
   sharpLoad ??= import("sharp").then(({ default: sharp }) => { sharp.block({ operation: BLOCKED_LOADERS }); return sharp; });
   return sharpLoad;
 }

@@ -15,7 +15,7 @@ export function registerMaterialAccess(app: Express, admin: RequestHandler, pool
   };
   const list = async () => ({
     paywall: contentPaywallEnabled(),
-    materials: (await pool.query<{ id: string; title: string; classroom: number; free: boolean }>(`SELECT id, title, classroom, access_level = 'free' AS free FROM html_files ORDER BY classroom, title, id`)).rows,
+    materials: (await pool.query<{ id: string; title: string; classroom: number; free: boolean }>(`SELECT id, title, classroom, access_level = 'free' AS free FROM html_files WHERE family_id IS NULL ORDER BY classroom, title, id`)).rows,
   });
 
   app.get("/api/admin/material-access", admin, async (_req, res) => {
@@ -31,7 +31,7 @@ export function registerMaterialAccess(app: Express, admin: RequestHandler, pool
       // Egyetlen utasítás: ismeretlen azonosítónál (közben törölt anyag) egy sor sem változik.
       const { rowCount } = await pool.query(
         `UPDATE html_files SET access_level = CASE WHEN id = ANY($1::text[]) THEN 'free' ELSE 'paid' END
-          WHERE (SELECT count(*) FROM html_files WHERE id = ANY($1::text[])) = $2`, [ids, ids.length]);
+          WHERE family_id IS NULL AND (SELECT count(*) FROM html_files WHERE id = ANY($1::text[]) AND family_id IS NULL) = $2`, [ids, ids.length]);
       if (!rowCount) return res.status(409).json({ message: "A lista közben megváltozott. Frissítsd az oldalt!" });
       logger.info(`[admin-access] free=${ids.join(",")} paid=${rowCount - ids.length} by admin=${req.user!.id}`);
       res.json(await list());

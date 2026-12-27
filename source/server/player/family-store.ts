@@ -5,6 +5,7 @@
 import { createHmac, randomInt } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { FAMILY_CONSENT_KINDS, FAMILY_MAX_CHILDREN, PAIR_CODE_ALPHABET, PAIR_CODE_LENGTH, PAIR_CODE_TTL_MINUTES, childNameKey, type FamilyConsentKind } from "@shared/family";
+import { deleteOwnMaterialsOf } from "../own-materials/store";
 import { playerAuthKey } from "./codes";
 
 export type FamilyChild = { id: string; name: string; grade: number };
@@ -52,6 +53,7 @@ export async function deleteFamilyOf(client: Queryable, ownerId: string): Promis
   if (!familyId) return;
   await deletePendingResults(client, (await childrenOf(client, familyId)).map((c) => c.id));
   await client.query(`DELETE FROM learners WHERE id IN (SELECT learner_id FROM family_children WHERE family_id = $1)`, [familyId]);
+  await deleteOwnMaterialsOf(client, familyId); // F8: a kérések, a lapok és a keret a családdal törlődnek (CASCADE)
   await client.query(`DELETE FROM families WHERE id = $1`, [familyId]);
 }
 
@@ -60,6 +62,7 @@ export async function exportFamily(client: Queryable, ownerId: string): Promise<
   const { rows } = await client.query<{ family: Record<string, unknown> }>(`
     SELECT jsonb_build_object(
       'createdAt', f.created_at, 'resultEmails', f.result_emails,
+      'ownMaterials', (SELECT coalesce(jsonb_agg(jsonb_build_object('grade', r.grade, 'subject', r.subject, 'topic', r.topic, 'note', r.note, 'status', r.status, 'submittedAt', r.submitted_at, 'closedAt', r.closed_at) ORDER BY r.submitted_at), '[]') FROM own_material_requests r WHERE r.family_id = f.id AND r.status <> 'draft'),
       'consents', (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', s.kind, 'version', s.version, 'acceptedAt', s.accepted_at) ORDER BY s.accepted_at, s.kind), '[]') FROM family_consents s WHERE s.family_id = f.id),
       'children', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', l.name, 'grade', l.grade, 'createdAt', l.created_at, 'activity',
           (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', a.kind, 'percent', a.percent, 'summary', a.summary, 'at', a.created_at) ORDER BY a.created_at), '[]') FROM learner_activity a WHERE a.learner_id = l.id)

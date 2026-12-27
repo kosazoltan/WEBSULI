@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, varchar, text, integer, bigint, smallint, index, uniqueIndex, boolean, timestamp, jsonb, real, primaryKey, date, char, customType, check } from "drizzle-orm/pg-core";
+import { pgTable, varchar, text, integer, bigint, smallint, index, uniqueIndex, boolean, timestamp, jsonb, real, primaryKey, date, char, customType, check, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { MissedTopic } from "./missed-topics";
@@ -69,8 +69,13 @@ export const htmlFiles = pgTable("html_files", {
   accessLevel: varchar("access_level", { length: 8 }).notNull().default("free").$type<"free" | "paid">()
     // F9a: ha már van fizetős anyag, az új is az — új lecke nem maradhat véletlenül ingyen.
     .$defaultFn(() => sql`CASE WHEN EXISTS (SELECT 1 FROM html_files WHERE access_level = 'paid') THEN 'paid' ELSE 'free' END`),
+  /** Előfizetés F8 (migrations/0064): kitöltve a család saját anyaga — nyilvános lekérdezésben soha nem szerepelhet (server/own-materials/visibility.ts). */
+  familyId: varchar("family_id").references((): AnyPgColumn => families.id, { onDelete: "restrict" }),
 }, (table) => ({
   accessLevelCheck: check("html_files_access_level_check", sql`access_level IN ('free', 'paid')`),
+  // A családi anyagot a család dönti el, nem a tartalomzár.
+  familyFreeCheck: check("html_files_family_free_check", sql`family_id IS NULL OR access_level = 'free'`),
+  familyIdx: index("html_files_family_idx").on(table.familyId).where(sql`family_id IS NOT NULL`),
   classroomIdx: index("html_files_classroom_idx").on(table.classroom),
   createdAtIdx: index("html_files_created_at_idx").on(table.createdAt),
   classroomCreatedIdx: index("html_files_classroom_created_idx").on(table.classroom, table.createdAt),
@@ -85,8 +90,9 @@ export const insertHtmlFileSchema = createInsertSchema(htmlFiles).omit({
   subjectOverride: true,
   subjectOverrideBy: true,
   subjectOverrideAt: true,
-  // Előfizetés F1: a feltöltő kérés nem dönthet arról, hogy az anyag fizetős-e.
+  // Előfizetés F1, F8: a feltöltő kérés nem dönthet arról, hogy az anyag fizetős-e, és melyik családé.
   accessLevel: true,
+  familyId: true,
 }).extend({
   title: z.string().min(1, "A cím nem lehet üres"),
   content: z.string().min(1, "A tartalom nem lehet üres"),
@@ -1492,6 +1498,61 @@ export const familyChildren = pgTable("family_children", {
   familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({ familyIdx: index("family_children_family_idx").on(table.familyId) }));
+
+/** Előfizetés F8 (migrations/0064): a szülő kérése egy saját tananyagra; `html_file_id` a gyártás indításakor létrejövő családi anyag. */
+export const ownMaterialRequests = pgTable("own_material_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "cascade" }),
+  grade: smallint("grade").notNull(),
+  subject: varchar("subject", { length: 60 }).notNull(),
+  topic: varchar("topic", { length: 200 }).notNull(),
+  note: varchar("note", { length: 1000 }).notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("draft").$type<"draft" | "waiting" | "working" | "done" | "rejected">(),
+  htmlFileId: varchar("html_file_id").unique().references(() => htmlFiles.id, { onDelete: "set null" }),
+  runId: varchar("run_id"),
+  runStartedAt: timestamp("run_started_at", { withTimezone: true }),
+  rejectReason: varchar("reject_reason", { length: 500 }),
+  handledBy: varchar("handled_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+}, (table) => ({
+  familyIdx: index("own_material_requests_family_idx").on(table.familyId),
+  draftUnique: uniqueIndex("own_material_requests_draft_unique").on(table.familyId).where(sql`status = 'draft'`),
+  gradeCheck: check("own_material_requests_grade_check", sql`grade BETWEEN 1 AND 12`),
+  statusCheck: check("own_material_requests_status_check", sql`status IN ('draft', 'waiting', 'working', 'done', 'rejected') AND (status = 'draft') = (submitted_at IS NULL) AND (status IN ('done', 'rejected')) = (closed_at IS NOT NULL)`),
+}));
+
+/** F8: a kéréshez feltöltött lapok; a lezárás után 30 nappal törlődnek. */
+export const ownMaterialFiles = pgTable("own_material_files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  requestId: varchar("request_id").notNull().references(() => ownMaterialRequests.id, { onDelete: "cascade" }),
+  position: smallint("position").notNull(),
+  mime: varchar("mime", { length: 32 }).notNull(),
+  bytes: bytea("bytes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  positionUnique: uniqueIndex("own_material_files_position_unique").on(table.requestId, table.position),
+  positionCheck: check("own_material_files_position_check", sql`position BETWEEN 1 AND 5`),
+  mimeCheck: check("own_material_files_mime_check", sql`mime IN ('image/jpeg', 'application/pdf')`),
+}));
+
+/** F8: a keret egységei; egy sor egy saját tananyag, a felhasznált sorban a kérés áll. */
+export const ownMaterialCredits = pgTable("own_material_credits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "cascade" }),
+  source: varchar("source", { length: 16 }).notNull().$type<"vip" | "purchase">(),
+  /** A forráson belül egyedi: előfizetés és hónap, illetve fizetés és sorszám. */
+  reference: varchar("reference", { length: 128 }).notNull(),
+  subscriptionId: varchar("subscription_id").references((): AnyPgColumn => billingSubscriptions.id, { onDelete: "set null" }),
+  requestId: varchar("request_id").unique().references(() => ownMaterialRequests.id, { onDelete: "set null" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  referenceUnique: uniqueIndex("own_material_credits_reference_unique").on(table.source, table.reference),
+  familyIdx: index("own_material_credits_family_idx").on(table.familyId),
+  sourceCheck: check("own_material_credits_source_check", sql`source IN ('vip', 'purchase')`),
+}));
 
 /** Előfizetés S2c (migrations/0056): a gyerek eszközének egyszeri belépőkódja — gyerekenként egy, csak HMAC-lenyomatként. */
 export const familyPairCodes = pgTable("family_pair_codes", {

@@ -36,6 +36,10 @@ const ALLOWLIST: Record<string, Allowed> = {
   // Spec 2026-12-26-elofizetes-f9a-ingyenes-jeloles: csak az access_level oszlop íródik.
   "route:PUT /api/admin/material-access@server/billing/material-access.ts": { category: "manual-admin", reason: "Az admin kézzel jelöli ki az ingyenes anyagokat; csak az access_level változik, a tananyag tartalma nem." },
   "route:DELETE /api/admin/material-access@server/billing/material-access.ts": { category: "manual-admin", reason: "Az admin kézzel mindent ingyenesre állít vissza; csak az access_level változik, a tananyag tartalma nem." },
+  // Spec 2026-12-27-elofizetes-f8-sajat-tananyag: üres, családi anyag; a tartalmát a workflow-ban futó gyártó írja bele.
+  "route:POST /api/admin/own-materials/:id/start@server/own-materials/admin.ts": { category: "manual-admin", reason: "Az admin a szülő kérésére üres, csak a családnak látható anyagot hoz létre; a tartalmat a workflow-ban futó egyfutásos gyártó készíti bele." },
+  "route:POST /account/delete@server/player/account-routes.ts": { category: "manual-admin", reason: "A szülő a saját fiókját törli: a családja saját tananyagai és a feltöltött lapjaiból készült tudástérkép is törlődik; más anyagot nem érint." },
+  "route:POST /:id/delete@server/player/admin-routes.ts": { category: "manual-admin", reason: "Az admin játékosfiókot töröl: a családja saját tananyagai és a hozzájuk készült tudástérkép is törlődik; más anyagot nem érint." },
   "route:DELETE /api/html-files/:id@server/routes.ts": { category: "manual-admin", reason: "Kézi anyagtörlés az admin felületről; nincs gépi tartalom-módosítás." },
   "route:POST /materials/bulk-delete@server/routes.ts": { category: "manual-admin", reason: "Kézi tömeges törlés az admin felületről; nincs gépi tartalom-módosítás." },
   "route:POST /materials/bulk-move@server/routes.ts": { category: "manual-admin", reason: "Kézi tömeges áthelyezés (osztály); a tananyag tartalma nem változik." },

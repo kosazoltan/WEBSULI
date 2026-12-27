@@ -37,6 +37,7 @@ import { setupLearnerReports } from "./learner-reports";
 import { mountResendWebhook } from "./email/resend-webhook";
 import { stripeConfig } from "./billing/config";
 import { drainBillingEvents, saveStripeEvent, startBillingJobs } from "./billing/runtime";
+import { startOwnMaterialJobs } from "./own-materials/runtime";
 import { mountStripeWebhook } from "./billing/stripe-webhook";
 // import { initializeDatabase } from "./initDb"; // Not needed for Neon PostgreSQL
 import { startAutoBackupJob } from "./autoBackup";
@@ -519,6 +520,7 @@ app.use((req, res, next) => {
 
     // E2E: no startup writes (design-asset sync, orphan closing, sweeper) — see e2e-mode.ts.
     if (!e2e) {
+      startOwnMaterialJobs(); // Előfizetés F8: havi keret és a feltöltött lapok takarítása
       startBillingJobs(); // Előfizetés F3: elmaradt fizetési események és óránkénti egyeztetés; kulcs nélkül tétlen
       // Ikonkészlet (2026-10-17-websuli-ikonkeszlet): a jóváhagyott képek az adatbázisba. Háttérben fut, nem késlelteti az indulást;
       // hiba esetén a lejátszó a statikus katalógusképeket használja tovább.

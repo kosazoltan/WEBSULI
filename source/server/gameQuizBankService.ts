@@ -13,7 +13,8 @@ import { isPlayableQuestion, uniqueQuizContent } from "../shared/game-quiz-contr
  */
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { and, desc, eq, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "./db";
 import { gameQuizItems, htmlFiles, knowledgeMaps, lessons } from "@shared/schema";
 import { canonicalLessonQuiz, quizTopic, type CanonicalQuizRow } from "./studio/canonical-quiz-bank";
@@ -65,6 +66,9 @@ export const LESSON_JSON_BATCH = 16;
 
 type CanonicalBank = { items: CanonicalQuizRow[]; materialIds: Set<string>; lessonIds: Set<string> };
 
+/** Előfizetés F8: a családi anyag kérdései nem kerülnek a közös bankba. */
+const NOT_FAMILY = (materialId: AnyPgColumn) => sql`NOT EXISTS (SELECT 1 FROM ${htmlFiles} fam WHERE fam.id = ${materialId} AND fam.family_id IS NOT NULL)`;
+
 /**
  * Anyagonként (anyag nélküli leckénél leckénként) a legfrissebb közzétett sor — `json` NÉLKÜL. A kiválasztás és a sorrend
  * azonos a `canonicalBanks` régi bemenetével (verzió, majd közzététel szerint csökkenő; az első sor nyer).
@@ -75,7 +79,7 @@ async function latestPublishedRows(materialIds?: string[]) {
       SELECT DISTINCT ON (coalesce(${lessons.htmlFileId}, ${lessons.id})) ${lessons.id} AS id, ${lessons.htmlFileId} AS html_file_id,
         ${lessons.version} AS version, ${lessons.publishedAt} AS published_at
       FROM ${lessons}
-      WHERE ${lessons.publishedAt} IS NOT NULL ${materialIds ? sql`AND ${inArray(lessons.htmlFileId, materialIds)}` : sql``}
+      WHERE ${lessons.publishedAt} IS NOT NULL AND ${NOT_FAMILY(lessons.htmlFileId)} ${materialIds ? sql`AND ${inArray(lessons.htmlFileId, materialIds)}` : sql``}
       ORDER BY coalesce(${lessons.htmlFileId}, ${lessons.id}), ${lessons.version} DESC, ${lessons.publishedAt} DESC, ${lessons.id} DESC
     ) latest
     ORDER BY version DESC, published_at DESC, id DESC`); // review #637: determinisztikus holtverseny-feloldás (a kvízgenerátorral azonos)
@@ -159,6 +163,7 @@ async function legacyRows(gameId: string, canonical: CanonicalBank, materialIds?
       eq(gameQuizItems.isActive, true),
       materialIds ? inArray(gameQuizItems.sourceMaterialId, [...materialIds]) : undefined,
       freeOnly ? FREE_SOURCE : undefined,
+      NOT_FAMILY(gameQuizItems.sourceMaterialId),
     ));
   const out: GameQuizBankRow[] = [];
   for (const r of rows) {
@@ -265,7 +270,7 @@ async function quizBankFingerprint(): Promise<{ fingerprint: string; fpAt: numbe
       || '|' ||
       -- Review #101 K2: az évfolyam-változat az anyag évfolyamából számol; egy régi (lecke nélküli) anyag áthelyezése csak a
       -- html_files sort írja. Csak az id:classroom pár számít (nem az xmin), így más oszlop írása nem érvényteleníti a bankot.
-      coalesce((SELECT string_agg(${htmlFiles.id} || ':' || ${htmlFiles.classroom}::text || ':' || ${htmlFiles.accessLevel}, ',' ORDER BY ${htmlFiles.id}) FROM ${htmlFiles}), '')
+      coalesce((SELECT string_agg(${htmlFiles.id} || ':' || ${htmlFiles.classroom}::text || ':' || ${htmlFiles.accessLevel} || ':' || (${htmlFiles.familyId} IS NOT NULL)::text, ',' ORDER BY ${htmlFiles.id}) FROM ${htmlFiles}), '')
     ) AS fp`);
   return { fingerprint: rows[0].fp, fpAt };
 }
@@ -424,6 +429,7 @@ const legacyOnly = new Map<string, { fingerprint: string; builtAt: number; promi
 async function legacyOnlyResponse(gameId: string, freeOnly: boolean): Promise<GameQuizBankResponse> {
   const { rows } = await db.execute<{ fp: string }>(sql`
     SELECT md5(coalesce((SELECT string_agg(id || ':' || xmin::text, ',' ORDER BY id) FROM ${gameQuizItems} WHERE ${eq(gameQuizItems.gameId, gameId)}), '')
+      || '|' || coalesce((SELECT string_agg(id, ',' ORDER BY id) FROM ${htmlFiles} WHERE ${isNotNull(htmlFiles.familyId)}), '')
       ${freeOnly ? sql`|| '|' || coalesce((SELECT string_agg(id, ',' ORDER BY id) FROM ${htmlFiles} WHERE ${eq(htmlFiles.accessLevel, "paid")}), '')` : sql``}) AS fp`);
   const fingerprint = rows[0].fp;
   const key = freeOnly ? `${gameId}#free` : gameId;
@@ -582,7 +588,7 @@ export async function listLatestMaterialQuizzes(
       createdAt: htmlFiles.createdAt,
     })
     .from(htmlFiles)
-    .where(and(eq(htmlFiles.classroom, cls), freeOnly ? eq(htmlFiles.accessLevel, "free") : undefined))
+    .where(and(eq(htmlFiles.classroom, cls), isNull(htmlFiles.familyId), freeOnly ? eq(htmlFiles.accessLevel, "free") : undefined))
     .orderBy(desc(htmlFiles.createdAt))
     .limit(limit);
 

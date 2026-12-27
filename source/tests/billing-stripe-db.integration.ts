@@ -331,7 +331,7 @@ describe("Előfizetés F3 — a szülő végpontjai (P10)", () => {
     const codes = async (body: unknown) => { const r = await call("POST", "/checkout", body); return `${r.http} ${r.code ?? "OK"}`; };
     for (const key of ["terms", "immediateStart", "withdrawalNotice"]) assert.equal(await codes(order({ [key]: false })), "400 CONSENT_REQUIRED", key);
     assert.equal(await codes(order({ address: { ...order().address, postalCode: "1" } })), "400 BAD_ADDRESS");
-    for (const bad of [{ product: "sajat_1" }, { product: "vip_ho" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
+    for (const bad of [{ product: "sajat_1" }, { product: "sajat_3" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
     session = (await parent(false)).id;
     assert.equal(await codes(order()), "409 NO_FAMILY");
     session = owner.id;

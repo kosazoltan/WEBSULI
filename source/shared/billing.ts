@@ -118,8 +118,8 @@ export function withdrawalDeadline(contractAt: Date): Date {
   return [2, 1].map((hours) => new Date(midnight.getTime() - hours * 3_600_000)).find((at) => BUDAPEST.format(at) === wanted)!;
 }
 
-/** Ami ma megvásárolható. A VIP a saját tananyag feltöltésével és családon belüli láthatóságával kerül ide. */
-export const SELLABLE_PRODUCTS: readonly SubscriptionProduct[] = ["alap_ho", "alap_ev"];
+/** Ami ma megvásárolható. */
+export const SELLABLE_PRODUCTS: readonly SubscriptionProduct[] = ["alap_ho", "alap_ev", "vip_ho", "vip_ev"];
 
 /** A megrendeléskor elfogadott szövegek változata; a jogilag jóváhagyott szöveg dátuma kerül ide. „tervezet” mellett élesben nincs vásárlás. */
 export const BILLING_TERMS_VERSION: string = "tervezet";
