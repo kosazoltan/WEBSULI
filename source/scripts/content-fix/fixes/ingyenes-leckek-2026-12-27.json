@@ -595,7 +595,12 @@
     "to": "A felfedezése óta."
    }
   ],
-  "removeQuiz": []
+  "removeQuiz": [],
+  "keepClips": [
+   3,
+   6,
+   8
+  ]
  },
  {
   "lessonId": "716fd49c-1b34-477a-a4b8-bb5382e2e364",
@@ -2081,7 +2086,12 @@
     "to": "Helyes: a számjegyek összege 9, ami osztható 9-cel, ezért az 531 osztható 9-cel."
    }
   ],
-  "removeQuiz": []
+  "removeQuiz": [],
+  "keepClips": [
+   5,
+   6,
+   8
+  ]
  },
  {
   "lessonId": "92d12afe-5492-40dd-a2e2-ad35673a0461",
@@ -2223,6 +2233,11 @@
     "id": "q-bab567e412b2c14158a2526d-9",
     "question": "A jegyvásárlás hasonlatban fizetsz, de a sebességed még nem nő. Mit jelent ez az olvadásra?"
    }
+  ],
+  "keepClips": [
+   1,
+   3,
+   9
   ]
  }
 ]

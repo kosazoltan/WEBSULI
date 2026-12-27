@@ -12,6 +12,8 @@ export const lessonTextFixSchema = z.object({
   lessonId: z.string().min(1), title: z.string().min(1),
   /** `title`, `sections[0].…`, illetve `quiz#<azonosító>.options[1]` (methods / tasks / quiz). */
   changes: z.array(z.object({ at: z.string().min(1), from: value, to: value }).strict()).min(1),
+  /** Fejezetek (0-tól), amelyeknek a kész kisfilmje az új szöveggel is igaz; a többi módosult fejezeté magától eltűnik az újragyártásig. */
+  keepClips: z.array(z.number().int().nonnegative()).default([]),
   removeQuiz: z.array(z.object({ id: z.string().min(1), question: z.string().min(1) }).strict()).default([]),
 }).strict();
 export type LessonTextFix = z.infer<typeof lessonTextFixSchema>;
@@ -58,7 +60,25 @@ export function planLessonTextFix(stored: unknown, fix: LessonTextFix): Lesson |
   return fixed.data;
 }
 
-export type LessonTextFixResult = { lessonId: string; title: string; status: "ellenőrizve" | "alkalmazva" | "már javítva"; changes: number; backupId?: string };
+export type LessonTextFixResult = { lessonId: string; title: string; status: "ellenőrizve" | "alkalmazva" | "már javítva"; changes: number; clipsKept?: number; backupId?: string };
+
+/** A megtartott kisfilmek lenyomata az új szövegé lesz; csak kész és a régi szöveghez készült filmé. Ismételhető. */
+async function keepClipsOf(fix: LessonTextFix, before: Lesson, after: Lesson): Promise<number> {
+  if (!fix.keepClips.length) return 0;
+  const { db } = await import("../db");
+  const { and, eq } = await import("drizzle-orm");
+  const { lessonClips } = await import("../../shared/schema");
+  const { eligibleSections } = await import("../lesson-clips");
+  const old = eligibleSections(before), fresh = eligibleSections(after);
+  let kept = 0;
+  for (const index of fix.keepClips) {
+    const from = old.find((s) => s.sectionIndex === index), to = fresh.find((s) => s.sectionIndex === index);
+    if (!from || !to || from.heading !== to.heading) continue;
+    kept += (await db.update(lessonClips).set({ sourceHash: to.hash }).where(and(
+      eq(lessonClips.lessonId, fix.lessonId), eq(lessonClips.sectionIndex, index), eq(lessonClips.heading, from.heading), eq(lessonClips.sourceHash, from.hash), eq(lessonClips.status, "ready")))).rowCount ?? 0;
+  }
+  return kept;
+}
 
 /** Száraz futás (`userId` nélkül): a teljes kapu az élő forrással, írás nélkül. */
 export async function runLessonTextFix(fix: LessonTextFix, userId?: string): Promise<LessonTextFixResult> {
@@ -70,7 +90,12 @@ export async function runLessonTextFix(fix: LessonTextFix, userId?: string): Pro
   if (!row?.htmlFileId) throw new LessonTextFixError(`${fix.title}: a közzétett lecke nem található.`);
   const base = { lessonId: row.id, title: fix.title, changes: fix.changes.length + fix.removeQuiz.length };
   const candidate = planLessonTextFix(row.json, fix);
-  if (!candidate) return { ...base, status: "már javítva" };
+  if (!candidate) {
+    if (!userId) return { ...base, status: "már javítva" };
+    // Ha az előző futás a filmek előtt megszakadt, itt pótolódik; a régi szöveget a lista adja vissza.
+    const after = lessonSchema.parse(row.json), before = planLessonTextFix(after, { ...fix, removeQuiz: [], changes: fix.changes.map(({ at, from, to }) => ({ at, from: to, to: from })) })!;
+    return { ...base, status: "már javítva", clipsKept: await keepClipsOf(fix, before, after) };
+  }
   const [material] = await db.select().from(htmlFiles).where(eq(htmlFiles.id, row.htmlFileId));
   if (!material) throw new LessonTextFixError(`${fix.title}: a tananyag adatai nem találhatók.`);
   const source = await loadRepairSource(row.mapId), original = lessonSchema.parse(row.json);
@@ -81,5 +106,5 @@ export async function runLessonTextFix(fix: LessonTextFix, userId?: string): Pro
     content: JSON.stringify({ kind: "lesson-repair-fusion-1", lessonId: row.id, baseVersion: row.version, baselineHash: repairHash(row.json), baselineMaterialHash: materialHash(material), sourceHash: repairHash(source), previousLesson: original, candidate }),
   }).returning();
   const applied = await applyStructuredImprovement(improved!.id, userId, `Jóváhagyott szövegjavítás: ${base.changes} hely`);
-  return { ...base, status: "alkalmazva", backupId: applied.backupId };
+  return { ...base, status: "alkalmazva", clipsKept: await keepClipsOf(fix, original, candidate), backupId: applied.backupId };
 }

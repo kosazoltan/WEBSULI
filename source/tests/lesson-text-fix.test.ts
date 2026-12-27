@@ -8,7 +8,7 @@ import { compactFusionFixture, fusionFixture } from "../shared/fixtures/lesson-f
 
 const lesson = fusionFixture(), e = lesson.experience!;
 const fix = (over: Partial<LessonTextFix> = {}): LessonTextFix => ({
-  lessonId: "l1", title: lesson.title, removeQuiz: [],
+  lessonId: "l1", title: lesson.title, keepClips: [], removeQuiz: [],
   changes: [
     { at: "title", from: lesson.title, to: "Háromszögek" },
     { at: "sections[0].heading", from: lesson.sections[0]!.heading, to: "Új fejezetcím" },
