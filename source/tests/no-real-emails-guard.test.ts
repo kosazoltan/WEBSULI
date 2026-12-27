@@ -46,6 +46,7 @@ const RESERVED_TLDS = ["example", "test", "invalid", "localhost"];
  * Gmail-domainen CSAK ez a lista engedett (a normalizálási tesztekhez valódi Gmail-domain kell).
  */
 const ALLOWED_ADDRESSES: { address: string; why: string }[] = [
+  { address: "info@excbestchange.hu", why: "az üzemeltető cég nyilvános céges címe: az impresszumban kötelező közzétenni (2001. évi CVIII. törvény 4. §), nem magánszemélyé" },
   { address: "noreply@anthropic.com", why: "technikai cím (Co-Authored-By sor a commit-üzenet sablonokban)" },
   { address: "példa@email.com", why: "űrlap-helyőrző szöveg (placeholder)" },
   { address: "példa@domain.hu", why: "űrlap-helyőrző szöveg (placeholder)" },

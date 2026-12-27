@@ -1,3 +1,4 @@
+import { LegalLink } from "@/components/SiteFooter";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -220,6 +221,7 @@ export default function EmailSubscribeDialog() {
                     </FormItem>
                   )}
                 />
+                <p className="text-sm text-muted-foreground">Az értesítést bármikor leállíthatod: elég egy e-mail nekünk. Részletek: <LegalLink to="/adatvedelem">Adatkezelési tájékoztató</LegalLink></p>
                 <DialogFooter>
                   <Button
                     type="button"

@@ -1,4 +1,5 @@
 import { Switch, Route, useLocation } from "wouter";
+import { SiteFooter } from "@/components/SiteFooter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -59,6 +60,7 @@ const PlayerLogin = lazy(() => import("@/pages/PlayerLogin"));
 const Family = lazy(() => import("@/pages/Family"));
 const ChildLogin = lazy(() => import("@/pages/ChildLogin"));
 const SubscribeConfirm = lazy(() => import("@/pages/SubscribeConfirm"));
+const Legal = lazy(() => import("@/pages/Legal"));
 
 function LoadingSpinner() {
   // Review #275 (lecke megnyitása): a /preview/ oldal kódjának letöltése alatt is a közös lecke-töltő látszik — így a megnyitás
@@ -129,6 +131,11 @@ function Router() {
         <Route path="/gyerek" component={ChildLogin} />
         <Route path="/feliratkozas" component={SubscribeConfirm} />
         <Route path="/belepes" component={PlayerLogin} />
+        <Route path="/impresszum" component={Legal} />
+        <Route path="/adatvedelem" component={Legal} />
+        <Route path="/sutik" component={Legal} />
+        <Route path="/aszf" component={Legal} />
+        <Route path="/elallas" component={Legal} />
         <Route path="/belepes/link" component={PlayerLogin} />
         <Route component={NotFound} />
       </Switch>
@@ -162,6 +169,7 @@ function App() {
             <Toaster />
             <LearnerProfileSync />
             <Router />
+            <SiteFooter />
           </div>
         </TooltipProvider>
       </QueryClientProvider>

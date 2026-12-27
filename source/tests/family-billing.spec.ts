@@ -185,7 +185,13 @@ for (const [width, height] of [[360, 740], [1440, 900]] as const) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByTestId("product-alap_ev")).toBeChecked();
     for (const text of ["Minta Szülő", "1011", "Budapest", "Minta utca 1."]) { await page.keyboard.press("Tab"); await page.keyboard.type(text); }
-    for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); await page.keyboard.press("Space"); }
+    // F9: a nyilatkozat után a benne hivatkozott jogi szöveg következik a sorrendben (új lapon nyílik).
+    for (const [consent, links] of [["terms", ["/aszf", "/adatvedelem"]], ["immediateStart", []], ["withdrawalNotice", ["/elallas"]]] as const) {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+      await expect(page.getByTestId(`billing-consent-${consent}`)).toBeChecked();
+      for (const href of links) { await page.keyboard.press("Tab"); await expect(page.locator(`[data-testid="family-billing"] a[href="${href}"]`)).toBeFocused(); }
+    }
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("button-order")).toBeFocused();
 

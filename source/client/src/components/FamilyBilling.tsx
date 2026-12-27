@@ -8,6 +8,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { LegalLink } from "@/components/SiteFooter";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { billingKey, cardUpdateUrl, setCancel, startCheckout, useBilling, useOrder, withdraw, type BillingAddress, type BillingView } from "@/hooks/useBilling";
@@ -20,9 +21,9 @@ const tierName = (product: SubscriptionProduct) => (PRODUCTS[product].tier === "
 const period = (product: SubscriptionProduct) => (PRODUCTS[product].months === 12 ? "évente" : "havonta");
 
 const CONSENTS = [
-  ["terms", "Elfogadom az általános szerződési feltételeket."],
+  ["terms", <>Elfogadom az <LegalLink to="/aszf">általános szerződési feltételeket</LegalLink>, és elolvastam az <LegalLink to="/adatvedelem">adatkezelési tájékoztatót</LegalLink>.</>],
   ["immediateStart", "Kérem, hogy az előfizetésem azonnal induljon."],
-  ["withdrawalNotice", "Elolvastam az elállási tájékoztatót: 14 napig indoklás nélkül elállhatok, és visszakapom a pénzem."],
+  ["withdrawalNotice", <>Elolvastam az <LegalLink to="/elallas">elállási tájékoztatót</LegalLink>: 14 napig indoklás nélkül elállhatok, és visszakapom a pénzem.</>],
 ] as const;
 const FIELDS = [
   { key: "name", label: "Számlázási név", autoComplete: "name", max: 200, wide: true },

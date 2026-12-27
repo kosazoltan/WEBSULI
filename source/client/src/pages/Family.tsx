@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChildLoginDialog } from "@/components/ChildLoginDialog";
+import { LegalLink } from "@/components/SiteFooter";
 import { FamilyBilling } from "@/components/FamilyBilling";
 import { OwnMaterials } from "@/components/OwnMaterials";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -22,9 +23,9 @@ import NotFound from "@/pages/not-found";
 import { FAMILY_CONSENT_KINDS, type FamilyConsentKind } from "@shared/family";
 import { PLAYER_NICK_MAX } from "@shared/player-nickname";
 
-const CONSENT_TEXT: Record<FamilyConsentKind, string> = {
-  terms: "Elfogadom az általános szerződési feltételeket.",
-  privacy: "Elolvastam az adatkezelési tájékoztatót.",
+const CONSENT_TEXT: Record<FamilyConsentKind, ReactNode> = {
+  terms: <>Elfogadom az <LegalLink to="/aszf">általános szerződési feltételeket</LegalLink>.</>,
+  privacy: <>Elolvastam az <LegalLink to="/adatvedelem">adatkezelési tájékoztatót</LegalLink>.</>,
   guardian: "Kijelentem, hogy a felvett gyerekek törvényes képviselője vagyok, és hozzájárulok a profiljuk létrehozásához.",
 };
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);

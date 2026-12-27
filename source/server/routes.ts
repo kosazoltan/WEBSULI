@@ -118,6 +118,7 @@ import { extractClassroomFromTitle } from "@shared/classrooms";
 import { allowViewportZoom } from "./material-viewport";
 import { deliverPush } from "./push-delivery";
 import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
+import { LEGAL_DOCUMENTS } from "@shared/legal";
 import { registerOwnMaterialAdmin } from "./own-materials/admin";
 import { createLearnerOwnMaterialRouter, createOwnMaterialRouter } from "./own-materials/routes";
 import { mailClosed, notifySubmitted, ownMaterialStore } from "./own-materials/runtime";
@@ -3902,6 +3903,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     <lastmod>${new Date().toISOString()}</lastmod>
   </url>
   
+  <!-- Jogi oldalak -->
+${LEGAL_DOCUMENTS.map((d) => `  <url>
+    <loc>${baseUrl}${d.path}</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>`).join('\n')}
   <!-- Materials -->
 ${materials.map((material) => `  <url>
     <loc>${baseUrl}/preview/${material.id}</loc>

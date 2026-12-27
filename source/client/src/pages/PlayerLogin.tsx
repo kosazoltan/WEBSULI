@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
+import { LegalLink } from "@/components/SiteFooter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -207,7 +208,7 @@ export default function PlayerLogin() {
               <Button type="submit" className="w-full" disabled={busy || email.trim() === ""} data-testid="button-player-request-code">
                 {busy ? "Küldés…" : "Kérem a kódot"}
               </Button>
-              <p className="text-xs text-muted-foreground">Nem kérjük a neved és az életkorod. Az e-mail-címedet senki más nem látja.</p>
+              <p className="text-xs text-muted-foreground">Nem kérjük a neved és az életkorod. Az e-mail-címedet senki más nem látja. Hogyan kezeljük: <LegalLink to="/adatvedelem">Adatkezelési tájékoztató</LegalLink></p>
               {/* JM7b: a játékos KÜLÖN Google-útja (csak játékos-fiók, admin-jog soha) — teljes oldalas navigáció a Google-hoz. */}
               <div className="flex items-center gap-2 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />vagy<span className="h-px flex-1 bg-border" /></div>
               <Button asChild variant="outline" className="w-full">
