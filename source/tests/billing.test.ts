@@ -30,7 +30,7 @@ describe("Előfizetés F2 — csomagok és állapotok", () => {
 
   it("A2: az állapotváltások teljes mátrixa; végállapotból nincs kilépés", () => {
     const allowed: Record<SubscriptionState, SubscriptionState[]> = {
-      pending: ["active", "expired"], active: ["past_due", "suspended", "ended", "revoked"], past_due: ["active", "ended", "revoked"], suspended: ["active", "ended"],
+      pending: ["active", "expired"], active: ["past_due", "suspended", "ended", "revoked"], past_due: ["active", "suspended", "ended", "revoked"], suspended: ["active", "past_due", "ended", "revoked"],
       expired: [], ended: [], revoked: [],
     };
     for (const from of SUBSCRIPTION_STATES) {

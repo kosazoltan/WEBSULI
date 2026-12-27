@@ -35,6 +35,8 @@ export type StripeInvoice = {
 };
 
 export type StripeInvoicePayment = { id: string; status: string; amount_paid: number | null; payment: { type: string; payment_intent?: string | null } };
+/** `warning_*`: a bank érdeklődése, nem vita. */
+export type StripeDispute = { id: string; status: string; payment_intent: string | null };
 export type StripeRefund = { id: string; status: string | null; amount: number };
 
 export function createStripeClient(opts: { secretKey: string; fetch?: typeof fetch; baseUrl?: string }) {
@@ -71,6 +73,9 @@ export function createStripeClient(opts: { secretKey: string; fetch?: typeof fet
     cancelNow: (sub: string) => call<StripeSubscription>("DELETE", `subscriptions/${id(sub)}`),
     getInvoice: (invoice: string) => call<StripeInvoice>("GET", `invoices/${id(invoice)}`),
     invoicePayments: (invoice: string) => call<{ data: StripeInvoicePayment[] }>("GET", "invoice_payments", { invoice, status: "paid", limit: 100 }).then((r) => r.data),
+    getDispute: (dispute: string) => call<StripeDispute>("GET", `disputes/${id(dispute)}`),
+    invoicesOfIntent: (paymentIntent: string) =>
+      call<{ data: { invoice: string }[] }>("GET", "invoice_payments", { payment: { type: "payment_intent", payment_intent: paymentIntent }, status: "paid", limit: 100 }).then((r) => r.data.map((p) => p.invoice)),
     refundsOf: (paymentIntent: string) => call<{ data: StripeRefund[] }>("GET", "refunds", { payment_intent: paymentIntent, limit: 100 }).then((r) => r.data),
     createRefund: (params: Record<string, FormValue>, key: string) => call<StripeRefund>("POST", "refunds", params, key),
     cardUpdateSession: (customer: string, returnUrl: string) =>

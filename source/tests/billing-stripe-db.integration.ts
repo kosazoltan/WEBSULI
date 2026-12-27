@@ -53,7 +53,7 @@ async function subscribed(owner: Owner) {
 const count = async (table: string) => Number((await q<{ n: string }>(`SELECT count(*) AS n FROM ${table}`))[0]!.n);
 
 beforeEach(async () => {
-  await dbPool.query("DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts");
+  await dbPool.query("DELETE FROM billing_documents; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts");
   fake = new FakeStripe(); notes = []; mails = []; mailDown = false; enabled = true;
   service = createBillingService({ store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
 });
@@ -218,6 +218,8 @@ describe("Előfizetés F3 — a fizetés menete", () => {
     fake.prices.push({ ...fake.prices[0]!, id: "price_mas", metadata: {} });
     const foreign = fake.subscribe(customer, "price_mas"), fraction = fake.bill(subscription, 123_456), trial = fake.subscribe(customer, "price_vip_ho");
     fake.subscriptions.get(trial.subscription)!.status = "trialing";
+    // SPEC-VÁLTOZÁS (docs/specs/2026-12-27-elofizetes-f6-szamlazas.md 4/7): a vita állapotát a Stripe-tól kérdezzük; itt nem azonosítható fizetésé.
+    fake.disputes.set("dp_1", { id: "dp_1", status: "needs_response", payment_intent: null });
     for (const [type, id] of [["customer.subscription.created", stranger.subscription], ["customer.subscription.created", foreign.subscription], ["customer.subscription.created", trial.subscription], ["invoice.paid", fraction], ["charge.dispute.created", "dp_1"]] as const) await event(type, id);
     await service.processEvents();
     await service.processEvents();

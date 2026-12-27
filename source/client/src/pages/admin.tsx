@@ -81,6 +81,7 @@ import type { HtmlFileApi } from "@/components/AdminFileDashboard";
 import EmailSendDialog from "@/components/EmailSendDialog";
 import { resolveAdminTab } from "@/lib/admin-tabs";
 import { AdminNavAction, AdminShell } from "@/components/admin/AdminShell";
+import { BillingDocumentsCard } from "@/components/BillingDocumentsCard";
 import { MaterialAccessPanel } from "@/components/MaterialAccessCard";
 import { WithdrawalsCard } from "@/components/WithdrawalsCard";
 import { TrackAssignmentsCard } from "@/components/TrackAssignmentsCard";
@@ -897,6 +898,7 @@ export default function Admin() {
 
       <TabsContent value="parent-dashboard" className="space-y-2">
         {activeTab === "parent-dashboard" && <WithdrawalsCard />}
+        {activeTab === "parent-dashboard" && <BillingDocumentsCard />}
         {activeTab === "parent-dashboard" && <ParentDashboardPanel />}
       </TabsContent>
 

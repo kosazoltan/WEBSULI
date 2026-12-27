@@ -1548,6 +1548,8 @@ export const billingSubscriptions = pgTable("billing_subscriptions", {
   periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
   graceUntil: timestamp("grace_until", { withTimezone: true }),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  /** F6: a vevő a bankjánál vitatja a fizetést; amíg ki van töltve, az élő előfizetés `suspended`. */
+  disputedAt: timestamp("disputed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
@@ -1586,6 +1588,37 @@ export const billingMails = pgTable("billing_mails", {
   claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
 }, (table) => ({ pk: primaryKey({ name: "billing_mails_pk", columns: [table.subscriptionId, table.kind, table.periodKey] }) }));
+
+/** F6 (migrations/0063): számlák és sztornók sora, fizetésenként fajtánként egy; a sor azonosítóját a számlázó is megkapja (server/billing/documents.ts). */
+export const billingDocuments = pgTable("billing_documents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  paymentId: varchar("payment_id").notNull().references(() => billingPayments.id, { onDelete: "restrict" }),
+  kind: varchar("kind", { length: 16 }).notNull().$type<"invoice" | "storno">(),
+  amountHuf: integer("amount_huf").notNull(),
+  /** A vevő neve és címe a fizetéskor. */
+  buyer: jsonb("buyer").notNull(),
+  product: varchar("product", { length: 16 }),
+  periodStart: timestamp("period_start", { withTimezone: true }),
+  periodEnd: timestamp("period_end", { withTimezone: true }),
+  status: varchar("status", { length: 16 }).notNull().default("waiting").$type<"waiting" | "attention" | "issued">(),
+  number: varchar("number", { length: 64 }),
+  provider: varchar("provider", { length: 32 }),
+  providerId: varchar("provider_id", { length: 255 }),
+  issuedAt: timestamp("issued_at", { withTimezone: true }),
+  attempts: integer("attempts").notNull().default(0),
+  nextRunAt: timestamp("next_run_at", { withTimezone: true }).defaultNow(),
+  errorCode: varchar("error_code", { length: 64 }),
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
+  editedBy: varchar("edited_by"),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  paymentUnique: uniqueIndex("billing_documents_payment_unique").on(table.paymentId, table.kind),
+  openIdx: index("billing_documents_open_idx").on(table.nextRunAt).where(sql`status = 'waiting'`),
+  kindCheck: check("billing_documents_kind_check", sql`kind IN ('invoice', 'storno')`),
+  amountCheck: check("billing_documents_amount_check", sql`amount_huf > 0`),
+  statusCheck: check("billing_documents_status_check", sql`status IN ('waiting', 'attention', 'issued') AND (status = 'issued') = (number IS NOT NULL AND issued_at IS NOT NULL)`),
+}));
 
 /** F7 (migrations/0062): elállási nyilatkozat, előfizetésenként egy; a hátralévő teendőket a `next_run_at` ütemezi (server/billing/withdrawals.ts). */
 export const billingWithdrawals = pgTable("billing_withdrawals", {

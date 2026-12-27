@@ -21,6 +21,8 @@ export type CheckoutError = "ALREADY_SUBSCRIBED" | "KEY_REUSED" | "PRICE_MISMATC
 export type CheckoutResult = { ok: true; url: string; orderId: string } | { ok: false; code: CheckoutError };
 export type ChangeResult = { ok: true } | { ok: false; code: "NO_SUBSCRIPTION" | "PROVIDER_UNAVAILABLE" };
 
+const OPEN_DISPUTE = ["needs_response", "under_review", "appeal_needs_response", "appeal_under_review"], CLOSED_DISPUTE = ["won", "prevented", "warning_closed"];
+
 /** Nem ismételhető hiba: az esemény félre kerül, az admin értesítést kap. */
 class SetAside extends Error { constructor(readonly code: string) { super(code); this.name = "SetAside"; } }
 
@@ -91,12 +93,32 @@ export function createBillingService(deps: BillingDeps) {
     try { await stripe.cancelNow(externalId); } catch (error) { if (!(error instanceof StripeError) || error.status < 400 || error.status >= 500 || error.status === 429) throw error; }
   }
 
+  async function stopNow(externalId: string, now: Date): Promise<StripeSubscription> {
+    await cancelQuietly(externalId);
+    const { sub } = await syncSubscription(externalId, now);
+    if (stateFromStripe(sub.status) !== "ended") throw new StripeError(0, "still_live");
+    return sub;
+  }
+
+  /** F6: vitatott fizetés. A vita állapotát a Stripe-tól kérdezzük, így az események sorrendje nem számít. */
+  async function applyDispute(disputeId: string, now: Date): Promise<void> {
+    const dispute = await stripe.getDispute(disputeId), open = OPEN_DISPUTE.includes(dispute.status), lost = dispute.status === "lost", over = CLOSED_DISPUTE.includes(dispute.status);
+    let result = "a hozzáférés nem változott";
+    if (dispute.payment_intent && (open || lost || over)) {
+      for (const invoiceId of await stripe.invoicesOfIntent(dispute.payment_intent)) {
+        const externalId = (await stripe.getInvoice(invoiceId)).parent?.subscription_details?.subscription;
+        if (!externalId || !await store.setDispute(externalId, open ? now : null)) continue;
+        if (lost) await stopNow(externalId, now); else await syncSubscription(externalId, now);
+        result = open ? "a hozzáférés a vita végéig szünetel" : lost ? "az előfizetés megszűnt; a bizonylatról kérdezd a könyvelőt" : "a vita lezárult, a hozzáférés az előfizetés állapota szerint él";
+      }
+    }
+    deps.notify("Vitatott fizetés a Stripe-ban", `Vita: ${dispute.id}, állapot: ${dispute.status}; ${result}. A bizonyítékot a Stripe felületén, a megadott határidőig kell feltölteni.`);
+  }
+
   const withdrawals = createWithdrawalRunner({
     store: deps.withdrawals, locks: store, stripe, baseUrl: deps.baseUrl, mail: deps.mail, notify: deps.notify, log,
     async stop(externalId, now) {
-      await cancelQuietly(externalId);
-      const { sub } = await syncSubscription(externalId, now);
-      if (stateFromStripe(sub.status) !== "ended") throw new StripeError(0, "still_live");
+      const sub = await stopNow(externalId, now);
       if (sub.latest_invoice) await syncInvoice(sub.latest_invoice, now);
     },
   });
@@ -115,7 +137,8 @@ export function createBillingService(deps: BillingDeps) {
     if (event.type.startsWith("checkout.session.")) return applySession(await store.orderByCheckout(event.objectId), await stripe.getSession(event.objectId), now);
     if (event.type.startsWith("invoice.")) return syncInvoice(event.objectId, now);
     if (event.type.startsWith("refund.") && (await withdrawals.onRefundEvent(event.objectId, now) || event.type === "refund.updated")) return;
-    // Vitatott fizetés, a Stripe felületén indított és meghiúsult visszatérítés: kézi teendő.
+    if (event.type.startsWith("charge.dispute.")) return applyDispute(event.objectId, now);
+    // A Stripe felületén indított és meghiúsult visszatérítés: kézi teendő.
     deps.notify("Fizetési teendő a Stripe-ban", `Esemény: ${event.type}, azonosító: ${event.objectId}`);
   }
 

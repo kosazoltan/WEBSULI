@@ -192,7 +192,7 @@ function Current({ view, subscription: sub, playerId }: { view: BillingView; sub
       </CardHeader>
       <CardContent className="space-y-4">
         {failing && <p role="alert" className="rounded-md border border-destructive/60 bg-destructive/5 p-3 text-base" data-testid="billing-past-due"><strong>Nem sikerült a legutóbbi terhelés.</strong> Cseréld ki a kártyát{sub.graceUntil ? ` ${day(sub.graceUntil)} napjáig` : ""}, különben az előfizetés megszűnik.</p>}
-        {!live && <p className="text-base" data-testid="billing-inactive">Az előfizetésed most nem ad hozzáférést. A fizetés rendezése folyamatban van.</p>}
+        {!live && <p className="text-base" data-testid="billing-inactive">{sub.state === "suspended" ? "A bankodnál vitatott fizetés miatt a fizetős tananyagok a vita lezárásáig zárva vannak. Ha tévedés történt, jelezd a bankodnak!" : "Az előfizetésed most nem ad hozzáférést. A fizetés rendezése folyamatban van."}</p>}
         {sub.state === "active" && <p className="text-base" data-testid="billing-period">{sub.cancelAtPeriodEnd ? <>Lemondtad. A tananyagok <strong>{day(sub.periodEnd)}</strong> napjáig elérhetők, több terhelés nem lesz.</> : <>A következő terhelés napja: <strong>{day(sub.periodEnd)}</strong></>}</p>}
         {!asking && <Problem text={error} />}
         {live && <div className="flex flex-wrap gap-2">
@@ -204,7 +204,7 @@ function Current({ view, subscription: sub, playerId }: { view: BillingView; sub
         {view.payments.length > 0 && (
           <details className="text-sm">
             <summary className="flex min-h-11 cursor-pointer items-center font-medium" data-testid="billing-payments">Eddigi fizetések ({view.payments.length})</summary>
-            <ul className="divide-y">{view.payments.map((p, i) => <li key={i} className="flex justify-between gap-4 py-2"><span>{day(p.paidAt)}</span><span className="font-medium">{huf(p.amountHuf)}</span></li>)}</ul>
+            <ul className="divide-y">{view.payments.map((p, i) => <li key={i} className="flex justify-between gap-4 py-2"><span>{day(p.paidAt)}<span className="block text-muted-foreground">{p.invoiceNumber ? `Számla: ${p.invoiceNumber}` : "A számla készül, e-mailben küldjük."}{p.stornoNumber ? `, sztornó: ${p.stornoNumber}` : ""}</span></span><span className="font-medium">{huf(p.amountHuf)}</span></li>)}</ul>
           </details>
         )}
         {view.withdrawUntil && <Withdraw until={view.withdrawUntil} billingName={view.address?.name ?? ""} playerId={playerId} />}

@@ -48,7 +48,7 @@ async function declared(ownerId: string, now = new Date()) {
 const rowOf = async (id: string) => (await withdrawals.get(id))!;
 
 beforeEach(async () => {
-  await dbPool.query(`DELETE FROM billing_refunds; DELETE FROM billing_withdrawals; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts`);
+  await dbPool.query(`DELETE FROM billing_documents; DELETE FROM billing_refunds; DELETE FROM billing_withdrawals; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts`);
   fake = new FakeStripe(); notes = []; mails = []; mailDown = false;
   service = createBillingService({
     store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`),

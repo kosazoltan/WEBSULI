@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { after, beforeEach, describe, it } from "node:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { dbPool } from "./support/authz-db-harness";
-import { billingAccounts, billingEvents, billingMails, billingOrders, billingPayments, billingSubscriptions } from "../shared/schema";
+import { billingAccounts, billingDocuments, billingEvents, billingMails, billingOrders, billingPayments, billingRefunds, billingSubscriptions, billingWithdrawals } from "../shared/schema";
 import { LIVE_STATES, SUBSCRIPTION_STATES, addDays, entitlementOf } from "../shared/billing";
 import { mulberry32 } from "../shared/seeded";
 import { createBillingStore, type SubscriptionInput } from "../server/billing/store";
 
-const TABLES = [billingAccounts, billingOrders, billingSubscriptions, billingPayments, billingEvents, billingMails];
+const TABLES = [billingAccounts, billingOrders, billingSubscriptions, billingPayments, billingEvents, billingMails, billingWithdrawals, billingRefunds, billingDocuments];
 const store = createBillingStore(dbPool);
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await dbPool.query(text, params)).rows as T[];
 const START = new Date("2027-01-01T00:00:00Z"), END = new Date("2027-02-01T00:00:00Z");
@@ -24,7 +24,7 @@ const input = (accountId: string, externalId: string, over: Partial<Subscription
 const rows = (accountId: string) => q<{ external_id: string; state: string; grace_until: Date | null }>(
   `SELECT external_id, state, grace_until FROM billing_subscriptions WHERE account_id = $1 ORDER BY created_at, external_id`, [accountId]);
 
-beforeEach(async () => { await dbPool.query("DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts"); });
+beforeEach(async () => { await dbPool.query("DELETE FROM billing_documents; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts"); });
 after(() => dbPool.end());
 
 describe("Előfizetés F2 — adatbázis", () => {

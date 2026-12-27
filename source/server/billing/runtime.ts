@@ -3,7 +3,8 @@ import { BILLING_TERMS_VERSION } from "@shared/billing";
 import { dbPool } from "../db";
 import { logger } from "../lib/logger";
 import { getBaseUrl } from "../utils/config";
-import { stripeConfig } from "./config";
+import { connectedInvoicer, stripeConfig, vatSetting } from "./config";
+import { createDocumentRunner, createDocumentStore } from "./documents";
 import { createBillingService, type BillingService } from "./service";
 import { createBillingStore } from "./store";
 import { createPlayerAccountStore } from "../player/account-store";
@@ -13,6 +14,7 @@ import { createWithdrawalStore } from "./withdrawals";
 
 export const billingStore = createBillingStore(dbPool);
 export const withdrawalStore = createWithdrawalStore(dbPool);
+export const documentStore = createDocumentStore(dbPool);
 let current: { key: string; service: BillingService } | null = null;
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : "hiba");
@@ -23,6 +25,9 @@ function notifyAdmin(subject: string, detail: string): void {
   void import("../resend").then(({ sendAdminNotification }) => sendAdminNotification(`WebSuli fizetés – ${subject}`, `<p>${detail}</p>`))
     .catch((error: unknown) => logger.error(`[BILLING] az adminértesítés nem ment ki: ${errorName(error)}`));
 }
+
+export const documentRunner = createDocumentRunner({ store: documentStore, locks: billingStore, invoicer: connectedInvoicer, vat: () => vatSetting(), notify: notifyAdmin, log: (message) => logger.info(message) });
+export const invoicingReady = (): boolean => connectedInvoicer() !== null && vatSetting() !== null;
 
 async function mailParent(ownerId: string, mail: { subject: string; html: string; text: string }, idempotencyKey: string): Promise<void> {
   if (process.env.NODE_ENV === "test") throw new Error("Tesztkörnyezetben nincs valódi levél.");
@@ -64,13 +69,15 @@ export function cancelOrphanBilling(): void {
 }
 
 const MINUTE_MS = 60_000;
-/** Percenként az elmaradt események, levelek és elállások, óránként az egyeztetés. */
+/** Percenként az elmaradt események, levelek, elállások és bizonylatok, óránként az egyeztetés. */
 export function startBillingJobs(): void {
   let ticks = 0;
   setInterval(() => {
     drainBillingEvents();
     void billingService()?.sendMails().catch((error: unknown) => logger.error(`[BILLING] levelek: ${errorName(error)}`));
     void billingService()?.withdrawals.runDue().catch((error: unknown) => logger.error(`[BILLING] elállások: ${errorName(error)}`));
+    // Kulcs nélkül nincs fizetés, így számlasor sem.
+    if (billingService()) void documentRunner.runDue().catch((error: unknown) => logger.error(`[BILLING] bizonylatok: ${errorName(error)}`));
     if (ticks++ % 60 === 0) void billingService()?.reconcile().catch((error: unknown) => logger.error(`[BILLING] egyeztetés: ${errorName(error)}`));
   }, MINUTE_MS).unref();
 }

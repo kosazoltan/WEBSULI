@@ -19,15 +19,15 @@ export type SaveResult = { ok: true } | { ok: false; code: "NO_ACCOUNT" | "ACCOU
 export type BillingAccount = { id: string; stripeCustomerId: string | null; address: BillingAddress };
 export type OrderStatus = "pending" | "paid" | "expired";
 export type Order = { id: string; accountId: string; product: ProductCode; status: OrderStatus; checkoutId: string | null; createdAt: Date };
-export type PaymentView = { amountHuf: number; paidAt: Date };
+export type PaymentView = { amountHuf: number; paidAt: Date; invoiceNumber: string | null; stornoNumber: string | null };
 export type StoredEvent = { id: string; type: string; objectId: string; attempts: number };
 const ACCOUNT_SQL = `a.id, a.stripe_customer_id AS "stripeCustomerId",
   json_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address) AS address`;
 const ORDER_SQL = `o.id, o.account_id AS "accountId", o.product, o.status, o.checkout_id AS "checkoutId", o.created_at AS "createdAt"`;
 const VIEW_SQL = `s.product, s.state, s.period_end AS "periodEnd", s.grace_until AS "graceUntil", s.cancel_at_period_end AS "cancelAtPeriodEnd"`;
 /** A „withdrawal” zár alatt „sub” zár kérhető; fordítva nem. */
-type LockKind = "checkout" | "sub" | "withdrawal";
-type Row = { id: string; account_id: string; state: SubscriptionState; grace_until: Date | null };
+type LockKind = "checkout" | "sub" | "withdrawal" | "document";
+type Row = { id: string; account_id: string; state: SubscriptionState; grace_until: Date | null; disputed_at: Date | null };
 
 /**
  * F3: fióktörlés a HÍVÓ tranzakciójában. Fizetés, előfizetés és nyitott fizetőoldal nélkül a számlázási név és cím is törlődik; különben a sor
@@ -55,13 +55,14 @@ export async function exportBilling(client: Pick<PoolClient, "query">, ownerAcco
     SELECT jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address, 'createdAt', a.created_at,
       'orders', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', o.product, 'amountHuf', o.amount_huf, 'termsVersion', o.terms_version, 'consentedAt', o.consented_at, 'status', o.status) ORDER BY o.created_at), '[]') FROM billing_orders o WHERE o.account_id = a.id),
       'subscriptions', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'state', s.state, 'periodStart', s.period_start, 'periodEnd', s.period_end, 'cancelAtPeriodEnd', s.cancel_at_period_end) ORDER BY s.created_at), '[]') FROM billing_subscriptions s WHERE s.account_id = a.id),
-      'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id),
+      'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at,
+        'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', d.kind, 'number', d.number, 'issuedAt', d.issued_at, 'buyer', d.buyer) ORDER BY d.created_at), '[]') FROM billing_documents d WHERE d.payment_id = p.id)) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id),
       'withdrawals', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'name', w.name, 'receivedAt', w.received_at, 'refundedAt', w.refunded_at) ORDER BY w.received_at), '[]') FROM billing_withdrawals w JOIN billing_subscriptions s ON s.id = w.subscription_id WHERE s.account_id = a.id)
     ) AS billing FROM billing_accounts a WHERE a.owner_account_id = $1`, [ownerAccountId])).rows[0]?.billing ?? null;
 }
 
 export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
-  const queues: Record<LockKind, Promise<unknown>> = { checkout: Promise.resolve(), sub: Promise.resolve(), withdrawal: Promise.resolve() };
+  const queues: Record<LockKind, Promise<unknown>> = { checkout: Promise.resolve(), sub: Promise.resolve(), withdrawal: Promise.resolve(), document: Promise.resolve() };
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     try {
@@ -89,17 +90,18 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
     saveSubscription: (input: SubscriptionInput, now: Date = new Date()): Promise<SaveResult> => transaction(async (client) => {
       if (!(await client.query(`SELECT 1 FROM billing_accounts WHERE id = $1 FOR UPDATE`, [input.accountId])).rows.length) return { ok: false, code: "NO_ACCOUNT" };
       const find = async () => (await client.query<Row>(
-        `SELECT id, account_id, state, grace_until FROM billing_subscriptions WHERE provider = $1 AND external_id = $2`, [input.provider, input.externalId],
+        `SELECT id, account_id, state, grace_until, disputed_at FROM billing_subscriptions WHERE provider = $1 AND external_id = $2`, [input.provider, input.externalId],
       )).rows[0];
       const current = await find();
       if (current && current.account_id !== input.accountId) return { ok: false, code: "ACCOUNT_MISMATCH" };
-      // A türelmi idő az első sikertelen próbától számít: ismételt jelzés nem tolja ki.
-      const graceUntil = input.state === "past_due" ? current?.grace_until ?? addDays(now, GRACE_DAYS) : null;
       // A meg nem fizetett előfizetés lezárása lejárat, nem lejárt hozzáférés (a szolgáltató mindkettőre „canceled”-et mondhat).
       // Elállás után a megszűnés oka az elállás (F7); az ismételt jelzés is ezt az állapotot adja.
-      const revoked = input.state === "ended" && current && ["active", "past_due", "revoked"].includes(current.state)
+      const revoked = input.state === "ended" && current && ["active", "past_due", "suspended", "revoked"].includes(current.state)
         && (await client.query(`SELECT 1 FROM billing_withdrawals WHERE subscription_id = $1`, [current.id])).rows.length > 0;
-      const state = current?.state === "pending" && input.state === "ended" ? "expired" : revoked ? "revoked" : input.state;
+      const state = current?.state === "pending" && input.state === "ended" ? "expired" : revoked ? "revoked"
+        : current?.disputed_at && (input.state === "active" || input.state === "past_due") ? "suspended" : input.state; // F6: vitatott fizetés
+      // A türelmi idő az első sikertelen próbától számít: ismételt jelzés nem tolja ki.
+      const graceUntil = state === "past_due" ? current?.grace_until ?? addDays(now, GRACE_DAYS) : null;
       const values = [input.product, state, input.periodStart, input.periodEnd, graceUntil, input.cancelAtPeriodEnd];
       if (current) {
         const same = current.state === state;
@@ -173,14 +175,26 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
           WHERE o.status = 'pending' AND ${where} ORDER BY o.created_at LIMIT 200`, [value])).rows;
     },
 
+    /** F6: a vevő a bankjánál vitatja a fizetést (vagy a vita lezárult); az állapotot a következő `saveSubscription` vezeti át. Ismeretlen előfizetés → hamis. */
+    async setDispute(externalId: string, openedAt: Date | null): Promise<boolean> {
+      return (await pool.query(`UPDATE billing_subscriptions SET disputed_at = $2 WHERE provider = 'stripe' AND external_id = $1`, [externalId, openedAt])).rowCount === 1;
+    },
+
+    /** A fizetés és a számlasora egy utasításban (F6); ismételt fizetésnél egyik sem íródik. */
     async recordPayment(input: { accountId: string; provider: BillingProvider; externalId: string; subscriptionExternalId: string | null; amountHuf: number; paidAt: Date }): Promise<boolean> {
       return (await pool.query(
-        `INSERT INTO billing_payments (account_id, provider, external_id, subscription_id, amount_huf, paid_at)
-         VALUES ($1, $2::varchar, $3, (SELECT id FROM billing_subscriptions WHERE provider = $2::varchar AND external_id = $4), $5, $6) ON CONFLICT (provider, external_id) DO NOTHING`,
+        `WITH paid AS (
+           INSERT INTO billing_payments (account_id, provider, external_id, subscription_id, amount_huf, paid_at)
+           VALUES ($1, $2::varchar, $3, (SELECT id FROM billing_subscriptions WHERE provider = $2::varchar AND external_id = $4), $5, $6) ON CONFLICT (provider, external_id) DO NOTHING
+           RETURNING id, account_id, subscription_id, amount_huf)
+         INSERT INTO billing_documents (payment_id, kind, amount_huf, buyer, product, period_start, period_end)
+         SELECT paid.id, 'invoice', paid.amount_huf, jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address), s.product, s.period_start, s.period_end
+           FROM paid JOIN billing_accounts a ON a.id = paid.account_id LEFT JOIN billing_subscriptions s ON s.id = paid.subscription_id`,
         [input.accountId, input.provider, input.externalId, input.subscriptionExternalId, input.amountHuf, input.paidAt])).rowCount === 1;
     },
     async paymentsOf(ownerAccountId: string): Promise<PaymentView[]> {
-      return (await pool.query<PaymentView>(`SELECT p.amount_huf AS "amountHuf", p.paid_at AS "paidAt" FROM billing_payments p JOIN billing_accounts a ON a.id = p.account_id WHERE a.owner_account_id = $1 ORDER BY p.paid_at DESC LIMIT 100`, [ownerAccountId])).rows;
+      return (await pool.query<PaymentView>(`SELECT p.amount_huf AS "amountHuf", p.paid_at AS "paidAt", i.number AS "invoiceNumber", r.number AS "stornoNumber" FROM billing_payments p JOIN billing_accounts a ON a.id = p.account_id
+         LEFT JOIN billing_documents i ON i.payment_id = p.id AND i.kind = 'invoice' LEFT JOIN billing_documents r ON r.payment_id = p.id AND r.kind = 'storno' WHERE a.owner_account_id = $1 ORDER BY p.paid_at DESC LIMIT 100`, [ownerAccountId])).rows;
     },
 
     async saveEvent(event: { provider: BillingProvider; eventId: string; type: string; objectId: string }): Promise<void> {

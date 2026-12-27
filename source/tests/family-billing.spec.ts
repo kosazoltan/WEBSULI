@@ -15,7 +15,7 @@ async function open(page: Page, opts: { enabled?: boolean; subscription?: Sub | 
   await page.route("**/api/player/status", (r) => r.fulfill({ json: { enabled: true } }));
   await page.route("**/api/player/me", (r) => r.fulfill({ json: { id: "p-1", nickname: "Szülő", needsProfile: false } }));
   await page.route("**/api/player/family", (r) => r.fulfill({ json: { family: { children: [{ id: "c-1", name: "Panni", grade: 4 }], resultEmails: true }, maxChildren: 4, consentVersions: { terms: "t", privacy: "t", guardian: "t" } } }));
-  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: opts.enabled ?? true, termsVersion: "tervezet", subscription: state.subscription, withdrawUntil: state.withdrawal ? null : opts.withdrawUntil ?? null, withdrawal: state.withdrawal, address: null, payments: state.subscription ? [{ amountHuf: 2990, paidAt: "2026-12-26T10:00:00Z" }] : [] } }));
+  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: opts.enabled ?? true, termsVersion: "tervezet", subscription: state.subscription, withdrawUntil: state.withdrawal ? null : opts.withdrawUntil ?? null, withdrawal: state.withdrawal, address: null, payments: state.subscription ? [{ amountHuf: 2990, paidAt: "2026-12-26T10:00:00Z", invoiceNumber: "WS-1", stornoNumber: null }] : [] } }));
   await page.route("**/api/player/billing/orders/*", (r) => { const o = opts.order!(); if (o.access) state.subscription = active; return r.fulfill({ json: o }); });
   await page.route("**/api/player/billing/checkout", (r) => { state.bodies.push(r.request().postDataJSON() as Record<string, unknown>); return r.fulfill(opts.checkout?.() ?? { status: 200, json: { ok: true, url: "https://checkout.stripe.com/c/x", orderId: ORDER } }); });
   await page.route("**/api/player/billing/cancel", (r) => { const { cancel } = r.request().postDataJSON() as { cancel: boolean }; state.cancels.push(cancel); state.subscription = { ...state.subscription!, cancelAtPeriodEnd: cancel }; return r.fulfill({ json: { ok: true } }); });
@@ -108,6 +108,16 @@ test("S5: lemondás két kattintással, visszavonással", async ({ page }) => {
   await page.getByTestId("button-resume").click();
   await expect(page.getByTestId("billing-period")).toContainText("A következő terhelés napja");
   expect(state.cancels).toEqual([true, false]);
+});
+
+test("F6 B7, V1: a fizetésnél a számla száma látszik; vitatott fizetésnél a zárás oka", async ({ page }) => {
+  await open(page, { subscription: active });
+  await page.getByTestId("billing-payments").click();
+  await expect(page.getByTestId("family-billing")).toContainText("Számla: WS-1");
+  await page.unrouteAll();
+  await open(page, { subscription: { ...active, state: "suspended" } });
+  await expect(page.getByTestId("billing-inactive")).toContainText("A bankodnál vitatott fizetés miatt");
+  await expect(page.getByTestId("button-cancel")).toHaveCount(0);
 });
 
 test("Sikertelen terhelésnél határidő és kártyacsere látszik", async ({ page }) => {

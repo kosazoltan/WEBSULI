@@ -6,7 +6,7 @@ import type { SubscriptionProduct, SubscriptionState } from "@shared/billing";
 export const BILLING_KEY = FAMILY_KEY.replace(/\/family$/, "/billing");
 export type BillingAddress = { name: string; postalCode: string; city: string; address: string };
 export type BillingView = {
-  enabled: boolean; termsVersion: string; address: BillingAddress | null; payments: { amountHuf: number; paidAt: string }[];
+  enabled: boolean; termsVersion: string; address: BillingAddress | null; payments: { amountHuf: number; paidAt: string; invoiceNumber?: string | null; stornoNumber?: string | null }[];
   subscription: { product: SubscriptionProduct; state: SubscriptionState; periodEnd: string; graceUntil: string | null; cancelAtPeriodEnd: boolean } | null;
   /** Eddig a pillanatig lehet elállni; null: nincs mitől. */
   withdrawUntil: string | null;

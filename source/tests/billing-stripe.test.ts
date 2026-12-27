@@ -5,12 +5,13 @@ import { describe, it } from "node:test";
 
 process.env.SESSION_SECRET ??= "billing-stripe-test-secret";
 process.env.DATABASE_URL ??= "postgres://127.0.0.1:1/none";
-const { billingEnabled, stripeConfig } = await import("../server/billing/config");
+const { billingEnabled, launchReady, stripeConfig, vatSetting } = await import("../server/billing/config");
 const { StripeError, createStripeClient, encodeForm } = await import("../server/billing/stripe-client");
 const { handleStripeWebhook, verifyStripeSignature } = await import("../server/billing/stripe-webhook");
 const { priceMatches } = await import("../server/billing/service");
 const { addressSchema } = await import("../server/billing/routes");
 const { FakeStripe } = await import("./support/fake-stripe");
+const { FakeInvoicer } = await import("./support/fake-invoicer");
 
 // A kulcsok kitalált, a Stripe alakját követő minták; darabokból, hogy a titokkeresők ne nézzék valódinak.
 const TEST_KEY = ["sk", "test", "minta"].join("_"), LIVE_KEY = ["sk", "live", "minta"].join("_"), HOOK = "whsec_minta";
@@ -34,7 +35,12 @@ describe("Előfizetés F3 — kapcsolók és Stripe-kapcsolat", () => {
     assert.equal(billingEnabled({ ...base, BILLING_ENABLED: "on" }), true);
     for (const missing of ["STRIPE_SECRET_KEY", "PLAYER_ACCOUNTS", "FAMILY_ACCOUNTS"]) assert.equal(billingEnabled({ ...base, BILLING_ENABLED: "on", [missing]: "" }), false, missing);
     const live = { ...base, BILLING_ENABLED: "on", STRIPE_SECRET_KEY: LIVE_KEY, NODE_ENV: "production" };
-    for (const [blockers, terms] of [[["x"], "2027-02-01"], [[], "tervezet"]] as const) assert.equal(billingEnabled(live, blockers, terms), false);
+    assert.equal(billingEnabled({ ...live, BILLING_VAT: "27" }), false, "ma nyitott akadályok vannak");
+    const FINAL = "2027-02-01", ready = (vat?: string, blockers: string[] = [], terms = FINAL, invoicer: InstanceType<typeof FakeInvoicer> | null = new FakeInvoicer()) => launchReady({ BILLING_VAT: vat }, blockers, terms, invoicer);
+    assert.deepEqual([ready("27"), ready(" aam ")], [true, true]);
+    assert.deepEqual([ready("27", ["x"]), ready("27", [], "tervezet"), ready("27", [], FINAL, null)], [false, false, false]);
+    for (const vat of [undefined, "", "0", "5", "igen", "27%"]) assert.equal(ready(vat), false, String(vat)); // F6 (B6)
+    assert.equal(vatSetting({}), null);
   });
 
   it("P4: csak az érvényes, friss, v1 aláírás megy át", () => {

@@ -47,8 +47,8 @@ export const LIVE_STATES = ["pending", "active", "past_due", "suspended"] as con
 const NEXT: Readonly<Record<SubscriptionState, readonly SubscriptionState[]>> = {
   pending: ["active", "expired"],
   active: ["past_due", "ended", "revoked", "suspended"],
-  past_due: ["active", "ended", "revoked"],
-  suspended: ["active", "ended"],
+  past_due: ["active", "ended", "revoked", "suspended"],
+  suspended: ["active", "past_due", "ended", "revoked"],
   expired: [], ended: [], revoked: [],
 };
 export const canTransition = (from: SubscriptionState, to: SubscriptionState): boolean => NEXT[from].includes(to);
@@ -84,6 +84,10 @@ export function entitlementOf(sub: SubscriptionView | null, now: Date): Entitlem
   if (sub.state === "past_due") until = sub.graceUntil;
   return until && now < until ? { tier: PRODUCTS[sub.product].tier, until } : NO_ACCESS;
 }
+
+/** F6: az áfakezelés a könyvelő döntése szerint; alapérték szándékosan nincs. */
+export const VAT_SETTINGS = ["27", "AAM"] as const;
+export type VatSetting = (typeof VAT_SETTINGS)[number];
 
 /** F7: az elállás és a pénz visszaadásának határideje napban. */
 export const WITHDRAWAL_DAYS = 14;
@@ -126,5 +130,5 @@ export const priceLookupKey = (product: SubscriptionProduct): string => `websuli
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [
   "a Stripe-kapcsolat próbája valódi próbafiókkal",
-  "számlázás és áfabeállítás", "végleges jogi szövegek",
+  "a számlázóprogram bekötése", "végleges jogi szövegek",
 ];

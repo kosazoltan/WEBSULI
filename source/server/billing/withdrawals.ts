@@ -91,8 +91,16 @@ export function createWithdrawalStore(pool: Pick<Pool, "query" | "connect">) {
     async due(now: Date): Promise<string[]> {
       return (await pool.query<{ id: string }>(`SELECT id FROM billing_withdrawals WHERE next_run_at <= $1 ORDER BY next_run_at LIMIT 50`, [now])).rows.map((r) => r.id);
     },
-    async mark(id: string, column: "ack_sent_at" | "stopped_at" | "refunded_at" | "refund_mail_at", now: Date): Promise<void> {
+    async mark(id: string, column: "ack_sent_at" | "stopped_at" | "refund_mail_at", now: Date): Promise<void> {
       await pool.query(`UPDATE billing_withdrawals SET ${column} = $2 WHERE id = $1`, [id, now]);
+    },
+    /** A visszatérítés lezárása és a sztornósorok (F6) egy utasításban. */
+    async markRefunded(id: string, now: Date): Promise<void> {
+      await pool.query(
+        `WITH done AS (UPDATE billing_withdrawals SET refunded_at = $2 WHERE id = $1 RETURNING subscription_id)
+         INSERT INTO billing_documents (payment_id, kind, amount_huf, buyer, product, period_start, period_end)
+         SELECT i.payment_id, 'storno', i.amount_huf, i.buyer, i.product, i.period_start, i.period_end FROM done JOIN billing_payments p ON p.subscription_id = done.subscription_id
+           JOIN billing_documents i ON i.payment_id = p.id AND i.kind = 'invoice' ON CONFLICT (payment_id, kind) DO NOTHING`, [id, now]);
     },
     async markFailed(id: string, now: Date): Promise<void> {
       await pool.query(`UPDATE billing_withdrawals SET failed_at = $2, refunded_at = NULL, refund_mail_at = NULL WHERE id = $1`, [id, now]);
@@ -185,7 +193,7 @@ export function createWithdrawalRunner(deps: {
     if (w.approvedAt && w.stoppedAt && !w.failedAt) await attempt("visszatérítés", async () => {
       try {
         if (!await refund(w)) { pending = true; return; }
-        if (!w.refundedAt) await store.mark(w.id, "refunded_at", w.refundedAt = now);
+        if (!w.refundedAt) await store.markRefunded(w.id, w.refundedAt = now);
       } catch (error) {
         const final = error instanceof RefundStopped || (error instanceof StripeError && error.status >= 400 && error.status < 500 && error.status !== 429);
         if (!final) throw error;

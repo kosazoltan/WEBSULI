@@ -16,6 +16,7 @@ export class FakeStripe {
   subscriptions = new Map<string, Json>();
   invoices = new Map<string, Json>();
   refunds: Json[] = [];
+  disputes = new Map<string, Json>();
   /** Az új visszatérítések állapota. */
   refundStatus = "succeeded";
   private replies = new Map<string, Json>();
@@ -83,6 +84,11 @@ export class FakeStripe {
       return sub;
     }
     if (kind === "invoices") return this.invoices.get(a!) ?? null;
+    if (kind === "disputes") return this.disputes.get(a!) ?? null;
+    if (path === "invoice_payments" && q.get("payment[type]") === "payment_intent") {
+      const invoice = this.invoices.get(q.get("payment[payment_intent]")!.slice(3));
+      return { data: invoice ? [{ invoice: invoice.id }] : [] };
+    }
     if (path === "invoice_payments") {
       const invoice = this.invoices.get(q.get("invoice")!);
       return { data: invoice?.status === "paid" ? [{ id: `inpay_${invoice.id}`, status: "paid", amount_paid: invoice.amount_paid, payment: { type: "payment_intent", payment_intent: `pi_${invoice.id}` } }] : [] };
