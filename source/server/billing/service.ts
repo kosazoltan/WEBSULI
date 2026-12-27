@@ -3,11 +3,11 @@
  * tartalmát nem használjuk. Napló és értesítés: csak azonosító, típus és hibakód — név, cím, e-mail soha.
  */
 import {
-  PRICE_VERSION, PRODUCTS, addDays, fromProviderAmount, isSubscriptionProduct, priceLookupKey, stateFromStripe, toProviderAmount,
-  type SubscriptionProduct,
+  PRICE_VERSION, PRODUCTS, addDays, entitlementOf, fromProviderAmount, isPurchaseProduct, isSubscriptionProduct, priceLookupKey, stateFromStripe, toProviderAmount,
+  type ProductCode, type PurchaseProduct,
 } from "@shared/billing";
 import { FRONTEND_FAMILY_PATH } from "@shared/family";
-import { buildBillingMail, dueMails } from "./mails";
+import { buildBillingMail, buildPurchaseMail, dueMails } from "./mails";
 import { StripeError, type StripeClient, type StripePrice, type StripeSession, type StripeSubscription } from "./stripe-client";
 import type { BillingAddress, BillingStore, Order, StoredEvent } from "./store";
 import { createWithdrawalRunner, type WithdrawalStore } from "./withdrawals";
@@ -17,7 +17,7 @@ const MINUTE_MS = 60_000;
 const CHECKOUT_TTL_MS = 60 * MINUTE_MS;
 export const MAX_ATTEMPTS = 12;
 
-export type CheckoutError = "ALREADY_SUBSCRIBED" | "KEY_REUSED" | "PRICE_MISMATCH" | "PROVIDER_UNAVAILABLE";
+export type CheckoutError = "ALREADY_SUBSCRIBED" | "VIP_ONLY" | "JUST_PAID" | "KEY_REUSED" | "PRICE_MISMATCH" | "PROVIDER_UNAVAILABLE";
 export type CheckoutResult = { ok: true; url: string; orderId: string } | { ok: false; code: CheckoutError };
 export type ChangeResult = { ok: true } | { ok: false; code: "NO_SUBSCRIPTION" | "PROVIDER_UNAVAILABLE" };
 
@@ -26,12 +26,11 @@ const OPEN_DISPUTE = ["needs_response", "under_review", "appeal_needs_response",
 /** Nem ismételhető hiba: az esemény félre kerül, az admin értesítést kap. */
 class SetAside extends Error { constructor(readonly code: string) { super(code); this.name = "SetAside"; } }
 
-/** Az ár megfelel-e a saját listának (összeg, pénznem, időszak). */
-export function priceMatches(product: SubscriptionProduct, price: StripePrice): boolean {
-  const { huf, months } = PRODUCTS[product];
-  const interval = months === 12 ? "year" : "month";
-  return price.active && price.currency === "huf" && price.unit_amount === toProviderAmount("stripe", huf) && price.recurring?.interval === interval && price.recurring.interval_count === 1
-    && price.metadata.websuli_product === product;
+/** Az ár megfelel-e a saját listának (összeg, pénznem, időszak; az egyszeri vásárlásnak nincs időszaka). */
+export function priceMatches(product: ProductCode, price: StripePrice): boolean {
+  const listed = PRODUCTS[product];
+  const period = "months" in listed ? price.recurring?.interval === (listed.months === 12 ? "year" : "month") && price.recurring.interval_count === 1 : price.recurring === null;
+  return price.active && price.currency === "huf" && price.unit_amount === toProviderAmount("stripe", listed.huf) && period && price.metadata.websuli_product === product;
 }
 
 export type BillingDeps = {
@@ -41,6 +40,8 @@ export type BillingDeps = {
   log?: (message: string) => void;
   /** Levél a szülőnek; a hibája dobott kivétel (a következő futás pótolja). */
   mail: (ownerId: string, mail: { subject: string; html: string; text: string }, idempotencyKey: string) => Promise<void>;
+  /** F12: a kifizetett egységek jóváírása, ismételhetően; hamis, ha a vevőnek már nincs családi fiókja. */
+  grantPurchase: (order: { id: string; accountId: string; product: PurchaseProduct }, paidAt: Date) => Promise<boolean>;
 };
 
 export function createBillingService(deps: BillingDeps) {
@@ -112,6 +113,9 @@ export function createBillingService(deps: BillingDeps) {
         result = open ? "a hozzáférés a vita végéig szünetel" : lost ? "az előfizetés megszűnt; a bizonylatról kérdezd a könyvelőt" : "a vita lezárult, a hozzáférés az előfizetés állapota szerint él";
       }
     }
+    if (dispute.payment_intent && (open || lost || over) && await store.setOrderDispute(dispute.payment_intent, over ? null : now)) {
+      result = over ? "a vita lezárult, a megvett tananyagok újra kérhetők" : "a vásárlásból még nem kért tananyagok nem használhatók fel";
+    }
     deps.notify("Vitatott fizetés a Stripe-ban", `Vita: ${dispute.id}, állapot: ${dispute.status}; ${result}. A bizonyítékot a Stripe felületén, a megadott határidőig kell feltölteni.`);
   }
 
@@ -123,8 +127,24 @@ export function createBillingService(deps: BillingDeps) {
     },
   });
 
+  /** F12: egyszeri vásárlás. Minden lépés ismételhető; a megrendelés zárul utoljára, így a megszakadt futást a következő befejezi. */
+  async function applyPurchase(order: Order & { product: PurchaseProduct }, session: StripeSession, now: Date): Promise<void> {
+    if (order.status !== "pending" || session.status === "open") return;
+    if (session.status === "expired") return store.closeOrder(order.id, "expired");
+    if (session.payment_status !== "paid") return; // a bank még dolgozik rajta: a függő megrendelést az egyeztetés újra lekérdezi
+    let amountHuf: number;
+    try { amountHuf = fromProviderAmount("stripe", session.amount_total ?? 0); } catch { throw new SetAside("BAD_AMOUNT"); }
+    if (session.currency !== "huf" || !session.payment_intent) throw new SetAside("BAD_AMOUNT");
+    const fresh = await store.recordPayment({ accountId: order.accountId, provider: "stripe", externalId: session.payment_intent, subscriptionExternalId: null, orderId: order.id, amountHuf, paidAt: now });
+    if (fresh && amountHuf !== PRODUCTS[order.product].huf) deps.notify("Eltérő összegű fizetés", `A befizetett összeg (${amountHuf} Ft) eltér a lista árától. Fizetés a Stripe-ban: ${session.payment_intent}`);
+    if (!await deps.grantPurchase(order, now)) deps.notify("Vásárlás családi fiók nélkül", `Saját tananyagot fizetett egy szülő, akinek már nincs családi fiókja. Az összeget vissza kell adni. Fizetés a Stripe-ban: ${session.payment_intent}`);
+    await store.closeOrder(order.id, "paid");
+  }
+
   /** A fizetőoldal állapotának átvezetése a megrendelésre; teljesült fizetésnél az előfizetésére is. */
   async function applySession(order: Order | null, session: StripeSession, now: Date): Promise<void> {
+    if (order && isPurchaseProduct(order.product)) return applyPurchase({ ...order, product: order.product }, session, now);
+    if (!order && session.mode === "payment" && session.status === "complete") throw new SetAside("UNKNOWN_ORDER");
     if (session.status === "complete" && session.subscription) {
       const { sub } = await syncSubscription(session.subscription, now);
       if (sub.latest_invoice) await syncInvoice(sub.latest_invoice, now);
@@ -186,10 +206,11 @@ export function createBillingService(deps: BillingDeps) {
     /** F7: elállás és visszatérítés. */
     withdrawals,
 
-    async startCheckout(owner: { id: string; email: string }, input: { product: SubscriptionProduct; address: BillingAddress; idempotencyKey: string }, now: Date = new Date()): Promise<CheckoutResult> {
+    async startCheckout(owner: { id: string; email: string }, input: { product: ProductCode; address: BillingAddress; idempotencyKey: string }, now: Date = new Date()): Promise<CheckoutResult> {
       return store.withLock("checkout", owner.id, async (): Promise<CheckoutResult> => {
         const accountId = await store.ensureAccount(owner.id, input.address);
-        if (await store.liveSubscriptionOf(owner.id)) return { ok: false, code: "ALREADY_SUBSCRIBED" };
+        const live = await store.liveSubscriptionOf(owner.id), once = isPurchaseProduct(input.product);
+        if (once ? entitlementOf(live, now).tier !== "vip" : live) return { ok: false, code: once ? "VIP_ONLY" : "ALREADY_SUBSCRIBED" };
         try {
           const price = (await stripe.pricesByLookupKey(priceLookupKey(input.product))).find((p) => priceMatches(input.product, p));
           if (!price) {
@@ -201,7 +222,9 @@ export function createBillingService(deps: BillingDeps) {
           });
           if (order.accountId !== accountId || order.product !== input.product || order.status !== "pending") return { ok: false, code: "KEY_REUSED" };
           for (const old of await store.pendingOrders({ accountId })) {
-            if (old.id !== order.id && await closeCheckout(old, now) === "complete") { await store.closeOrder(order.id, "expired"); return { ok: false, code: "ALREADY_SUBSCRIBED" }; }
+            if (old.id === order.id || await closeCheckout(old, now) !== "complete" || isPurchaseProduct(old.product) !== once) continue;
+            await store.closeOrder(order.id, "expired");
+            return { ok: false, code: once ? "JUST_PAID" : "ALREADY_SUBSCRIBED" };
           }
           let customer = (await store.accountOf(owner.id))!.stripeCustomerId;
           if (!customer) {
@@ -211,8 +234,8 @@ export function createBillingService(deps: BillingDeps) {
           }
           const back = `${deps.baseUrl()}${FRONTEND_FAMILY_PATH}`;
           const session = await stripe.createSession({
-            mode: "subscription", customer, client_reference_id: order.id, locale: "hu", line_items: [{ price: price.id, quantity: 1 }],
-            metadata: { order_id: order.id }, subscription_data: { metadata: { order_id: order.id } }, expires_at: Math.floor((order.createdAt.getTime() + CHECKOUT_TTL_MS) / 1000),
+            mode: once ? "payment" : "subscription", customer, client_reference_id: order.id, locale: "hu", line_items: [{ price: price.id, quantity: 1 }],
+            metadata: { order_id: order.id }, [once ? "payment_intent_data" : "subscription_data"]: { metadata: { order_id: order.id } }, expires_at: Math.floor((order.createdAt.getTime() + CHECKOUT_TTL_MS) / 1000),
             success_url: `${back}?fizetes=${order.id}`, cancel_url: `${back}?fizetes=megszakitva`,
           }, `order-${order.id}`);
           await store.setCheckout(order.id, session.id);
@@ -266,6 +289,10 @@ export function createBillingService(deps: BillingDeps) {
     /** Az esedékes levelek; egy levél hibája nem állítja meg a többit. */
     async sendMails(now: Date = new Date()): Promise<void> {
       await store.forgetCancelMails();
+      for (const order of await store.claimPurchaseMails(now)) await guarded("vásárlás levele", async () => {
+        await deps.mail(order.ownerId, buildPurchaseMail(order, deps.baseUrl()), `purchase-${order.id}`);
+        await store.purchaseMailed(order.id, now);
+      });
       for (const sub of await store.mailCandidates()) for (const due of dueMails(sub, now)) {
         if (!await store.claimMail(sub.id, due, now)) continue;
         await guarded("levél", async () => {

@@ -2,9 +2,9 @@
  * Előfizetés F9 (docs/specs/2026-12-27-elofizetes-f9-jogi-oldalak.md) — a jogi oldalak szövege. Az összegek és határidők a program állandóiból jönnek.
  * Ha a program adatkezelése változik (új adat, új szolgáltató, új tárolókulcs), ez a fájl is változik.
  */
-import { BILLING_TERMS_VERSION, GRACE_DAYS, PRODUCTS, SELLABLE_PRODUCTS, WITHDRAWAL_DAYS } from "./billing";
+import { BILLING_TERMS_VERSION, GRACE_DAYS, PRODUCTS, SELLABLE_PRODUCTS, SELLABLE_PURCHASES, WITHDRAWAL_DAYS } from "./billing";
 import { FAMILY_CONSENT_VERSIONS, FAMILY_MAX_CHILDREN } from "./family";
-import { OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_MAX_FILES, OWN_MATERIAL_RETURN_DAYS } from "./own-materials";
+import { OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_MAX_FILES, OWN_MATERIAL_RETURN_DAYS, PURCHASE_MONTHS } from "./own-materials";
 
 /** A cég saját impresszuma (excbestchange.hu) és a cégjegyzék szerint. */
 export const PROVIDER = {
@@ -117,7 +117,8 @@ const aszf: LegalDocument = {
       "A tananyagokat folyamatosan bővítjük és javítjuk. Egy-egy anyag megújulhat vagy kikerülhet, de a csomag lényege az előfizetés alatt nem csökken.",
     ] },
     { title: "2. Csomagok és árak", blocks: [
-      { rows: SELLABLE_PRODUCTS.map((code) => ({ title: names[code], items: [["Ár", `${huf(PRODUCTS[code].huf)} ${PRODUCTS[code].months === 12 ? "évente" : "havonta"}`], ["Mit kapsz", PRODUCTS[code].tier === "vip" ? "minden kész tananyag, és havonta egy saját tananyag" : "minden kész tananyag"]] as const })) },
+      { rows: [...SELLABLE_PRODUCTS.map((code) => ({ title: names[code], items: [["Ár", `${huf(PRODUCTS[code].huf)} ${PRODUCTS[code].months === 12 ? "évente" : "havonta"}`], ["Mit kapsz", PRODUCTS[code].tier === "vip" ? "minden kész tananyag, és havonta egy saját tananyag" : "minden kész tananyag"]] as const })),
+        ...SELLABLE_PURCHASES.map((code) => ({ title: `${PRODUCTS[code].materials} további saját tananyag`, items: [["Ár", `${huf(PRODUCTS[code].huf)}, egyszeri fizetés`], ["Mit kapsz", "a VIP csomag havi egy saját tananyagán felül"]] as const }))] },
       `Az ár forintban értendő, és a teljes fizetendő összeg. Más költség nincs, az internetkapcsolatodat a saját szolgáltatód számlázza. Egy előfizetés egy családnak szól, legfeljebb ${FAMILY_MAX_CHILDREN} gyerekprofillal.`,
     ] },
     { title: "3. Ki fizethet elő?", blocks: ["Nagykorú, cselekvőképes ember, aki a gyerek szülője vagy más törvényes képviselője. A gyerek a szülő által készített profillal használja az oldalt."] },
@@ -131,9 +132,10 @@ const aszf: LegalDocument = {
       "A számlát e-mailben, elektronikusan küldjük. Az árváltozás a már futó előfizetésedre nem vonatkozik, csak akkor, ha előre szóltunk, és te elfogadtad.",
     ] },
     { title: "6. Lemondás", blocks: ["A Családom oldalon bármikor, indoklás nélkül lemondhatod az előfizetést. Több terhelés nem lesz, a tananyagok a kifizetett időszak végéig elérhetők. Addig a lemondást vissza is vonhatod. Legrövidebb kötelező időtartam nincs."] },
-    { title: "7. Elállás", blocks: [`A szerződéskötéstől számított ${WITHDRAWAL_DAYS} napon belül indoklás nélkül elállhatsz, és a teljes befizetett összeget visszakapod. Ez akkor is így van, ha közben már használtad az oldalt.`, { link: "/elallas", text: "Elállási tájékoztató és nyilatkozatminta" }] },
+    { title: "7. Elállás", blocks: [`A szerződéskötéstől számított ${WITHDRAWAL_DAYS} napon belül indoklás nélkül elállhatsz, és a teljes befizetett összeget visszakapod. Ez akkor is így van, ha közben már használtad az oldalt.`, "A külön megvásárolt saját tananyagtól addig állhatsz el, amíg egyet sem kértél belőle. A még sorra váró kérésedet előbb visszavonhatod.", { link: "/elallas", text: "Elállási tájékoztató és nyilatkozatminta" }] },
     { title: "8. Saját tananyag a VIP csomagban", blocks: [{ list: [
       `Minden kifizetett hónapban egy saját tananyagot kérhetsz. Az éves csomagnál is havonta egy jár. Ha nem használod fel, a következő hónap végéig él.`,
+      `VIP csomag mellett továbbiakat vásárolhatsz egyszeri fizetéssel. Ezek nem újulnak meg, és a fizetéstől ${PURCHASE_MONTHS} hónapig használhatók fel, akkor is, ha a VIP csomag közben megszűnik.`,
       `Egy kéréshez 1–${OWN_MATERIAL_MAX_FILES} lapot tölthetsz fel képként vagy PDF-ben. Csak olyan anyagot tölts fel, amelyet a gyereked a tanulásához jogszerűen használ, és amelyen nincs más ember személyes adata.`,
       "A kész leckét csak a te családod látja. Nem tesszük közzé, és másnak nem adjuk oda. Nem adhatod tovább, és nem teheted közzé.",
       `Ha a lapokból nem tudunk leckét készíteni (például olvashatatlanok), megírjuk az okát. Ilyenkor a kérésed visszajár, és még legalább ${OWN_MATERIAL_RETURN_DAYS} napig felhasználhatod.`,
@@ -166,6 +168,7 @@ const elallas: LegalDocument = {
     { title: "Meddig állhatsz el?", blocks: [`A szerződéskötés napját követő ${WITHDRAWAL_DAYS}. nap végéig. Ha az nem munkanap, a következő munkanap végéig. Elég, ha a nyilatkozatodat eddig elküldöd. A pontos határnapot a Családom oldalon látod.`] },
     { title: "Hogyan állhatsz el?", blocks: [{ list: ["Online: a Családom oldalon nyomd meg az „Elállás a szerződéstől” gombot, majd az „Elállás megerősítése” gombot. Azonnal e-mailt küldünk arról, hogy megkaptuk.", `E-mailben: ${PROVIDER.email}.`, `Levélben: ${PROVIDER.short}, ${PROVIDER.seat}`] }, "E-mailben és levélben a lenti mintát is használhatod, de más egyértelmű nyilatkozat is jó.", { link: "/csalad", text: "Megnyitom a Családom oldalt" }] },
     { title: "Mi történik utána?", blocks: [{ list: [`A teljes befizetett összeget legkésőbb a nyilatkozatod beérkezésétől számított ${WITHDRAWAL_DAYS} napon belül visszautaljuk ugyanoda, ahonnan fizettél. Ezért semmilyen díjat nem számolunk fel.`, "Az előfizetés megszűnik, a fizetős tananyagok bezárulnak. A még fel nem használt saját tananyag kérésed is megszűnik.", "Akkor sem vonunk le semmit, ha az előfizetés a kérésedre azonnal elindult, és már használtad."] }] },
+    { title: "Ha saját tananyagot vettél", blocks: [`A külön megvásárolt saját tananyagtól is ${WITHDRAWAL_DAYS} napon belül állhatsz el, és a teljes árát visszakapod, amíg egyetlen tananyagot sem kértél belőle. Ezt a Családom oldalon, a „Saját tananyagok” résznél teheted meg. Az előfizetésedet nem érinti. Ha a vásárlás egy részét már felhasználtad, írj nekünk: ${PROVIDER.email}.`] },
     { title: "Elállás vagy lemondás?", blocks: ["Az elállás megszünteti a szerződést, és a pénz visszajár. A lemondás a megújulást állítja le: a kifizetett időszak végéig mindent használhatsz, pénz nem jár vissza. Lemondani bármikor lehet."] },
     { title: "Nyilatkozatminta", blocks: [
       "Csak akkor töltsd ki és küldd vissza, ha el szeretnél állni a szerződéstől.",

@@ -191,6 +191,9 @@ async function loadSchema(pool: pg.Pool, ddl: string) {
   const ownMaterialsMigration = await readFile(new URL("../migrations/0064_own_materials.sql", import.meta.url), "utf8");
   await pool.query(ownMaterialsMigration);
   await pool.query(ownMaterialsMigration);
+  const purchasesMigration = await readFile(new URL("../migrations/0065_billing_purchases.sql", import.meta.url), "utf8");
+  await pool.query(purchasesMigration);
+  await pool.query(purchasesMigration);
 }
 
 /** Waits for the slot's server, migrates `websuli_test`, then turns it into the slot's template. */

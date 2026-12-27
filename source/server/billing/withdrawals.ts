@@ -1,10 +1,11 @@
 /**
  * Előfizetés F7 (docs/specs/2026-12-26-elofizetes-f7-elallas.md) — elállás és visszatérítés. A nyilatkozatot a `declare` rögzíti, szolgáltatói
  * hívás nélkül; minden további teendő (elismervény, leállítás, visszatérítés, emlékeztető) a `run`, nyilatkozatonként zár alatt, ismételhetően.
+ * F12: egyszeri vásárlástól ugyanígy lehet elállni, amíg egyetlen egysége sincs felhasználva; ott nincs mit leállítani a szolgáltatónál.
  * Napló és adminértesítés: csak azonosító és hibakód.
  */
 import type { Pool, PoolClient } from "pg";
-import { addDays, fromProviderAmount, refundDeadline, withdrawalDeadline, type SubscriptionProduct } from "@shared/billing";
+import { addDays, fromProviderAmount, refundDeadline, toProviderAmount, withdrawalDeadline, type ProductCode, type PurchaseProduct } from "@shared/billing";
 import { buildWithdrawalMail } from "./mails";
 import { StripeError, type StripeClient, type StripeRefund } from "./stripe-client";
 import type { BillingStore } from "./store";
@@ -14,17 +15,22 @@ const MINUTE_MS = 60_000, REMIND_AFTER_DAYS = 7, REMIND_EVERY_DAYS = 2;
 const DEAD = ["failed", "canceled"];
 
 export type DeclareResult = { ok: true; id: string } | { ok: false; code: "NO_SUBSCRIPTION" | "WITHDRAWAL_EXPIRED" };
+export type DeclarePurchaseResult = { ok: true; id: string } | { ok: false; code: "NO_PURCHASE" | "PURCHASE_USED" | "WITHDRAWAL_EXPIRED" };
 export type ApproveResult = "ok" | "NOT_FOUND" | "ALREADY";
 export type WithdrawalStatus = { receivedAt: Date; refundBy: Date; refundedAt: Date | null; stopped: boolean };
-export type AdminWithdrawal = { id: string; name: string; product: SubscriptionProduct; receivedAt: Date; refundBy: Date; stoppedAt: Date | null; approvedAt: Date | null; failedAt: Date | null; refundedAt: Date | null; amountHuf: number; externalId: string };
+/** A szülőnek: amitől még elállhat (`withdrawUntil`), amiből már kért (`used`), illetve a friss elállás. */
+export type PurchaseView = { id: string; product: PurchaseProduct; paidAt: Date; withdrawUntil: Date | null; used: boolean; withdrawal: { receivedAt: Date; refundBy: Date; refundedAt: Date | null } | null };
+export type AdminWithdrawal = { id: string; name: string; product: ProductCode; receivedAt: Date; refundBy: Date; stoppedAt: Date | null; approvedAt: Date | null; failedAt: Date | null; refundedAt: Date | null; amountHuf: number; externalId: string };
 type Withdrawal = {
-  id: string; subscriptionId: string; externalId: string; ownerId: string | null; product: SubscriptionProduct; name: string; receivedAt: Date; ackSentAt: Date | null; stoppedAt: Date | null;
+  id: string; subscriptionId: string | null; orderId: string | null; externalId: string; ownerId: string | null; product: ProductCode; name: string; receivedAt: Date; ackSentAt: Date | null; stoppedAt: Date | null;
   approvedAt: Date | null; approvedBy: string | null; failedAt: Date | null; refundedAt: Date | null; refundMailAt: Date | null; attempts: number; nextRunAt: Date | null;
 };
-const ROW_SQL = `SELECT w.id, w.subscription_id AS "subscriptionId", s.external_id AS "externalId", a.owner_account_id AS "ownerId", s.product, w.name, w.received_at AS "receivedAt",
+const ROW_SQL = `SELECT w.id, w.subscription_id AS "subscriptionId", w.order_id AS "orderId", a.owner_account_id AS "ownerId", coalesce(s.product, o.product) AS product,
+  coalesce(s.external_id, (SELECT p.external_id FROM billing_payments p WHERE p.order_id = o.id LIMIT 1)) AS "externalId", w.name, w.received_at AS "receivedAt",
   w.ack_sent_at AS "ackSentAt", w.stopped_at AS "stoppedAt", w.approved_at AS "approvedAt", w.approved_by AS "approvedBy", w.failed_at AS "failedAt", w.refunded_at AS "refundedAt",
   w.refund_mail_at AS "refundMailAt", w.attempts, w.next_run_at AS "nextRunAt"
-  FROM billing_withdrawals w JOIN billing_subscriptions s ON s.id = w.subscription_id JOIN billing_accounts a ON a.id = s.account_id`;
+  FROM billing_withdrawals w LEFT JOIN billing_subscriptions s ON s.id = w.subscription_id LEFT JOIN billing_orders o ON o.id = w.order_id
+  JOIN billing_accounts a ON a.id = coalesce(s.account_id, o.account_id)`;
 
 export function createWithdrawalStore(pool: Pick<Pool, "query" | "connect">) {
   return {
@@ -63,16 +69,54 @@ export function createWithdrawalStore(pool: Pick<Pool, "query" | "connect">) {
       } finally { client.release(); }
     },
 
-    /** A szülőnek: a legutóbbi nyilatkozat, amíg nincs visszatérítve, és utána 30 napig. */
+    /** F12: elállás egy egyszeri vásárlástól. A kérés beküldésével azonos (családi) zár alatt: vagy az egyik, vagy a másik érvényesül. */
+    async declarePurchase(ownerAccountId: string, orderId: string, name: string, now: Date): Promise<DeclarePurchaseResult> {
+      const client: PoolClient = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(`SELECT id FROM families WHERE owner_account_id = $1 FOR UPDATE`, [ownerAccountId]);
+        const order = (await client.query<{ paidAt: Date; closed: boolean; used: boolean; withdrawalId: string | null }>(
+          `SELECT p.paid_at AS "paidAt", o.disputed_at IS NOT NULL AS closed, w.id AS "withdrawalId", EXISTS (SELECT 1 FROM own_material_credits c WHERE c.order_id = o.id AND c.request_id IS NOT NULL) AS used
+             FROM billing_orders o JOIN billing_accounts a ON a.id = o.account_id JOIN billing_payments p ON p.order_id = o.id LEFT JOIN billing_withdrawals w ON w.order_id = o.id
+            WHERE a.owner_account_id = $1 AND o.id = $2 AND o.status = 'paid' FOR UPDATE OF o`, [ownerAccountId, orderId])).rows[0];
+        let result: DeclarePurchaseResult;
+        if (order?.withdrawalId) result = { ok: true, id: order.withdrawalId };
+        else if (!order || order.closed) result = { ok: false, code: "NO_PURCHASE" };
+        else if (now >= withdrawalDeadline(order.paidAt)) result = { ok: false, code: "WITHDRAWAL_EXPIRED" };
+        else if (order.used) result = { ok: false, code: "PURCHASE_USED" };
+        else result = { ok: true, id: (await client.query<{ id: string }>(
+          `INSERT INTO billing_withdrawals (order_id, name, received_at, next_run_at) VALUES ($1, $2, $3, $3) ON CONFLICT (order_id) DO UPDATE SET order_id = EXCLUDED.order_id RETURNING id`, [orderId, name, now])).rows[0]!.id };
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally { client.release(); }
+    },
+
+    /** F12: a szülő egyszeri vásárlásai, amíg elállhat tőlük, illetve az elállás visszatérítése után 30 napig. */
+    async purchasesOf(ownerAccountId: string, now: Date): Promise<PurchaseView[]> {
+      const { rows } = await pool.query<{ id: string; product: PurchaseProduct; paidAt: Date; used: boolean; closed: boolean; receivedAt: Date | null; refundedAt: Date | null }>(
+        `SELECT o.id, o.product, p.paid_at AS "paidAt", o.disputed_at IS NOT NULL AS closed, w.received_at AS "receivedAt", w.refunded_at AS "refundedAt",
+            EXISTS (SELECT 1 FROM own_material_credits c WHERE c.order_id = o.id AND c.request_id IS NOT NULL) AS used
+           FROM billing_orders o JOIN billing_accounts a ON a.id = o.account_id JOIN billing_payments p ON p.order_id = o.id LEFT JOIN billing_withdrawals w ON w.order_id = o.id
+          WHERE a.owner_account_id = $1 AND o.status = 'paid' AND (w.id IS NOT NULL AND (w.refunded_at IS NULL OR w.refunded_at > $2) OR w.id IS NULL AND p.paid_at > $2) ORDER BY p.paid_at DESC, o.id LIMIT 50`, [ownerAccountId, addDays(now, -30)]);
+      return rows.map(({ id, product, paidAt, used, closed, receivedAt, refundedAt }) => {
+        const deadline = withdrawalDeadline(paidAt);
+        return { id, product, paidAt, used, withdrawUntil: !receivedAt && !closed && now < deadline ? deadline : null, withdrawal: receivedAt && { receivedAt, refundBy: refundDeadline(receivedAt), refundedAt } };
+      }).filter((p) => p.withdrawUntil || p.withdrawal);
+    },
+
+    /** A szülőnek: a legutóbbi nyilatkozat az előfizetéstől, amíg nincs visszatérítve, és utána 30 napig. */
     async statusOf(ownerAccountId: string, now: Date): Promise<WithdrawalStatus | null> {
-      const row = (await pool.query<Withdrawal>(`${ROW_SQL} WHERE a.owner_account_id = $1 AND (w.refunded_at IS NULL OR w.refunded_at > $2) ORDER BY w.received_at DESC LIMIT 1`, [ownerAccountId, addDays(now, -30)])).rows[0];
+      const row = (await pool.query<Withdrawal>(`${ROW_SQL} WHERE a.owner_account_id = $1 AND w.subscription_id IS NOT NULL AND (w.refunded_at IS NULL OR w.refunded_at > $2) ORDER BY w.received_at DESC LIMIT 1`, [ownerAccountId, addDays(now, -30)])).rows[0];
       return row ? { receivedAt: row.receivedAt, refundBy: refundDeadline(row.receivedAt), refundedAt: row.refundedAt, stopped: row.stoppedAt !== null } : null;
     },
 
     /** Az adminnak: a nyitottak elöl, a legrégebbi legfelül. */
     async list(): Promise<AdminWithdrawal[]> {
       const { rows } = await pool.query<Withdrawal & { amountHuf: number }>(
-        `SELECT r.*, (SELECT coalesce(sum(p.amount_huf), 0)::int FROM billing_payments p WHERE p.subscription_id = r."subscriptionId") AS "amountHuf" FROM (${ROW_SQL}) r
+        `SELECT r.*, (SELECT coalesce(sum(p.amount_huf), 0)::int FROM billing_payments p WHERE p.subscription_id = r."subscriptionId" OR p.order_id = r."orderId") AS "amountHuf" FROM (${ROW_SQL}) r
           ORDER BY (r."refundedAt" IS NULL) DESC, CASE WHEN r."refundedAt" IS NULL THEN r."receivedAt" END, r."receivedAt" DESC LIMIT 200`);
       return rows.map(({ id, name, product, receivedAt, stoppedAt, approvedAt, failedAt, refundedAt, amountHuf, externalId }) =>
         ({ id, name, product, receivedAt, refundBy: refundDeadline(receivedAt), stoppedAt, approvedAt, failedAt, refundedAt, amountHuf, externalId }));
@@ -97,9 +141,9 @@ export function createWithdrawalStore(pool: Pick<Pool, "query" | "connect">) {
     /** A visszatérítés lezárása és a sztornósorok (F6) egy utasításban. */
     async markRefunded(id: string, now: Date): Promise<void> {
       await pool.query(
-        `WITH done AS (UPDATE billing_withdrawals SET refunded_at = $2 WHERE id = $1 RETURNING subscription_id)
+        `WITH done AS (UPDATE billing_withdrawals SET refunded_at = $2 WHERE id = $1 RETURNING subscription_id, order_id)
          INSERT INTO billing_documents (payment_id, kind, amount_huf, buyer, product, period_start, period_end)
-         SELECT i.payment_id, 'storno', i.amount_huf, i.buyer, i.product, i.period_start, i.period_end FROM done JOIN billing_payments p ON p.subscription_id = done.subscription_id
+         SELECT i.payment_id, 'storno', i.amount_huf, i.buyer, i.product, i.period_start, i.period_end FROM done JOIN billing_payments p ON p.subscription_id = done.subscription_id OR p.order_id = done.order_id
            JOIN billing_documents i ON i.payment_id = p.id AND i.kind = 'invoice' ON CONFLICT (payment_id, kind) DO NOTHING`, [id, now]);
     },
     async markFailed(id: string, now: Date): Promise<void> {
@@ -109,8 +153,9 @@ export function createWithdrawalStore(pool: Pick<Pool, "query" | "connect">) {
     async reschedule(id: string, previous: Date, next: Date | null, attempts: number): Promise<void> {
       await pool.query(`UPDATE billing_withdrawals SET next_run_at = $3, attempts = $4 WHERE id = $1 AND next_run_at = $2`, [id, previous, next, attempts]);
     },
-    async paymentsOf(subscriptionId: string): Promise<{ id: string; externalId: string }[]> {
-      return (await pool.query<{ id: string; externalId: string }>(`SELECT id, external_id AS "externalId" FROM billing_payments WHERE subscription_id = $1 ORDER BY paid_at`, [subscriptionId])).rows;
+    async paymentsOf(w: Pick<Withdrawal, "subscriptionId" | "orderId">): Promise<{ id: string; externalId: string; amountHuf: number }[]> {
+      return (await pool.query<{ id: string; externalId: string; amountHuf: number }>(
+        `SELECT id, external_id AS "externalId", amount_huf AS "amountHuf" FROM billing_payments WHERE subscription_id = $1 OR order_id = $2 ORDER BY paid_at`, [w.subscriptionId, w.orderId])).rows;
     },
     /** A visszatérítés állapotának átvezetése; igaz, ha most vált sikertelenné. */
     async saveRefund(input: { withdrawalId: string; paymentId: string; externalId: string; amountHuf: number; status: string; approvedBy: string | null }): Promise<boolean> {
@@ -145,11 +190,12 @@ export function createWithdrawalRunner(deps: {
 
   /** A befizetések teljes visszatérítése; igaz, ha minden pénz visszament, hamis, ha a szolgáltató még dolgozik rajta. */
   async function refund(w: Withdrawal): Promise<boolean> {
-    const payments = await store.paymentsOf(w.subscriptionId);
+    const payments = await store.paymentsOf(w);
     if (!payments.length) throw new RefundStopped("NO_PAYMENT");
     let done = true;
     for (const payment of payments) {
-      const parts = await stripe.invoicePayments(payment.externalId);
+      // Az egyszeri vásárlás fizetése maga a Stripe fizetési azonosítója; az előfizetésé számla, amelyhez több fizetés is tartozhat.
+      const parts = w.orderId ? [{ amount_paid: toProviderAmount("stripe", payment.amountHuf), payment: { payment_intent: payment.externalId } }] : await stripe.invoicePayments(payment.externalId);
       if (!parts.length) throw new RefundStopped("NO_PAYMENT");
       for (const part of parts) {
         const intent = part.payment.payment_intent;
@@ -186,7 +232,7 @@ export function createWithdrawalRunner(deps: {
       await store.mark(w.id, "ack_sent_at", now);
     });
     if (!w.stoppedAt) await attempt("leállítás", async () => {
-      await deps.stop(w.externalId, now);
+      if (w.subscriptionId) await deps.stop(w.externalId, now);
       await store.mark(w.id, "stopped_at", w.stoppedAt = now);
     });
     // Visszatérített nyilatkozat is ide jut, ha a szolgáltató utólag jelez (a bank visszaküldte a pénzt).
@@ -199,7 +245,7 @@ export function createWithdrawalRunner(deps: {
         if (!final) throw error;
         Object.assign(w, { failedAt: now, refundedAt: null, refundMailAt: null });
         await store.markFailed(w.id, now);
-        deps.notify("Nem sikerült a visszatérítés", `Elállás: ${w.id}, előfizetés a Stripe-ban: ${w.externalId}, ok: ${code(error)}. Rendezd a Stripe felületén, vagy hagyd jóvá újra! Határidő: ${refundDeadline(w.receivedAt).toISOString().slice(0, 10)}`);
+        deps.notify("Nem sikerült a visszatérítés", `Elállás: ${w.id}, a Stripe-ban: ${w.externalId}, ok: ${code(error)}. Rendezd a Stripe felületén, vagy hagyd jóvá újra! Határidő: ${refundDeadline(w.receivedAt).toISOString().slice(0, 10)}`);
       }
     });
     if (w.refundedAt && !w.refundMailAt && w.ownerId) await attempt("értesítés", async () => {

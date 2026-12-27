@@ -111,6 +111,7 @@ const PUBLIC_ENDPOINTS: Record<string, string> = {
   "GET /api/player/billing/orders/:id": "F3: a szülő saját megrendelésének állapota — flag + requirePlayer",
   "POST /api/player/billing/cancel": "F3: a saját előfizetés lemondása / visszavonása — flag + requirePlayer + CSRF + Origin + korlát",
   "POST /api/player/billing/withdraw": "F7: elállás a saját előfizetéstől — flag + requirePlayer + CSRF + Origin + korlát",
+  "POST /api/player/billing/withdraw-purchase": "F12: elállás a saját egyszeri vásárlástól — flag + requirePlayer + CSRF + Origin + korlát",
   "POST /api/player/billing/card": "F3: kártyacsere a szolgáltató oldalán — flag + requirePlayer + CSRF + Origin + korlát",
   // Review #449 (K2): a link-learner csak a kapcsolatot rögzíti — a játékos-felületre tanulói adat (név, évfolyam, eredmény)
   // ebben a szeletben NEM kerül. Ha egy későbbi szelet ilyet hozna (a végpont válasza vagy egy új /api/player/* végpont), az

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { BILLING_TERMS_VERSION, GRACE_DAYS, PRODUCTS, SELLABLE_PRODUCTS, WITHDRAWAL_DAYS } from "../shared/billing";
+import { BILLING_TERMS_VERSION, GRACE_DAYS, PRODUCTS, SELLABLE_PRODUCTS, SELLABLE_PURCHASES, WITHDRAWAL_DAYS } from "../shared/billing";
 import { FAMILY_CONSENT_VERSIONS } from "../shared/family";
 import { LEGAL_DOCUMENTS, STORAGE_GROUPS } from "../shared/legal";
 import { OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_RETURN_DAYS } from "../shared/own-materials";
@@ -29,6 +29,7 @@ describe("Előfizetés F9 — jogi oldalak", () => {
 
   it("J3: minden megvehető csomag ára és a határidők egyeznek a programéval", () => {
     const terms = textOf("/aszf"), privacy = textOf("/adatvedelem"), withdrawal = textOf("/elallas");
+    for (const code of SELLABLE_PURCHASES) assert.ok(terms.includes(`${PRODUCTS[code].huf.toLocaleString("hu-HU").replace(/\s/g, " ")} Ft, egyszeri fizetés`), code);
     for (const code of SELLABLE_PRODUCTS) assert.ok(terms.includes(`${PRODUCTS[code].huf.toLocaleString("hu-HU").replace(/\s/g, " ")} Ft ${PRODUCTS[code].months === 12 ? "évente" : "havonta"}`), code);
     assert.ok(terms.includes(`még ${GRACE_DAYS} napig elérhetők`));
     assert.ok(terms.includes(`legalább ${OWN_MATERIAL_RETURN_DAYS} napig`));

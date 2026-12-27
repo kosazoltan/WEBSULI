@@ -4,12 +4,14 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { PRODUCTS, type SubscriptionProduct } from "@shared/billing";
+import { PRODUCTS, type ProductCode } from "@shared/billing";
 
-type Item = { id: string; name: string; product: SubscriptionProduct; receivedAt: string; refundBy: string; stoppedAt: string | null; approvedAt: string | null; failedAt: string | null; refundedAt: string | null; amountHuf: number; externalId: string };
+type Item = { id: string; name: string; product: ProductCode; receivedAt: string; refundBy: string; stoppedAt: string | null; approvedAt: string | null; failedAt: string | null; refundedAt: string | null; amountHuf: number; externalId: string };
 const URL = "/api/admin/withdrawals", KEY = [URL];
 const date = (iso: string) => new Date(iso).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric" });
 const huf = (amount: number) => `${amount.toLocaleString("hu-HU")} Ft`;
+/** Mitől állt el. */
+const subject = (product: ProductCode): string => { const p = PRODUCTS[product]; return "materials" in p ? `${p.materials} saját tananyag` : `${p.tier === "vip" ? "VIP" : "Alap"} csomag`; };
 const status = (w: Item): string => (w.refundedAt ? `Visszatérítve: ${date(w.refundedAt)}` : w.failedAt ? "A visszatérítés nem sikerült" : w.approvedAt ? "Jóváhagyva, a visszatérítés folyamatban" : "Jóváhagyásra vár");
 
 export function WithdrawalsCard() {
@@ -34,10 +36,10 @@ export function WithdrawalsCard() {
             return (
               <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm" data-testid={`withdrawal-${w.id}`}>
                 <div className="min-w-0">
-                  <p className="break-words font-medium">{w.name}, {huf(w.amountHuf)}</p>
+                  <p className="break-words font-medium">{w.name}, {subject(w.product)}, {huf(w.amountHuf)}</p>
                   <p>Beérkezett: {date(w.receivedAt)}{w.refundedAt ? "" : `, visszatérítés határideje: ${date(w.refundBy)}`}</p>
-                  <p className={waiting ? "font-medium text-destructive" : ""}>{status(w)}{w.stoppedAt ? "" : " (az előfizetés leállítása még folyamatban)"}</p>
-                  <p className="break-all text-muted-foreground">Előfizetés a Stripe-ban: {w.externalId}</p>
+                  <p className={waiting ? "font-medium text-destructive" : ""}>{status(w)}{w.stoppedAt ? "" : " (a leállítása még folyamatban)"}</p>
+                  <p className="break-all text-muted-foreground">A Stripe-ban: {w.externalId}</p>
                 </div>
                 {waiting && <Button type="button" className="min-h-11" onClick={() => { setError(null); setPicked(w); }} data-testid={`button-approve-${w.id}`}>{w.failedAt ? "Visszatérítés újra" : "Visszatérítés jóváhagyása"}</Button>}
               </li>
@@ -49,7 +51,7 @@ export function WithdrawalsCard() {
         {picked && <AlertDialogContent className="text-foreground">
           <AlertDialogHeader>
             <AlertDialogTitle>{huf(picked.amountHuf)} visszatérítése</AlertDialogTitle>
-            <AlertDialogDescription>{picked.name} visszakapja a teljes befizetett összeget ({PRODUCTS[picked.product].tier === "vip" ? "VIP" : "Alap"} csomag) arra a kártyára, amellyel fizetett. Az elindított visszatérítés nem vonható vissza.</AlertDialogDescription>
+            <AlertDialogDescription>{picked.name} visszakapja a teljes befizetett összeget ({subject(picked.product)}) arra a kártyára, amellyel fizetett. Az elindított visszatérítés nem vonható vissza.</AlertDialogDescription>
           </AlertDialogHeader>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <AlertDialogFooter>

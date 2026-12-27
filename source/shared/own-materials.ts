@@ -6,6 +6,8 @@ export const OWN_MATERIAL_TYPES = ["image/jpeg", "image/png", "image/webp", "app
 export const OWN_MATERIAL_FILE_DAYS = 30;
 /** Elutasítás után legalább ennyi napig még használható a visszajáró egység. */
 export const OWN_MATERIAL_RETURN_DAYS = 30;
+/** F12: a megvásárolt egység ennyi hónapig használható. */
+export const PURCHASE_MONTHS = 12;
 export const OWN_MATERIAL_SUBJECTS = [
   "Matematika", "Magyar nyelv", "Irodalom", "Angol", "Német", "Környezetismeret", "Természettudomány", "Biológia", "Fizika", "Kémia", "Földrajz", "Történelem", "Más tantárgy",
 ] as const;

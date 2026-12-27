@@ -1542,15 +1542,18 @@ export const ownMaterialCredits = pgTable("own_material_credits", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   familyId: varchar("family_id").notNull().references(() => families.id, { onDelete: "cascade" }),
   source: varchar("source", { length: 16 }).notNull().$type<"vip" | "purchase">(),
-  /** A forráson belül egyedi: előfizetés és hónap, illetve fizetés és sorszám. */
+  /** A forráson belül egyedi: előfizetés és hónap, illetve megrendelés és sorszám. */
   reference: varchar("reference", { length: 128 }).notNull(),
   subscriptionId: varchar("subscription_id").references((): AnyPgColumn => billingSubscriptions.id, { onDelete: "set null" }),
+  /** F12 (migrations/0065): a vásárolt egység megrendelése. */
+  orderId: varchar("order_id").references((): AnyPgColumn => billingOrders.id, { onDelete: "set null" }),
   requestId: varchar("request_id").unique().references(() => ownMaterialRequests.id, { onDelete: "set null" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   referenceUnique: uniqueIndex("own_material_credits_reference_unique").on(table.source, table.reference),
   familyIdx: index("own_material_credits_family_idx").on(table.familyId),
+  orderIdx: index("own_material_credits_order_idx").on(table.orderId).where(sql`order_id IS NOT NULL`),
   sourceCheck: check("own_material_credits_source_check", sql`source IN ('vip', 'purchase')`),
 }));
 
@@ -1591,6 +1594,12 @@ export const billingOrders = pgTable("billing_orders", {
   status: varchar("status", { length: 16 }).notNull().default("pending").$type<"pending" | "paid" | "expired">(),
   /** F3 (migrations/0060): a szolgáltató fizetőoldalának azonosítója. */
   checkoutId: varchar("checkout_id", { length: 255 }).unique(),
+  /** F12 (migrations/0065): a bankjánál vitatott egyszeri vásárlás; amíg ki van töltve, a kerete nem használható. */
+  disputedAt: timestamp("disputed_at", { withTimezone: true }),
+  /** F12: az egyszeri vásárlás visszaigazoló levele. */
+  mailedAt: timestamp("mailed_at", { withTimezone: true }),
+  mailAttempts: integer("mail_attempts").notNull().default(0),
+  mailNextAt: timestamp("mail_next_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   accountIdx: index("billing_orders_account_idx").on(table.accountId),
@@ -1636,6 +1645,7 @@ export const billingPayments = pgTable("billing_payments", {
 }, (table) => ({
   externalUnique: uniqueIndex("billing_payments_external_unique").on(table.provider, table.externalId),
   accountIdx: index("billing_payments_account_idx").on(table.accountId),
+  orderIdx: index("billing_payments_order_idx").on(table.orderId).where(sql`order_id IS NOT NULL`),
   providerCheck: check("billing_payments_provider_check", sql`provider IN ('stripe', 'paypal')`),
   amountCheck: check("billing_payments_amount_check", sql`amount_huf > 0`),
 }));
@@ -1681,10 +1691,11 @@ export const billingDocuments = pgTable("billing_documents", {
   statusCheck: check("billing_documents_status_check", sql`status IN ('waiting', 'attention', 'issued') AND (status = 'issued') = (number IS NOT NULL AND issued_at IS NOT NULL)`),
 }));
 
-/** F7 (migrations/0062): elállási nyilatkozat, előfizetésenként egy; a hátralévő teendőket a `next_run_at` ütemezi (server/billing/withdrawals.ts). */
+/** F7 (migrations/0062, 0065): elállási nyilatkozat, előfizetésenként vagy egyszeri vásárlásonként egy; a hátralévő teendőket a `next_run_at` ütemezi (server/billing/withdrawals.ts). */
 export const billingWithdrawals = pgTable("billing_withdrawals", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  subscriptionId: varchar("subscription_id").notNull().unique().references(() => billingSubscriptions.id, { onDelete: "restrict" }),
+  subscriptionId: varchar("subscription_id").unique().references(() => billingSubscriptions.id, { onDelete: "restrict" }),
+  orderId: varchar("order_id").unique().references(() => billingOrders.id, { onDelete: "restrict" }),
   name: varchar("name", { length: 200 }).notNull(),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
   ackSentAt: timestamp("ack_sent_at", { withTimezone: true }),
@@ -1699,6 +1710,7 @@ export const billingWithdrawals = pgTable("billing_withdrawals", {
   nextRunAt: timestamp("next_run_at", { withTimezone: true }),
 }, (table) => ({
   dueIdx: index("billing_withdrawals_due_idx").on(table.nextRunAt).where(sql`next_run_at IS NOT NULL`),
+  subjectCheck: check("billing_withdrawals_subject_check", sql`num_nonnulls(subscription_id, order_id) = 1`),
   approvedCheck: check("billing_withdrawals_approved_check", sql`(approved_at IS NULL) = (approved_by IS NULL) AND (refunded_at IS NULL OR failed_at IS NULL)`),
 }));
 

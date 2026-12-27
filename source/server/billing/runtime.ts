@@ -7,6 +7,7 @@ import { connectedInvoicer, stripeConfig, vatSetting } from "./config";
 import { createDocumentRunner, createDocumentStore } from "./documents";
 import { createBillingService, type BillingService } from "./service";
 import { createBillingStore } from "./store";
+import { createOwnMaterialStore } from "../own-materials/store";
 import { createPlayerAccountStore } from "../player/account-store";
 import { createStripeClient } from "./stripe-client";
 import type { IncomingEvent } from "./stripe-webhook";
@@ -44,7 +45,7 @@ export function billingService(): BillingService | null {
   if (current?.key !== config.secretKey) {
     const service = createBillingService({
       store: billingStore, withdrawals: withdrawalStore, stripe: createStripeClient({ secretKey: config.secretKey }), baseUrl: getBaseUrl, termsVersion: BILLING_TERMS_VERSION,
-      mail: mailParent, notify: notifyAdmin, log: (message) => logger.info(message),
+      mail: mailParent, grantPurchase: createOwnMaterialStore(dbPool).grantPurchase, notify: notifyAdmin, log: (message) => logger.info(message),
     });
     current = { key: config.secretKey, service };
   }

@@ -3,8 +3,8 @@
  * írása a családja sorzára alatt fut. Az egyenleg nem számláló: egy egység egy sor, és legfeljebb egy kérés tartozhat hozzá.
  */
 import type { Pool, PoolClient } from "pg";
-import { addDays, isSubscriptionProduct, PRODUCTS } from "@shared/billing";
-import { OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_MAX_FILES, OWN_MATERIAL_RETURN_DAYS, vipMonths, type OwnMaterialsState, type OwnMaterialStatus, type OwnMaterialView } from "@shared/own-materials";
+import { addDays, isSubscriptionProduct, PRODUCTS, type PurchaseProduct } from "@shared/billing";
+import { addMonths, OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_MAX_FILES, OWN_MATERIAL_RETURN_DAYS, PURCHASE_MONTHS, vipMonths, type OwnMaterialsState, type OwnMaterialStatus, type OwnMaterialView } from "@shared/own-materials";
 
 export type DraftInput = { grade: number; subject: string; topic: string; note: string };
 export type AdminRequest = {
@@ -24,7 +24,9 @@ const REQUEST_SQL = `r.id, r.grade, r.subject, r.topic, r.note, r.status, r.subm
 const WITHDRAWN = `EXISTS (SELECT 1 FROM billing_subscriptions s WHERE s.id = c.subscription_id AND (s.state = 'revoked' OR EXISTS (SELECT 1 FROM billing_withdrawals w WHERE w.subscription_id = s.id)))`;
 /** A gyártás megállt: hibával, vagy két perc után sincs nyoma (a szerver közben leállt). */
 export const RUN_FAILED = `coalesce(run.phase = 'error', r.run_started_at < now() - interval '2 minutes')`;
-const USABLE = `c.request_id IS NULL AND NOT ${WITHDRAWN}`;
+/** F12: elállt vagy a bankjánál vitatott vásárlás egysége sem használható. */
+const PURCHASE_CLOSED = `EXISTS (SELECT 1 FROM billing_orders o WHERE o.id = c.order_id AND (o.disputed_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_withdrawals w WHERE w.order_id = o.id)))`;
+const USABLE = `c.request_id IS NULL AND NOT ${WITHDRAWN} AND NOT ${PURCHASE_CLOSED}`;
 
 /** A család saját anyagai és a belőlük készült minden adat; a családot a hívó törli utána. A tudástérkép a feltöltött lapok szövegét őrzi, ezért megy vele. */
 export async function deleteOwnMaterialsOf(client: Queryable, familyId: string): Promise<void> {
@@ -83,6 +85,16 @@ export function createOwnMaterialStore(pool: Pick<Pool, "query" | "connect">) {
         }
       }
       return granted;
+    },
+
+    /** F12: a megvett egységek a szülő családjának, 12 hónapra; ismételve nem ad többet. Nincs már családi fiók → hamis. */
+    async grantPurchase(order: { id: string; accountId: string; product: PurchaseProduct }, paidAt: Date): Promise<boolean> {
+      const family = (await pool.query<{ id: string }>(`SELECT f.id FROM families f JOIN billing_accounts a ON a.owner_account_id = f.owner_account_id WHERE a.id = $1`, [order.accountId])).rows[0];
+      if (!family) return false;
+      await pool.query(
+        `INSERT INTO own_material_credits (family_id, source, reference, order_id, expires_at) SELECT $1, 'purchase', $2::text || ':' || n, $2::text, $3 FROM generate_series(1, $4::int) n ON CONFLICT (source, reference) DO NOTHING`,
+        [family.id, order.id, addMonths(paidAt, PURCHASE_MONTHS), PRODUCTS[order.product].materials]);
+      return true;
     },
 
     async stateOf(ownerId: string, now: Date): Promise<OwnMaterialsState | null> {

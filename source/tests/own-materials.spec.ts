@@ -1,5 +1,5 @@
 /**
- * Előfizetés F8 (docs/specs/2026-12-27-elofizetes-f8-sajat-tananyag.md) V1, V2, R2: csomagválasztás, a kérés végigvitele, a gyerek saját leckéi és
+ * Előfizetés F8 (docs/specs/2026-12-27-elofizetes-f8-sajat-tananyag.md) V1, V2, R2 és F12 V8: csomagválasztás, vásárlás és elállás, a kérés végigvitele, a gyerek saját leckéi és
  * az admin várólistája a böngészőben. A kapcsolók az e2e-ben KI vannak, a válaszok helyettesítettek; a szerveroldalt az own-materials*-db tesztek mérik.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -10,14 +10,21 @@ const VIP = { product: "vip_ho", state: "active", periodEnd: "2027-01-26T10:00:0
 // 1×1-es PNG: a kliens ezt is JPEG-gé alakítja.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-async function family(page: Page, opts: { subscription?: typeof VIP | null; credits?: number; requests?: Record<string, unknown>[]; submit?: () => { status: number; json: unknown } } = {}) {
-  const state = { credits: opts.credits ?? 1, requests: opts.requests ?? [], drafts: [] as unknown[], uploads: [] as (string | undefined)[], submits: 0, withdrawn: [] as string[], checkout: null as Record<string, unknown> | null };
+async function family(page: Page, opts: { subscription?: typeof VIP | null; credits?: number; requests?: Record<string, unknown>[]; purchases?: Record<string, unknown>[]; path?: string; submit?: () => { status: number; json: unknown } } = {}) {
+  const state = { credits: opts.credits ?? 1, requests: opts.requests ?? [], drafts: [] as unknown[], uploads: [] as (string | undefined)[], submits: 0, withdrawn: [] as string[], checkout: null as Record<string, unknown> | null, purchases: opts.purchases ?? [], purchaseWithdraws: [] as unknown[] };
   await page.route("**/api/auth/user", (r) => r.fulfill({ json: null }));
   await page.route("**/api/csrf-token", (r) => r.fulfill({ json: { csrfToken: "t" } }));
   await page.route("**/api/player/status", (r) => r.fulfill({ json: { enabled: true } }));
   await page.route("**/api/player/me", (r) => r.fulfill({ json: { id: "p-1", nickname: "Szülő", needsProfile: false } }));
   await page.route("**/api/player/family", (r) => r.fulfill({ json: { family: { children: [{ id: "c-1", name: "Panni", grade: 4 }], resultEmails: true }, maxChildren: 4, consentVersions: { terms: "t", privacy: "t", guardian: "t" } } }));
-  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: true, termsVersion: "tervezet", subscription: opts.subscription === undefined ? VIP : opts.subscription, withdrawUntil: null, withdrawal: null, address: null, payments: [] } }));
+  await page.route("**/api/player/billing", (r) => r.fulfill({ json: { enabled: true, termsVersion: "tervezet", subscription: opts.subscription === undefined ? VIP : opts.subscription, withdrawUntil: null, withdrawal: null, purchases: state.purchases, address: null, payments: [] } }));
+  await page.route("**/api/player/billing/orders/*", (r) => r.fulfill({ json: { status: "paid", product: "sajat_3", access: true } }));
+  await page.route("**/api/player/billing/withdraw-purchase", (r) => {
+    state.purchaseWithdraws.push(r.request().postDataJSON());
+    state.credits = 0;
+    state.purchases = state.purchases.map((p) => ({ ...p, withdrawUntil: null, withdrawal: { receivedAt: "2026-12-27T10:00:00Z", refundBy: "2027-01-10T10:00:00Z", refundedAt: null } }));
+    return r.fulfill({ json: { ok: true } });
+  });
   await page.route("**/api/player/billing/checkout", (r) => { state.checkout = r.request().postDataJSON() as Record<string, unknown>; return r.fulfill({ status: 502, json: { ok: false, code: "PROVIDER_UNAVAILABLE" } }); });
   await page.route("**/api/player/own-materials", (r) => {
     if (r.request().method() === "GET") return r.fulfill({ json: { credits: Array.from({ length: state.credits }, () => ({ expiresAt: "2027-02-26T10:00:00Z" })), requests: state.requests } });
@@ -32,7 +39,7 @@ async function family(page: Page, opts: { subscription?: typeof VIP | null; cred
     return r.fulfill(reply);
   });
   await page.route("**/api/player/own-materials/r-1", (r) => { state.withdrawn.push(r.request().method()); state.credits++; state.requests = []; return r.fulfill({ json: { ok: true } }); });
-  await page.goto("/csalad");
+  await page.goto(opts.path ?? "/csalad");
   await expect(page.getByTestId("family-child")).toBeVisible();
   return state;
 }
@@ -153,4 +160,52 @@ test("V2: a gyerek a főoldal tetején találja a saját leckéjét; párosítá
   await expect(page.getByTestId("child-own-m1")).toContainText(/Törtek összeadása.*Matematika, 4\. osztály/s);
   await expect(page.getByTestId("child-own-m1")).toHaveAttribute("href", "/preview/m1");
   expect(await fits(page)).toBe(true);
+});
+
+const BOUGHT = { id: "o-1", product: "sajat_3", paidAt: "2026-12-27T09:00:00Z", withdrawUntil: "2027-01-11T23:00:00Z", used: false, withdrawal: null };
+for (const width of [360, 1280]) {
+  test(`F12 V8: ${width} képpontnál a VIP szülő további tananyagot vásárol; ár, egyszeri jelleg és nyilatkozatok nélkül nem indul`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const state = await family(page, { credits: 0 });
+    await page.getByTestId("own-buy").click();
+    const form = page.getByTestId("form-own-purchase"), button = form.getByTestId("button-order");
+    await expect(form.getByTestId("billing-summary")).toContainText(/1 saját tananyag, 4\s?990 Ft\..*Egyszer fizeted ki/);
+    await form.getByTestId("product-sajat_3").check();
+    await expect(form.getByTestId("billing-summary")).toContainText(/3 saját tananyag, 12\s?990 Ft\./);
+    await expect(form).toContainText(/darabja 4\s?330 Ft/);
+    for (const [key, value] of [["name", "Minta Szülő"], ["postalCode", "1011"], ["city", "Budapest"], ["address", "Minta utca 1."]]) await form.getByTestId(`billing-${key}`).fill(value!);
+    for (const key of ["terms", "immediateStart"]) await form.getByTestId(`billing-consent-${key}`).click();
+    await expect(button).toBeDisabled();
+    await form.getByTestId("billing-consent-withdrawalNotice").click();
+    expect(await fits(page)).toBe(true);
+    await button.click();
+    await expect(form.getByTestId("billing-error")).toContainText("Nem terheltünk semmit");
+    expect(state.checkout).toMatchObject({ product: "sajat_3", terms: true, immediateStart: true, withdrawalNotice: true });
+    expect(JSON.stringify(state.checkout)).not.toContain("990");
+  });
+
+  test(`F12 V8: ${width} képpontnál fizetés után köszönő üzenet; az elállás két lépés, és a keret eltűnik`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const state = await family(page, { credits: 3, purchases: [BOUGHT], path: "/csalad?fizetes=o-1" });
+    await expect(page.getByTestId("billing-thanks")).toContainText("megkaptuk a fizetést");
+    await expect(page.getByTestId("own-credits")).toContainText("3 tananyagot kérhetsz.");
+    await expect(page.getByTestId("own-purchase-state")).toContainText("2027. január 11. végéig indoklás nélkül elállhatsz");
+    await page.getByTestId("own-purchase-withdraw").click();
+    await expect(page.getByRole("alertdialog")).toContainText("Az előfizetésed marad");
+    const confirm = page.getByTestId("own-purchase-confirm");
+    await expect(confirm).toBeDisabled();
+    await page.getByTestId("input-purchase-name").fill("Minta Szülő");
+    expect(await fits(page)).toBe(true);
+    await confirm.click();
+    await expect(page.getByTestId("own-purchase-state")).toContainText("Megkaptuk az elállásodat. A teljes árat legkésőbb 2027. január 10.");
+    await expect(page.getByTestId("form-own-material")).toHaveCount(0);
+    expect(state.purchaseWithdraws).toEqual([{ orderId: "o-1", name: "Minta Szülő", confirm: true }]);
+  });
+}
+
+test("F12 V8: Alap csomagnál nincs vásárlás; felhasznált vásárlásnál nincs elállás gomb, csak az oka", async ({ page }) => {
+  await family(page, { subscription: { ...VIP, product: "alap_ho" }, credits: 1, purchases: [{ ...BOUGHT, used: true }] });
+  await expect(page.getByTestId("own-purchase-state")).toContainText("Már kértél belőle tananyagot");
+  await expect(page.getByTestId("own-purchase-withdraw")).toHaveCount(0);
+  await expect(page.getByTestId("own-buy")).toHaveCount(0);
 });

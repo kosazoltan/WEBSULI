@@ -56,7 +56,7 @@ beforeEach(async () => {
   await dbPool.query(`DELETE FROM billing_documents; DELETE FROM billing_refunds; DELETE FROM billing_withdrawals; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts`);
   fake = new FakeStripe(); invoicer = new FakeInvoicer(); connected = true; vat = "27"; notes = []; logs = [];
   service = createBillingService({
-    store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`), mail: async () => undefined,
+    store, withdrawals, grantPurchase: async () => { throw new Error("itt nincs egyszeri vásárlás"); }, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`), mail: async () => undefined,
   });
 });
 after(() => dbPool.end());

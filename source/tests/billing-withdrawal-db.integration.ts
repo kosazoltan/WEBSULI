@@ -51,7 +51,7 @@ beforeEach(async () => {
   await dbPool.query(`DELETE FROM billing_documents; DELETE FROM billing_refunds; DELETE FROM billing_withdrawals; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts`);
   fake = new FakeStripe(); notes = []; mails = []; mailDown = false;
   service = createBillingService({
-    store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`),
+    store, withdrawals, grantPurchase: async () => { throw new Error("itt nincs egyszeri vásárlás"); }, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (subject, detail) => notes.push(`${subject}: ${detail}`),
     mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, subject: mail.subject, text: mail.text, key }); },
   });
 });
@@ -161,7 +161,7 @@ describe("Előfizetés F7 — visszatérítés", () => {
   it("E4: megszakadt futás után sem megy ki kétszer a pénz (a Stripe elfogadta, de a válasz elveszett)", async () => {
     const { id } = await ready(), real = fake.fetch;
     fake.fetch = async (input, init) => { const res = await real(input, init); if (init?.method === "POST" && String(input).endsWith("/refunds")) throw new TypeError("megszakadt"); return res; };
-    service = createBillingService({ store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: (i, o) => fake.fetch(i, o) }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (s) => notes.push(s), mail: async () => undefined });
+    service = createBillingService({ store, withdrawals, grantPurchase: async () => { throw new Error("itt nincs egyszeri vásárlás"); }, stripe: createStripeClient({ secretKey: "minta", fetch: (i, o) => fake.fetch(i, o) }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", notify: (s) => notes.push(s), mail: async () => undefined });
     await approve(id);
     assert.equal((await rowOf(id)).refundedAt, null);
     fake.fetch = real;

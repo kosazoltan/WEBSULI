@@ -1,5 +1,6 @@
 /** Előfizetés F5 — a szülő fizetési levelei: melyik esedékes (tiszta függvény az állapotból), és mi áll benne. Gyerekadat nincs bennük. */
-import { GRACE_DAYS, PRODUCTS, addDays, refundDeadline, type SubscriptionProduct, type SubscriptionView } from "@shared/billing";
+import { GRACE_DAYS, PRODUCTS, addDays, refundDeadline, withdrawalDeadline, type ProductCode, type PurchaseProduct, type SubscriptionView } from "@shared/billing";
+import { addMonths, PURCHASE_MONTHS } from "@shared/own-materials";
 import { FRONTEND_FAMILY_PATH } from "@shared/family";
 import { escapeHtml } from "../lib/error-sanitize";
 
@@ -53,14 +54,26 @@ export function buildBillingMail(kind: MailKind, sub: SubscriptionView, links: {
 const moment = (date: Date) => date.toLocaleString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** F7: átvételi elismervény az elállásról (a nyilatkozat tartalma és ideje), illetve értesítés a visszatérítésről. */
-export function buildWithdrawalMail(kind: "received" | "refunded", w: { product: SubscriptionProduct; name: string; receivedAt: Date }, baseUrl: string): { subject: string; html: string; text: string } {
-  const pack = `${PRODUCTS[w.product].tier === "vip" ? "VIP" : "Alap"} csomag, ${huf(PRODUCTS[w.product].huf)} ${PRODUCTS[w.product].months === 12 ? "évente" : "havonta"}`;
+export function buildWithdrawalMail(kind: "received" | "refunded", w: { product: ProductCode; name: string; receivedAt: Date }, baseUrl: string): { subject: string; html: string; text: string } {
+  const listed = PRODUCTS[w.product], once = "materials" in listed;
+  const contract = once ? `${listed.materials} saját tananyag egyszeri vásárlása, ${huf(listed.huf)}` : `WebSuli előfizetés, ${listed.tier === "vip" ? "VIP" : "Alap"} csomag, ${huf(listed.huf)} ${listed.months === 12 ? "évente" : "havonta"}`;
   const button = { label: "Családom", url: `${baseUrl}${FRONTEND_FAMILY_PATH}` };
   return render(kind === "received" ? { subject: "Megkaptuk az elállásodat", button, lines: [
-    "Ez a levél igazolja, hogy megkaptuk az elállási nyilatkozatodat.", `Beérkezett: ${moment(w.receivedAt)}`, `Elálló neve: ${w.name}`, `Szerződés: WebSuli előfizetés, ${pack}`,
-    `A teljes befizetett összeget legkésőbb ${day(refundDeadline(w.receivedAt))} napjáig visszautaljuk ugyanoda, ahonnan fizettél.`, "Az előfizetés megszűnik, több terhelés nem lesz. A fiókod és a gyerekek eredményei megmaradnak.",
-  ] } : { subject: "Visszautaltuk az előfizetésed árát", button, lines: [
+    "Ez a levél igazolja, hogy megkaptuk az elállási nyilatkozatodat.", `Beérkezett: ${moment(w.receivedAt)}`, `Elálló neve: ${w.name}`, `Szerződés: ${contract}`,
+    `A teljes befizetett összeget legkésőbb ${day(refundDeadline(w.receivedAt))} napjáig visszautaljuk ugyanoda, ahonnan fizettél.`, once ? "A megvásárolt tananyagokat már nem lehet felhasználni. Az előfizetésedet ez nem érinti." : "Az előfizetés megszűnik, több terhelés nem lesz. A fiókod és a gyerekek eredményei megmaradnak.",
+  ] } : { subject: once ? "Visszautaltuk a vásárlásod árát" : "Visszautaltuk az előfizetésed árát", button, lines: [
     `A ${moment(w.receivedAt)} időpontban beérkezett elállásod alapján a teljes befizetett összeget visszautaltuk ugyanoda, ahonnan fizettél.`, "A bankodtól függően néhány napba telhet, mire megjelenik a számládon.",
+  ] });
+}
+
+/** F12: az egyszeri vásárlás visszaigazolása. */
+export function buildPurchaseMail(order: { product: PurchaseProduct; amountHuf: number; paidAt: Date }, baseUrl: string): { subject: string; html: string; text: string } {
+  const { materials } = PRODUCTS[order.product], last = new Date(withdrawalDeadline(order.paidAt).getTime() - 1);
+  return render({ subject: "Megkaptuk a fizetésedet a saját tananyagért", button: { label: "Kérem a tananyagot", url: `${baseUrl}${FRONTEND_FAMILY_PATH}` }, lines: [
+    `Köszönjük a vásárlást! ${materials} saját tananyag, ${huf(order.amountHuf)}, egyszeri fizetés. Nem újul meg.`,
+    `A Családom oldalon tölthetsz fel hozzá lapokat, eddig: ${day(addMonths(order.paidAt, PURCHASE_MONTHS))}.`,
+    `${day(last)} végéig indoklás nélkül elállhatsz a vásárlástól a Családom oldalon, és visszakapod a teljes árát, amíg egyetlen tananyagot sem kértél belőle.`,
+    "A számlát külön e-mailben küldjük.",
   ] });
 }
 

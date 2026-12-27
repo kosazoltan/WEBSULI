@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BuyMore, Purchases } from "@/components/OwnMaterialPurchase";
 import { useBilling } from "@/hooks/useBilling";
 import type { FamilyChild } from "@/hooks/useFamily";
 import { ownMaterialsKey, requestOwnMaterial, useOwnMaterials, withdrawOwnMaterial } from "@/hooks/useOwnMaterials";
@@ -18,13 +19,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("hu-HU", { timeZon
 const STATUS: Record<OwnMaterialStatus, string> = { waiting: "Megkaptuk, sorra kerül", working: "Készítjük", done: "Elkészült", rejected: "Nem tudjuk elkészíteni" };
 const SELECT = "h-12 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
-/** VIP csomagnál, illetve amíg van felhasználható kérés vagy korábbi tananyag. */
+/** VIP csomagnál, illetve amíg van felhasználható kérés, korábbi tananyag vagy friss vásárlás. */
 export function OwnMaterials({ playerId, familyChildren }: { playerId: string | null; familyChildren: readonly FamilyChild[] }) {
   const { data } = useOwnMaterials(playerId), { data: billing } = useBilling(playerId);
   const [notice, setNotice] = useState("");
   const queryClient = useQueryClient();
   const vip = billing?.subscription && PRODUCTS[billing.subscription.product].tier === "vip";
-  if (!data || (!vip && !data.credits.length && !data.requests.length)) return null;
+  if (!data || (!vip && !data.credits.length && !data.requests.length && !billing?.purchases?.length)) return null;
   const done = async (message: string) => { await queryClient.invalidateQueries({ queryKey: ownMaterialsKey(playerId) }); setNotice(message); };
   return (
     <section aria-labelledby="own-materials" className="space-y-3" data-testid="own-materials">
@@ -32,6 +33,8 @@ export function OwnMaterials({ playerId, familyChildren }: { playerId: string | 
       <p role="status" className={notice ? "text-sm font-medium text-emerald-800" : "sr-only"} data-testid="own-notice">{notice}</p>
       {data.credits.length ? <RequestForm credits={data.credits} familyChildren={familyChildren} onSent={() => done("Megkaptuk a kérésedet. E-mailben szólunk, amikor elkészült.")} />
         : <p className="rounded-md border p-4 text-base" data-testid="own-no-credit">{vip ? "Ezt a havi kérésedet már felhasználtad. A következő a csomagod következő hónapjában érkezik." : "Új tananyagot VIP csomaggal kérhetsz. Az eddig elkészültek a tiétek maradnak."}</p>}
+      {vip && billing.enabled && billing.subscription!.state !== "suspended" && <BuyMore view={billing} />}
+      {billing && <Purchases view={billing} playerId={playerId} />}
       {data.requests.length > 0 && <ul className="space-y-3">{data.requests.map((r) => <RequestItem key={r.id} request={r} onWithdrawn={() => done("Visszavontad a kérést, újra felhasználhatod.")} />)}</ul>}
     </section>
   );

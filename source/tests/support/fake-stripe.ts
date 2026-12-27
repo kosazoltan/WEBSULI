@@ -1,5 +1,5 @@
 /** Stripe-utánzat a tesztekhez: a használt végpontok, a valódi válaszok alakjával, ismétlésvédő kulccsal és kéréslistával. */
-import { PRODUCTS, isSubscriptionProduct, priceLookupKey, toProviderAmount } from "../../shared/billing";
+import { PRODUCTS, priceLookupKey, toProviderAmount, type ProductCode } from "../../shared/billing";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- a szolgáltató szabad alakú válaszai
 export type Recorded = { method: string; path: string; body: string; idempotencyKey: string | null; version: string | null };
@@ -8,9 +8,9 @@ export class FakeStripe {
   requests: Recorded[] = [];
   /** Igaz: minden kérés hálózati hibával végződik. */
   down = false;
-  prices: Json[] = Object.keys(PRODUCTS).filter(isSubscriptionProduct).map((code) => ({
+  prices: Json[] = (Object.keys(PRODUCTS) as ProductCode[]).map((code) => ({
     id: `price_${code}`, active: true, currency: "huf", unit_amount: toProviderAmount("stripe", PRODUCTS[code].huf), lookup_key: priceLookupKey(code),
-    recurring: { interval: PRODUCTS[code].months === 12 ? "year" : "month", interval_count: 1 }, metadata: { websuli_product: code },
+    recurring: "months" in PRODUCTS[code] ? { interval: PRODUCTS[code].months === 12 ? "year" : "month", interval_count: 1 } : null, metadata: { websuli_product: code },
   }));
   sessions = new Map<string, Json>();
   subscriptions = new Map<string, Json>();
@@ -25,6 +25,15 @@ export class FakeStripe {
 
   private next = (prefix: string) => `${prefix}_${++this.n}`;
 
+  /** Egyszeri fizetés (F12) a fizetőoldalon; `settled` nélkül a bank még dolgozik rajta. */
+  payOnce(sessionId: string, settled = true): string {
+    const session = this.sessions.get(sessionId)!;
+    session.payment_intent ??= this.next("pi_once");
+    Object.assign(session, { status: "complete", payment_status: settled ? "paid" : "unpaid" });
+    if (settled) this.once.set(session.payment_intent as string, session.amount_total as number);
+    return session.payment_intent as string;
+  }
+  private once = new Map<string, number>();
   /** A szülő fizet a fizetőoldalon: előfizetés és kifizetett számla keletkezik. */
   pay(sessionId: string): { subscription: string; invoice: string } {
     const session = this.sessions.get(sessionId)!;
@@ -68,7 +77,8 @@ export class FakeStripe {
     if (kind === "checkout" && a === "sessions") {
       if (method === "POST" && !b) {
         const id = this.next("cs");
-        this.sessions.set(id, { id, url: `https://checkout.stripe.com/c/${id}`, status: "open", payment_status: "unpaid", subscription: null, client_reference_id: q.get("client_reference_id"), customer: q.get("customer"), price: q.get("line_items[0][price]") });
+        this.sessions.set(id, { id, url: `https://checkout.stripe.com/c/${id}`, status: "open", payment_status: "unpaid", subscription: null, client_reference_id: q.get("client_reference_id"), customer: q.get("customer"), price: q.get("line_items[0][price]"),
+          mode: q.get("mode"), payment_intent: null, currency: "huf", amount_total: this.prices.find((p) => p.id === q.get("line_items[0][price]"))?.unit_amount ?? null });
         return this.sessions.get(id)!;
       }
       const session = this.sessions.get(b!);
@@ -96,7 +106,7 @@ export class FakeStripe {
     if (path === "refunds") {
       const intent = q.get("payment_intent")!, of = this.refunds.filter((r) => r.payment_intent === intent);
       if (method === "GET") return { data: of };
-      const amount = Number(q.get("amount")), paid = this.invoices.get(intent.slice(3))!.amount_paid as number;
+      const amount = Number(q.get("amount")), paid = this.once.get(intent) ?? this.invoices.get(intent.slice(3))!.amount_paid as number;
       if (amount > paid - of.filter((r) => !["failed", "canceled"].includes(r.status as string)).reduce((sum, r) => sum + (r.amount as number), 0)) return { error: { type: "invalid_request_error", code: "charge_already_refunded" } };
       const made = { id: this.next("re"), payment_intent: intent, amount, status: this.refundStatus };
       this.refunds.push(made);

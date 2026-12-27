@@ -18,7 +18,11 @@ export const PRODUCTS = {
 } as const satisfies Record<string, Product>;
 export type ProductCode = keyof typeof PRODUCTS;
 export type SubscriptionProduct = { [K in ProductCode]: (typeof PRODUCTS)[K] extends { tier: string } ? K : never }[ProductCode];
+export type PurchaseProduct = Exclude<ProductCode, SubscriptionProduct>;
 export const isSubscriptionProduct = (code: string): code is SubscriptionProduct => Object.hasOwn(PRODUCTS, code) && "tier" in PRODUCTS[code as ProductCode];
+
+/** F12: egyszeri vásárlás (saját tananyag darabra). */
+export const isPurchaseProduct = (code: string): code is PurchaseProduct => Object.hasOwn(PRODUCTS, code) && "materials" in PRODUCTS[code as ProductCode];
 
 /** A Stripe a forintot két tizedessel várja (2 990 Ft = 299000), a PayPal tizedes nélkül. Az átváltás csak itt történhet. */
 const MINOR_UNITS: Readonly<Record<BillingProvider, number>> = { stripe: 100, paypal: 1 };
@@ -120,12 +124,14 @@ export function withdrawalDeadline(contractAt: Date): Date {
 
 /** Ami ma megvásárolható. */
 export const SELLABLE_PRODUCTS: readonly SubscriptionProduct[] = ["alap_ho", "alap_ev", "vip_ho", "vip_ev"];
+/** Élő VIP csomag mellett, egyszeri fizetéssel. */
+export const SELLABLE_PURCHASES: readonly PurchaseProduct[] = ["sajat_1", "sajat_3"];
 
 /** A megrendeléskor elfogadott szövegek változata; a jogilag jóváhagyott szöveg dátuma kerül ide. „tervezet” mellett élesben nincs vásárlás. */
 export const BILLING_TERMS_VERSION: string = "tervezet";
 
 /** A Stripe-ban ezzel a kulccsal áll az ár; árváltozásnál új kulcs, így a régi előfizető a régi árán marad. */
-export const priceLookupKey = (product: SubscriptionProduct): string => `websuli_${product}_${PRICE_VERSION}`;
+export const priceLookupKey = (product: ProductCode): string => `websuli_${product}_${PRICE_VERSION}`;
 
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [

@@ -4,7 +4,7 @@
  * Napló és adminértesítés: sorazonosító, bizonylatszám, hibakód — név és cím soha.
  */
 import type { Pool } from "pg";
-import { addDays, type SubscriptionProduct, type VatSetting } from "@shared/billing";
+import { addDays, type ProductCode, type VatSetting } from "@shared/billing";
 import type { BillingAddress, BillingStore } from "./store";
 
 const MINUTE_MS = 60_000, ALERT_AFTER_DAYS = 1;
@@ -13,7 +13,7 @@ export type DocumentKind = "invoice" | "storno";
 export type DocumentStatus = "waiting" | "attention" | "issued";
 export type DocumentDraft = {
   /** A mi azonosítónk; a számlázónak tárolnia kell, a `find` ez alapján keres. */
-  reference: string; kind: DocumentKind; buyer: BillingAddress; email: string | null; product: SubscriptionProduct | null; periodStart: Date | null; periodEnd: Date | null;
+  reference: string; kind: DocumentKind; buyer: BillingAddress; email: string | null; product: ProductCode | null; periodStart: Date | null; periodEnd: Date | null;
   grossHuf: number; vat: VatSetting; paidAt: Date;
   /** Sztornónál az eredeti számla. */
   original: { number: string; providerId: string | null } | null;
@@ -31,7 +31,7 @@ export class InvoicerError extends Error {
 }
 
 type DocumentRow = {
-  id: string; kind: DocumentKind; amountHuf: number; buyer: BillingAddress; product: SubscriptionProduct | null; periodStart: Date | null; periodEnd: Date | null; status: DocumentStatus; attempts: number;
+  id: string; kind: DocumentKind; amountHuf: number; buyer: BillingAddress; product: ProductCode | null; periodStart: Date | null; periodEnd: Date | null; status: DocumentStatus; attempts: number;
   nextRunAt: Date | null; paidAt: Date; email: string | null; originalNumber: string | null; originalProviderId: string | null;
 };
 export type AdminDocument = { id: string; kind: DocumentKind; amountHuf: number; buyer: BillingAddress; status: DocumentStatus; number: string | null; errorCode: string | null; paidAt: Date; issuedAt: Date | null };

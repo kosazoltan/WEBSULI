@@ -7,7 +7,7 @@ import type { Pool, PoolClient } from "pg";
 import type { DueMail, MailSubject } from "./mails";
 import {
   GRACE_DAYS, LIVE_STATES, addDays, canTransition,
-  type BillingProvider, type ProductCode, type SubscriptionProduct, type SubscriptionState, type SubscriptionView,
+  type BillingProvider, type ProductCode, type PurchaseProduct, type SubscriptionProduct, type SubscriptionState, type SubscriptionView,
 } from "@shared/billing";
 
 export type BillingAddress = { name: string; country: string; postalCode: string; city: string; address: string };
@@ -20,6 +20,7 @@ export type BillingAccount = { id: string; stripeCustomerId: string | null; addr
 export type OrderStatus = "pending" | "paid" | "expired";
 export type Order = { id: string; accountId: string; product: ProductCode; status: OrderStatus; checkoutId: string | null; createdAt: Date };
 export type PaymentView = { amountHuf: number; paidAt: Date; invoiceNumber: string | null; stornoNumber: string | null };
+export type PurchaseMail = { id: string; ownerId: string; product: PurchaseProduct; amountHuf: number; paidAt: Date };
 export type StoredEvent = { id: string; type: string; objectId: string; attempts: number };
 const ACCOUNT_SQL = `a.id, a.stripe_customer_id AS "stripeCustomerId",
   json_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address) AS address`;
@@ -57,7 +58,8 @@ export async function exportBilling(client: Pick<PoolClient, "query">, ownerAcco
       'subscriptions', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'state', s.state, 'periodStart', s.period_start, 'periodEnd', s.period_end, 'cancelAtPeriodEnd', s.cancel_at_period_end) ORDER BY s.created_at), '[]') FROM billing_subscriptions s WHERE s.account_id = a.id),
       'payments', (SELECT coalesce(jsonb_agg(jsonb_build_object('amountHuf', p.amount_huf, 'paidAt', p.paid_at,
         'documents', (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', d.kind, 'number', d.number, 'issuedAt', d.issued_at, 'buyer', d.buyer) ORDER BY d.created_at), '[]') FROM billing_documents d WHERE d.payment_id = p.id)) ORDER BY p.paid_at), '[]') FROM billing_payments p WHERE p.account_id = a.id),
-      'withdrawals', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', s.product, 'name', w.name, 'receivedAt', w.received_at, 'refundedAt', w.refunded_at) ORDER BY w.received_at), '[]') FROM billing_withdrawals w JOIN billing_subscriptions s ON s.id = w.subscription_id WHERE s.account_id = a.id)
+      'withdrawals', (SELECT coalesce(jsonb_agg(jsonb_build_object('product', coalesce(s.product, o.product), 'name', w.name, 'receivedAt', w.received_at, 'refundedAt', w.refunded_at) ORDER BY w.received_at), '[]')
+        FROM billing_withdrawals w LEFT JOIN billing_subscriptions s ON s.id = w.subscription_id LEFT JOIN billing_orders o ON o.id = w.order_id WHERE coalesce(s.account_id, o.account_id) = a.id)
     ) AS billing FROM billing_accounts a WHERE a.owner_account_id = $1`, [ownerAccountId])).rows[0]?.billing ?? null;
 }
 
@@ -180,17 +182,31 @@ export function createBillingStore(pool: Pick<Pool, "query" | "connect">) {
       return (await pool.query(`UPDATE billing_subscriptions SET disputed_at = $2 WHERE provider = 'stripe' AND external_id = $1`, [externalId, openedAt])).rowCount === 1;
     },
 
+    /** F12: az egyszeri vásárlás vitája; ismeretlen fizetés → hamis. */
+    async setOrderDispute(paymentIntent: string, openedAt: Date | null): Promise<boolean> {
+      return (await pool.query(`UPDATE billing_orders SET disputed_at = $2 WHERE id = (SELECT order_id FROM billing_payments WHERE provider = 'stripe' AND external_id = $1 AND order_id IS NOT NULL)`, [paymentIntent, openedAt])).rowCount === 1;
+    },
+    /** F12: a kiküldendő vásárlás-visszaigazolások lefoglalása 10 percre, legfeljebb 8 próba; régi (visszaállított) vásárlásé nem megy ki utólag. */
+    async claimPurchaseMails(now: Date): Promise<PurchaseMail[]> {
+      return (await pool.query<PurchaseMail>(
+        `UPDATE billing_orders o SET mail_attempts = o.mail_attempts + 1, mail_next_at = $1::timestamptz + interval '10 minutes' FROM billing_accounts a, player_accounts p, billing_payments b
+          WHERE a.id = o.account_id AND p.id = a.owner_account_id AND p.banned_at IS NULL AND b.order_id = o.id AND o.status = 'paid' AND o.mailed_at IS NULL AND o.mail_attempts < 8
+            AND (o.mail_next_at IS NULL OR o.mail_next_at <= $1) AND b.paid_at > $1::timestamptz - interval '3 days'
+          RETURNING o.id, p.id AS "ownerId", o.product, b.amount_huf AS "amountHuf", b.paid_at AS "paidAt"`, [now])).rows;
+    },
+    async purchaseMailed(orderId: string, now: Date): Promise<void> { await pool.query(`UPDATE billing_orders SET mailed_at = $2 WHERE id = $1`, [orderId, now]); },
+
     /** A fizetés és a számlasora egy utasításban (F6); ismételt fizetésnél egyik sem íródik. */
-    async recordPayment(input: { accountId: string; provider: BillingProvider; externalId: string; subscriptionExternalId: string | null; amountHuf: number; paidAt: Date }): Promise<boolean> {
+    async recordPayment(input: { accountId: string; provider: BillingProvider; externalId: string; subscriptionExternalId: string | null; orderId?: string; amountHuf: number; paidAt: Date }): Promise<boolean> {
       return (await pool.query(
         `WITH paid AS (
-           INSERT INTO billing_payments (account_id, provider, external_id, subscription_id, amount_huf, paid_at)
-           VALUES ($1, $2::varchar, $3, (SELECT id FROM billing_subscriptions WHERE provider = $2::varchar AND external_id = $4), $5, $6) ON CONFLICT (provider, external_id) DO NOTHING
-           RETURNING id, account_id, subscription_id, amount_huf)
+           INSERT INTO billing_payments (account_id, provider, external_id, subscription_id, amount_huf, paid_at, order_id)
+           VALUES ($1, $2::varchar, $3, (SELECT id FROM billing_subscriptions WHERE provider = $2::varchar AND external_id = $4), $5, $6, $7) ON CONFLICT (provider, external_id) DO NOTHING
+           RETURNING id, account_id, subscription_id, order_id, amount_huf)
          INSERT INTO billing_documents (payment_id, kind, amount_huf, buyer, product, period_start, period_end)
-         SELECT paid.id, 'invoice', paid.amount_huf, jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address), s.product, s.period_start, s.period_end
-           FROM paid JOIN billing_accounts a ON a.id = paid.account_id LEFT JOIN billing_subscriptions s ON s.id = paid.subscription_id`,
-        [input.accountId, input.provider, input.externalId, input.subscriptionExternalId, input.amountHuf, input.paidAt])).rowCount === 1;
+         SELECT paid.id, 'invoice', paid.amount_huf, jsonb_build_object('name', a.name, 'country', a.country, 'postalCode', a.postal_code, 'city', a.city, 'address', a.address), coalesce(s.product, o.product), s.period_start, s.period_end
+           FROM paid JOIN billing_accounts a ON a.id = paid.account_id LEFT JOIN billing_subscriptions s ON s.id = paid.subscription_id LEFT JOIN billing_orders o ON o.id = paid.order_id`,
+        [input.accountId, input.provider, input.externalId, input.subscriptionExternalId, input.amountHuf, input.paidAt, input.orderId ?? null])).rowCount === 1;
     },
     async paymentsOf(ownerAccountId: string): Promise<PaymentView[]> {
       return (await pool.query<PaymentView>(`SELECT p.amount_huf AS "amountHuf", p.paid_at AS "paidAt", i.number AS "invoiceNumber", r.number AS "stornoNumber" FROM billing_payments p JOIN billing_accounts a ON a.id = p.account_id

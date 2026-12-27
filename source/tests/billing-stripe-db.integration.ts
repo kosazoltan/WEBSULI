@@ -55,7 +55,7 @@ const count = async (table: string) => Number((await q<{ n: string }>(`SELECT co
 beforeEach(async () => {
   await dbPool.query("DELETE FROM billing_documents; DELETE FROM billing_events; DELETE FROM billing_payments; DELETE FROM billing_subscriptions; DELETE FROM billing_orders; DELETE FROM billing_accounts");
   fake = new FakeStripe(); notes = []; mails = []; mailDown = false; enabled = true;
-  service = createBillingService({ store, withdrawals, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
+  service = createBillingService({ store, withdrawals, grantPurchase: async () => { throw new Error("itt nincs egyszeri vásárlás"); }, stripe: createStripeClient({ secretKey: "minta", fetch: fake.fetch }), baseUrl: () => "https://websuli.test", termsVersion: "t-1", mail: async (ownerId, mail, key) => { if (mailDown) throw new Error("x"); mails.push({ ownerId, ...mail, key }); }, notify: (subject, detail) => notes.push(`${subject}: ${detail}`) });
 });
 // A munkamenet-tábla az éles indításkor jön létre; a fióktörlés olvassa.
 before(() => dbPool.query(`CREATE TABLE IF NOT EXISTS session (sid varchar PRIMARY KEY, sess json NOT NULL, expire timestamp(6) NOT NULL)`));
@@ -331,7 +331,8 @@ describe("Előfizetés F3 — a szülő végpontjai (P10)", () => {
     const codes = async (body: unknown) => { const r = await call("POST", "/checkout", body); return `${r.http} ${r.code ?? "OK"}`; };
     for (const key of ["terms", "immediateStart", "withdrawalNotice"]) assert.equal(await codes(order({ [key]: false })), "400 CONSENT_REQUIRED", key);
     assert.equal(await codes(order({ address: { ...order().address, postalCode: "1" } })), "400 BAD_ADDRESS");
-    for (const bad of [{ product: "sajat_1" }, { product: "sajat_3" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
+    for (const once of ["sajat_1", "sajat_3"]) assert.equal(await codes(order({ product: once })), "409 VIP_ONLY"); // F12: csak élő VIP mellett
+    for (const bad of [{ product: "sajat_2" }, { product: "toString" }, { idempotencyKey: "x" }]) assert.equal(await codes(order(bad)), "400 BAD_REQUEST");
     session = (await parent(false)).id;
     assert.equal(await codes(order()), "409 NO_FAMILY");
     session = owner.id;

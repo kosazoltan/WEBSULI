@@ -24,7 +24,7 @@ export class StripeError extends Error {
 }
 
 export type StripePrice = { id: string; active: boolean; currency: string; unit_amount: number | null; recurring: { interval: string; interval_count: number } | null; metadata: Record<string, string> };
-export type StripeSession = { id: string; url: string | null; status: "open" | "complete" | "expired"; payment_status: string; subscription: string | null; client_reference_id: string | null };
+export type StripeSession = { id: string; url: string | null; status: "open" | "complete" | "expired"; payment_status: string; subscription: string | null; client_reference_id: string | null; mode: "payment" | "subscription" | "setup"; payment_intent: string | null; amount_total: number | null; currency: string | null };
 export type StripeSubscription = {
   id: string; status: string; customer: string; cancel_at_period_end: boolean; cancel_at: number | null; latest_invoice: string | null;
   items: { data: { id: string; current_period_start: number; current_period_end: number; price: StripePrice }[] };
