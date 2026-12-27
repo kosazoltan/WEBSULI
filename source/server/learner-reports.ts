@@ -57,10 +57,11 @@ export async function buildLearnerReports(now = new Date()): Promise<LearnerOver
   });
 }
 
-type Send = (subject: string, html: string, to: string) => Promise<unknown>;
-async function defaultSend(subject: string, html: string, to: string) {
+/** `notice`: a tanuló címére megy (leiratkozó linkkel); az adminoknak szóló összefoglalóhoz nem kell. */
+type Send = (subject: string, html: string, to: string, notice?: boolean) => Promise<unknown>;
+async function defaultSend(subject: string, html: string, to: string, notice = false) {
   const { sendAdminNotification } = await import("./resend");
-  return sendAdminNotification(subject, html, to, { quiet: true });
+  return sendAdminNotification(subject, html, to, { quiet: true, notice });
 }
 const recipients = () => resolveAdminRecipients({ ADMIN_EMAILS: process.env.ADMIN_EMAILS, ADMIN_EMAIL: process.env.ADMIN_EMAIL });
 
@@ -129,7 +130,7 @@ export async function sendPairingGuides(send: Send = defaultSend): Promise<{ chi
   // Az adventi bekezdés csak bekapcsolt naptárnál kerül a szülőlevélbe (GPT-vak L5).
   for (const mail of planPairingGuides([...byId.values()], recipients(), firstNameOf, { advent: adventEnabled() })) {
     try {
-      await send(mail.subject, mail.html, mail.to);
+      await send(mail.subject, mail.html, mail.to, mail.kind === "child");
       out[mail.kind === "child" ? "children" : "parents"]++;
     } catch (e) {
       out.failed++;

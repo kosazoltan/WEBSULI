@@ -1,6 +1,6 @@
 /**
  * S8 — az adventi értesítő levél tárgya és HTML-sablona (tiszta függvény; docs/specs/2026-11-18-adventi-naptar-vegrehajtas.md S8).
- * A leiratkozási mód a meglévő értesítőkét követi („leiratkozhatsz a platformon belül”, server/resend.ts).
+ * A leiratkozó sort a küldő teszi a levél aljára (server/email/unsubscribe.ts).
  */
 export const ADVENT_ANNOUNCE_PATH = "/adventi-naptar";
 
@@ -17,7 +17,6 @@ export function adventAnnounceEmail(input: { season: number; baseUrl: string }):
     + `igazítva. Aki minden ablakot kinyit, karácsonykor egy kis meglepetést is talál.</p>`
     + `<p style="margin:0 0 16px">Az első osztályosoknak a kérdést a naptár fel is olvassa.</p>`
     + `<p style="margin:0 0 20px"><a href="${escapeHtml(url)}" style="display:inline-block;background:#1d4ed8;color:#fff;text-decoration:none;`
-    + `padding:10px 18px;border-radius:6px;font-weight:bold">Irány a naptár</a></p>`
-    + `<p style="margin:0;color:#777;font-size:13px">Ha nem szeretnél több értesítést kapni, leiratkozhatsz a platformon belül.</p></div>`;
+    + `padding:10px 18px;border-radius:6px;font-weight:bold">Irány a naptár</a></p></div>`;
   return { subject, html };
 }

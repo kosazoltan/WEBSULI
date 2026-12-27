@@ -43,7 +43,6 @@ test("a levél: tárgy, köszönés, egy kattintásos link; a mezők escape-elve
   assert.match(html, /A &lt;b&gt;tört&lt;\/b&gt; &amp; társai/);
   assert.match(html, /href="https:\/\/websuli\.vip\/preview\/abc"/);
   assert.match(html, /Megnyitom a tananyagot/);
-  assert.doesNotMatch(html, /leiratkoz/i, "a tulajdonos döntése: nincs leiratkozás");
 });
 
 test("az ütemezés: tanítási napokon magyar idő szerint, csak éles környezetben; az index elindítja", () => {
@@ -56,7 +55,7 @@ test("az ütemezés: tanítási napokon magyar idő szerint, csak éles környez
 
 test("review #292: a napló nem tartalmaz tanulónevet és címet; futásszintű hiba HTTP-hibaként jelenik meg", () => {
   const src = read("server/daily-reminder.ts");
-  assert.match(src, /sendAdminNotification\(subject, html, to, \{ quiet: true \}\)/);
+  assert.match(src, /sendAdminNotification\(subject, html, to, \{ quiet: true, notice: true \}\)/);
   assert.doesNotMatch(src, /logger\.\w+\([^)]*(studentName|p\.email)/, "nincs név vagy cím a naplóhívásban");
   assert.match(src, /eq\(dailyReminderEmails\.status, "sent"\)/, "csak a kiküldött anyag számít ismétlésnek");
   const resend = read("server/resend.ts");

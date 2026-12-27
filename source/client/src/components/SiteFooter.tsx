@@ -2,7 +2,7 @@
 import { Link, useLocation } from "wouter";
 import { LEGAL_DOCUMENTS, PROVIDER } from "@shared/legal";
 
-const SHOWN_ON = ["/", "/games", "/login", "/belepes", "/fiok", "/profile", "/csalad", "/gyerek", "/feliratkozas", ...LEGAL_DOCUMENTS.map((d) => d.path)];
+const SHOWN_ON = ["/", "/games", "/login", "/belepes", "/fiok", "/profile", "/csalad", "/gyerek", "/feliratkozas", "/leiratkozas", ...LEGAL_DOCUMENTS.map((d) => d.path)];
 const SHORT: Record<string, string> = { "/adatvedelem": "Adatkezelés", "/sutik": "Sütik", "/aszf": "ÁSZF", "/elallas": "Elállás" };
 
 export function SiteFooter() {

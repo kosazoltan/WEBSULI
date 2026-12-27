@@ -119,6 +119,7 @@ import { allowViewportZoom } from "./material-viewport";
 import { deliverPush } from "./push-delivery";
 import { contentPaywallEnabled, freeContentOnly, mayOpenPaid } from "./billing/gate";
 import { LEGAL_DOCUMENTS } from "@shared/legal";
+import { mailSwitchedOff, noticeMail, registerUnsubscribe } from "./email/unsubscribe";
 import { registerOwnMaterialAdmin } from "./own-materials/admin";
 import { createLearnerOwnMaterialRouter, createOwnMaterialRouter } from "./own-materials/routes";
 import { mailClosed, notifySubmitted, ownMaterialStore } from "./own-materials/runtime";
@@ -884,6 +885,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (path.startsWith('/api/player/auth/')) {
       return enforceOriginAllowlist(req, res, next);
     }
+    // Leiratkozás: a levelező program saját gombja (RFC 8058) munkamenet, token és Origin nélkül hívja; a titkosított link a jogosultság.
+    if (path === '/api/email/unsubscribe') return next();
     // JM2: a valós idejű réteg belépőjegye — vendégnek (munkamenet nélkül) nincs CSRF-tokenje, ezért, mint a játékos-belépés,
     // Origin/Referer-engedélylista őrzi (+ IP-korlát a routerben). A jegy csak egy rövid életű, egyszeri belépést ad.
     if (path === '/api/rt/ticket') {
@@ -1148,7 +1151,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       baseKey: materialResultDedupKey(q.value, q.ip),
       dedup: materialResultDedup,
       // Átfogó review: a tárgy a tanuló keresztnevét tartalmazhatja — csendes küldés, a név és a cím nem kerül a naplóba.
-      send: async (to) => ((await sendAdminNotification(mail.subject, q.family ? mail.html + familyMailFooter() : mail.html, to, { quiet: true, ...(q.family ? { logRecipient: FAMILY_LOG_RECIPIENT } : {}) })) as { success?: boolean } | undefined)?.success !== false,
+      send: async (to) => ((await sendAdminNotification(mail.subject, q.family ? mail.html + familyMailFooter() : mail.html, to, { quiet: true, ...(q.family ? { logRecipient: FAMILY_LOG_RECIPIENT, notice: true } : {}) })) as { success?: boolean } | undefined)?.success !== false,
       scheduleRetry: (run) => { setTimeout(() => { void run().catch((e: unknown) => logger.warn('[MATERIAL-RESULT] pótlás hiba', { error: String(e) })); }, 60_000).unref(); },
       onRetryDone: (stillFailed) => logger.warn('[MATERIAL-RESULT] pótlás kész', { stillFailed }),
     });
@@ -1674,6 +1677,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Érvénytelen email cím formátum" });
       }
 
+      if (await mailSwitchedOff(email)) return res.status(409).json({ message: "Ez a cím leiratkozott a levelekről, vagy a levelek nem értek célba, ezért nem adható hozzá." });
       // NO AUTH - No creator ID
       const extraEmail = await storage.addExtraEmail(email.trim(), classrooms, null);
       res.json(extraEmail);
@@ -1715,6 +1719,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     confirmation: { enabled: () => subscribeConfirmEnabled(), request: subscribeConfirm.request },
   }));
   app.post("/api/subscribe-email/confirm", subscribeConfirm.confirm);
+  registerUnsubscribe(app);
 
   // PUBLIC HTML file routes (viewing)
   // Anyone can view materials without authentication
@@ -2186,6 +2191,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Fájl nem található" });
       }
       if (file.familyId) return res.status(409).json({ message: "Ez egy család saját tananyaga, másnak nem küldhető el." });
+      if (await mailSwitchedOff(email)) return res.status(409).json({ message: "Erre a címre nem küldhetünk levelet: leiratkozott, vagy a levelek nem értek célba." });
 
       // Add email to extra emails for future notifications (with file's classroom)
       try {
@@ -2631,7 +2637,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               from: fromEmail,
               to: [email],
               subject: `WebSuli — Heti összefoglaló (${days} nap, ${studentsArr.length} tanuló)`,
-              html: buildHtml(),
+              ...(await noticeMail(email, buildHtml())),
             });
             if (result && "error" in result && result.error) {
               failed++;

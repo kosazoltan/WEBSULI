@@ -13,6 +13,7 @@ import { lobbyCatalog } from "@shared/game-score-keys";
 const ALLOWED_DIFFICULTIES = ["easy", "normal", "hard"] as const;
 export type GameDifficulty = (typeof ALLOWED_DIFFICULTIES)[number];
 
+/** A levelek kikapcsolása (leiratkozás) nem vesz el játékfunkciót: a leiratkozott cím is a listán marad. */
 export async function isEmailListMember(email: string | null | undefined): Promise<boolean> {
   if (!email || !email.trim()) return false;
   const normalized = email.trim().toLowerCase();
@@ -20,24 +21,14 @@ export async function isEmailListMember(email: string | null | undefined): Promi
   const [sub] = await db
     .select({ id: emailSubscriptions.id })
     .from(emailSubscriptions)
-    .where(
-      and(
-        eq(sql`lower(${emailSubscriptions.email})`, normalized),
-        eq(emailSubscriptions.isSubscribed, true),
-      ),
-    )
+    .where(eq(sql`lower(${emailSubscriptions.email})`, normalized))
     .limit(1);
   if (sub) return true;
 
   const [extra] = await db
     .select({ id: extraEmailAddresses.id })
     .from(extraEmailAddresses)
-    .where(
-      and(
-        eq(sql`lower(${extraEmailAddresses.email})`, normalized),
-        eq(extraEmailAddresses.isActive, true),
-      ),
-    )
+    .where(eq(sql`lower(${extraEmailAddresses.email})`, normalized))
     .limit(1);
   return !!extra;
 }

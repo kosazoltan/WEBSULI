@@ -36,7 +36,7 @@ async function send(subject: string, html: string, to: string, idempotencyKey: s
   if (process.env.NODE_ENV === "test") throw new Error("Tesztkörnyezetben nincs valódi e-mail-küldés.");
   const { sendAdminNotification } = await import("./resend");
   // Átfogó review: a tárgy a tanuló keresztnevét tartalmazhatja — csendes küldés (a név nem kerül a naplóba).
-  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: FAMILY_LOG_RECIPIENT } : {}) });
+  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: FAMILY_LOG_RECIPIENT, notice: true } : {}) });
 }
 
 /** Review K3: a naplóba csak a hiba osztálya és (ha van) kódja kerül — üzenet, paraméter, cím nem. */

@@ -119,10 +119,8 @@ export const dbResendWebhookStore: ResendWebhookStore = {
       const { rows } = await tx.execute(sql`SELECT 1 FROM email_logs WHERE lower(recipient_email) = ${email} AND status = ${kind}
         AND resend_id IS NOT DISTINCT FROM ${resendId} LIMIT 1`);
       if (rows.length) return false;
-      await tx.execute(sql`UPDATE email_subscriptions SET is_subscribed = false, updated_at = now() WHERE lower(email) = ${email} AND is_subscribed`);
-      await tx.execute(sql`UPDATE extra_email_addresses SET is_active = false, updated_at = now() WHERE lower(email) = ${email} AND is_active`);
-      // Előfizetés S2d: a szülő címére sem megy több eredménylevél; a családi oldalon visszakapcsolhatja.
-      await tx.execute(sql`UPDATE families SET result_emails = false FROM player_accounts p WHERE p.id = families.owner_account_id AND p.email = ${email} AND families.result_emails`);
+      // A három jelző közös a leiratkozással (server/email/unsubscribe.ts); a szülő a családi oldalon visszakapcsolhatja (S2d).
+      await (await import("./unsubscribe")).switchOffMail(tx, email);
       await tx.execute(sql`INSERT INTO email_logs (recipient_email, status, resend_id, error) VALUES (${email}, ${kind}, ${resendId}, ${"resend-webhook"})`);
       return true;
     });

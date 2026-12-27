@@ -15,7 +15,7 @@ import { logger } from "./lib/logger";
 /**
  * Napi tananyag-emlékeztető a regisztrált tanulóknak (docs/specs/2026-10-18-napi-emlekezteto.md): minden tanítási reggel
  * egy, a tanmenet szerint aktuális anyag a nevesített címekre. Címenként naponta legfeljebb egy levél (daily_reminder_emails).
- * A tulajdonos döntése szerint leiratkozás nincs — a küldést az admin a név törlésével vagy a cím inaktiválásával állítja le.
+ * A tulajdonos döntése szerint a név szerint felvett tanulónak nincs leiratkozó link: a szülő kérheti a leállítást (server/email/unsubscribe.ts).
  */
 export type ReminderSender = (subject: string, html: string, to: string) => Promise<unknown>;
 let sender: ReminderSender | null = null;
@@ -25,7 +25,7 @@ async function send(subject: string, html: string, to: string) {
   if (sender) return sender(subject, html, to);
   if (process.env.NODE_ENV === "test") throw new Error("Tesztkörnyezetben nincs valódi e-mail-küldés.");
   const { sendAdminNotification } = await import("./resend");
-  return sendAdminNotification(subject, html, to, { quiet: true });
+  return sendAdminNotification(subject, html, to, { quiet: true, notice: true });
 }
 
 /** Állapotmentés a sikeres küldés után — tesztben hibáztatható (review #292). */

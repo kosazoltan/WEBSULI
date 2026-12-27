@@ -54,7 +54,7 @@ async function send(subject: string, html: string, to: string, idempotencyKey: s
   if (process.env.NODE_ENV === "test" || isE2eMode()) throw new Error("Teszt- / e2e-környezetben nincs valódi e-mail-küldés.");
   const { sendAdminNotification } = await import("../resend");
   // A tárgy a tanuló keresztnevét tartalmazza — csendes küldés (a név és a cím nem kerül a naplóba).
-  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: (await import("../result-recipients")).FAMILY_LOG_RECIPIENT } : {}) });
+  return sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, ...(family ? { logRecipient: (await import("../result-recipients")).FAMILY_LOG_RECIPIENT, notice: true } : {}) });
 }
 
 const errorClass = (error: unknown): string => {

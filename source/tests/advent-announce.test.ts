@@ -6,11 +6,11 @@ import { adventAnnounceSender, setAdventAnnounceSender } from "../server/advent/
 
 // S8 — adventi értesítő levél (A37–A39): a sablon, a címzettszabály, a száraz futás, a megerősítés és az ismételt küldés.
 
-test("sablon: tárgy az évaddal, a gomb a /adventi-naptar címre mutat, leiratkozási sor, HTML-escape a címben", () => {
+test("sablon: tárgy az évaddal, a gomb a /adventi-naptar címre mutat, HTML-escape a címben", () => {
   const { subject, html } = adventAnnounceEmail({ season: 2026, baseUrl: "https://websuli.vip/" });
   assert.match(subject, /adventi naptára \(2026\)/);
   assert.ok(html.includes(`href="https://websuli.vip${ADVENT_ANNOUNCE_PATH}"`));
-  assert.match(html, /leiratkozhatsz a platformon belül/);
+  assert.doesNotMatch(html, /leiratkoz/i, "a leiratkozó sort a küldő teszi rá");
   assert.ok(adventAnnounceEmail({ season: 2026, baseUrl: 'https://x.hu/"><script>' }).html.includes("&quot;&gt;&lt;script&gt;"));
 });
 

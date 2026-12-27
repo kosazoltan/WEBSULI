@@ -221,7 +221,7 @@ export default function EmailSubscribeDialog() {
                     </FormItem>
                   )}
                 />
-                <p className="text-sm text-muted-foreground">Az értesítést bármikor leállíthatod: elég egy e-mail nekünk. Részletek: <LegalLink to="/adatvedelem">Adatkezelési tájékoztató</LegalLink></p>
+                <p className="text-sm text-muted-foreground">Bármikor leiratkozhatsz: minden értesítő alján ott a link. Részletek: <LegalLink to="/adatvedelem">Adatkezelési tájékoztató</LegalLink></p>
                 <DialogFooter>
                   <Button
                     type="button"

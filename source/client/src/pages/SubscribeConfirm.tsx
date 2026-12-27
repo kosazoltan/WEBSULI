@@ -6,13 +6,8 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { takeLinkToken } from "@/lib/link-token";
 import { apiRequest } from "@/lib/queryClient";
-
-function takeToken(): string | null {
-  const token = /^#t=([\w.-]{1,1000})$/.exec(window.location.hash)?.[1] ?? null;
-  if (window.location.hash) window.history.replaceState(window.history.state, "", window.location.pathname);
-  return token;
-}
 
 const TEXT = {
   ready: ["Megerősíted a feliratkozást?", "Értesítést küldünk erre az e-mail-címre, ha új tananyag készül a választott osztályoknak."],
@@ -21,7 +16,7 @@ const TEXT = {
 } as const;
 
 export default function SubscribeConfirm() {
-  const [token] = useState(takeToken);
+  const [token] = useState(takeLinkToken);
   const [state, setState] = useState<keyof typeof TEXT>(token ? "ready" : "failed");
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);

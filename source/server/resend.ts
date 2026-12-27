@@ -4,6 +4,7 @@ import { sanitizeText } from './utils/sanitize';
 import { logger } from "./lib/logger";
 import { checkResendSender } from "./lib/resend-sender";
 import { maskEmail } from "./lib/mask-email";
+import { noticeMail } from "./email/unsubscribe";
 
 let resendClient: Resend | null = null;
 let fromEmail: string = '';
@@ -139,7 +140,6 @@ export async function sendNewMaterialNotification(
             </div>
             <div class="footer">
               <p>Ez egy automatikus értesítés az Anyagok Profiknak platformról.</p>
-              <p>Ha nem szeretnél több értesítést kapni, leiratkozhatsz a platformon belül.</p>
             </div>
           </div>
         </body>
@@ -152,7 +152,7 @@ export async function sendNewMaterialNotification(
       from: fromEmail,
       to: [recipientEmail],
       subject: `Új Tananyag: ${safeMaterialTitle}`,
-      html: htmlContent
+      ...(await noticeMail(recipientEmail, htmlContent)),
     });
 
     // Check if the result contains an error
@@ -221,7 +221,8 @@ export async function sendAdminNotification(
   /** Review #292: a tanulói levél címzettje és tárgya (név) nem kerül az alkalmazásnaplóba — a részletek az adatbázisban. */
   /** Review (2026-11-17): `idempotencyKey` — a szolgáltató ugyanazzal a kulccsal érkező ismételt küldést nem kézbesíti másodszor. */
   /** S2d: `logRecipient` — szülőnél ez kerül a cím helyett az `email_logs`-ba (a cím a fiók törlése után nem maradhat meg). */
-  opts: { quiet?: boolean; idempotencyKey?: string; logRecipient?: string } = {},
+  /** `notice`: szülőnek, gyereknek vagy feliratkozónak szóló értesítő — leiratkozó sorral és fejléccel megy (server/email/unsubscribe.ts). */
+  opts: { quiet?: boolean; idempotencyKey?: string; logRecipient?: string; notice?: boolean } = {},
 ) {
   const recipientEmail = adminEmail || process.env.ADMIN_EMAIL || 'admin@websuli.org';
   // Admin mails (daily view summary, material results) are logged too, so the diagnostics
@@ -245,7 +246,7 @@ export async function sendAdminNotification(
       from: fromEmail,
       to: [recipientEmail],
       subject: subject,
-      html: htmlBody
+      ...(opts.notice ? await noticeMail(recipientEmail, htmlBody) : { html: htmlBody }),
     }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
 
     if (result && 'error' in result && result.error) {

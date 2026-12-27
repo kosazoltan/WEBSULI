@@ -158,7 +158,7 @@ async function send(subject: string, html: string, to: string) {
   // Review #314: tesztben (álküldő nélkül) valódi levél soha.
   if (process.env.NODE_ENV === "test") throw new Error("Tesztben a hírlevél csak álküldővel mehet (setNewsletterSender).");
   const { sendAdminNotification } = await import("./resend");
-  return sendAdminNotification(subject, html, to, { quiet: true });
+  return sendAdminNotification(subject, html, to, { quiet: true, notice: true });
 }
 
 export type NewsletterRun = { day: string; sent: number; skipped: number; failed: number; duplicate: number; error?: string };

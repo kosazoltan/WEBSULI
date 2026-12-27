@@ -60,6 +60,7 @@ const PlayerLogin = lazy(() => import("@/pages/PlayerLogin"));
 const Family = lazy(() => import("@/pages/Family"));
 const ChildLogin = lazy(() => import("@/pages/ChildLogin"));
 const SubscribeConfirm = lazy(() => import("@/pages/SubscribeConfirm"));
+const Unsubscribe = lazy(() => import("@/pages/Unsubscribe"));
 const Legal = lazy(() => import("@/pages/Legal"));
 
 function LoadingSpinner() {
@@ -131,6 +132,7 @@ function Router() {
         <Route path="/gyerek" component={ChildLogin} />
         <Route path="/feliratkozas" component={SubscribeConfirm} />
         <Route path="/belepes" component={PlayerLogin} />
+        <Route path="/leiratkozas" component={Unsubscribe} />
         <Route path="/impresszum" component={Legal} />
         <Route path="/adatvedelem" component={Legal} />
         <Route path="/sutik" component={Legal} />

@@ -407,6 +407,7 @@ app.use("/api/login", loginLimiter); // Brute force protection
 mountTtsRateLimits(app); // A felolvasás három független korlátja: általános proxy, szerveres tartalék, hangtár (server/tts/rate-limits.ts)
 app.use("/api/push/subscribe", publicWriteLimiter);
 app.use("/api/push/unsubscribe", publicWriteLimiter);
+app.use("/api/email/unsubscribe", publicWriteLimiter);
 
 // LS-3a: a Próba-beküldés és a kupon-műveletek publikus írások, és valódi jutalmat
 // (képernyőidőt) osztanak — a szórásos újrapróbálkozást itt is fojtjuk. A GET

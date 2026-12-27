@@ -18,6 +18,6 @@ export function adventAnnounceSender(env: NodeJS.ProcessEnv = process.env): Anno
     return async () => { throw new Error("Tesztben / e2e-módban valódi értesítő levél nem küldhető"); };
   }
   return async (to, subject, html, idempotencyKey) => {
-    await sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey });
+    await sendAdminNotification(subject, html, to, { quiet: true, idempotencyKey, notice: true });
   };
 }
