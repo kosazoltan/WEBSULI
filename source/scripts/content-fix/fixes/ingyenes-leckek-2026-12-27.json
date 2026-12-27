@@ -1,0 +1,2228 @@
+[
+ {
+  "lessonId": "c6e58c75-e12f-4b0a-bec7-a65f5f6a51a4",
+  "title": "Kivonás 10-es átlépéssel - 3. osztály",
+  "changes": [
+   {
+    "at": "sections[2].blocks[1].steps[1]",
+    "from": "2. lépés: Egyesek: 6 − 8 nem megy, kölcsönzés kell! 16 − 8 = 8, a tízesből 3 lett 2.",
+    "to": "2. lépés: Egyesek: 6 − 8 nem megy, kölcsönzés kell! 16 − 8 = 8, a 3 tízesből 2 lett."
+   },
+   {
+    "at": "sections[2].blocks[5].bullets[0]",
+    "from": "**736 − 618 = 118**: az egyeseknél kölcsönöztünk, a tízesből 2 lett.",
+    "to": "**736 − 618 = 118**: az egyeseknél kölcsönöztünk, a 3 tízesből 2 maradt."
+   },
+   {
+    "at": "tasks#t-d9a7f3236723f68c2fd0c317-0.sample",
+    "from": "Az egyeseknél 6 − 8 nem megy, ezért kölcsönzünk: 16 − 8 = 8, a tízesből 3 lett 2. Tízesek: 2 − 1 = 1. Százasok: 7 − 6 = 1, az eredmény 118.",
+    "to": "Az egyeseknél 6 − 8 nem megy, ezért kölcsönzünk: 16 − 8 = 8, a 3 tízesből 2 lett. Tízesek: 2 − 1 = 1. Százasok: 7 − 6 = 1, az eredmény 118."
+   },
+   {
+    "at": "tasks#t-d9a7f3236723f68c2fd0c317-9.q",
+    "from": "Mondd el sorrendben, melyik helyiértékkel kezded és folytatod a 736 − 618 kiszámolását, és mit kapsz az egyes lépésekben!",
+    "to": "Mondd el sorrendben, melyik helyi értékkel kezded és folytatod a 736 − 618 kiszámolását, és mit kapsz az egyes lépésekben!"
+   },
+   {
+    "at": "tasks#t-80bc9004c04be564be245d87-4.q",
+    "from": "Számold ki: 736 − 451! Írd le, melyik helyiértéken kellett kölcsönözni és honnan!",
+    "to": "Számold ki: 736 − 451! Írd le, melyik helyi értéken kellett kölcsönözni és honnan!"
+   },
+   {
+    "at": "quiz#q-d9a7f3236723f68c2fd0c317-1.feedbackPerOption[0]",
+    "from": "Hiba a tízeseknél: a tízesből 3 helyett 2 lett, így 2 − 1 = 1, nem 2.",
+    "to": "Hiba a tízeseknél: a 3 tízesből 2 lett, így 2 − 1 = 1, nem 2."
+   },
+   {
+    "at": "quiz#q-d9a7f3236723f68c2fd0c317-3.options[0]",
+    "from": "Ha az egyes kisebb a kivonandónál",
+    "to": "Ha a felső egyes kisebb az alsónál"
+   },
+   {
+    "at": "quiz#q-d9a7f3236723f68c2fd0c317-3.options[1]",
+    "from": "Ha az egyes nagyobb a kivonandónál",
+    "to": "Ha a felső egyes nem kisebb az alsónál"
+   },
+   {
+    "at": "quiz#q-d9a7f3236723f68c2fd0c317-3.feedbackPerOption[1]",
+    "from": "Így van! Ha a felső egyes nagyobb, abból kivonható az alsó kölcsönzés nélkül.",
+    "to": "Így van! Ha a felső egyes nagyobb az alsónál vagy egyenlő vele, kölcsönzés nélkül is kivonható."
+   },
+   {
+    "at": "quiz#q-80bc9004c04be564be245d87-1.feedbackPerOption[1]",
+    "from": "Helyes! Minden helyiértéken van elég, az eredmény 333.",
+    "to": "Helyes! Minden helyi értéken van elég, az eredmény 333."
+   },
+   {
+    "at": "quiz#q-80bc9004c04be564be245d87-1.feedbackPerOption[2]",
+    "from": "Nem. Egy kivonásnál pontosan eldönthető: itt minden helyiértéken van elég.",
+    "to": "Nem. Egy kivonásnál pontosan eldönthető: itt minden helyi értéken van elég."
+   },
+   {
+    "at": "quiz#q-80bc9004c04be564be245d87-9.feedbackPerOption[1]",
+    "from": "Nem. A jobb oldalon kisebb helyiérték van, segíteni a bal oldali szomszéd tud.",
+    "to": "Nem. A jobb oldalon kisebb helyi érték van, segíteni a bal oldali szomszéd tud."
+   },
+   {
+    "at": "quiz#q-80bc9004c04be564be245d87-9.feedbackPerOption[2]",
+    "from": "Nem. Az egyesek a legkisebb helyiérték, nekik segítenek a tízesek.",
+    "to": "Nem. Az egyesek a legkisebb helyi érték, nekik segítenek a tízesek."
+   }
+  ],
+  "removeQuiz": [
+   {
+    "id": "q-bb31ba317d17c41535a08611-1",
+    "question": "Milyen irányba haladunk a kivonásnál?"
+   },
+   {
+    "id": "q-d9a7f3236723f68c2fd0c317-2",
+    "question": "Melyik számolás helyes: 736−618?"
+   },
+   {
+    "id": "q-d9a7f3236723f68c2fd0c317-5",
+    "question": "Hány tízes marad a 736-ban, miután az egyesekhez kölcsönöztünk?"
+   }
+  ]
+ },
+ {
+  "lessonId": "9a7b9486-6030-476c-a0e4-e5ef939ea76f",
+  "title": "Telling the Time – Az óra kifejezése",
+  "changes": [
+   {
+    "at": "sections[6].blocks[0].text",
+    "from": "A nap részeinek angol neve van.\n\nNoon / Midday (dél): 12:00 – **noon**.\nMidnight (éjfél): 00:00 – **midnight**.\nIn the morning (reggel): 6–11 óráig.\nIn the afternoon (délután): 12–17 óráig.\nIn the evening (este): 18–22 óráig.\nAt night (éjjel): 22–05 óráig.",
+    "to": "A nap részeinek angol neve van.\n\nNoon / Midday (dél): 12:00 – **noon**.\nMidnight (éjfél): 00:00 – **midnight**.\nIn the morning (reggel): 6–12 óráig.\nIn the afternoon (délután): 12–18 óráig.\nIn the evening (este): 18–22 óráig.\nAt night (éjjel): 22–6 óráig.\n\nEzek a határok körülbelüliek. Hajnalban az angol gyakran a reggelhez tartozó kifejezést használja: a hajnali 2 óra angolul **two in the morning**."
+   },
+   {
+    "at": "sections[6].blocks[1].steps[0]",
+    "from": "8:00 – 6 és 11 között: in the morning.",
+    "to": "8:00 – 6 és 12 között: in the morning."
+   },
+   {
+    "at": "sections[6].blocks[1].steps[1]",
+    "from": "15:00 – 12 és 17 között: in the afternoon.",
+    "to": "15:00 – 12 és 18 között: in the afternoon."
+   },
+   {
+    "at": "sections[6].blocks[1].steps[3]",
+    "from": "23:00 – 22 és 05 között: at night.",
+    "to": "23:00 – 22 és 6 között: at night."
+   },
+   {
+    "at": "sections[6].blocks[2].params.events[1]",
+    "from": "6–11 – in the morning (reggel)",
+    "to": "6–12 – in the morning (reggel)"
+   },
+   {
+    "at": "sections[6].blocks[2].params.events[3]",
+    "from": "12–17 – in the afternoon (délután)",
+    "to": "12–18 – in the afternoon (délután)"
+   },
+   {
+    "at": "sections[6].blocks[2].params.events[5]",
+    "from": "22–05 – at night (éjjel)",
+    "to": "22–6 – at night (éjjel)"
+   },
+   {
+    "at": "sections[6].blocks[4].bullets[1]",
+    "from": "**in the morning** 6–11, in the afternoon 12–17, in the evening 18–22, **at night** 22–05.",
+    "to": "**in the morning** 6–12, in the afternoon 12–18, in the evening 18–22, **at night** 22–6."
+   },
+   {
+    "at": "methods#m-5a82e2d73e31827055b521e4-0.answer",
+    "from": "in the morning (6–11), in the afternoon (12–17), in the evening (18–22), at night (22–05).",
+    "to": "in the morning (6–12), in the afternoon (12–18), in the evening (18–22), at night (22–6)."
+   },
+   {
+    "at": "tasks#t-5ffbba675ab3f2ec35cfacdd-2.sample",
+    "from": "Mert angolul az időt mindig It's szóval kezdjük, például It's one o'clock.",
+    "to": "Mindig az It's szóval kezdem, például: It's one o'clock."
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-0.required",
+    "from": [
+     [
+      "morning"
+     ],
+     [
+      "6"
+     ],
+     [
+      "11"
+     ]
+    ],
+    "to": [
+     [
+      "morning"
+     ],
+     [
+      "6"
+     ],
+     [
+      "11",
+      "12"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-0.sample",
+    "from": "9:00 in the morning, vagyis reggel, 6 és 11 óra között.",
+    "to": "9:00 in the morning, vagyis reggel, 6 és 12 óra között."
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-1.required",
+    "from": [
+     [
+      "afternoon"
+     ],
+     [
+      "12"
+     ],
+     [
+      "17"
+     ]
+    ],
+    "to": [
+     [
+      "afternoon"
+     ],
+     [
+      "12"
+     ],
+     [
+      "17",
+      "18"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-1.sample",
+    "from": "16:00 is in the afternoon, mert 12 és 17 óra között van.",
+    "to": "16:00 is in the afternoon, mert 12 és 18 óra között van."
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-3.sample",
+    "from": "Éjjel angolul at night. A 23:00 van éjjel, mert 22 és 05 óra között van.",
+    "to": "Éjjel angolul at night. A 23:00 van éjjel, mert 22 és 6 óra között van."
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-6.q",
+    "from": "Írd le angolul a napszakot ehhez a két időponthoz, ebben a sorrendben: 7:00 és 1:00 (éjjel egy óra)!",
+    "to": "Írd le angolul a napszakot ehhez a két időponthoz, ebben a sorrendben: 7:00 és 23:00!"
+   },
+   {
+    "at": "tasks#t-5a82e2d73e31827055b521e4-6.sample",
+    "from": "7:00 in the morning, 1:00 at night.",
+    "to": "7:00 in the morning, 23:00 at night."
+   },
+   {
+    "at": "quiz#q-5ffbba675ab3f2ec35cfacdd-4.question",
+    "from": "A műsorújságban „at six o’clock” szerepel. A két szóba jöhető kezdés 6:00 és 6:30. Melyik fajta időpontot kell kiválasztanod az o’clock alapján?",
+    "to": "A műsorújságban ez áll: „at six o’clock”. Milyen időpontot jelent az o’clock?"
+   },
+   {
+    "at": "quiz#q-18ed4c9d19e12ad0c4b3fa35-7.question",
+    "from": "Az analóg óra rajzán 3:40-kor a hosszú mutató a 8-asnál jár. Meg szeretnéd magyarázni angolul, miért a hosszú mutatót használtad a 40 perc leolvasásához. Melyik mondat segít?",
+    "to": "Az órán a hosszú mutató mutatja a perceket. Melyik angol mondat írja le ezt a mutatót?"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-0.question",
+    "from": "Az angol meghívón azt olvasod: „The picnic starts at noon.” A naptáradban a 12 órás kijelzés miatt a 12:00 mellé a napszakot is oda kell írnod, hogy tudd, mikorra menj. Melyik magyar megjelölést választod?",
+    "to": "Az angol meghívón ez áll: „The picnic starts at noon.” Melyik napszakban kezdődik a piknik?"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-3.feedbackPerOption[2]",
+    "from": "Nem jó. A morning reggel, 6–11 óráig.",
+    "to": "Nem jó. A morning reggel, 6–12 óráig."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-4.feedbackPerOption[0]",
+    "from": "Így van! In the morning = reggel, 6–11 óráig.",
+    "to": "Így van! In the morning = reggel, 6–12 óráig."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-5.feedbackPerOption[1]",
+    "from": "Nem jó. Az at night 22–05 óráig tart, 7:00 már nem éjjel van.",
+    "to": "Nem jó. Az at night 22–6 óráig tart, 7:00 már nem éjjel van."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-5.feedbackPerOption[2]",
+    "from": "Így van! 7:00 6 és 11 óra között van: in the morning.",
+    "to": "Így van! 7:00 6 és 12 óra között van: in the morning."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-5.feedbackPerOption[3]",
+    "from": "Nem jó. Az afternoon 12–17 óráig tart.",
+    "to": "Nem jó. Az afternoon 12–18 óráig tart."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-6.options[0]",
+    "from": "6–11 óráig",
+    "to": "6–12 óráig"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-6.options[1]",
+    "from": "12–17 óráig",
+    "to": "12–18 óráig"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-6.feedbackPerOption[0]",
+    "from": "Nem jó. 6–11 óráig a reggel tart: in the morning.",
+    "to": "Nem jó. 6–12 óráig a reggel tart: in the morning."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-6.feedbackPerOption[1]",
+    "from": "Így van! Az afternoon (délután) 12–17 óráig tart.",
+    "to": "Így van! Az afternoon (délután) 12–18 óráig tart."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-7.feedbackPerOption[0]",
+    "from": "Így van! 16:00 12 és 17 óra között van: in the afternoon.",
+    "to": "Így van! 16:00 12 és 18 óra között van: in the afternoon."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-7.feedbackPerOption[1]",
+    "from": "Nem jó. A morning 6–11 óráig tart.",
+    "to": "Nem jó. A morning 6–12 óráig tart."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-7.feedbackPerOption[2]",
+    "from": "Nem jó. Az at night 22–05 óráig tart.",
+    "to": "Nem jó. Az at night 22–6 óráig tart."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.options[0]",
+    "from": "22–05 óráig",
+    "to": "22–6 óráig"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.options[1]",
+    "from": "12–17 óráig",
+    "to": "12–18 óráig"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.options[2]",
+    "from": "6–11 óráig",
+    "to": "6–12 óráig"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.feedbackPerOption[0]",
+    "from": "Így van! Az at night (éjjel) 22–05 óráig tart.",
+    "to": "Így van! Az at night (éjjel) 22–6 óráig tart."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.feedbackPerOption[1]",
+    "from": "Nem jó. 12–17 óráig a délután tart: in the afternoon.",
+    "to": "Nem jó. 12–18 óráig a délután tart: in the afternoon."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-10.feedbackPerOption[2]",
+    "from": "Nem jó. 6–11 óráig a reggel tart: in the morning.",
+    "to": "Nem jó. 6–12 óráig a reggel tart: in the morning."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-11.question",
+    "from": "Hajnali 2:00-kor mindenki alszik. Melyik napszak ez angolul?",
+    "to": "Éjjel 23:00-kor már mindenki alszik. Melyik kifejezés illik ide?"
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-11.feedbackPerOption[0]",
+    "from": "Nem jó. A morning csak 6 órakor kezdődik.",
+    "to": "Nem jó. Az in the morning a reggel és a délelőtt."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-11.feedbackPerOption[1]",
+    "from": "Így van! 2:00 22 és 05 óra között van: at night.",
+    "to": "Így van! 23:00 22 és 6 óra között van: at night."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-12.feedbackPerOption[0]",
+    "from": "Így van! 10:00 6 és 11 óra között van: in the morning.",
+    "to": "Így van! 10:00 6 és 12 óra között van: in the morning."
+   },
+   {
+    "at": "quiz#q-5a82e2d73e31827055b521e4-14.feedbackPerOption[2]",
+    "from": "Nem jó. A morning reggel, 6–11 óráig.",
+    "to": "Nem jó. A morning reggel, 6–12 óráig."
+   }
+  ],
+  "removeQuiz": []
+ },
+ {
+  "lessonId": "1494708c-bb22-42dc-ab2d-f2c0db54db5d",
+  "title": "A Naprendszer bolygói",
+  "changes": [
+   {
+    "at": "sections[1].blocks[0].text",
+    "from": "Melyik égitestet hívjuk bolygónak? Bolygók: a Nap körül keringő, nagyobb méretű égitestek. Átmérőjük 2 ezer és 140 ezer km között van, és jellemző rájuk a **gömbszimmetrikus alak**, vagyis minden irányból nézve gömbnek látszanak. Három ismertetőjegy tehát: a **Nap körül kering**, elég nagy, és gömb alakú.\n\nBolygók mozgása: mindannyian ellipszis alakú pályán keringenek, és önmaguk tengelye körül forognak. Az ellipszis egy kissé megnyújtott kör. Egy bolygó tehát egyszerre két mozgást végez: körbejárja a Napot (keringés), és közben pörög a saját tengelye körül (forgás).\n\nBolygók altípusai: két csoportjuk van. Az egyik a belső, vagy Föld-típusú bolygók csoportja. A másik a külső, vagy Jupiter-típusú bolygók, azaz óriásbolygók csoportja.\n\nBolygók és törpebolygók száma: ma **8 bolygó, 5 törpebolygó** ismert. A Plútó 2006-tól már csak törpebolygónak számít.",
+    "to": "Melyik égitestet hívjuk bolygónak? Bolygók: a Nap körül keringő, nagyobb méretű égitestek. Átmérőjük 2 ezer és 140 ezer km között van, és jellemző rájuk a **gömbszimmetrikus alak**, vagyis minden irányból nézve gömbnek látszanak. A bolygó ezenkívül tisztára söpörte a pályáját: nincs a közelében sok más, hozzá hasonló égitest. Négy ismertetőjegy tehát: a **Nap körül kering**, elég nagy, gömb alakú, és tiszta a pályája környéke.\n\nBolygók mozgása: mindannyian ellipszis alakú pályán keringenek, és önmaguk tengelye körül forognak. Az ellipszis egy kissé megnyújtott kör. Egy bolygó tehát egyszerre két mozgást végez: körbejárja a Napot (keringés), és közben pörög a saját tengelye körül (forgás).\n\nBolygók altípusai: két csoportjuk van. Az egyik a belső, vagy Föld-típusú bolygók csoportja. A másik a külső, vagy Jupiter-típusú bolygók, azaz óriásbolygók csoportja.\n\nBolygók és törpebolygók száma: ma **8 bolygó, 5 törpebolygó** ismert. A Plútó 2006-tól már csak törpebolygónak számít."
+   },
+   {
+    "at": "sections[2].blocks[4].spec.cards[1].back",
+    "from": "Egy fényév körülbelül 9,4 billió kilométer.",
+    "to": "Egy fényév körülbelül 9,5 billió kilométer."
+   },
+   {
+    "at": "sections[3].blocks[0].text",
+    "from": "Belső bolygók: a Merkúr, a Vénusz, a Föld és a Mars. Mindannyian kőzetbolygók, vagyis szilikátokból és fémekből állnak. Kőzetbolygók ezek, de **Föld-típusú bolygók** néven is ismerjük őket. A név oka: mindegyik szilárd felszínű, méretük hasonló a Földéhez, és csak kettő vagy kevesebb holdjuk van. Összefoglalva: A kőzetbolygók (Föld-típusú bolygók) jellemzői: szilárd felszín, a Földéhez hasonló méret, kevés hold. Ezek alapján különböznek a gázóriásoktól.\n\nA Föld-típusú bolygók jellemzői közelebbről:\n1. Főleg nehéz elemekből épülnek fel: fémekből, szilikátokból, szén alapú vegyületekből és különféle oxidokból. Ezért **nagy sűrűség** jellemzi őket: átlagos sűrűségük 3,9–5,5 g/cm³, azaz egy köbcentiméterük 3,9–5,5 gramm.\n2. A bennük lévő radioaktív elemek bomlanak, ez saját hőt termel.\n3. Ez a hő a belsejüket folyékony állapotban tartotta, illetve tartja. A folyékony belsőben az anyagok fajsúly szerinti rétegekbe rendeződtek, ezt differenciálódásnak hívjuk. Így alakult ki középen a fémes mag. A fémes mag kialakulása során felszabaduló gravitáció is fontos szerepet játszott ebben.\n4. Kívül **szilárd felszín** van, és ezen a belső hő hatására létrejött aktivitás nyomai láthatók.",
+    "to": "Belső bolygók: a Merkúr, a Vénusz, a Föld és a Mars. Mindannyian kőzetbolygók, vagyis szilikátokból és fémekből állnak. Kőzetbolygók ezek, de **Föld-típusú bolygók** néven is ismerjük őket. A név oka: mindegyik szilárd felszínű, méretük hasonló a Földéhez, és csak kettő vagy kevesebb holdjuk van. Összefoglalva: A kőzetbolygók (Föld-típusú bolygók) jellemzői: szilárd felszín, a Földéhez hasonló méret, kevés hold. Ezek alapján különböznek a gázóriásoktól.\n\nA Föld-típusú bolygók jellemzői közelebbről:\n1. Főleg nehéz elemekből épülnek fel: fémekből, szilikátokból, szén alapú vegyületekből és különféle oxidokból. Ezért **nagy sűrűség** jellemzi őket: átlagos sűrűségük 3,9–5,5 g/cm³, azaz egy köbcentiméterük 3,9–5,5 gramm.\n2. A bennük lévő radioaktív elemek bomlanak, ez saját hőt termel.\n3. Ez a hő a belsejüket folyékony állapotban tartotta, illetve tartja. A folyékony belsőben az anyagok fajsúly szerinti rétegekbe rendeződtek, ezt a tudósok differenciálódásnak hívják (a szót nem kell megjegyezned). Így alakult ki középen a fémes mag. A fémes mag kialakulása során felszabaduló gravitációs energia is fontos szerepet játszott ebben.\n4. Kívül **szilárd felszín** van, és ezen a belső hő hatására létrejött aktivitás nyomai láthatók."
+   },
+   {
+    "at": "sections[4].blocks[0].text",
+    "from": "Külső bolygók: a Jupiter, a Szaturnusz, az Uránusz és a Neptunusz. Ők a gázbolygók, főleg hidrogénből és héliumból állnak, szilárd kéreg nélkül, és Jupiter-típusúak. Óriásbolygók, de gázóriásoknak is nevezik őket, mert **főleg gázból állnak**, méretük sokkal nagyobb a Földnél, és több mint tucatnyi, vagyis 12-nél több holdjuk van. Összefoglalva: A gázóriások (óriásbolygók) jellemzői: főleg gázból állnak, sokkal nagyobbak a Földnél, és több mint tucatnyi holdjuk van.\n\nÓriásbolygók jellemzői közelebbről:\n1. Anyaguk főleg könnyű gáz (hidrogén és hélium), emellett szénhidrogének és víz. Mivel könnyű anyagokból állnak, átlagos sűrűségük kicsi: 0,7–1,7 g/cm³.\n2. Jelentős belső hőt termelnek, ez általában a bolygó lassú, globális összehúzódásából származik.\n3. Felépítésük belülről kifelé: középen fémeket és kőzeteket tartalmazó mag van. Ezt folyékony hidrogénből vagy vízből álló köpeny veszi körül, a köpenyt pedig vastag légkör takarja.\n4. Náluk **nincs szilárd felszín**: anyaguk gáz és folyékony halmazállapotú.\n5. Gazdag hold- és **gyűrűrendszer** veszi körül őket.",
+    "to": "Külső bolygók: a Jupiter, a Szaturnusz, az Uránusz és a Neptunusz. Ők a gázbolygók vagy Jupiter-típusú bolygók, szilárd kéreg nélkül. A Jupiter és a Szaturnusz főleg hidrogénből és héliumból áll. Az Uránusz és a Neptunusz anyagának nagy része víz, ammónia és metán, ezért jégóriásnak is hívják őket. Óriásbolygók, de gázóriásoknak is nevezik őket, mert **főleg gázból** és más könnyű anyagokból állnak. Méretük sokkal nagyobb a Földnél, és több mint tucatnyi, vagyis 12-nél több holdjuk van. Összefoglalva: A gázóriások (óriásbolygók) jellemzői: főleg gázból állnak, sokkal nagyobbak a Földnél, és több mint tucatnyi holdjuk van.\n\nÓriásbolygók jellemzői közelebbről:\n1. Anyaguk főleg könnyű: hidrogén és hélium, az Uránusznál és a Neptunusznál pedig sok víz, ammónia és metán is. Mivel könnyű anyagokból állnak, átlagos sűrűségük kicsi: 0,7–1,7 g/cm³.\n2. Jelentős belső hőt termelnek, ez általában a bolygó lassú, globális összehúzódásából származik.\n3. Felépítésük belülről kifelé: középen fémeket és kőzeteket tartalmazó mag van. Ezt folyékony hidrogénből vagy vízből álló köpeny veszi körül, a köpenyt pedig vastag légkör takarja.\n4. Náluk **nincs szilárd felszín**: anyaguk gáz és folyékony halmazállapotú.\n5. Gazdag hold- és **gyűrűrendszer** veszi körül őket."
+   },
+   {
+    "at": "sections[6].blocks[0].text",
+    "from": "Ismerd meg egyenként a belső négyest!\n\n**Merkúr: legkisebb, 88 nap**. A Merkúr a Naphoz legközelebbi bolygó, és egyben a legkisebb is. Valóban forró: átlagosan 170 °C van a felszínén. Nappal 430 °C-ot mérnek, ez ellen egyetlen napernyő sem védene. Éjjel −170 °C van, ebben a hidegben a bundakabát sem segítene. 88 nap alatt kerüli meg a Napot.\n\nVénusz: a Naptól számított második bolygó, a nevét egy római istennőről kapta. Körülbelül 224 földi nap alatt kerüli meg a Napot. Bolygók távolsága: a Földhöz legközelebb a Vénusz van, kb. 40 millió kilométerre.\n\n**Föld: harmadik bolygó**. A Föld a Naptól számított harmadik bolygó. A Föld felszínének vize a felszín 71%-át takarja, a maradék kontinensek és szigetek formájában szilárd föld. A Föld Holdja és az árapály összefügg. A Földnek egy holdja van, amely egy korábbi meteorbecsapódáskor szakadt ki a bolygó anyagából. A Hold nagyban befolyásolja az életet a Földön, például neki köszönhetjük a tengereken az árapály jelenséget.\n\n**Mars: vas-oxid, vörös**. A Mars a Naptól számított negyedik bolygó. Vörös bolygónak is hívják, mert a felszínén lévő vas-oxid vörösesbarna színű. A tömege csak tizede a Földének. A Mars holdjai: a Phobosz és a Deimosz. Itt található a Naprendszer legnagyobb hegye, az Olympus Mons, amely 27 kilométer magas és 600 km átmérőjű.",
+    "to": "Ismerd meg egyenként a belső négyest!\n\n**Merkúr: legkisebb, 88 nap**. A Merkúr a Naphoz legközelebbi bolygó, és egyben a legkisebb is. Valóban forró: átlagosan 170 °C van a felszínén. Nappal 430 °C-ot mérnek, ez ellen egyetlen napernyő sem védene. Éjjel −170 °C van, ebben a hidegben a bundakabát sem segítene. 88 nap alatt kerüli meg a Napot.\n\nVénusz: a Naptól számított második bolygó, a nevét egy római istennőről kapta. Körülbelül 224 földi nap alatt kerüli meg a Napot. Bolygók távolsága: a Földhöz legközelebb a Vénusz van, kb. 40 millió kilométerre.\n\n**Föld: harmadik bolygó**. A Föld a Naptól számított harmadik bolygó. A Föld felszínének vize a felszín 71%-át takarja, a maradék kontinensek és szigetek formájában szilárd föld. A Föld Holdja és az árapály összefügg. A Földnek egy holdja van, amely a kutatók szerint úgy keletkezett, hogy egy nagyjából Mars méretű égitest a fiatal Földnek ütközött, és a kirepülő anyagból összeállt a Hold. A Hold nagyban befolyásolja az életet a Földön, például neki köszönhetjük a tengereken az árapály jelenséget.\n\n**Mars: vas-oxid, vörös**. A Mars a Naptól számított negyedik bolygó. Vörös bolygónak is hívják, mert a felszínén lévő vas-oxid vörösesbarna színű. A tömege csak tizede a Földének. A Mars holdjai: a Phobosz és a Deimosz. Itt található a Naprendszer legnagyobb hegye, az Olympus Mons, amely körülbelül 22 kilométerrel emelkedik a környezete fölé, és mintegy 600 km átmérőjű."
+   },
+   {
+    "at": "sections[6].blocks[4].bullets[2]",
+    "from": "Mars: a negyedik bolygó, a vas-oxidtól vörös. Két holdja a Phobosz és a Deimosz; itt van az Olympus Mons (27 km magas).",
+    "to": "Mars: a negyedik bolygó, a vas-oxidtól vörös. Két holdja a Phobosz és a Deimosz; itt van az Olympus Mons (kb. 22 km magas)."
+   },
+   {
+    "at": "sections[7].blocks[0].text",
+    "from": "Most a külső négyes tagjait nézzük meg közelebbről.\n\n**Jupiter: legnagyobb bolygó**. A Jupiter a Naptól számított ötödik bolygó, a legnagyobb tömegű és méretű bolygónk. A Jupiter összetétele: 85–90%-ban gázból (hidrogénből és héliumból) áll. Van egy kis szilárd magja is, de ez is legalább tízszer akkora tömegű lehet, mint a Föld. A Jupiteren sávok látszanak, és a sávok határán óriási viharok keletkeznek. Ilyen a **Nagy Vörös Folt**, amely már az 1600-as években is olyan volt, mint ma.\n\nSzaturnusz: a Naptól számított hatodik bolygó, a második legnagyobb bolygónk. Ismertetőjele a hatalmas gyűrű. A **Szaturnusz gyűrűrendszere** kb. 100 000 km széles, de átlagosan csak 20 méter vastag.\n\nUránusz: a Naprendszer hetedik bolygója. A gázóriások közül ő a legkisebb tömegű, de még így is 14-szer nehezebb a Földnél. 84 év alatt kerüli meg a Napot. Az Uránusz tengelyforgása különleges: ez az egyetlen bolygó, amely az oldalán fekszik. Nem vízszintesen pörög, mint egy búgócsiga, hanem függőlegesen, mint egy biciklikerék. Ennek köszönhetően, ha ott lennénk, 42 évig látnánk a Napot, majd 42 évig éjszaka lenne.\n\nNeptunusz: a Naptól számítva a nyolcadik, legtávolabbi bolygó a Naprendszerben, az Uránusz ikertestvére.",
+    "to": "Most a külső négyes tagjait nézzük meg közelebbről.\n\n**Jupiter: legnagyobb bolygó**. A Jupiter a Naptól számított ötödik bolygó, a legnagyobb tömegű és méretű bolygónk. A Jupiter összetétele: 85–90%-ban gázból (hidrogénből és héliumból) áll. Van egy kis szilárd magja is, de ez is legalább tízszer akkora tömegű lehet, mint a Föld. A Jupiteren sávok látszanak, és a sávok határán óriási viharok keletkeznek. Ilyen a **Nagy Vörös Folt**, amelyet a csillagászok legalább 150 éve figyelnek. A folt közben egyre kisebb lesz.\n\nSzaturnusz: a Naptól számított hatodik bolygó, a második legnagyobb bolygónk. Ismertetőjele a hatalmas gyűrű. A **Szaturnusz gyűrűrendszere** kb. 100 000 km széles, de átlagosan csak 20 méter vastag.\n\nUránusz: a Naprendszer hetedik bolygója. A gázóriások közül ő a legkisebb tömegű, de még így is 14-szer nehezebb a Földnél. 84 év alatt kerüli meg a Napot. Az Uránusz tengelyforgása különleges: ez az egyetlen bolygó, amely az oldalán fekszik. Nem vízszintesen pörög, mint egy búgócsiga, hanem függőlegesen, mint egy biciklikerék. Ennek köszönhetően a sarkainál 42 évig tart a nappal, majd 42 évig az éjszaka.\n\nNeptunusz: a Naptól számítva a nyolcadik, legtávolabbi bolygó a Naprendszerben, az Uránusz ikertestvére."
+   },
+   {
+    "at": "sections[7].blocks[3].feedbackPerOption[1]",
+    "from": "Helyes! Ezért van az, hogy rajta 42 évig nappal, majd 42 évig éjszaka lenne.",
+    "to": "Helyes! Ezért van az, hogy a sarkainál 42 évig nappal, majd 42 évig éjszaka van."
+   },
+   {
+    "at": "sections[7].blocks[4].bullets[2]",
+    "from": "**Uránusz az oldalán fekszik** (7. bolygó, 84 év keringés, 42 év nappal és 42 év éjszaka). A Neptunusz a 8., legtávolabbi bolygó.",
+    "to": "**Uránusz az oldalán fekszik** (7. bolygó, 84 év keringés, a sarkain 42 év nappal és 42 év éjszaka). A Neptunusz a 8., legtávolabbi bolygó."
+   },
+   {
+    "at": "sections[8].blocks[0].text",
+    "from": "A bolygók között és mögött kisebb égitestek is keringenek.\n\nAszteroida- vagy kisbolygóöv: így hívjuk a Mars után következő övet, vagyis **kisbolygóöv a Mars után** található, a Mars és a Jupiter között. Kisbolygók, aszteroidák: 1000 km-nél kisebb átmérőjű égitestek, és anyaguk főleg a belső bolygókéhoz hasonlít. A Naprendszer belső részén, a bolygóközi térben keringenek, többségük a kisbolygóövben.\n\nTörpebolygó: olyan égitest, amely a Nap körül kering, tehát nem egy másik bolygó holdja. Elegendően nagy tömegű ahhoz, hogy az alakja a gömbéhez közeli legyen. Ugyanakkor nem söpörte tisztára a pályáját övező térséget. Az első két feltétel a bolygókra is igaz, a harmadik különbözteti meg a törpebolygót.\n\nCeres: a legkisebb ismert törpebolygó. Különlegessége, hogy a „normális” bolygók között helyezkedik el, a Mars és a Jupiter között, a kisbolygóövben.\n\nA Neptunusz után a Kuiper-öv, vagyis egy újabb kisbolygóöv található: **Kuiper-öv a Neptunusz után**. Itt kering többek között a Plútó. A **Plútó 2006-tól törpebolygó**, azóta már nem számít bolygónak.",
+    "to": "A bolygók között és mögött kisebb égitestek is keringenek.\n\nAszteroida- vagy kisbolygóöv: így hívjuk a Mars után következő övet, vagyis **kisbolygóöv a Mars után** található, a Mars és a Jupiter között. Kisbolygók, aszteroidák: 1000 km-nél kisebb átmérőjű égitestek, és anyaguk főleg a belső bolygókéhoz hasonlít. A Naprendszer belső részén, a bolygóközi térben keringenek, többségük a kisbolygóövben.\n\nTörpebolygó: olyan égitest, amely a Nap körül kering, tehát nem egy másik bolygó holdja. Elegendően nagy tömegű ahhoz, hogy az alakja a gömbéhez közeli legyen. Ugyanakkor nem söpörte tisztára a pályáját övező térséget. Az első két feltétel a bolygókra is igaz. A harmadik a különbség: a bolygó tisztára söpörte a pályáját, a törpebolygó nem.\n\nCeres: a legkisebb ismert törpebolygó. Különlegessége, hogy a „normális” bolygók között helyezkedik el, a Mars és a Jupiter között, a kisbolygóövben.\n\nA Neptunusz után a Kuiper-öv, vagyis egy újabb kisbolygóöv található: **Kuiper-öv a Neptunusz után**. Itt kering többek között a Plútó. A **Plútó 2006-tól törpebolygó**, azóta már nem számít bolygónak."
+   },
+   {
+    "at": "methods#m-4f707693ed4fc6d318099bf9-0.prompt",
+    "from": "Egy égitest a Nap körül kering, átmérője 6000 km, és gömbszimmetrikus. Melyik döntés helyes?",
+    "to": "Egy égitest a Nap körül kering, átmérője 6000 km, gömb alakú, és tisztára söpörte a pályáját. Melyik döntés helyes?"
+   },
+   {
+    "at": "methods#m-ed38df237be5593d1bf25e12-0.title",
+    "from": "A Nagy Vörös Folt időbeli állandósága",
+    "to": "A Nagy Vörös Folt megfigyelése"
+   },
+   {
+    "at": "methods#m-ed38df237be5593d1bf25e12-0.answer",
+    "from": "A Nagy Vörös Foltot már az 1600-as években is ilyennek ismerték, és ma is ilyen óriási viharként írjuk le.",
+    "to": "A Nagy Vörös Foltot a csillagászok legalább 150 éve figyelik. Ma is óriási vihar, de kisebb, mint régen."
+   },
+   {
+    "at": "methods#m-ed38df237be5593d1bf25e12-0.steps[0]",
+    "from": "A Nagy Vörös Folt már az 1600-as években is ismert volt.",
+    "to": "A csillagászok legalább 150 éve figyelik a Nagy Vörös Foltot."
+   },
+   {
+    "at": "methods#m-ed38df237be5593d1bf25e12-0.steps[1]",
+    "from": "A Nagy Vörös Folt ma is a Jupiter óriási vihara.",
+    "to": "A Nagy Vörös Folt ma is a Jupiter óriási vihara, de kisebb, mint régen."
+   },
+   {
+    "at": "methods#m-03feb6309f6556c445409507-0.answer",
+    "from": "Az Uránusz tengelyforgása a biciklikerékéhez hasonlít, mert az Uránusz az oldalán fekszik, és nem úgy forog, mint egy búgócsiga. Ez magyarázza, hogy rajta 42 évig nappal, majd 42 évig éjszaka lenne.",
+    "to": "Az Uránusz tengelyforgása a biciklikerékéhez hasonlít, mert az Uránusz az oldalán fekszik, és nem úgy forog, mint egy búgócsiga. Ez magyarázza, hogy a sarkainál 42 évig nappal, majd 42 évig éjszaka van."
+   },
+   {
+    "at": "methods#m-03feb6309f6556c445409507-1.answer",
+    "from": "Az Uránuszon 42 évig nappal lenne, majd 42 évig éjszaka, mert az Uránusz az oldalán fekszik, és különleges módon forog a tengelye.",
+    "to": "Az Uránusz sarkainál 42 évig nappal van, majd 42 évig éjszaka, mert az Uránusz az oldalán fekszik, és különleges módon forog a tengelye körül."
+   },
+   {
+    "at": "tasks#t-4f707693ed4fc6d318099bf9-0.q",
+    "from": "Két égitestet mutatnak egy kiállításon. Az egyik bolygó, a másik egy apró, szabálytalan szikladarab. Milyen három jellemző alapján választod ki a bolygót? Térj ki a méretére, alakjára és arra, hogy mi körül kering!",
+    "to": "Két égitestet mutatnak egy kiállításon. Az egyik bolygó, a másik egy apró, szabálytalan szikladarab. Milyen három jellemző alapján választod ki a bolygót? Térj ki a méretére, az alakjára és arra, hogy mi körül kering!"
+   },
+   {
+    "at": "tasks#t-3065a1290f6e1c8893c4584b-2.required",
+    "from": [
+     [
+      "Olympus Mons"
+     ],
+     [
+      "27 kilométer magas",
+      "27 km magas"
+     ],
+     [
+      "600 km átmérőjű",
+      "600 kilométer átmérőjű"
+     ]
+    ],
+    "to": [
+     [
+      "Olympus Mons"
+     ],
+     [
+      "22 kilométer",
+      "22 km"
+     ],
+     [
+      "600 km",
+      "600 kilométer"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-3065a1290f6e1c8893c4584b-2.sample",
+    "from": "Az Olympus Mons a Naprendszer legnagyobb hegye: 27 kilométer magas és 600 km átmérőjű.",
+    "to": "Az Olympus Mons a Naprendszer legnagyobb hegye: körülbelül 22 kilométer magas és 600 km átmérőjű."
+   },
+   {
+    "at": "tasks#t-ed38df237be5593d1bf25e12-1.q",
+    "from": "Mondd el hangosan, mi a Nagy Vörös Folt, és mióta ismert hasonló formában!",
+    "to": "Mondd el hangosan, mi a Nagy Vörös Folt, és legalább mióta figyelik a csillagászok!"
+   },
+   {
+    "at": "tasks#t-ed38df237be5593d1bf25e12-1.required",
+    "from": [
+     [
+      "óriási",
+      "óriás"
+     ],
+     [
+      "vihar",
+      "vihara"
+     ],
+     [
+      "Jupiteren",
+      "Jupiter"
+     ],
+     [
+      "1600-as",
+      "1600"
+     ],
+     [
+      "években",
+      "évek"
+     ]
+    ],
+    "to": [
+     [
+      "óriási",
+      "óriás"
+     ],
+     [
+      "vihar",
+      "vihara"
+     ],
+     [
+      "Jupiteren",
+      "Jupiter"
+     ],
+     [
+      "150",
+      "százötven"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-ed38df237be5593d1bf25e12-1.sample",
+    "from": "A Nagy Vörös Folt a Jupiteren lévő óriási vihar, amelyet már az 1600-as években is hasonló formában ismertek.",
+    "to": "A Nagy Vörös Folt a Jupiteren lévő óriási vihar, amelyet legalább 150 éve figyelnek a csillagászok."
+   },
+   {
+    "at": "tasks#t-03feb6309f6556c445409507-1.sample",
+    "from": "Az Uránusz az oldalán fekszik, ezért függőlegesen pörög, mint egy biciklikerék, nem úgy, mint egy búgócsiga. Emiatt rajta 42 évig nappal, majd 42 évig éjszaka lenne.",
+    "to": "Az Uránusz az oldalán fekszik, ezért függőlegesen pörög, mint egy biciklikerék, nem úgy, mint egy búgócsiga. Emiatt a sarkainál 42 évig nappal, majd 42 évig éjszaka van."
+   },
+   {
+    "at": "quiz#q-4f707693ed4fc6d318099bf9-0.options[0]",
+    "from": "A Nap körül keringő, nagyobb méretű, gömbszimmetrikus égitest.",
+    "to": "A Nap körül keringő, nagyobb méretű, gömb alakú égitest, amely tisztára söpörte a pályáját."
+   },
+   {
+    "at": "quiz#q-4f707693ed4fc6d318099bf9-0.feedbackPerOption[0]",
+    "from": "Helyes: a bolygó a Nap körül keringő, nagyobb méretű, gömbszimmetrikus égitest.",
+    "to": "Helyes: a bolygó a Nap körül kering, elég nagy, gömb alakú, és tisztára söpörte a pályáját."
+   },
+   {
+    "at": "quiz#q-4f707693ed4fc6d318099bf9-1.question",
+    "from": "Egy 10000 km átmérőjű, gömbszimmetrikus égitest a Nap körül kering. Melyik következtetés helyes?",
+    "to": "Egy 10 000 km átmérőjű, gömb alakú égitest a Nap körül kering, és tisztára söpörte a pályáját. Melyik következtetés helyes?"
+   },
+   {
+    "at": "quiz#q-4f707693ed4fc6d318099bf9-1.feedbackPerOption[0]",
+    "from": "Helyes: a 10000 km-es átmérő 2000 és 140000 km közé esik, és a másik két ismertetőjegy is teljesül.",
+    "to": "Helyes: a 10 000 km-es átmérő 2000 és 140 000 km közé esik, és a másik három ismertetőjegy is teljesül."
+   },
+   {
+    "at": "quiz#q-3065a1290f6e1c8893c4584b-4.question",
+    "from": "Milyen magas az Olympus Mons?",
+    "to": "Körülbelül milyen magas az Olympus Mons?"
+   },
+   {
+    "at": "quiz#q-3065a1290f6e1c8893c4584b-4.options[1]",
+    "from": "27 kilométer",
+    "to": "22 kilométer"
+   },
+   {
+    "at": "quiz#q-3065a1290f6e1c8893c4584b-4.feedbackPerOption[1]",
+    "from": "Helyes: az Olympus Mons 27 kilométer magas.",
+    "to": "Helyes: az Olympus Mons körülbelül 22 kilométerrel emelkedik a környezete fölé."
+   },
+   {
+    "at": "quiz#q-3065a1290f6e1c8893c4584b-5.question",
+    "from": "Egy hegy 27 kilométer magas és 600 km átmérőjű, és a Naprendszer legnagyobb hegye. Melyik név illik rá?",
+    "to": "Egy hegy körülbelül 22 kilométer magas, 600 km átmérőjű, és a Naprendszer legnagyobb hegye. Melyik név illik rá?"
+   },
+   {
+    "at": "quiz#q-3065a1290f6e1c8893c4584b-5.feedbackPerOption[2]",
+    "from": "Helyes: a 27 kilométer magas és 600 km átmérőjű, Naprendszer-beli legnagyobb hegy az Olympus Mons.",
+    "to": "Helyes: a 22 kilométer magas és 600 km átmérőjű hegy az Olympus Mons, a Naprendszer legnagyobb hegye."
+   },
+   {
+    "at": "quiz#q-03feb6309f6556c445409507-3.question",
+    "from": "Egy megfigyelő az Uránuszon egy 42 évig tartó nappali szakasz kezdetén van. Mi következik a nappali szakasz 42 éve után?",
+    "to": "Egy megfigyelő az Uránusz egyik sarkán egy 42 évig tartó nappal kezdetén van. Mi következik a 42 év után?"
+   },
+   {
+    "at": "quiz#q-03feb6309f6556c445409507-3.feedbackPerOption[1]",
+    "from": "Helyes: az Uránuszon 42 évig nappal, majd 42 évig éjszaka lenne.",
+    "to": "Helyes: az Uránusz sarkainál 42 évig nappal, majd 42 évig éjszaka van."
+   },
+   {
+    "at": "quiz#q-c86c7ff6b2f7a08ab15ebbe5-8.options[1]",
+    "from": "A Naprendszer kialakulása óta bolygóként.",
+    "to": "A felfedezése óta."
+   }
+  ],
+  "removeQuiz": []
+ },
+ {
+  "lessonId": "716fd49c-1b34-477a-a4b8-bb5382e2e364",
+  "title": "Oszthatóság 3-mal és 9-cel",
+  "changes": [
+   {
+    "at": "sections[5].blocks[0].text",
+    "from": "A számjegyek összege azért használható a 9-cel osztási maradék vizsgálatára, mert minden **helyiértéken álló szám** ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyiértéken álló számjegy. Például 10 = 9 + 1, 100 = 99 + 1, 1000 = 999 + 1: ezekben a helyiértékekben az 1-en felüli rész 9-cel osztható. Ha a számból **9-cel osztható számok kivonása** történik, a maradék nem változik. Így a helyiértékekből a számjegyek összege marad a maradék szempontjából döntő rész.",
+    "to": "A számjegyek összege azért használható a 9-cel osztási maradék vizsgálatára, mert minden **helyi értéken álló szám** ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyi értéken álló számjegy. Például 10 = 9 + 1, 100 = 99 + 1, 1000 = 999 + 1: ezekben a helyi értékekben az 1-en felüli rész 9-cel osztható. Ha a számból **9-cel osztható számok kivonása** történik, a maradék nem változik. Így a helyi értékekből a számjegyek összege marad a maradék szempontjából döntő rész."
+   },
+   {
+    "at": "sections[5].blocks[1].steps[0]",
+    "from": "Írd fel a számot helyiértékek szerint: 6975 = 6·1000 + 9·100 + 7·10 + 5.",
+    "to": "Írd fel a számot helyi értékek szerint: 6975 = 6·1000 + 9·100 + 7·10 + 5."
+   },
+   {
+    "at": "sections[5].blocks[1].steps[1]",
+    "from": "Bontsd a helyiértékeket 9-cel osztható részre és 1-re: 6975 = 6·999 + 9·99 + 7·9 + (6 + 9 + 7 + 5).",
+    "to": "Bontsd a helyi értékeket 9-cel osztható részre és 1-re: 6975 = 6·999 + 9·99 + 7·9 + (6 + 9 + 7 + 5)."
+   },
+   {
+    "at": "sections[5].blocks[2].caption",
+    "from": "9-cel osztási maradék magyarázata: a 6975 helyiértékeinek 9-cel osztható részei (6·999, 9·99, 7·9) nem változtatják meg a maradékot. Így a számjegyek összege, a 27 dönt, és ennek maradéka nulla.",
+    "to": "9-cel osztási maradék magyarázata: a 6975 helyi értékeinek 9-cel osztható részei (6·999, 9·99, 7·9) nem változtatják meg a maradékot. Így a számjegyek összege, a 27 dönt, és ennek maradéka nulla."
+   },
+   {
+    "at": "sections[5].blocks[3].bullets[0]",
+    "from": "A helyiértékek számjegyei ugyanazt a maradékot adják, mint maguk a számjegyek.",
+    "to": "Minden számjegy a saját helyén ugyanannyi maradékot ad 9-cel osztva, mint önmagában."
+   },
+   {
+    "at": "sections[6].blocks[0].text",
+    "from": "Ha egy szám osztható 9-cel, akkor **minden 9-cel osztható osztható 3-mal** is: a számjegyeinek összege osztható 9-cel, ezért osztható 3-mal is. **Fordítva nem** igaz feltétlenül. Egy szám lehet osztható 3-mal úgy, hogy 9-cel nem osztható. Ezt egy **ellenpélda** mutatja meg: a 3975 számjegyeinek összege 24, ami osztható 3-mal, de nem osztható 9-cel.",
+    "to": "Ha egy szám osztható 9-cel, akkor **3-mal is osztható**: ha a számjegyeinek összege osztható 9-cel, akkor 3-mal is. **Fordítva nem** igaz feltétlenül. Egy szám lehet osztható 3-mal úgy, hogy 9-cel nem osztható. Ezt egy **ellenpélda** mutatja meg: a 3975 számjegyeinek összege 24, ami osztható 3-mal, de nem osztható 9-cel."
+   },
+   {
+    "at": "sections[8].blocks[0].text",
+    "from": "Más oszthatósági szabályoknál a szám végén álló helyiértékeket vizsgálod. Az **utolsó két helyiérték** a tízesek és az egyesek helye; az ezekből összeolvasott kétjegyű szám dönt a 4-gyel való oszthatóságról. Az **utolsó három helyiérték** a százasok, tízesek és egyesek helye; az ezekből összeolvasott háromjegyű szám dönt a 8-cal való oszthatóságról. A 25-tel osztható természetes számok végződése **00; 25; 50; 75**. 100-zal pontosan akkor osztható egy szám, ha az utolsó két helyiértékén 0 áll. 20-szal akkor osztható, ha az egyesek helyén 0, a tízesek helyén páros szám áll; 50-nel akkor osztható, ha az egyesek helyén 0, a tízesek helyén pedig 0 vagy 5 áll.",
+    "to": "Más oszthatósági szabályoknál a szám végén álló helyi értékeket vizsgálod. Az **utolsó két helyi érték** a tízesek és az egyesek helye; az ezekből összeolvasott kétjegyű szám dönt a 4-gyel való oszthatóságról. Az **utolsó három helyi érték** a százasok, tízesek és egyesek helye; az ezekből összeolvasott háromjegyű szám dönt a 8-cal való oszthatóságról. A 25-tel osztható természetes számok végződése **00; 25; 50; 75**. 100-zal pontosan akkor osztható egy szám, ha az utolsó két helyi értékén 0 áll. 20-szal akkor osztható, ha az egyesek helyén 0, a tízesek helyén páros szám áll; 50-nel akkor osztható, ha az egyesek helyén 0, a tízesek helyén pedig 0 vagy 5 áll."
+   },
+   {
+    "at": "sections[8].blocks[3].params.svg",
+    "from": "<svg viewBox=\"0 0 400 260\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\"><rect x=\"10\" y=\"50\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"50\" y=\"50\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"90\" y=\"50\" width=\"36\" height=\"40\" fill=\"#f2b94b\" stroke=\"currentColor\"></rect><rect x=\"130\" y=\"50\" width=\"36\" height=\"40\" fill=\"#f2b94b\" stroke=\"currentColor\"></rect><text x=\"28\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">7</text><text x=\"68\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">9</text><text x=\"108\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">3</text><text x=\"148\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">2</text><text x=\"180\" y=\"66\" font-size=\"16\" fill=\"currentColor\">utolsó két helyiérték</text><text x=\"180\" y=\"88\" font-size=\"16\" fill=\"currentColor\">32 : 4 = 8</text><rect x=\"10\" y=\"150\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"50\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><rect x=\"90\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><rect x=\"130\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><text x=\"28\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">9</text><text x=\"68\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">1</text><text x=\"108\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">2</text><text x=\"148\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">8</text><text x=\"180\" y=\"166\" font-size=\"16\" fill=\"currentColor\">utolsó három helyiérték</text><text x=\"180\" y=\"188\" font-size=\"16\" fill=\"currentColor\">128 : 8 = 16</text><text x=\"10\" y=\"236\" font-size=\"16\" fill=\"currentColor\">25-tel: 00; 25; 50; 75</text></svg>",
+    "to": "<svg viewBox=\"0 0 400 260\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\"><rect x=\"10\" y=\"50\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"50\" y=\"50\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"90\" y=\"50\" width=\"36\" height=\"40\" fill=\"#f2b94b\" stroke=\"currentColor\"></rect><rect x=\"130\" y=\"50\" width=\"36\" height=\"40\" fill=\"#f2b94b\" stroke=\"currentColor\"></rect><text x=\"28\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">7</text><text x=\"68\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">9</text><text x=\"108\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">3</text><text x=\"148\" y=\"77\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">2</text><text x=\"180\" y=\"66\" font-size=\"16\" fill=\"currentColor\">utolsó két helyi érték</text><text x=\"180\" y=\"88\" font-size=\"16\" fill=\"currentColor\">32 : 4 = 8</text><rect x=\"10\" y=\"150\" width=\"36\" height=\"40\" fill=\"#dddddd\" stroke=\"currentColor\"></rect><rect x=\"50\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><rect x=\"90\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><rect x=\"130\" y=\"150\" width=\"36\" height=\"40\" fill=\"#7fb77e\" stroke=\"currentColor\"></rect><text x=\"28\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">9</text><text x=\"68\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">1</text><text x=\"108\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">2</text><text x=\"148\" y=\"177\" font-size=\"20\" text-anchor=\"middle\" fill=\"currentColor\">8</text><text x=\"180\" y=\"166\" font-size=\"16\" fill=\"currentColor\">utolsó három helyi érték</text><text x=\"180\" y=\"188\" font-size=\"16\" fill=\"currentColor\">128 : 8 = 16</text><text x=\"10\" y=\"236\" font-size=\"16\" fill=\"currentColor\">25-tel: 00; 25; 50; 75</text></svg>"
+   },
+   {
+    "at": "sections[8].blocks[3].caption",
+    "from": "A 4-gyel való oszthatóságról az utolsó két helyiérték dönt (7932 → 32). A 8-cal való oszthatóságról az utolsó három helyiérték dönt (9128 → 128). A 25-tel való oszthatóság végződései: 00; 25; 50; 75.",
+    "to": "A 4-gyel való oszthatóságról az utolsó két helyi érték dönt (7932 → 32). A 8-cal való oszthatóságról az utolsó három helyi érték dönt (9128 → 128). A 25-tel való oszthatóság végződései: 00; 25; 50; 75."
+   },
+   {
+    "at": "sections[8].blocks[5].bullets[3]",
+    "from": "100, 20 és 50 esetén az utolsó két helyiérték számít a hozzájuk tartozó szabály szerint.",
+    "to": "100, 20 és 50 esetén az utolsó két helyi érték számít a hozzájuk tartozó szabály szerint."
+   },
+   {
+    "at": "sections[9].heading",
+    "from": "A forrás feladatai megoldva lépésről lépésre",
+    "to": "Négy feladat lépésről lépésre"
+   },
+   {
+    "at": "methods#m-9e59e2fde50d0ff299b1c44e-0.answer",
+    "from": "A helyes magyarázat a második: a helyiértékekből a 9-cel osztható részek nem változtatják meg a maradékot, ezért a számjegyek összege marad a döntő rész.",
+    "to": "A helyes magyarázat a második: a helyi értékekből a 9-cel osztható részek nem változtatják meg a maradékot, ezért a számjegyek összege marad a döntő rész."
+   },
+   {
+    "at": "methods#m-9e59e2fde50d0ff299b1c44e-0.options[0]",
+    "from": "A helyiértékek mindig pontosan 9-cel oszthatók, ezért a számjegyeket figyelmen kívül lehet hagyni.",
+    "to": "A helyi értékek mindig pontosan 9-cel oszthatók, ezért a számjegyeket figyelmen kívül lehet hagyni."
+   },
+   {
+    "at": "methods#m-9e59e2fde50d0ff299b1c44e-0.options[1]",
+    "from": "Minden helyiértéken álló szám ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyiértéken álló számjegy. A 9-cel osztható részek nem változtatják meg a maradékot.",
+    "to": "Minden helyi értéken álló szám ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyi értéken álló számjegy. A 9-cel osztható részek nem változtatják meg a maradékot."
+   },
+   {
+    "at": "methods#m-9e59e2fde50d0ff299b1c44e-1.prompt",
+    "from": "Ellenőrizd a megoldásodat a 6975 példáján! Megtaláltad-e a helyiértékek felbontását, a 9-cel osztható részeket és a számjegyösszeget?",
+    "to": "Ellenőrizd a megoldásodat a 6975 példáján! Megtaláltad-e a helyi értékek felbontását, a 9-cel osztható részeket és a számjegyösszeget?"
+   },
+   {
+    "at": "methods#m-c7481a72b2b2ee5525806e6b-0.answer",
+    "from": "Először a megfelelő utolsó helyiértékeket olvasom össze, majd elosztom a kapott számot 4-gyel vagy 8-cal. Nulla maradék esetén a vizsgált szám osztható, nem nulla maradék esetén nem osztható.",
+    "to": "Először a megfelelő utolsó helyi értékeket olvasom össze, majd elosztom a kapott számot 4-gyel vagy 8-cal. Nulla maradék esetén a vizsgált szám osztható, nem nulla maradék esetén nem osztható."
+   },
+   {
+    "at": "methods#m-c7481a72b2b2ee5525806e6b-0.steps[0]",
+    "from": "A vizsgált szám végéről kiolvasod a szabályban megadott számú helyiértéket.",
+    "to": "A vizsgált szám végéről kiolvasod a szabályban megadott számú helyi értéket."
+   },
+   {
+    "at": "methods#m-c7481a72b2b2ee5525806e6b-1.answer",
+    "from": "Mindkét vizsgálatnál a szám végén álló helyiértékeket olvasom össze, majd a kapott számmal végzem el az osztást. A 4-gyel való oszthatóságnál az utolsó két számjegyet vizsgálom, például 7932-nél a 32-t. A 8-cal való oszthatóságnál az utolsó három számjegyet vizsgálom, például 9128-nál a 128-at. A 32 : 4 = 8 és a 128 : 8 = 16, mindkettőnél nulla a maradék.",
+    "to": "Mindkét vizsgálatnál a szám végén álló helyi értékeket olvasom össze, majd a kapott számmal végzem el az osztást. A 4-gyel való oszthatóságnál az utolsó két számjegyet vizsgálom, például 7932-nél a 32-t. A 8-cal való oszthatóságnál az utolsó három számjegyet vizsgálom, például 9128-nál a 128-at. A 32 : 4 = 8 és a 128 : 8 = 16, mindkettőnél nulla a maradék."
+   },
+   {
+    "at": "methods#m-0406ea17fbf21d808cedc412-0.prompt",
+    "from": "Hasonlítsd össze a 4-gyel és a 8-cal való oszthatóság vizsgálatát! Melyik szabálynál olvasod össze az utolsó két helyiérték számjegyeit, és melyiknél az utolsó három helyiérték számjegyeit?",
+    "to": "Hasonlítsd össze a 4-gyel és a 8-cal való oszthatóság vizsgálatát! Melyik szabálynál olvasod össze az utolsó két helyi érték számjegyeit, és melyiknél az utolsó három helyi érték számjegyeit?"
+   },
+   {
+    "at": "methods#m-0406ea17fbf21d808cedc412-0.answer",
+    "from": "A 4-gyel való oszthatóságnál az utolsó két helyiértékből alkotott számot vizsgáljuk. A 8-cal való oszthatóságnál az utolsó három helyiértékből alkotott számot vizsgáljuk.",
+    "to": "A 4-gyel való oszthatóságnál az utolsó két helyi értékből alkotott számot vizsgáljuk. A 8-cal való oszthatóságnál az utolsó három helyi értékből alkotott számot vizsgáljuk."
+   },
+   {
+    "at": "methods#m-0406ea17fbf21d808cedc412-1.answer",
+    "from": "A 4700 osztható 100-zal, mert a két utolsó helyiértékén 0 áll. Osztható 20-szal, mert az egyesek helyén 0, a tízesek helyén páros szám, 0 áll. Osztható 50-nel, mert az egyesek helyén 0, a tízesek helyén 0 áll. A 9128 osztható 8-cal, mert az utolsó három helyiértékből összeolvasott 128 osztható 8-cal.",
+    "to": "A 4700 osztható 100-zal, mert a két utolsó helyi értékén 0 áll. Osztható 20-szal, mert az egyesek helyén 0, a tízesek helyén páros szám, 0 áll. Osztható 50-nel, mert az egyesek helyén 0, a tízesek helyén 0 áll. A 9128 osztható 8-cal, mert az utolsó három helyi értékből összeolvasott 128 osztható 8-cal."
+   },
+   {
+    "at": "tasks#t-9d7eaaafa29f95c2c07d23a4-1.required",
+    "from": [
+     [
+      "3-mal való oszthatóság példája: 3975",
+      "3-mal való oszthatóság példáját: 3975"
+     ],
+     [
+      "3975",
+      "3975-öt"
+     ],
+     [
+      "24",
+      "huszonnégyet"
+     ],
+     [
+      "24 : 3 = 8",
+      "24-et 3-mal osztva 8"
+     ],
+     [
+      "osztható 3-mal",
+      "osztható 3-mal"
+     ]
+    ],
+    "to": [
+     [
+      "3975",
+      "3975-öt"
+     ],
+     [
+      "24",
+      "huszonnégyet"
+     ],
+     [
+      "24 : 3 = 8",
+      "24-et 3-mal osztva 8"
+     ],
+     [
+      "osztható 3-mal",
+      "osztható 3-mal"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-9d7eaaafa29f95c2c07d23a4-1.sample",
+    "from": "A 3-mal való oszthatóság példáját a 3975-öt vizsgálva kapjuk: 3 + 9 + 7 + 5 = 24. A 24 : 3 = 8, maradék nulla, ezért a 3975 osztható 3-mal.",
+    "to": "Összeadom a számjegyeket: 3 + 9 + 7 + 5 = 24. A 24 : 3 = 8, a maradék nulla, ezért a 3975 osztható 3-mal."
+   },
+   {
+    "at": "tasks#t-9d7eaaafa29f95c2c07d23a4-2.required",
+    "from": [
+     [
+      "3-mal való oszthatóság példája: 8232",
+      "3-mal való oszthatóság példáját: 8232"
+     ],
+     [
+      "8232",
+      "8232-t"
+     ],
+     [
+      "15",
+      "tizenötöt"
+     ],
+     [
+      "6",
+      "hatot"
+     ],
+     [
+      "osztható 3-mal",
+      "oszthatóságát 3-mal"
+     ]
+    ],
+    "to": [
+     [
+      "8232",
+      "8232-t"
+     ],
+     [
+      "15",
+      "tizenötöt"
+     ],
+     [
+      "6",
+      "hatot"
+     ],
+     [
+      "osztható 3-mal",
+      "oszthatóságát 3-mal"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-9d7eaaafa29f95c2c07d23a4-2.sample",
+    "from": "A 3-mal való oszthatóság példáját a 8232-t vizsgálva kapjuk: 8 + 2 + 3 + 2 = 15. A 15 számjegyeit is összeadom: 1 + 5 = 6. A 6 osztható 3-mal, ezért a 8232 osztható 3-mal.",
+    "to": "Összeadom a számjegyeket: 8 + 2 + 3 + 2 = 15. A 15 számjegyeit is összeadom: 1 + 5 = 6. A 6 osztható 3-mal, ezért a 8232 osztható 3-mal."
+   },
+   {
+    "at": "tasks#t-00b52c6f5c03260563d5edcc-1.required",
+    "from": [
+     [
+      "9-cel való oszthatóság példája: 6975",
+      "9-cel való oszthatóság példáját"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összege"
+     ],
+     [
+      "27",
+      "27-et"
+     ],
+     [
+      "27 : 9 = 3",
+      "27 : 9 = 3,"
+     ],
+     [
+      "osztható 9-cel",
+      "osztható 9-cel"
+     ]
+    ],
+    "to": [
+     [
+      "6975",
+      "6975-öt"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összege"
+     ],
+     [
+      "27",
+      "27-et"
+     ],
+     [
+      "27 : 9 = 3",
+      "27 : 9 = 3,"
+     ],
+     [
+      "osztható 9-cel",
+      "osztható 9-cel"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-00b52c6f5c03260563d5edcc-1.sample",
+    "from": "A 9-cel való oszthatóság példáját, a 6975-öt így vizsgáljuk: a számjegyeinek összege 6 + 9 + 7 + 5 = 27. Ezután 27 : 9 = 3, ezért a 6975 osztható 9-cel.",
+    "to": "A számjegyek összege 6 + 9 + 7 + 5 = 27. A 27 : 9 = 3, a maradék nulla, ezért a 6975 osztható 9-cel."
+   },
+   {
+    "at": "tasks#t-9e59e2fde50d0ff299b1c44e-0.required",
+    "from": [
+     [
+      "helyiérték",
+      "helyiértékek"
+     ],
+     [
+      "számjegyösszeg",
+      "számjegyösszege"
+     ],
+     [
+      "maradék",
+      "maradékot"
+     ],
+     [
+      "9-cel osztható",
+      "9-cel oszthatók"
+     ],
+     [
+      "nulla",
+      "nulla maradék"
+     ]
+    ],
+    "to": [
+     [
+      "helyiérték",
+      "helyiértékek",
+      "helyi érték",
+      "helyi értékek"
+     ],
+     [
+      "számjegyösszeg",
+      "számjegyösszege"
+     ],
+     [
+      "maradék",
+      "maradékot"
+     ],
+     [
+      "9-cel osztható",
+      "9-cel oszthatók"
+     ],
+     [
+      "nulla",
+      "nulla maradék"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-9e59e2fde50d0ff299b1c44e-0.sample",
+    "from": "A 6975-öt helyiértékek szerint felbontjuk. A 6·999, a 9·99 és a 7·9 9-cel oszthatók, ezért nem változtatják meg a maradékot. A megmaradó számjegyösszege 27, amely 9-cel osztható, ezért a 6975 maradéka nulla.",
+    "to": "A 6975-öt helyi értékek szerint felbontjuk. A 6·999, a 9·99 és a 7·9 9-cel oszthatók, ezért nem változtatják meg a maradékot. A megmaradó számjegyösszege 27, amely 9-cel osztható, ezért a 6975 maradéka nulla."
+   },
+   {
+    "at": "tasks#t-9e59e2fde50d0ff299b1c44e-1.q",
+    "from": "Mondd el hangosan, hogyan kapcsolódik a helyiértékek felbontása a számjegyek összegéhez a 9-cel osztásnál!",
+    "to": "Mondd el hangosan, hogyan kapcsolódik a helyi értékek felbontása a számjegyek összegéhez a 9-cel osztásnál!"
+   },
+   {
+    "at": "tasks#t-9e59e2fde50d0ff299b1c44e-1.required",
+    "from": [
+     [
+      "helyiérték",
+      "helyiértékek"
+     ],
+     [
+      "számjegy",
+      "számjegyek"
+     ],
+     [
+      "maradék",
+      "maradékot"
+     ],
+     [
+      "9-cel osztható",
+      "9-cel oszthatók"
+     ]
+    ],
+    "to": [
+     [
+      "helyiérték",
+      "helyiértékek",
+      "helyi érték",
+      "helyi értékek"
+     ],
+     [
+      "számjegy",
+      "számjegyek"
+     ],
+     [
+      "maradék",
+      "maradékot"
+     ],
+     [
+      "9-cel osztható",
+      "9-cel oszthatók"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-9e59e2fde50d0ff299b1c44e-1.sample",
+    "from": "A helyiértékek felbontásakor a 9-cel osztható részeket elhagyhatjuk a maradék vizsgálatánál, ezért a számjegyek összege marad. A 6975 esetén ez 27, amely 9-cel osztható.",
+    "to": "A helyi értékek felbontásakor a 9-cel osztható részeket elhagyhatjuk a maradék vizsgálatánál, ezért a számjegyek összege marad. A 6975 esetén ez 27, amely 9-cel osztható."
+   },
+   {
+    "at": "tasks#t-72979459723064c204cb4cac-1.required",
+    "from": [
+     [
+      "3-mal való oszthatóság példája: 3975",
+      "3975"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyösszege"
+     ],
+     [
+      "24",
+      "24-et"
+     ],
+     [
+      "osztható 3-mal",
+      "3-mal osztható"
+     ],
+     [
+      "nem osztható 9-cel",
+      "9-cel nem osztható"
+     ]
+    ],
+    "to": [
+     [
+      "3975",
+      "3975-öt"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyösszege"
+     ],
+     [
+      "24",
+      "24-et"
+     ],
+     [
+      "osztható 3-mal",
+      "3-mal osztható"
+     ],
+     [
+      "nem osztható 9-cel",
+      "9-cel nem osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-72979459723064c204cb4cac-1.sample",
+    "from": "A 3-mal való oszthatóság példája: 3975. A 3975 számjegyeinek összege 24, ezért a 3975 osztható 3-mal, de 9-cel nem osztható. Ez ellenpélda.",
+    "to": "A 3975 számjegyeinek összege 24. A 24 osztható 3-mal, de 9-cel nem, ezért a 3975 osztható 3-mal, de 9-cel nem osztható. Ez cáfolja a fordított állítást."
+   },
+   {
+    "at": "tasks#t-72979459723064c204cb4cac-2.required",
+    "from": [
+     [
+      "9-cel való oszthatóság példája: 6975",
+      "6975"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyösszege"
+     ],
+     [
+      "27",
+      "27-et"
+     ],
+     [
+      "osztható 9-cel",
+      "9-cel osztható"
+     ],
+     [
+      "osztható 3-mal",
+      "3-mal osztható"
+     ]
+    ],
+    "to": [
+     [
+      "6975",
+      "6975-öt"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyösszege"
+     ],
+     [
+      "27",
+      "27-et"
+     ],
+     [
+      "osztható 9-cel",
+      "9-cel osztható"
+     ],
+     [
+      "osztható 3-mal",
+      "3-mal osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-72979459723064c204cb4cac-2.sample",
+    "from": "A 9-cel való oszthatóság példája: 6975. A 6975 számjegyeinek összege 27, ezért a 6975 osztható 9-cel és 3-mal is osztható.",
+    "to": "A 6975 számjegyeinek összege 27. A 27 osztható 9-cel és 3-mal, ezért a 6975 osztható 9-cel, és 3-mal is osztható."
+   },
+   {
+    "at": "tasks#t-a430fd25984330bedfd77f50-2.q",
+    "from": "Írd le a szabályt, majd döntsd el a 1240 és a 1245 számról, hogy melyik osztható 5-tel, illetve 10-zel!",
+    "to": "Írd le a szabályt, majd döntsd el az 1240 és az 1245 számról, hogy melyik osztható 5-tel, illetve 10-zel!"
+   },
+   {
+    "at": "tasks#t-a430fd25984330bedfd77f50-2.sample",
+    "from": "5-tel azok a számok oszthatók, amelyek utolsó számjegye 0 vagy 5. 10-zel azok a számok oszthatók, amelyek utolsó számjegye 0. A 1240 osztható 5-tel és 10-zel, a 1245 pedig 5-tel osztható, de 10-zel nem.",
+    "to": "5-tel azok a számok oszthatók, amelyek utolsó számjegye 0 vagy 5. 10-zel azok a számok oszthatók, amelyek utolsó számjegye 0. Az 1240 osztható 5-tel és 10-zel, az 1245 pedig 5-tel osztható, de 10-zel nem."
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-0.q",
+    "from": "Írd le a 4-gyel való oszthatóság szabályát, és mondd el, melyik helyiértékeket kell megvizsgálni!",
+    "to": "Írd le a 4-gyel való oszthatóság szabályát, és mondd el, melyik helyi értékeket kell megvizsgálni!"
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-0.required",
+    "from": [
+     [
+      "4-gyel való oszthatóság",
+      "4-gyel való oszthatóságot"
+     ],
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértéket"
+     ],
+     [
+      "osztható 4-gyel",
+      "4-gyel osztható"
+     ]
+    ],
+    "to": [
+     [
+      "4-gyel való oszthatóság",
+      "4-gyel való oszthatóságot"
+     ],
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértéket",
+      "utolsó két helyi érték",
+      "utolsó két helyi értéket"
+     ],
+     [
+      "osztható 4-gyel",
+      "4-gyel osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-0.sample",
+    "from": "A 4-gyel való oszthatóságot az utolsó két helyiértéket alkotó kétjegyű szám alapján döntjük el. Ha ez a kétjegyű szám osztható 4-gyel, akkor az eredeti szám is 4-gyel osztható.",
+    "to": "A 4-gyel való oszthatóságot az utolsó két helyi értéket alkotó kétjegyű szám alapján döntjük el. Ha ez a kétjegyű szám osztható 4-gyel, akkor az eredeti szám is 4-gyel osztható."
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-1.q",
+    "from": "Mondd el hangosan, hogyan ellenőrzöd a 7932-t a 4-gyel való oszthatóság példája szerint!",
+    "to": "Mondd el hangosan, hogyan ellenőrzöd, hogy a 7932 osztható-e 4-gyel!"
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-1.required",
+    "from": [
+     [
+      "4-gyel való oszthatóság példája: 7932",
+      "7932-t"
+     ],
+     [
+      "utolsó két számjegy",
+      "utolsó két számjegyéből"
+     ],
+     [
+      "32 : 4 = 8",
+      "32-őt 4-gyel osztva 8"
+     ],
+     [
+      "osztható 4-gyel",
+      "4-gyel osztható"
+     ]
+    ],
+    "to": [
+     [
+      "7932",
+      "7932-t"
+     ],
+     [
+      "utolsó két számjegy",
+      "utolsó két számjegyéből"
+     ],
+     [
+      "32 : 4 = 8",
+      "32-őt 4-gyel osztva 8"
+     ],
+     [
+      "osztható 4-gyel",
+      "4-gyel osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-1.sample",
+    "from": "A 4-gyel való oszthatóság példája: 7932-nél az utolsó két számjegyéből a 32-t olvasom össze. 32 : 4 = 8, maradék nulla, ezért a 7932 4-gyel osztható.",
+    "to": "A 7932 utolsó két számjegyéből a 32-t olvasom össze. 32 : 4 = 8, a maradék nulla, ezért a 7932 osztható 4-gyel."
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-2.q",
+    "from": "Írd le a 9128 vizsgálatának lépéseit a 8-cal való oszthatóság példája szerint!",
+    "to": "Írd le, hogyan ellenőrzöd lépésenként, hogy a 9128 osztható-e 8-cal!"
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-2.required",
+    "from": [
+     [
+      "8-cal való oszthatóság példája: 9128",
+      "9128-at"
+     ],
+     [
+      "utolsó három számjegy",
+      "utolsó három számjegyéből"
+     ],
+     [
+      "128 : 8 = 16",
+      "128-at 8-cal osztva 16"
+     ],
+     [
+      "osztható 8-cal",
+      "8-cal osztható"
+     ]
+    ],
+    "to": [
+     [
+      "9128",
+      "9128-at"
+     ],
+     [
+      "utolsó három számjegy",
+      "utolsó három számjegyéből"
+     ],
+     [
+      "128 : 8 = 16",
+      "128-at 8-cal osztva 16"
+     ],
+     [
+      "osztható 8-cal",
+      "8-cal osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-2.sample",
+    "from": "A 8-cal való oszthatóság példája: 9128-nál az utolsó három számjegyéből a 128-at olvasom össze. 128 : 8 = 16, maradék nulla, ezért a 9128 8-cal osztható.",
+    "to": "A 9128 utolsó három számjegyéből a 128-at olvasom össze. 128 : 8 = 16, a maradék nulla, ezért a 9128 osztható 8-cal."
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-4.q",
+    "from": "Írd le, miért nem osztható a 4926 a 4-gyel a tanult ellenpélda alapján!",
+    "to": "Írd le, miért nem osztható a 4926 4-gyel!"
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-4.required",
+    "from": [
+     [
+      "4-gyel való oszthatóság ellenpéldája: 4926",
+      "4926-ot"
+     ],
+     [
+      "utolsó két számjegy",
+      "utolsó két számjegyéből"
+     ],
+     [
+      "26 : 4 = 6 maradék 2",
+      "26-ot 4-gyel osztva 2 maradékot kapunk",
+      "26 : 4 = 6.5"
+     ],
+     [
+      "nem osztható 4-gyel",
+      "4-gyel nem osztható"
+     ]
+    ],
+    "to": [
+     [
+      "4926",
+      "4926-ot"
+     ],
+     [
+      "utolsó két számjegy",
+      "utolsó két számjegyéből"
+     ],
+     [
+      "26 : 4",
+      "26-ot",
+      "2 a maradék",
+      "maradék 2"
+     ],
+     [
+      "nem osztható 4-gyel",
+      "4-gyel nem osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-4.sample",
+    "from": "A 4-gyel való oszthatóság ellenpéldája: 4926-nál az utolsó két számjegyéből a 26-ot olvasom össze. 26-ot 4-gyel osztva 2 maradékot kapunk, ezért a 4926 4-gyel nem osztható.",
+    "to": "A 4926 utolsó két számjegyéből a 26-ot olvasom össze. A 26-ot 4-gyel osztva 2 a maradék, ezért a 4926 nem osztható 4-gyel."
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-5.q",
+    "from": "Mondd el hangosan, miért nem osztható a 7396 a 8-cal a tanult ellenpélda alapján!",
+    "to": "Mondd el hangosan, miért nem osztható a 7396 8-cal!"
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-5.required",
+    "from": [
+     [
+      "8-cal való oszthatóság ellenpéldája: 7396",
+      "7396-ot"
+     ],
+     [
+      "utolsó három számjegy",
+      "utolsó három számjegyéből"
+     ],
+     [
+      "396 : 8 = 49 maradék 4",
+      "396-ot 8-cal osztva 4 maradékot kapunk",
+      "396 : 8 = 49.5"
+     ],
+     [
+      "nem osztható 8-cal",
+      "8-cal nem osztható"
+     ]
+    ],
+    "to": [
+     [
+      "7396",
+      "7396-ot"
+     ],
+     [
+      "utolsó három számjegy",
+      "utolsó három számjegyéből"
+     ],
+     [
+      "396 : 8",
+      "396-ot",
+      "4 a maradék",
+      "maradék 4"
+     ],
+     [
+      "nem osztható 8-cal",
+      "8-cal nem osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-c7481a72b2b2ee5525806e6b-5.sample",
+    "from": "A 8-cal való oszthatóság ellenpéldája: 7396-nál az utolsó három számjegyéből a 396-ot olvasom össze. 396-ot 8-cal osztva 4 maradékot kapunk, ezért a 7396 8-cal nem osztható.",
+    "to": "A 7396 utolsó három számjegyéből a 396-ot olvasom össze. A 396-ot 8-cal osztva 4 a maradék, ezért a 7396 nem osztható 8-cal."
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-0.q",
+    "from": "Írd le, mit jelent az utolsó két helyiérték, és mutasd meg a 5832 számon, melyik két számjegyet kell összeolvasni!",
+    "to": "Írd le, mit jelent az utolsó két helyi érték, és mutasd meg az 5832 számon, melyik két számjegyet kell összeolvasni!"
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-0.required",
+    "from": [
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértékét"
+     ],
+     [
+      "tízesek",
+      "tízesek helyén"
+     ],
+     [
+      "egyesek",
+      "egyesek helyén"
+     ],
+     [
+      "32",
+      "32-t"
+     ]
+    ],
+    "to": [
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértékét",
+      "utolsó két helyi érték",
+      "utolsó két helyi értékét"
+     ],
+     [
+      "tízesek",
+      "tízesek helyén"
+     ],
+     [
+      "egyesek",
+      "egyesek helyén"
+     ],
+     [
+      "32",
+      "32-t"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-0.sample",
+    "from": "Az utolsó két helyiérték a tízesek és az egyesek helye. Az 5832 utolsó két helyiértékét, a 3-at és a 2-t összeolvasva a 32 kétjegyű számot kapjuk.",
+    "to": "Az utolsó két helyi érték a tízesek és az egyesek helye. Az 5832 utolsó két helyi értékét, a 3-at és a 2-t összeolvasva a 32 kétjegyű számot kapjuk."
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-1.q",
+    "from": "Mondd el hangosan, mit jelent az utolsó három helyiérték, és alkalmazd a 9128 számra!",
+    "to": "Mondd el hangosan, mit jelent az utolsó három helyi érték, és alkalmazd a 9128 számra!"
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-1.required",
+    "from": [
+     [
+      "utolsó három helyiérték",
+      "utolsó három helyiértékét"
+     ],
+     [
+      "százasok",
+      "százasok helye"
+     ],
+     [
+      "tízesek",
+      "tízesek helye"
+     ],
+     [
+      "egyesek",
+      "egyesek helye"
+     ],
+     [
+      "128",
+      "128-at"
+     ]
+    ],
+    "to": [
+     [
+      "utolsó három helyiérték",
+      "utolsó három helyiértékét",
+      "utolsó három helyi érték",
+      "utolsó három helyi értékét"
+     ],
+     [
+      "százasok",
+      "százasok helye"
+     ],
+     [
+      "tízesek",
+      "tízesek helye"
+     ],
+     [
+      "egyesek",
+      "egyesek helye"
+     ],
+     [
+      "128",
+      "128-at"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-1.sample",
+    "from": "Az utolsó három helyiérték a százasok, a tízesek és az egyesek helye. A 9128 utolsó három helyiértékét összeolvasva a 128 háromjegyű számot kapjuk.",
+    "to": "Az utolsó három helyi érték a százasok, a tízesek és az egyesek helye. A 9128 utolsó három helyi értékét összeolvasva a 128 háromjegyű számot kapjuk."
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-2.required",
+    "from": [
+     [
+      "100-zal való oszthatóság",
+      "100-zal való oszthatóságot"
+     ],
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértékén"
+     ],
+     [
+      "0",
+      "nulla"
+     ],
+     [
+      "osztható",
+      "osztható-e"
+     ]
+    ],
+    "to": [
+     [
+      "100-zal való oszthatóság",
+      "100-zal való oszthatóságot"
+     ],
+     [
+      "utolsó két helyiérték",
+      "utolsó két helyiértékén",
+      "utolsó két helyi érték",
+      "utolsó két helyi értékén"
+     ],
+     [
+      "0",
+      "nulla"
+     ],
+     [
+      "osztható",
+      "osztható-e"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-2.sample",
+    "from": "A 100-zal való oszthatóság szabálya szerint a szám akkor osztható 100-zal, ha az utolsó két helyiértékén 0 áll. A 3500 osztható 100-zal.",
+    "to": "A 100-zal való oszthatóság szabálya szerint a szám akkor osztható 100-zal, ha az utolsó két helyi értékén 0 áll. A 3500 osztható 100-zal."
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-3.q",
+    "from": "Mondd el vagy írd le a 20-szal való oszthatóság szabályát, és vizsgáld meg a 1260-at!",
+    "to": "Mondd el vagy írd le a 20-szal való oszthatóság szabályát, és vizsgáld meg az 1260-at!"
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-3.sample",
+    "from": "A 20-szal való oszthatóság szabálya szerint az egyesek helyén 0, a tízesek helyén páros szám áll. A 1260 osztható 20-szal.",
+    "to": "A 20-szal való oszthatóság szabálya szerint az egyesek helyén 0, a tízesek helyén páros szám áll. Az 1260 osztható 20-szal."
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-5.required",
+    "from": [
+     [
+      "utolsó három helyiérték",
+      "utolsó három helyiértékből"
+     ],
+     [
+      "396",
+      "396-ot"
+     ],
+     [
+      "396 : 8 = 49",
+      "396 : 8 = 49, maradék 4",
+      "396 : 8 = 49,5",
+      "396 : 8 = 49,5, maradék nélkül"
+     ],
+     [
+      "maradék 4",
+      "4 maradék",
+      "nem egész hányados",
+      "nem osztható maradék nélkül"
+     ],
+     [
+      "nem osztható",
+      "nem osztható 8-cal"
+     ]
+    ],
+    "to": [
+     [
+      "utolsó három helyiérték",
+      "utolsó három helyiértékből",
+      "utolsó három helyi érték",
+      "utolsó három helyi értékből"
+     ],
+     [
+      "396",
+      "396-ot"
+     ],
+     [
+      "396 : 8 = 49",
+      "396 : 8 = 49, maradék 4",
+      "396 : 8 = 49,5",
+      "396 : 8 = 49,5, maradék nélkül"
+     ],
+     [
+      "maradék 4",
+      "4 maradék",
+      "nem egész hányados",
+      "nem osztható maradék nélkül"
+     ],
+     [
+      "nem osztható",
+      "nem osztható 8-cal"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-0406ea17fbf21d808cedc412-5.sample",
+    "from": "A 7396 utolsó három helyiértékéből olvasd össze a 396-ot. A 396 : 8 = 49,5, ezért a hányados nem egész, vagyis a 7396 nem osztható 8-cal maradék nélkül.",
+    "to": "A 7396 utolsó három helyi értékéből olvasd össze a 396-ot. A 396 : 8 = 49,5, ezért a hányados nem egész, vagyis a 7396 nem osztható 8-cal maradék nélkül."
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-0.q",
+    "from": "Írd le a 3975 3-mal való oszthatóságának vizsgálatát a tanult lépések sorrendjében, és mondd ki a döntést!",
+    "to": "Írd le lépésről lépésre, hogyan vizsgálod meg, hogy a 4713 osztható-e 3-mal, és mondd ki a döntést!"
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-0.required",
+    "from": [
+     [
+      "3-mal való oszthatóság példája: 3975",
+      "3-mal való oszthatóság példáját"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összegét"
+     ],
+     [
+      "24",
+      "24-et"
+     ],
+     [
+      "maradék nulla",
+      "maradék nulla"
+     ],
+     [
+      "osztható 3-mal",
+      "osztható 3-mal"
+     ]
+    ],
+    "to": [
+     [
+      "4713",
+      "4713-at"
+     ],
+     [
+      "számjegyek összege",
+      "számjegyeinek összege",
+      "számjegyösszeg"
+     ],
+     [
+      "15"
+     ],
+     [
+      "maradék nulla",
+      "nulla a maradék",
+      "nincs maradék",
+      "15 : 3 = 5"
+     ],
+     [
+      "osztható 3-mal",
+      "3-mal osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-0.sample",
+    "from": "A 3-mal való oszthatóság példája: 3975 szerint a számjegyeinek összege 3 + 9 + 7 + 5 = 24. A 24 : 3 = 8, ezért a maradék nulla, így a 3975 osztható 3-mal.",
+    "to": "A számjegyek összege 4 + 7 + 1 + 3 = 15. A 15 : 3 = 5, a maradék nulla, ezért a 4713 osztható 3-mal."
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-1.q",
+    "from": "Mondd el hangosan, hogyan vizsgálnád meg a 6975 9-cel való oszthatóságát!",
+    "to": "Mondd el hangosan, hogyan vizsgálnád meg, hogy a 2862 osztható-e 9-cel!"
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-1.required",
+    "from": [
+     [
+      "9-cel való oszthatóság példája: 6975",
+      "9-cel való oszthatóság példáját"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összegét"
+     ],
+     [
+      "27",
+      "27-et"
+     ],
+     [
+      "maradék nulla",
+      "maradék nulla"
+     ],
+     [
+      "osztható 9-cel",
+      "osztható 9-cel"
+     ]
+    ],
+    "to": [
+     [
+      "2862",
+      "2862-t"
+     ],
+     [
+      "számjegyek összege",
+      "számjegyeinek összege",
+      "számjegyösszeg"
+     ],
+     [
+      "18"
+     ],
+     [
+      "maradék nulla",
+      "nulla a maradék",
+      "nincs maradék",
+      "18 : 9 = 2"
+     ],
+     [
+      "osztható 9-cel",
+      "9-cel osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-1.sample",
+    "from": "A 9-cel való oszthatóság példája: 6975 szerint a számjegyek összegét számolom ki: 6 + 9 + 7 + 5 = 27. A 27 : 9 = 3, maradék nulla, ezért a 6975 osztható 9-cel.",
+    "to": "A számjegyek összege 2 + 8 + 6 + 2 = 18. A 18 : 9 = 2, a maradék nulla, ezért a 2862 osztható 9-cel."
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-2.q",
+    "from": "Írd le a 8495 3-mal való oszthatóságának ellenpéldáját a tanult lépések szerint, és indokold a döntést!",
+    "to": "Osztható-e az 5276 3-mal? Írd le a lépéseket, és indokold a döntést!"
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-2.required",
+    "from": [
+     [
+      "3-mal való oszthatóság ellenpéldája: 8495",
+      "3-mal való oszthatóság ellenpéldáját"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összegét"
+     ],
+     [
+      "26",
+      "26-ot"
+     ],
+     [
+      "maradék 2",
+      "2 maradékot"
+     ],
+     [
+      "nem osztható 3-mal",
+      "nem osztható 3-mal"
+     ]
+    ],
+    "to": [
+     [
+      "5276",
+      "5276-ot"
+     ],
+     [
+      "számjegyek összege",
+      "számjegyeinek összege",
+      "számjegyösszeg"
+     ],
+     [
+      "20"
+     ],
+     [
+      "maradék 2",
+      "2 a maradék",
+      "2 maradék"
+     ],
+     [
+      "nem osztható 3-mal",
+      "3-mal nem osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-2.sample",
+    "from": "A 3-mal való oszthatóság ellenpéldája: 8495 szerint a számjegyek összege 8 + 4 + 9 + 5 = 26. A 26-ot 3-mal osztva 8 egész jut és 2 maradék marad, ezért a 8495 nem osztható 3-mal.",
+    "to": "A számjegyek összege 5 + 2 + 7 + 6 = 20. A 20-at 3-mal osztva 6 egész jut, és 2 a maradék, ezért az 5276 nem osztható 3-mal."
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-3.q",
+    "from": "Mondd el vagy írd le a 7495 9-cel való oszthatóságának ellenpéldáját a tanult lépések sorrendjében!",
+    "to": "Osztható-e a 4829 9-cel? Mondd el vagy írd le a lépéseket és a döntést!"
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-3.required",
+    "from": [
+     [
+      "9-cel való oszthatóság ellenpéldája: 7495",
+      "9-cel való oszthatóság ellenpéldáját"
+     ],
+     [
+      "számjegyeinek összege",
+      "számjegyek összegét"
+     ],
+     [
+      "25",
+      "25-öt"
+     ],
+     [
+      "maradék 7",
+      "7 maradékot"
+     ],
+     [
+      "nem osztható 9-cel",
+      "nem osztható 9-cel"
+     ]
+    ],
+    "to": [
+     [
+      "4829",
+      "4829-et"
+     ],
+     [
+      "számjegyek összege",
+      "számjegyeinek összege",
+      "számjegyösszeg"
+     ],
+     [
+      "23"
+     ],
+     [
+      "maradék 5",
+      "5 a maradék",
+      "5 maradék"
+     ],
+     [
+      "nem osztható 9-cel",
+      "9-cel nem osztható"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-e8f648f5d80016b70e21d636-3.sample",
+    "from": "A 9-cel való oszthatóság ellenpéldája: 7495 szerint a számjegyek összegét adom össze: 7 + 4 + 9 + 5 = 25. A 25-öt 9-cel osztva 2 egész jut és 7 maradék marad, ezért a 7495 nem osztható 9-cel.",
+    "to": "A számjegyek összege 4 + 8 + 2 + 9 = 23. A 23-at 9-cel osztva 2 egész jut, és 5 a maradék, ezért a 4829 nem osztható 9-cel."
+   },
+   {
+    "at": "tasks#t-1b31fb817b915cea4c7767cd-0.sample",
+    "from": "A 9-cel való oszthatóságot úgy ellenőrzöm, hogy összeadom a számjegyeit, majd megvizsgálom az összeget 9-cel. Ha a maradék nulla, az eredeti szám osztható 9-cel.",
+    "to": "A 9-cel való oszthatóságot úgy ellenőrzöm, hogy összeadom a számjegyeit, majd az összeget elosztom 9-cel. Ha a maradék nulla, az eredeti szám osztható 9-cel."
+   },
+   {
+    "at": "tasks#t-1b31fb817b915cea4c7767cd-1.sample",
+    "from": "A 3-mal való oszthatóságot úgy vizsgálom, hogy összeadom a számjegyeinek összegét, és az összeget 3-mal vizsgálom. Ha a maradék nulla, az eredeti szám osztható 3-mal.",
+    "to": "A 3-mal való oszthatóságot úgy vizsgálom, hogy összeadom a számjegyeit, és az összeget elosztom 3-mal. Ha a maradék nulla, az eredeti szám osztható 3-mal."
+   },
+   {
+    "at": "quiz#q-9e59e2fde50d0ff299b1c44e-0.options[0]",
+    "from": "Mert minden helyiértéken álló szám ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyiértéken álló számjegy.",
+    "to": "Mert minden helyi értéken álló szám ugyanazt a maradékot adja 9-cel osztva, mint az azon a helyi értéken álló számjegy."
+   },
+   {
+    "at": "quiz#q-9e59e2fde50d0ff299b1c44e-0.options[3]",
+    "from": "Mert a helyiértékek mindig kisebbek a számjegyeknél.",
+    "to": "Mert a helyi értékek mindig kisebbek a számjegyeknél."
+   },
+   {
+    "at": "quiz#q-9e59e2fde50d0ff299b1c44e-0.feedbackPerOption[0]",
+    "from": "Helyes. A helyiértékek és az ott álló számjegyek ugyanazt a maradékot adják 9-cel osztva, a 9-cel osztható részek pedig nem változtatják meg a maradékot.",
+    "to": "Helyes. A helyi értékek és az ott álló számjegyek ugyanazt a maradékot adják 9-cel osztva, a 9-cel osztható részek pedig nem változtatják meg a maradékot."
+   },
+   {
+    "at": "quiz#q-9e59e2fde50d0ff299b1c44e-0.feedbackPerOption[2]",
+    "from": "Hibás. A számjegyek nem mind oszthatók 9-cel; a számjegyek összege a helyiértékek felbontása miatt használható.",
+    "to": "Hibás. A számjegyek nem mind oszthatók 9-cel; a számjegyek összege a helyi értékek felbontása miatt használható."
+   },
+   {
+    "at": "quiz#q-9e59e2fde50d0ff299b1c44e-0.feedbackPerOption[3]",
+    "from": "Hibás. A szabály oka a helyiértékek 9-cel való osztási maradéka, nem a helyiértékek nagysága.",
+    "to": "Hibás. A szabály oka a helyi értékek 9-cel való osztási maradéka, nem a helyi értékek nagysága."
+   },
+   {
+    "at": "quiz#q-a430fd25984330bedfd77f50-3.question",
+    "from": "Teljesül-e a 2-vel és 3-mal való oszthatóság feltétele a 1350 számnál?",
+    "to": "Teljesül-e a 2-vel és 3-mal való oszthatóság feltétele az 1350 számnál?"
+   },
+   {
+    "at": "quiz#q-a430fd25984330bedfd77f50-3.options[0]",
+    "from": "Igen, mert a 1350 páros, és a számjegyeinek összege 9, ami osztható 3-mal.",
+    "to": "Igen, mert az 1350 páros, és a számjegyeinek összege 9, ami osztható 3-mal."
+   },
+   {
+    "at": "quiz#q-a430fd25984330bedfd77f50-3.options[1]",
+    "from": "Nem, mert a 1350 utolsó számjegye 0, ezért nem lehet páros.",
+    "to": "Nem, mert az 1350 utolsó számjegye 0, ezért nem lehet páros."
+   },
+   {
+    "at": "quiz#q-a430fd25984330bedfd77f50-3.feedbackPerOption[0]",
+    "from": "Helyes: a 1350 páros, a számjegyeinek összege 9, és a 9 osztható 3-mal.",
+    "to": "Helyes: az 1350 páros, a számjegyeinek összege 9, és a 9 osztható 3-mal."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-0.question",
+    "from": "Melyik helyiértékekből álló szám alapján döntjük el, hogy egy természetes szám osztható-e 4-gyel?",
+    "to": "Melyik helyi értékekből álló szám alapján döntjük el, hogy egy természetes szám osztható-e 4-gyel?"
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-0.options[0]",
+    "from": "Az utolsó két helyiértékből álló szám alapján.",
+    "to": "Az utolsó két helyi értékből álló szám alapján."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-0.options[2]",
+    "from": "Az utolsó három helyiértékből álló szám alapján.",
+    "to": "Az utolsó három helyi értékből álló szám alapján."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-0.feedbackPerOption[0]",
+    "from": "Helyes: a 4-gyel való oszthatóságról az utolsó két helyiértékből álló szám dönt.",
+    "to": "Helyes: a 4-gyel való oszthatóságról az utolsó két helyi értékből álló szám dönt."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-0.feedbackPerOption[2]",
+    "from": "Az utolsó három helyiérték vizsgálata a 8-cal való oszthatóság szabályához tartozik.",
+    "to": "Az utolsó három helyi érték vizsgálata a 8-cal való oszthatóság szabályához tartozik."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-1.feedbackPerOption[2]",
+    "from": "Hibás: a 4-es szabály szerint elég az utolsó két helyiértékből álló számot vizsgálni.",
+    "to": "Hibás: a 4-es szabály szerint elég az utolsó két helyi értékből álló számot vizsgálni."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-9.feedbackPerOption[2]",
+    "from": "Hibás: a 4-es szabály az utolsó két helyiértéket vizsgálja, nem az első két számjegyet.",
+    "to": "Hibás: a 4-es szabály az utolsó két helyi értéket vizsgálja, nem az első két számjegyet."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-10.options[2]",
+    "from": "A 7396 osztható 4-gyel a tanult 8-as példa szerint.",
+    "to": "A 7396 osztható 16-tal."
+   },
+   {
+    "at": "quiz#q-c7481a72b2b2ee5525806e6b-10.feedbackPerOption[2]",
+    "from": "Hibás következtetés: a tanult ellenpélda a 7396 8-cal való oszthatóságát vizsgálja, és az eredmény szerint nem osztható 8-cal.",
+    "to": "Hibás: ami 8-cal sem osztható, az 16-tal sem lehet az."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-0.question",
+    "from": "Melyik két helyiérték alkotja egy szám utolsó két helyiértékét?",
+    "to": "Melyik két helyi érték alkotja egy szám utolsó két helyi értékét?"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-0.feedbackPerOption[0]",
+    "from": "Hibás: a százasok nem tartoznak az utolsó két helyiértékhez.",
+    "to": "Hibás: a százasok nem tartoznak az utolsó két helyi értékhez."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-0.feedbackPerOption[1]",
+    "from": "Helyes: az utolsó két helyiérték a tízesek és az egyesek helye.",
+    "to": "Helyes: az utolsó két helyi érték a tízesek és az egyesek helye."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-0.feedbackPerOption[2]",
+    "from": "Hibás: az ezresek és a százasok nem az utolsó két helyiérték.",
+    "to": "Hibás: az ezresek és a százasok nem az utolsó két helyi érték."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-1.question",
+    "from": "Melyik kétjegyű számot kell a 6842 utolsó két helyiértékéből összeolvasni?",
+    "to": "Melyik kétjegyű számot kell a 6842 utolsó két helyi értékéből összeolvasni?"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-1.feedbackPerOption[0]",
+    "from": "Hibás: a 68 az első két számjegy, nem az utolsó két helyiérték.",
+    "to": "Hibás: a 68 az első két számjegy, nem az utolsó két helyi érték."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-1.feedbackPerOption[2]",
+    "from": "Helyes: a 6842 utolsó két helyiértékéből a 42-t olvassuk össze.",
+    "to": "Helyes: a 6842 utolsó két helyi értékéből a 42-t olvassuk össze."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-2.question",
+    "from": "Melyik három helyiérték alkotja egy szám utolsó három helyiértékét?",
+    "to": "Melyik három helyi érték alkotja egy szám utolsó három helyi értékét?"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-2.feedbackPerOption[0]",
+    "from": "Helyes: az utolsó három helyiérték a százasok, a tízesek és az egyesek helye.",
+    "to": "Helyes: az utolsó három helyi érték a százasok, a tízesek és az egyesek helye."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-2.feedbackPerOption[1]",
+    "from": "Hibás: az ezresek nem tartoznak az utolsó három helyiértékhez.",
+    "to": "Hibás: az ezresek nem tartoznak az utolsó három helyi értékhez."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-2.feedbackPerOption[2]",
+    "from": "Hibás: a tízezresek nem tartoznak az utolsó három helyiértékhez.",
+    "to": "Hibás: a tízezresek nem tartoznak az utolsó három helyi értékhez."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-3.question",
+    "from": "Melyik számot kell a 5716 utolsó három helyiértékéből összeolvasni?",
+    "to": "Melyik számot kell az 5716 utolsó három helyi értékéből összeolvasni?"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-3.feedbackPerOption[1]",
+    "from": "Helyes: a 5716 utolsó három helyiértékéből a 716-ot olvassuk össze.",
+    "to": "Helyes: az 5716 utolsó három helyi értékéből a 716-ot olvassuk össze."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-3.feedbackPerOption[2]",
+    "from": "Hibás: az 516 nem a 5716 utolsó három számjegye.",
+    "to": "Hibás: az 516 nem az 5716 utolsó három számjegye."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-4.options[0]",
+    "from": "Ha az utolsó két helyiértékén 0 áll",
+    "to": "Ha az utolsó két helyi értékén 0 áll"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-4.options[2]",
+    "from": "Ha az utolsó három helyiértéke 100",
+    "to": "Ha az utolsó három helyi értéke 100"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-4.feedbackPerOption[0]",
+    "from": "Helyes: egy szám akkor osztható 100-zal, ha a két utolsó helyiértékén 0 áll.",
+    "to": "Helyes: egy szám akkor osztható 100-zal, ha a két utolsó helyi értékén 0 áll."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-4.feedbackPerOption[2]",
+    "from": "Hibás: nem az a szabály, hogy az utolsó három helyiérték 100 legyen.",
+    "to": "Hibás: nem az a szabály, hogy az utolsó három helyi érték 100 legyen."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-5.options[0]",
+    "from": "Igen, mert az utolsó két helyiértékén 0 áll",
+    "to": "Igen, mert az utolsó két helyi értékén 0 áll"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-5.feedbackPerOption[0]",
+    "from": "Helyes: a 48200 osztható 100-zal, mert az utolsó két helyiértékén 0 áll.",
+    "to": "Helyes: a 48200 osztható 100-zal, mert az utolsó két helyi értékén 0 áll."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-5.feedbackPerOption[1]",
+    "from": "Hibás: az utolsó számjegy 0 volta önmagában nem elég; két utolsó helyiértéken kell 0-nak állnia.",
+    "to": "Hibás: az utolsó számjegy 0 volta önmagában nem elég; két utolsó helyi értéken kell 0-nak állnia."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-5.feedbackPerOption[2]",
+    "from": "Hibás: a 20 nem a két utolsó helyiértéken álló két nulla.",
+    "to": "Hibás: a 20 nem a két utolsó helyi értéken álló két nulla."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-6.options[2]",
+    "from": "Az utolsó két helyiértéken két nulla áll",
+    "to": "Az utolsó két helyi értéken két nulla áll"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-8.options[2]",
+    "from": "Ha az utolsó két helyiértékén 0 áll",
+    "to": "Ha az utolsó két helyi értékén 0 áll"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-10.options[0]",
+    "from": "Az utolsó két helyiértékből alkotott számot",
+    "to": "Az utolsó két helyi értékből alkotott számot"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-10.options[1]",
+    "from": "Az utolsó három helyiértékből alkotott számot",
+    "to": "Az utolsó három helyi értékből alkotott számot"
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-10.feedbackPerOption[0]",
+    "from": "Hibás: az utolsó két helyiértékből alkotott szám a 4-gyel való oszthatóság vizsgálatánál fontos.",
+    "to": "Hibás: az utolsó két helyi értékből alkotott szám a 4-gyel való oszthatóság vizsgálatánál fontos."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-10.feedbackPerOption[1]",
+    "from": "Helyes: 8-cal akkor osztható a szám, ha az utolsó három helyiértékén álló háromjegyű szám osztható 8-cal.",
+    "to": "Helyes: 8-cal akkor osztható a szám, ha az utolsó három helyi értékén álló háromjegyű szám osztható 8-cal."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-10.feedbackPerOption[2]",
+    "from": "Hibás: ennél a szabálynál az utolsó három helyiértéket kell vizsgálni, nem a számjegyek összegét.",
+    "to": "Hibás: ennél a szabálynál az utolsó három helyi értéket kell vizsgálni, nem a számjegyek összegét."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-11.feedbackPerOption[0]",
+    "from": "Helyes: a 6416 utolsó három helyiértéke 416, és 416 : 8 = 52, ezért a 6416 osztható 8-cal.",
+    "to": "Helyes: a 6416 utolsó három helyi értéke 416, és 416 : 8 = 52, ezért a 6416 osztható 8-cal."
+   },
+   {
+    "at": "quiz#q-0406ea17fbf21d808cedc412-11.feedbackPerOption[2]",
+    "from": "Hibás: a vizsgálathoz az utolsó három helyiértéket, a 416-ot kell használni, nem csak a 16-ot.",
+    "to": "Hibás: a vizsgálathoz az utolsó három helyi értéket, a 416-ot kell használni, nem csak a 16-ot."
+   },
+   {
+    "at": "quiz#q-1b1aa4826af96b4ed9c19439-1.question",
+    "from": "A 5724 számjegyeinek összege 18. Mit állapíthatsz meg a 5724-ről?",
+    "to": "Az 5724 számjegyeinek összege 18. Mit állapíthatsz meg az 5724-ről?"
+   },
+   {
+    "at": "quiz#q-1b1aa4826af96b4ed9c19439-1.feedbackPerOption[0]",
+    "from": "Helyes: 18 : 9 = 2, ezért a 5724 osztható 9-cel.",
+    "to": "Helyes: 18 : 9 = 2, ezért az 5724 osztható 9-cel."
+   },
+   {
+    "at": "quiz#q-1b1aa4826af96b4ed9c19439-1.feedbackPerOption[2]",
+    "from": "A 5724-ben nincs 9-es számjegy, de a 9-es számjegy jelenléte egyébként sem lenne szabály.",
+    "to": "Az 5724-ben nincs 9-es számjegy, de a 9-es számjegy jelenléte egyébként sem lenne szabály."
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.question",
+    "from": "A 531 számjegyeinek összege 9. Mit állapíthatsz meg a 531-ről?",
+    "to": "Az 531 számjegyeinek összege 9. Mit állapíthatsz meg az 531-ről?"
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.options[0]",
+    "from": "A 531 osztható 9-cel.",
+    "to": "Az 531 osztható 9-cel."
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.options[1]",
+    "from": "A 531 nem osztható 9-cel, mert az összeg csak 9.",
+    "to": "Az 531 nem osztható 9-cel, mert az összeg csak 9."
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.options[2]",
+    "from": "A 531 csak 3-mal osztható.",
+    "to": "Az 531 csak 3-mal osztható."
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.options[3]",
+    "from": "A 531 osztható 9-cel, mert az utolsó számjegye 1.",
+    "to": "Az 531 osztható 9-cel, mert az utolsó számjegye 1."
+   },
+   {
+    "at": "quiz#q-1b31fb817b915cea4c7767cd-1.feedbackPerOption[0]",
+    "from": "Helyes: a számjegyek összege 9, ami osztható 9-cel, ezért a 531 osztható 9-cel.",
+    "to": "Helyes: a számjegyek összege 9, ami osztható 9-cel, ezért az 531 osztható 9-cel."
+   }
+  ],
+  "removeQuiz": []
+ },
+ {
+  "lessonId": "92d12afe-5492-40dd-a2e2-ad35673a0461",
+  "title": "8. osztályos hőtan",
+  "changes": [
+   {
+    "at": "title",
+    "from": "8. osztályos hőtan",
+    "to": "Hőtan: miért olvad el a jég?"
+   },
+   {
+    "at": "sections[1].blocks[0].text",
+    "from": "Amikor egy anyag halmazállapota megváltozik, energia is mozog. Három változáshoz energiát kell bevinni, vagyis **hőfelvétel** történik:\n\nOlvadás: szilárd → folyékony, például jég → víz.\nPárolgás: folyékony → gáz, például víz → vízgőz.\nSzublimáció: **szilárd → gáz**, folyadék állapot kihagyásával; példa erre a jód és a naftalin.\n\nMiért vesz fel hőt a rendszer olvadáskor, párolgáskor, szublimációkor? Azért, mert a bevitt energia a részecskék közötti **kötések fellazítására** fordítódik. A részecskéket össze tartó kötéseket meg kell lazítani ahhoz, hogy a részecskék elmozdulhassanak egymás mellől vagy távol kerülhessenek egymástól.",
+    "to": "Amikor egy anyag halmazállapota megváltozik, energia is mozog. Három változáshoz energiát kell bevinni, vagyis **hőfelvétel** történik:\n\nOlvadás: szilárd → folyékony, például jég → víz.\nPárolgás: folyékony → gáz, például víz → vízgőz.\nSzublimáció: **szilárd → gáz**, folyadék állapot kihagyásával; példa erre a jód és a naftalin.\n\nMiért vesz fel hőt a rendszer olvadáskor, párolgáskor, szublimációkor? Azért, mert a bevitt energia a részecskék közötti **kötések fellazítására** fordítódik. A részecskéket összetartó kötéseket meg kell lazítani ahhoz, hogy a részecskék elmozdulhassanak egymás mellől vagy távol kerülhessenek egymástól."
+   },
+   {
+    "at": "sections[3].blocks[0].text",
+    "from": "Hőtágulás: ha egy testet **melegítjük, tágul**, ha **hűtjük, összehúzódik**.\n\nA hőtágulás oka a részecskék mozgásában van: melegítés → erősebb részecske-rezgés → nagyobb átlagos részecsketávolság → nagyobb térfogat. A részecskék tehát nem lesznek nagyobbak, csak távolabb kerülnek egymástól.\n\nA hőtágulás mértéke halmazállapotonként eltér: szilárdoknál kisebb, folyadékoknál nagyobb, **gázoknál a legnagyobb**. Ez illik ahhoz, amit a részecskékről tudsz: minél lazább a kapcsolat közöttük, annál könnyebben távolodnak egymástól.",
+    "to": "Hőtágulás: ha egy testet **melegítjük, általában tágul**, ha **hűtjük, összehúzódik**. A 0 és 4 °C közötti víz kivétel, erről a lecke végén olvashatsz.\n\nA hőtágulás oka a részecskék mozgásában van: melegítés → erősebb részecske-rezgés → nagyobb átlagos részecsketávolság → nagyobb térfogat. A részecskék tehát nem lesznek nagyobbak, csak távolabb kerülnek egymástól.\n\nA hőtágulás mértéke halmazállapotonként eltér: szilárdoknál kisebb, folyadékoknál nagyobb, **gázoknál a legnagyobb**. Ez illik ahhoz, amit a részecskékről tudsz: minél lazább a kapcsolat közöttük, annál könnyebben távolodnak egymástól."
+   },
+   {
+    "at": "sections[3].blocks[4].bullets[0]",
+    "from": "Ha a testet **melegítjük, tágul**, ha **hűtjük, összehúzódik**.",
+    "to": "Ha a testet **melegítjük, általában tágul**, ha **hűtjük, összehúzódik**."
+   },
+   {
+    "at": "sections[9].blocks[0].text",
+    "from": "A felvett vagy leadott hőmennyiséget ki is lehet számolni. Kétféle helyzethez kétféle képlet tartozik.\n\nOlvadás / fagyás képlete: **Q egyenlő m szorozva L-lel**, röviden Q = m · L.\nItt Q: hőmennyiség kilojoule-ban; m: tömeg kilogrammban; L: **olvadáshő** kilojoule per kilogrammban. Olvadáshő: az olvadáshoz szükséges energia; a jég → víz esetén 340 kJ/kg.\n\nMelegítés / hűtés képlete: Q egyenlő m szorozva c-vel szorozva delta T-vel, röviden Q = m · c · ΔT.\nFajhő és hőmérséklet-változás: itt c a **fajhő** kilojoule per kilogramm per Celsius-fokban, delta T pedig a hőmérséklet-változás Celsius-fokban.",
+    "to": "A felvett vagy leadott hőmennyiséget ki is lehet számolni. Kétféle helyzethez kétféle képlet tartozik.\n\nOlvadás / fagyás képlete: **Q egyenlő m szorozva L-lel**, röviden Q = m · L.\nItt Q: hőmennyiség kilojoule-ban; m: tömeg kilogrammban; L: **olvadáshő** kilojoule per kilogrammban. Olvadáshő: az olvadáshoz szükséges energia; a jég → víz esetén kerekítve 340 kJ/kg (pontosabban 334 kJ/kg).\n\nMelegítés / hűtés képlete: Q egyenlő m szorozva c-vel szorozva delta T-vel, röviden Q = m · c · ΔT.\nFajhő és hőmérséklet-változás: itt c a **fajhő** kilojoule per kilogramm per Celsius-fokban, delta T pedig a hőmérséklet-változás Celsius-fokban."
+   },
+   {
+    "at": "sections[9].blocks[4].bullets[0]",
+    "from": "Olvadás / fagyás: **Q egyenlő m szorozva L-lel**; az **olvadáshő** jégnél 340 kJ/kg.",
+    "to": "Olvadás / fagyás: **Q egyenlő m szorozva L-lel**; az **olvadáshő** jégnél kerekítve 340 kJ/kg."
+   },
+   {
+    "at": "methods#m-bab567e412b2c14158a2526d-1.title",
+    "from": "Jegyvásárlás és rejtett hő",
+    "to": "Hová lesz az energia?"
+   },
+   {
+    "at": "methods#m-bab567e412b2c14158a2526d-1.prompt",
+    "from": "Olvadáskor energiát viszünk be, a hőmérséklet mégsem nő. Mihez hasonlít ez a jegyvásárlás példájában?",
+    "to": "Olvadáskor energiát viszünk be, a hőmérséklet mégsem nő. Mire fordítódik ez az energia, és hogy hívjuk?"
+   },
+   {
+    "at": "methods#m-bab567e412b2c14158a2526d-1.answer",
+    "from": "Fizetsz a jegyért, de a sebességed még nem nő: előbb ki kell nyitni az ajtót. Így megy az energia a kristálykötések bontására, nem a hőmérséklet emelésére – ez a rejtett hő.",
+    "to": "Az energia a kristálykötések bontására megy, nem a hőmérséklet emelésére. Ezért marad 0 °C-os az olvadó jég. Ezt az energiát rejtett (látens) hőnek hívjuk."
+   },
+   {
+    "at": "tasks#t-740ce6d04fd6bd3ab74877f9-0.sample",
+    "from": "Ha egy testet melegítünk, tágul, ha hűtjük, összehúzódik.",
+    "to": "Ha egy testet melegítünk, általában tágul, ha hűtjük, összehúzódik."
+   },
+   {
+    "at": "tasks#t-bab567e412b2c14158a2526d-3.q",
+    "from": "Magyarázd el szóban a jegyvásárlás hasonlatával, mit jelent a rejtett (látens) hő!",
+    "to": "Magyarázd el szóban, mit jelent a rejtett (látens) hő az olvadó jég példáján!"
+   },
+   {
+    "at": "tasks#t-bab567e412b2c14158a2526d-3.required",
+    "from": [
+     [
+      "kristálykötések",
+      "kristálykötés",
+      "kötések"
+     ],
+     [
+      "hőmérséklet",
+      "hőmérsékletet",
+      "hőmérsékleten"
+     ],
+     [
+      "fizetsz",
+      "fizetünk",
+      "pénzt",
+      "jegy",
+      "jegyért",
+      "jegyre"
+     ],
+     [
+      "rejtett",
+      "látens"
+     ]
+    ],
+    "to": [
+     [
+      "kristálykötések",
+      "kristálykötés",
+      "kötések"
+     ],
+     [
+      "hőmérséklet",
+      "hőmérsékletet",
+      "hőmérsékleten"
+     ],
+     [
+      "rejtett",
+      "látens"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-bab567e412b2c14158a2526d-3.bonus",
+    "from": [
+     [
+      "helyzeti"
+     ],
+     [
+      "sebességed",
+      "sebesség"
+     ]
+    ],
+    "to": [
+     [
+      "helyzeti"
+     ]
+    ]
+   },
+   {
+    "at": "tasks#t-bab567e412b2c14158a2526d-3.sample",
+    "from": "Olvadáskor energiát viszünk be, de a hőmérséklet nem nő, mert az energia a kristálykötések szétbontására fordítódik. Ez olyan, mint amikor fizetsz a jegyért, de a sebességed még nem nő. Ezt az energiát hívjuk rejtett hőnek.",
+    "to": "Olvadáskor energiát viszünk be, de a hőmérséklet nem nő, mert az energia a kristálykötések szétbontására fordítódik. Ezt az energiát hívjuk rejtett hőnek."
+   },
+   {
+    "at": "quiz#q-740ce6d04fd6bd3ab74877f9-0.options[0]",
+    "from": "Melegítéskor a test tágul, hűtéskor összehúzódik.",
+    "to": "Melegítéskor a test általában tágul, hűtéskor összehúzódik."
+   },
+   {
+    "at": "quiz#q-740ce6d04fd6bd3ab74877f9-0.feedbackPerOption[0]",
+    "from": "Helyes! A melegített test tágul, a hűtött összehúzódik.",
+    "to": "Helyes! A melegített test általában tágul, a hűtött összehúzódik."
+   }
+  ],
+  "removeQuiz": [
+   {
+    "id": "q-bab567e412b2c14158a2526d-9",
+    "question": "A jegyvásárlás hasonlatban fizetsz, de a sebességed még nem nő. Mit jelent ez az olvadásra?"
+   }
+  ]
+ }
+]

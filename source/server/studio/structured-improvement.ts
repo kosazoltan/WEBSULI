@@ -86,6 +86,12 @@ async function loadSource(mapId: string) {
   return { ...map, sourceFiles: map.sourceFiles as unknown[] | null, concepts: concepts.map(c => ({ id: c.id, localId: c.localId, term: c.term, definition: c.definition, quote: c.quote, examWeight: c.examWeight as MapConcept["examWeight"] })).sort((a, b) => a.localId.localeCompare(b.localId)) };
 }
 
+/** A forrás abban az alakban, amelynek lenyomatát az alkalmazás ellenőrzi (feltöltött fájlok nélkül). */
+export async function loadRepairSource(mapId: string): Promise<RepairSource> {
+  const { sourceFiles: _files, ...source } = await loadSource(mapId);
+  return source;
+}
+
 /** Read-only original/source; paid generation writes only the separate candidate. */
 export async function generateStructuredImprovement(fileId: string, instruction?: string, opts: { bankOnly?: boolean } = {}): Promise<LessonRepair> {
   await workflowPhase("source");
