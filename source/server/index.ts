@@ -41,6 +41,7 @@ import { startOwnMaterialJobs } from "./own-materials/runtime";
 import { mountStripeWebhook } from "./billing/stripe-webhook";
 // import { initializeDatabase } from "./initDb"; // Not needed for Neon PostgreSQL
 import { startAutoBackupJob } from "./autoBackup";
+import { setupLogRetention } from "./log-retention";
 import { setupCleanupImprovedFiles } from "./cleanupImprovedFiles";
 import { GAME_SCORE_IP_MAX, GAME_SCORE_LIMIT_MESSAGE, GAME_SCORE_WINDOW_MS } from "./lib/game-score-limits";
 import { lessonsWriteGate } from "./lesson-result-limits";
@@ -619,6 +620,8 @@ app.use((req, res, next) => {
 
       // Phase 11: Start cleanup job for old applied improved files (daily at midnight)
       setupCleanupImprovedFiles();
+      // P-054-J10B: a 90 napnál régebbi naplósorok; LOG_RETENTION=on nélkül csak számol (csak élesben).
+      setupLogRetention(dbPool);
 
       // JM7a (review #445, A3): a játékos-belépőkódok takarítása (lejárt → cím törölve, 24 óra után a sor) — flagtől függetlenül.
       // K1b: a tiltás-karbantartás (kulcsrotáció-egyeztetés, megőrzés) csak élesben / PLAYER_BAN_MAINTENANCE=on mellett.
