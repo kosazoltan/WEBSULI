@@ -9,7 +9,7 @@ import { createBillingService, type BillingService } from "./service";
 import { createBillingStore } from "./store";
 import { createOwnMaterialStore } from "../own-materials/store";
 import { createPlayerAccountStore } from "../player/account-store";
-import { createStripeClient } from "./stripe-client";
+import { createStripeClient, type StripeClient } from "./stripe-client";
 import type { IncomingEvent } from "./stripe-webhook";
 import { createWithdrawalStore } from "./withdrawals";
 
@@ -36,6 +36,12 @@ async function mailParent(ownerId: string, mail: { subject: string; html: string
   if (!email) return;
   const { sendPrivateEmail } = await import("../resend");
   await sendPrivateEmail(email, mail, "Fizetési levél", idempotencyKey);
+}
+
+/** F14: a Stripe-kliens a pillanatnyi kulccsal, csak lekérdezéshez. */
+export function stripeReader(): StripeClient | null {
+  const config = stripeConfig();
+  return config && createStripeClient({ secretKey: config.secretKey });
 }
 
 /** A szolgáltatás a pillanatnyi kulccsal; nincs (jó módú) kulcs → null. */
