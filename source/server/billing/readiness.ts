@@ -8,6 +8,7 @@ import { BILLING_LAUNCH_BLOCKERS, BILLING_TERMS_VERSION, priceLookupKey, PRODUCT
 import type { ReadinessItem, ReadinessView } from "@shared/billing-readiness";
 import { logger } from "../lib/logger";
 import { familyAccountsEnabled } from "../player/family-routes";
+import { logRetentionOn } from "../log-retention";
 import { playerAccountsEnabled } from "../player/require-player";
 import { subscribeConfirmEnabled } from "../subscribe-confirm";
 import { billingEnabled, connectedInvoicer, stripeConfig, vatSetting } from "./config";
@@ -16,7 +17,7 @@ import { priceMatches } from "./service";
 import type { StripeClient } from "./stripe-client";
 
 export type ReadinessFacts = {
-  family: boolean; mail: boolean; subscribeConfirm: boolean; stripe: "kesz" | "nincs-kulcs" | "rossz-mod" | "nincs-webhook"; live: boolean;
+  family: boolean; logRetention: boolean; mail: boolean; subscribeConfirm: boolean; stripe: "kesz" | "nincs-kulcs" | "rossz-mod" | "nincs-webhook"; live: boolean;
   /** Hiányzó vagy eltérő árak; null: most nem kérdezhető le. */
   wrongPrices: ProductCode[] | null; lastEventAt: Date | null; vat: boolean; invoicer: boolean; termsFinal: boolean; blockers: readonly string[];
   materials: { free: number; paid: number }; saleOpen: boolean; paywallOn: boolean;
@@ -40,6 +41,7 @@ export function buildReadiness(f: ReadinessFacts): ReadinessView {
   add("family", "Szülői fiók és családi fiók", "te", f.family, "Be van kapcsolva.", "Kapcsold be a kiszolgálón: PLAYER_ACCOUNTS=on és FAMILY_ACCOUNTS=on.");
   add("mail", "Levélküldés", "te", f.mail, "A levélküldő be van állítva.", "Állítsd be a kiszolgálón a RESEND_API_KEY és a RESEND_FROM_EMAIL értékét.");
   add("subscribe-confirm", "Feliratkozás megerősítése levélben", "te", f.subscribeConfirm, "Idegen cím nem iratkoztatható fel.", "Kapcsold be a kiszolgálón: SUBSCRIBE_CONFIRM=on.");
+  add("log-retention", "Régi naplók törlése 90 nap után", "te", f.logRetention, "Naponta fut.", "Most csak számol. Nézd meg a kiszolgáló naplójában a [LOG-RETENTION] sort, és ha rendben van: LOG_RETENTION=on.");
   add("stripe-keys", "Stripe-kulcsok", "te", keys, `${kind} kulcs és a webhook titka a helyén van.`, {
     "nincs-kulcs": "Tedd a Stripe titkos kulcsát közvetlenül a kiszolgáló beállításaiba: STRIPE_SECRET_KEY.",
     "nincs-webhook": "A kulcs jó. Hiányzik a webhook titka: STRIPE_WEBHOOK_SECRET.",
@@ -76,7 +78,7 @@ export async function collectReadiness(deps: { pool: Pick<Pool, "query">; stripe
   ]);
   const { lastEventAt, free, paid } = rows.rows[0]!;
   return buildReadiness({
-    family: playerAccountsEnabled(env) && familyAccountsEnabled(env), mail: deps.mailReady(), subscribeConfirm: subscribeConfirmEnabled(env), stripe, live: env.NODE_ENV === "production", wrongPrices: prices, lastEventAt,
+    family: playerAccountsEnabled(env) && familyAccountsEnabled(env), mail: deps.mailReady(), subscribeConfirm: subscribeConfirmEnabled(env), logRetention: logRetentionOn(env), stripe, live: env.NODE_ENV === "production", wrongPrices: prices, lastEventAt,
     vat: vatSetting(env) !== null, invoicer: connectedInvoicer() !== null, termsFinal: BILLING_TERMS_VERSION !== "tervezet", blockers: BILLING_LAUNCH_BLOCKERS, materials: { free, paid },
     saleOpen: billingEnabled(env), paywallOn: contentPaywallEnabled(env),
   });

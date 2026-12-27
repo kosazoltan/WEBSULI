@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { BILLING_TERMS_VERSION, GRACE_DAYS, PRODUCTS, SELLABLE_PRODUCTS, SELLABLE_PURCHASES, WITHDRAWAL_DAYS } from "../shared/billing";
 import { FAMILY_CONSENT_VERSIONS } from "../shared/family";
-import { LEGAL_DOCUMENTS, LOG_RETENTION_DAYS, STORAGE_GROUPS } from "../shared/legal";
+import { LEGAL_DOCUMENTS, LOG_RETENTION_DAYS, LOG_RETENTION_PROMISED, STORAGE_GROUPS } from "../shared/legal";
 import { OWN_MATERIAL_FILE_DAYS, OWN_MATERIAL_RETURN_DAYS } from "../shared/own-materials";
 
 const textOf = (path: string) => JSON.stringify(LEGAL_DOCUMENTS.find((d) => d.path === path)).replace(/\u00a0/g, " ");
@@ -34,7 +34,8 @@ describe("Előfizetés F9 — jogi oldalak", () => {
     assert.ok(terms.includes(`még ${GRACE_DAYS} napig elérhetők`));
     assert.ok(terms.includes(`legalább ${OWN_MATERIAL_RETURN_DAYS} napig`));
     assert.ok(privacy.includes(`${OWN_MATERIAL_FILE_DAYS} nappal törlődnek`));
-    assert.ok(privacy.includes(`naplója ${LOG_RETENTION_DAYS} napig`) && privacy.includes(`megnyitások listája ${LOG_RETENTION_DAYS} napig`));
+    // A naplók 90 napja csak a törlés bekapcsolásával együtt szerepelhet.
+    for (const promise of [`naplója ${LOG_RETENTION_DAYS} napig`, `megnyitások listája ${LOG_RETENTION_DAYS} napig`]) assert.equal(privacy.includes(promise), LOG_RETENTION_PROMISED, promise);
     assert.ok(withdrawal.includes(`követő ${WITHDRAWAL_DAYS}. nap végéig`));
     assert.match(withdrawal, /gyakorlom elállási jogomat/);
   });

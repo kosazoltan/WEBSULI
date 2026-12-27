@@ -6,7 +6,7 @@ import { buildReadiness, collectReadiness, stripeState, type ReadinessFacts } fr
 import { createStripeClient } from "../server/billing/stripe-client";
 
 const READY: ReadinessFacts = {
-  family: true, mail: true, subscribeConfirm: true, stripe: "kesz", live: true, wrongPrices: [], lastEventAt: new Date("2026-12-27T10:00:00Z"), vat: true, invoicer: true, termsFinal: true, blockers: [],
+  family: true, logRetention: true, mail: true, subscribeConfirm: true, stripe: "kesz", live: true, wrongPrices: [], lastEventAt: new Date("2026-12-27T10:00:00Z"), vat: true, invoicer: true, termsFinal: true, blockers: [],
   materials: { free: 5, paid: 80 }, saleOpen: true, paywallOn: true,
 };
 const byId = (facts: Partial<ReadinessFacts>) => Object.fromEntries(buildReadiness({ ...READY, ...facts }).items.map((i) => [i.id, i]));
@@ -27,7 +27,7 @@ describe("élesítési ellenőrzőlista", () => {
 
   it("R1: minden feltétel mellett minden kész; egy hiányzó feltétel csak a saját sorát változtatja", () => {
     assert.ok(buildReadiness(READY).items.every((i) => i.state === "kesz"));
-    for (const [facts, id] of [[{ family: false }, "family"], [{ mail: false }, "mail"], [{ subscribeConfirm: false }, "subscribe-confirm"], [{ vat: false }, "vat"], [{ invoicer: false }, "invoicer"], [{ termsFinal: false }, "terms"],
+    for (const [facts, id] of [[{ family: false }, "family"], [{ mail: false }, "mail"], [{ logRetention: false }, "log-retention"], [{ subscribeConfirm: false }, "subscribe-confirm"], [{ vat: false }, "vat"], [{ invoicer: false }, "invoicer"], [{ termsFinal: false }, "terms"],
       [{ lastEventAt: null }, "stripe-webhook"], [{ blockers: ["x"] }, "blockers"], [{ materials: { free: 0, paid: 3 } }, "materials"], [{ saleOpen: false }, "sale"], [{ paywallOn: false }, "paywall"]] as const) {
       assert.deepEqual(Object.values(byId(facts)).filter((i) => i.state !== "kesz").map((i) => i.id), [id]);
     }
