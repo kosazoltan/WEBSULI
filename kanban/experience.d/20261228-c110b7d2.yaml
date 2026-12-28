@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-c110b7d2"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-110: a forrást szövegként olvasó teszt csak a 20 perces kapu végén bukott a /dev/:id bővítése után"
+    fix: "a kód rövidült közös segédfüggvénnyel; új eszköz keresi meg az érintett teszteket"
+    rule: "Kapu előtt futtasd: node scripts/qa/touched-tests.mjs <alap>."

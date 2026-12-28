@@ -100,7 +100,7 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 ### Telepítés, éles mérés, adatbázis
 - **C-18** — Telepítési / éles állítás előtt Render MCP-vel és a `verify-render-*.mjs` szkriptekkel mérj; a beállítás a tulajdonos lépése.
 - **C-20** — Élő adatbázist használó mérés előtt csak olvasó azonosság-próba; ahol lehet, `file:` mód éles DB nélkül.
-- **C-21** — Arculati képválasztás előtt a korábbi döntések (tesztek, spec) elolvasása; idegen DB-vel helyi szerver nem indul.
+- **C-21** — Arculati képválasztás előtt olvasd el a korábbi döntéseket; idegen DB-vel helyi szerver nem indul.
 - **C-28** — Publikált lecke JSON-ja fejléces végponton; nagy választ fájlba, ne a kontextusba; fájltartalmat íróeszközzel.
 - **C-47** — Az aktív-futás őrt KÖZVETLENÜL minden merge előtt; zöld PR-ok egy ablakban; hiányzó számláló = hiba, nem nulla.
 
@@ -108,15 +108,16 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-02** — A kanban CLI-t a WEBSULI gyökeréből futtasd; üres lista előtt nézd meg, melyik táblát nyitotta meg.
 - **C-05** — Tulajdonosi direktíva egy körben: repó-vezérlőfájl + projektmemória (+ globális CLAUDE.md, ha minden repóra szól).
 - **C-22** — Vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcsere: szóhatáros keresés.
-- **C-105** — Levélválaszt tárgy és minden címzett szerint keress.
-- **C-106** — Költséget, adatvesztést csak mérés után állíts.
+- **C-105** — Levélválaszt tárgy és címzettek szerint keress.
+- **C-106** — Költséget, veszteséget mérés után állíts.
 - **C-108** — Gépi munka előtt: feloldva, ott a tulajdonos? Ha nem, állj meg.
 - **C-109** — Commit előtt `git status`: idegen fájl, link ne.
+- **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
 
-- **C-SZL-2** — Generáláskor a nyers választ feldolgozás előtt kell menteni. Javítás után ellenőrizni kell a szóbankot.
+- **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 
 ## Részletek
 
 A bejegyzések teljes szövege: [`docs/archiv/agent-csapdak-reszletek.md`](archiv/agent-csapdak-reszletek.md)
-(MD-HIGIENIA, 2026-11-26: az SQL az egyetlen forrás, ez rövid index). Új bejegyzés: index-sor ide,
+(MD-HIGIENIA, 2026-11-26: az SQL az egyetlen forrás, ez rövid index). Új: index-sor ide,
 a részlet oda.

@@ -1353,4 +1353,9 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 ## C-109 — A `git add -A` a függőség-hivatkozást is commitolta (2026-12-28)
 - **Tünet:** a commit után a fő másolat `source/node_modules` mappája eltűnt, a push előtti kapu négy lépése megbukott.
 - **Gyökérok:** a `.gitignore` csak a mappát zárta ki (`source/node_modules/`), a munkamásolatban álló hivatkozást nem; a fő másolatban az ágváltás a valódi mappa helyére tette a hivatkozást.
-- **Megelőzés:** a kizárás záró perjel nélkül áll, és teszt védi; commit előtt a `git status` teljes listáját el kell olvasni, a kihagyandó sor nem mehet át.
+- **Megelőzés:** a kizárás záró perjel nélkül áll, és teszt védi; commit előtt a `git status` teljes listáját el kell olvasni, a kihagyandó sor nem mehet át. Újratelepítés után `npm rebuild better-sqlite3` és `npm run doctor:arch` is kell, mert a `--ignore-scripts` a natív modult kihagyja.
+
+## C-110 — A forrást olvasó teszt csak a 20 perces kapu végén bukott (2026-12-28)
+- **Tünet:** a `/dev/:id` útvonal bővítése után a kapu az `automated-agent.test.ts` hibájával állt meg; előtte minden célzott teszt zöld volt.
+- **Gyökérok:** a teszt a `server/routes.ts` szövegének 3000 karakteres szeletét olvassa, nem importálja; a módosított fájlhoz tartozó teszteket csak emlékezetből válogattam össze.
+- **Megelőzés:** kapu előtt `node scripts/qa/touched-tests.mjs <alap>`: a módosított, az importáló és a forrást olvasó teszteket magától megtalálja. A tesztet nem lazítjuk, a kódot rövidítjük.

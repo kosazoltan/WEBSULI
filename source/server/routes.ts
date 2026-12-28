@@ -3168,6 +3168,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  /** A keretben megjelenő rövid oldal, amely a WebSuliban nyitja meg újra az anyagot. */
+  const openInWebsuliPage = (heading: string, fileId: string) => `<!DOCTYPE html><html lang="hu"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;padding:2rem"><h1>${heading}</h1><p><a target="_top" href="${sanitizeText(getMaterialPreviewUrl(fileId))}">A tananyag megnyitása a WebSuliban</a></p></body></html>`;
+
   // PUBLIC dev endpoint for iframe HTML execution
   // This serves raw HTML outside of React/Vite environment
   app.get("/dev/:id", async (req, res) => {
@@ -3176,16 +3179,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!file) {
         return res.status(404).send("<html><body><h1>Fájl nem található</h1></body></html>");
       }
-      // F18: a koppintós lecke JSON, a saját lejátszója nyitja meg; a nyers tartalom itt nem mehet ki (régi, gyorsítótárazott kliens is ide jöhet).
+      // F18: a koppintós lecke nyers JSON-ja itt nem mehet ki (régi, gyorsítótárazott kliens is ide jöhet).
       if (file.contentType === TAP_CONTENT_TYPE) {
         res.setHeader('Cache-Control', 'no-store');
-        return res.type('html').send(`<!DOCTYPE html><html lang="hu"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;padding:2rem"><h1>Nyisd meg újra a leckét!</h1><p><a target="_top" href="${sanitizeText(getMaterialPreviewUrl(file.id))}">A tananyag megnyitása a WebSuliban</a></p></body></html>`);
+        return res.type('html').send(openInWebsuliPage('Nyisd meg újra a leckét!', file.id));
       }
       // Előfizetés F1: a keret más eredeten fut (nincs munkamenet) — a fizetős anyaghoz jegy kell.
       const ticketQuery = contentPaywallEnabled() && file.accessLevel === 'paid' ? `?jegy=${encodeURIComponent(String(req.query.jegy ?? ''))}` : '';
       if (ticketQuery && !verifyTicket(file.id, req.query.jegy)) {
         res.setHeader('Cache-Control', 'private, no-store');
-        return res.status(403).type('html').send(`<!DOCTYPE html><html lang="hu"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;padding:2rem"><h1>Ez a link már nem érvényes</h1><p><a target="_top" href="${sanitizeText(getMaterialPreviewUrl(file.id))}">A tananyag megnyitása a WebSuliban</a></p></body></html>`);
+        return res.status(403).type('html').send(openInWebsuliPage('Ez a link már nem érvényes', file.id));
       }
 
       // Tanulói profil (docs/specs/2026-10-18-tanuloi-profil.md, S2): a párosított eszköz tokenje (?lt=) — csak ellenőrzötten.
