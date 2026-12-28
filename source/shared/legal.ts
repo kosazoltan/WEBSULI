@@ -81,6 +81,7 @@ const adatvedelem: LegalDocument = {
         { title: "Databricks, Inc. (Neon)", items: [["Feladat", "adatbázis"]] },
         { title: "Plus Five Five, Inc. (Resend)", items: [["Feladat", "a levelek kiküldése"]] },
         { title: "Stripe Payments Europe, Ltd.", items: [["Feladat", "bankkártyás fizetés; a fizetési adatokért a Stripe saját szabályai szerint is felel"]] },
+        { title: "KBOSS.hu Kft. (Számlázz.hu)", items: [["Feladat", "a számlák kiállítása és elküldése; ehhez a számlázási nevet, címet és az e-mail-címet kapja meg"]] },
         { title: "Anthropic és OpenAI, tartalékként OpenRouter", items: [["Feladat", "a feltöltött lapok feldolgozása és a szabadon írt válaszok értékelése, név és e-mail-cím nélkül"]] },
         { title: "Google", items: [["Feladat", "csak ha Google-fiókkal lépsz be; böngészős értesítésnél pedig az értesítést a böngésződ gyártója (Google, Apple, Mozilla vagy Microsoft) továbbítja"]] },
       ] },

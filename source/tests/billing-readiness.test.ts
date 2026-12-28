@@ -21,7 +21,7 @@ describe("élesítési ellenőrzőlista", () => {
     assert.deepEqual([view.saleOpen, view.paywallOn, view.items.every((i) => i.state === "teendo" && i.next.length > 10)], [false, false, true]);
     assert.deepEqual(view.items.slice(-2).map((i) => i.id), ["sale", "paywall"]);
     const owners = Object.fromEntries(view.items.map((i) => [i.id, i.owner]));
-    assert.deepEqual([owners.vat, owners.invoicer, owners.terms, owners["stripe-keys"]], ["konyvelo", "konyvelo", "ugyved", "te"]);
+    assert.deepEqual([owners.vat, owners.invoicer, owners.terms, owners["stripe-keys"]], ["konyvelo", "te", "ugyved", "te"]);
     assert.match(view.items.find((i) => i.id === "materials")!.next, /minden tananyag ingyenes/);
   });
 

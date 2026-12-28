@@ -136,5 +136,5 @@ export const priceLookupKey = (product: ProductCode): string => `websuli_${produ
 /** Ami a fizetés éles bekapcsolásáig hátravan. Amíg a lista nem üres, a fizetés és a tartalomzár élesben hatástalan. */
 export const BILLING_LAUNCH_BLOCKERS: readonly string[] = [
   "a Stripe-kapcsolat próbája valódi próbafiókkal",
-  "a számlázóprogram bekötése", "végleges jogi szövegek",
+  "a számlázó próbája valódi Számlázz.hu-próbafiókkal", "végleges jogi szövegek",
 ];

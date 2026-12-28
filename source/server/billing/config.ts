@@ -3,6 +3,7 @@ import { BILLING_LAUNCH_BLOCKERS, BILLING_TERMS_VERSION, VAT_SETTINGS, type VatS
 import { familyAccountsEnabled } from "../player/family-routes";
 import { playerAccountsEnabled } from "../player/require-player";
 import type { Invoicer } from "./documents";
+import { createSzamlazzInvoicer } from "./szamlazz";
 
 export type StripeConfig = { secretKey: string; webhookSecret: string; live: boolean };
 
@@ -18,8 +19,17 @@ export function stripeConfig(env: NodeJS.ProcessEnv = process.env): StripeConfig
 /** F6: az áfakezelés a könyvelő döntése szerint (27 vagy AAM); hiányzó vagy ismeretlen érték → null, nincs számlázás. */
 export const vatSetting = (env: NodeJS.ProcessEnv = process.env): VatSetting | null => VAT_SETTINGS.find((v) => v === (env.BILLING_VAT ?? "").trim().toUpperCase()) ?? null;
 
-/** F6: a bekötött számlázóprogram. A könyvelő választása után ide kerül; addig a számlasorok várakoznak. */
-export const connectedInvoicer = (): Invoicer | null => null;
+/** F16: a Számlázz.hu kulcsa. Éles szerveren csak az éles, azon kívül csak a próbafióké: próbafizetésből nem lehet valódi számla. */
+export function szamlazzConfig(env: NodeJS.ProcessEnv = process.env): { agentKey: string; prefix: string | null } | null {
+  const agentKey = ((env.NODE_ENV === "production" ? env.SZAMLAZZ_AGENT_KEY : env.SZAMLAZZ_TEST_AGENT_KEY) ?? "").trim();
+  return /^\S{20,}$/.test(agentKey) ? { agentKey, prefix: (env.SZAMLAZZ_PREFIX ?? "").trim() || null } : null;
+}
+
+/** F6, F16: a bekötött számlázóprogram; kulcs nélkül null, és a számlasorok várakoznak. */
+export function connectedInvoicer(env: NodeJS.ProcessEnv = process.env): Invoicer | null {
+  const config = szamlazzConfig(env);
+  return config && createSzamlazzInvoicer(config);
+}
 
 /** Az éles vásárlás feltételei: végleges szöveg, üres akadálylista, bekötött számlázó és áfabeállítás. */
 export const launchReady = (env: NodeJS.ProcessEnv, blockers: readonly string[], terms: string, invoicer: Invoicer | null): boolean =>
@@ -29,5 +39,5 @@ export const launchReady = (env: NodeJS.ProcessEnv, blockers: readonly string[],
 export function billingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (!["on", "1", "true"].includes((env.BILLING_ENABLED ?? "").trim().toLowerCase())) return false;
   if (!stripeConfig(env) || !playerAccountsEnabled(env) || !familyAccountsEnabled(env)) return false;
-  return env.NODE_ENV !== "production" || launchReady(env, BILLING_LAUNCH_BLOCKERS, BILLING_TERMS_VERSION, connectedInvoicer());
+  return env.NODE_ENV !== "production" || launchReady(env, BILLING_LAUNCH_BLOCKERS, BILLING_TERMS_VERSION, connectedInvoicer(env));
 }

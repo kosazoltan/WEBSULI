@@ -27,7 +27,7 @@ function notifyAdmin(subject: string, detail: string): void {
     .catch((error: unknown) => logger.error(`[BILLING] az adminértesítés nem ment ki: ${errorName(error)}`));
 }
 
-export const documentRunner = createDocumentRunner({ store: documentStore, locks: billingStore, invoicer: connectedInvoicer, vat: () => vatSetting(), notify: notifyAdmin, log: (message) => logger.info(message) });
+export const documentRunner = createDocumentRunner({ store: documentStore, locks: billingStore, invoicer: () => connectedInvoicer(), vat: () => vatSetting(), notify: notifyAdmin, log: (message) => logger.info(message) });
 export const invoicingReady = (): boolean => connectedInvoicer() !== null && vatSetting() !== null;
 
 async function mailParent(ownerId: string, mail: { subject: string; html: string; text: string }, idempotencyKey: string): Promise<void> {

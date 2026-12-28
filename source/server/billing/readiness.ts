@@ -51,7 +51,7 @@ export function buildReadiness(f: ReadinessFacts): ReadinessView {
     : f.wrongPrices ? `Hiányzik vagy eltér: ${f.wrongPrices.map((code) => `${code} (${PRODUCTS[code].huf.toLocaleString("hu-HU")} Ft)`).join(", ")}. Futtasd: npx tsx scripts/stripe-prices.ts` : "A Stripe most nem válaszol. Nézd meg újra egy kicsit később!");
   add("stripe-webhook", "Értesítések a Stripe-tól", "te", f.lastEventAt !== null, f.lastEventAt ? `A legutóbbi: ${day(f.lastEventAt)}.` : "", "Még nem érkezett egy sem. Vedd fel a Stripe-ban ezt a címet: /api/webhooks/stripe, és végezz egy próbafizetést.");
   add("vat", "Áfabeállítás", "konyvelo", f.vat, "Be van állítva.", "A könyvelő döntése után: BILLING_VAT=27 vagy BILLING_VAT=AAM.");
-  add("invoicer", "Számlázóprogram", "konyvelo", f.invoicer, "Be van kötve.", "A könyvelő megmondja, melyiket használja; utána köthető be.");
+  add("invoicer", "Számlázóprogram", "te", f.invoicer, "A Számlázz.hu be van kötve.", `Tedd a Számlázz.hu Számla Agent kulcsát közvetlenül a kiszolgáló beállításaiba: ${f.live ? "SZAMLAZZ_AGENT_KEY" : "SZAMLAZZ_TEST_AGENT_KEY (próbafiókból)"}.`);
   add("terms", "Végleges jogi szövegek", "ugyved", f.termsFinal, "Az ügyvéd által jóváhagyott szöveg él.", "Az ÁSZF, az adatkezelési és az elállási tájékoztató most tervezet. Ügyvéd nézze át!");
   add("materials", "Ingyenes és fizetős tananyagok", "te", f.materials.free > 0 && f.materials.paid > 0, `${f.materials.free} ingyenes, ${f.materials.paid} fizetős.`, f.materials.paid ? "Most minden tananyag fizetős. Jelölj ki ingyeneseket a „Fájlok” fülön!" : "Most minden tananyag ingyenes. Jelöld ki az ingyeneseket a „Fájlok” fülön; a többi fizetős lesz.");
   add("blockers", "Próba valódi Stripe-fiókkal", "fejlesztes", f.blockers.length === 0, "A programban nincs több rögzített akadály.", `A programban még rögzített akadály: ${f.blockers.join("; ")}. Ezek a próba és a bekötések után törölhetők.`);
@@ -79,7 +79,7 @@ export async function collectReadiness(deps: { pool: Pick<Pool, "query">; stripe
   const { lastEventAt, free, paid } = rows.rows[0]!;
   return buildReadiness({
     family: playerAccountsEnabled(env) && familyAccountsEnabled(env), mail: deps.mailReady(), subscribeConfirm: subscribeConfirmEnabled(env), logRetention: logRetentionOn(env), stripe, live: env.NODE_ENV === "production", wrongPrices: prices, lastEventAt,
-    vat: vatSetting(env) !== null, invoicer: connectedInvoicer() !== null, termsFinal: BILLING_TERMS_VERSION !== "tervezet", blockers: BILLING_LAUNCH_BLOCKERS, materials: { free, paid },
+    vat: vatSetting(env) !== null, invoicer: connectedInvoicer(env) !== null, termsFinal: BILLING_TERMS_VERSION !== "tervezet", blockers: BILLING_LAUNCH_BLOCKERS, materials: { free, paid },
     saleOpen: billingEnabled(env), paywallOn: contentPaywallEnabled(env),
   });
 }

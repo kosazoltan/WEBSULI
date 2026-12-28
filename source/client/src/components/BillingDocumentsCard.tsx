@@ -14,7 +14,7 @@ const URL = "/api/admin/billing-documents", KEY = [URL];
 const date = (iso: string) => new Date(iso).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric", month: "long", day: "numeric" });
 const huf = (amount: number) => `${amount.toLocaleString("hu-HU")} Ft`;
 const KIND = { invoice: "Számla", storno: "Sztornó" } as const;
-const REASONS: Record<string, string> = { BAD_ADDRESS: "hibás név vagy cím", AMOUNT_MISMATCH: "a számlázóban eltérő végösszeg áll" };
+const REASONS: Record<string, string> = { BAD_ADDRESS: "hibás név vagy cím", AMOUNT_MISMATCH: "a számlázóban eltérő végösszeg áll", SZAMLAZZ_57: "a Számlázz.hu nem fogadta el az adatokat", SZAMLAZZ_71: "ezzel az azonosítóval már van számla", SZAMLAZZ_152: "ezzel az azonosítóval már van számla" };
 const FIELDS = [["name", "Név", 200], ["postalCode", "Irányítószám", 4], ["city", "Település", 100], ["address", "Utca, házszám", 200]] as const;
 const status = (d: Item): string => (d.status === "issued" ? `${d.number}, kiállítva: ${date(d.issuedAt!)}` : d.status === "attention" ? `Figyelmet kér: ${REASONS[d.errorCode ?? ""] ?? d.errorCode ?? "ismeretlen hiba"}` : "Kiállításra vár");
 

@@ -40,6 +40,10 @@ describe("Előfizetés F9 — jogi oldalak", () => {
     assert.match(withdrawal, /gyakorlom elállási jogomat/);
   });
 
+  it("F16 (Z7): az adatkezelési tájékoztató megnevezi a számlázó üzemeltetőjét", () => {
+    assert.match(textOf("/adatvedelem"), /KBOSS\.hu Kft\. \(Számlázz\.hu\)/);
+  });
+
   it("J4: a tervezet jelzés a szövegek változatából következik", () => {
     const draft = Object.fromEntries(LEGAL_DOCUMENTS.map((d) => [d.path, d.draft]));
     assert.deepEqual(draft, { "/impresszum": false, "/adatvedelem": FAMILY_CONSENT_VERSIONS.privacy === "tervezet", "/sutik": false, "/aszf": BILLING_TERMS_VERSION === "tervezet", "/elallas": BILLING_TERMS_VERSION === "tervezet" });
