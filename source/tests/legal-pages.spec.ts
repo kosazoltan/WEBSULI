@@ -23,7 +23,7 @@ for (const width of [360, 1280]) {
     await expect(footer.getByRole("link")).toHaveText(["Impresszum", "Adatkezelés", "Sütik", "ÁSZF", "Elállás"]);
     for (const link of await footer.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await footer.getByRole("link", { name: "Impresszum" }).click();
-    await expect(page.getByTestId("page-legal")).toContainText("02-10-060505");
+    await expect(page.getByTestId("page-legal")).toContainText("02-06-075058");
     await page.goto("/preview/nincs-ilyen");
     await expect(footer).toHaveCount(0);
   });

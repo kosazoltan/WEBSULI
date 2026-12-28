@@ -11,10 +11,10 @@ export const LOG_RETENTION_DAYS = 90;
 /** Igaz csak akkor, ha a kiszolgálón a törlés (LOG_RETENTION=on) valóban fut: addig a tájékoztató nem ígéri. */
 export const LOG_RETENTION_PROMISED: boolean = false;
 
-/** A cég saját impresszuma (excbestchange.hu) és a cégjegyzék szerint. */
+/** F17: a cégbíróság végzése (Cg.02-06-075058/29) szerint. Az élesítése a tulajdonos külön döntése. */
 export const PROVIDER = {
-  name: "EXCLUSIVE BEST Change Pénzügyi Zártkörűen Működő Részvénytársaság", short: "EXCLUSIVE BEST Change Zrt.",
-  seat: "7621 Pécs, Citrom utca 2–6. földszint 26.", registration: "02-10-060505", court: "Pécsi Törvényszék Cégbírósága", tax: "32313332-2-02",
+  name: "GOMBHÁZ 2003 Kereskedelmi Betéti Társaság", short: "Gombház 2003 Bt.",
+  seat: "7621 Pécs, Citrom utca 2–6. földszint 26.", registration: "02-06-075058", court: "Pécsi Törvényszék Cégbírósága", tax: "21832127-1-02",
   email: "info@excbestchange.hu", phone: "+36 70 380 0203",
 } as const;
 
@@ -56,7 +56,7 @@ const impresszum: LegalDocument = {
 
 const adatvedelem: LegalDocument = {
   path: "/adatvedelem", title: "Adatkezelési tájékoztató", draft: FAMILY_CONSENT_VERSIONS.privacy === "tervezet",
-  intro: `Az adatokat az ${PROVIDER.short} kezeli (${contact}). Ez az oldal azt írja le, mit tudunk rólad, miért, meddig, és mit kérhetsz tőlünk.`,
+  intro: `Az adatokat a ${PROVIDER.short} kezeli (${contact}). Ez az oldal azt írja le, mit tudunk rólad, miért, meddig, és mit kérhetsz tőlünk.`,
   sections: [
     { title: "Gyerekeknek röviden", blocks: [{ list: [
       "A leckékhez és a játékokhoz nem kell megadnod a nevedet.", "Ha a szüleid profilt készítenek neked, csak egy becenevet és az évfolyamodat tároljuk.",
@@ -116,7 +116,7 @@ const sutik: LegalDocument = {
 
 const aszf: LegalDocument = {
   path: "/aszf", title: "Általános szerződési feltételek", draft: BILLING_TERMS_VERSION === "tervezet",
-  intro: `Ezek a feltételek a WebSuli használatára és az előfizetésre vonatkoznak. A szolgáltató az ${PROVIDER.short} (${PROVIDER.seat}, cégjegyzékszám: ${PROVIDER.registration}, adószám: ${PROVIDER.tax}, ${contact}).`,
+  intro: `Ezek a feltételek a WebSuli használatára és az előfizetésre vonatkoznak. A szolgáltató a ${PROVIDER.short} (${PROVIDER.seat}, cégjegyzékszám: ${PROVIDER.registration}, adószám: ${PROVIDER.tax}, ${contact}).`,
   sections: [
     { title: "1. Mit adunk?", blocks: [
       "A WebSuli online tananyagokat, gyakorlófeladatokat és tanulójátékokat kínál 1–12. évfolyamosoknak. Egy részük ingyenes, a többi előfizetéssel nyílik meg. A szolgáltatás nem iskolai oktatás, bizonyítványt nem ad, és meghatározott tanulmányi eredményt nem ígér.",

@@ -24,7 +24,7 @@ describe("Előfizetés F9 — jogi oldalak", () => {
 
   it("J2: az impresszumban a szolgáltató kötelező adatai és a tárhelyszolgáltatók", () => {
     const text = textOf("/impresszum");
-    for (const part of ["EXCLUSIVE BEST Change", "7621 Pécs, Citrom utca", "02-10-060505", "32313332-2-02", "info@excbestchange.hu", "+36 70 380 0203", "Vercel Inc.", "Render Services, Inc."]) assert.ok(text.includes(part), part);
+    for (const part of ["GOMBHÁZ 2003 Kereskedelmi Betéti Társaság", "7621 Pécs, Citrom utca", "02-06-075058", "21832127-1-02", "info@excbestchange.hu", "+36 70 380 0203", "Vercel Inc.", "Render Services, Inc."]) assert.ok(text.includes(part), part);
   });
 
   it("J3: minden megvehető csomag ára és a határidők egyeznek a programéval", () => {
@@ -38,6 +38,13 @@ describe("Előfizetés F9 — jogi oldalak", () => {
     for (const promise of [`naplója ${LOG_RETENTION_DAYS} napig`, `megnyitások listája ${LOG_RETENTION_DAYS} napig`]) assert.equal(privacy.includes(promise), LOG_RETENTION_PROMISED, promise);
     assert.ok(withdrawal.includes(`követő ${WITHDRAWAL_DAYS}. nap végéig`));
     assert.match(withdrawal, /gyakorlom elállási jogomat/);
+  });
+
+  it("F17 (E2, E3): a korábbi szolgáltató sehol nem marad, és a névelő az új névhez illik", () => {
+    const all = JSON.stringify(LEGAL_DOCUMENTS);
+    assert.doesNotMatch(all, /EXCLUSIVE BEST|02-10-060505|32313332/);
+    assert.doesNotMatch(all, /\baz Gombház/i);
+    assert.ok(all.includes("a Gombház 2003 Bt."));
   });
 
   it("F16 (Z7): az adatkezelési tájékoztató megnevezi a számlázó üzemeltetőjét", () => {
