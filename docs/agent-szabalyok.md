@@ -65,6 +65,9 @@ Spec, végrehajtási utasítás, javítás, fejlesztés vagy implementáció **f
   döntésből ugyanabban a körben csapda-bejegyzés lesz a [`docs/agent-csapdak.md`](agent-csapdak.md)
   katalógusban, és ha kell, javul a skill / runbook / kanban-leírás / memória. Várakozás (háttérfolyamat,
   CI, alügynök) alatt ez a kitöltő munka — passzív várakozás helyett.
+  **Megerősítés (tulajdonosi utasítás, 2026-12-28, kötelező):** ugyanaz a hiba kétszer nem fordulhat elő. Munka előtt a feladathoz illő
+  csapdákat el kell olvasni; minden hiba még ugyanabban a körben bekerül a csapdaindexbe, a `.hermes/projekt/TRAP.md` végére és egy
+  `kanban/experience.d/` kártyára. Ha egy hiba megismétlődik, a leírt szabály kevés volt: kapu, teszt vagy kód akadályozza meg.
 - **Windows fejlesztés: kizárólag x64.** A `source/` mappában gépenként `npm.cmd ci`; a `node_modules` másolása tilos. Gyanús natív hibánál `npm run doctor:arch`. A CI `native-arch` jobja x64-en ténylegesen betölti a natív kötéseket, tesztel és buildel.
 
 A mandátum a háromfázisú rend mindhárom fázisára és a kanban-jegyekre is vonatkozik

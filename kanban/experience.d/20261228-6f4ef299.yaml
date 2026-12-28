@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-6f4ef299"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-108: az összevonó elindítását ígértem, de a képernyő zárolva volt, és a tulajdonos nem volt a gépnél; a várakozás feleslegesen fogyasztott"
+    fix: "gépen végzett munka előtt: elérhető-e, fel van-e oldva, ott van-e a tulajdonos; ha nem, egy üzenet és megállás, nincs várakozó hurok"
+    rule: "Gépi munka előtt mérd: elérhető, feloldott, jelen van-e a tulajdonos; ha nem, egy üzenet és megállás."

@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-553f0f4a"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-107: `git fetch --prune` után a helyi origin/* hivatkozások a main kivételével eltűntek, ágak elvesztésének látszott"
+    fix: "szűkített klónban nincs `--prune`; az ágak létét `git ls-remote --heads origin` mutatja"
+    rule: "Szűkített klónban nincs `--prune`; az ágakat `git ls-remote --heads` igazolja."

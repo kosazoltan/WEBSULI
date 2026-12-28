@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-d447aeb5"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-106: azt írtam, hogy a leckék szövegcseréje után a hangot újra kell készíteni; mérve csak 5 fejezetfilm veszett el"
+    fix: "költséget vagy adatvesztést jelentő állítás előtt száraz futás a valódi adaton; tévedés után a leírt szöveg javítása is"
+    rule: "Költségről, adatvesztésről csak száraz futás után állíts; a téves mondatot a dokumentumban is javítsd."

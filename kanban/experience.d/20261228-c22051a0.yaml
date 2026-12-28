@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-c22051a0"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-104: cégadat, illetve felirat cseréje után a legal-pages.spec.ts és korábban a withdrawals-admin.spec.ts a régi szöveget várta; a már futó kaput le kellett állítani"
+    fix: "csere ELŐTT `git grep -nF '<régi érték>' -- source` (a *.spec.ts is), az érintett spec-ek futtatása, és csak zöld eredmény után kapu"
+    rule: "Látható szöveg vagy állandó cseréje előtt `git grep -nF` a régi értékre a *.spec.ts-ekben is; a kapu csak ezek zöldje után."

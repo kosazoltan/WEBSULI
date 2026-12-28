@@ -1,13 +1,11 @@
 # Ügynök-csapdakatalógus — WEBSULI
 
-Mért, ismétlődő hibák, amelyek tokent, időt vagy félbehagyott munkát okoztak. Minden bejegyzés:
-**tünet → gyökérok → megelőzés**. Új hiba esetén ugyanabban a körben új bejegyzés jön ide
-(önfejlesztési hurok, `AGENTS.md` „Befejezési mandátum”). Bejegyzést törölni csak akkor szabad, ha a
-gyökérokot kód vagy kapu szünteti meg; ezt a bejegyzésben jelölni kell.
+Mért hibák: **tünet → gyökérok → megelőzés**. Új hiba ugyanabban a körben ide kerül. Törölni csak akkor szabad, ha a
+gyökérokot kód vagy kapu szünteti meg; ezt jelölni kell.
 
 ## Index (tematikus)
 
-Elég ezt az indexet beolvasni; a részletet (tünet, gyökérok, parancsok) csak a feladathoz illő azonosítónál olvasd el
+Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 (`grep -n "^## C-nn" docs/archiv/agent-csapdak-reszletek.md`). Az azonosítók nem változnak. Új bejegyzéshez ide is kell egy sor.
 
 ### Git, PR, CI, review
@@ -24,6 +22,9 @@ Elég ezt az indexet beolvasni; a részletet (tünet, gyökérok, parancsok) csa
 - **C-62** — Zöld CI után nincs további push (doksi sem); a mondanivaló a zárójelentésbe / PR-leírásba megy.
 - **C-63** — A kötelező ellenőrzés (E2E is) nem alku tárgya; megkerülés csak tulajdonosi engedéllyel.
 - **C-70** — Mutációs ellenpróba előtt commit vagy másolat; visszaállítás után `cmp` — ne `git checkout <fájl>` commitolatlan munkán.
+- **C-103** — Kapu csak saját `npm ci`-s, tiszta másolatból.
+- **C-104** — Szövegcsere előtt `git grep -nF` a régire, a `*.spec.ts`-ben is.
+- **C-107** — Szűkített klónban nincs `--prune`; ágak: `git ls-remote --heads`.
 
 ### Shell, Windows, eszközök
 - **C-01** — A `node_modules` gépenként települ (`npm.cmd ci`), másolni tilos; gyanús natív hibánál `npm run doctor:arch`.
@@ -107,11 +108,14 @@ Elég ezt az indexet beolvasni; a részletet (tünet, gyökérok, parancsok) csa
 - **C-02** — A kanban CLI-t a WEBSULI gyökeréből futtasd; üres lista előtt nézd meg, melyik táblát nyitotta meg.
 - **C-05** — Tulajdonosi direktíva egy körben: repó-vezérlőfájl + projektmemória (+ globális CLAUDE.md, ha minden repóra szól).
 - **C-22** — Tulajdonosi vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcserénél szóhatáros keresés.
+- **C-105** — Levélválaszt tárgy és minden címzett szerint keress.
+- **C-106** — Költséget, adatvesztést csak mérés után állíts.
+- **C-108** — Gépi munka előtt: feloldva, ott a tulajdonos? Ha nem, állj meg.
 
 - **C-SZL-2** — Generáláskor a nyers választ feldolgozás előtt kell menteni. Javítás után ellenőrizni kell a szóbankot.
 
 ## Részletek
 
-A C-01…C-102 bejegyzések teljes szövege (tünet, gyökérok, parancsok) változatlanul: [`docs/archiv/agent-csapdak-reszletek.md`](archiv/agent-csapdak-reszletek.md)
-(MD-HIGIENIA, tulajdonosi döntés 2026-11-26: az SQL az egyetlen forrás, ez a fájl rövid index). Új bejegyzés: index-sor ide,
-a `## C-nn` részlet a részletfájl végére; a csapda-egyesítő mindkét fájlt olvassa.
+A bejegyzések teljes szövege: [`docs/archiv/agent-csapdak-reszletek.md`](archiv/agent-csapdak-reszletek.md)
+(MD-HIGIENIA, 2026-11-26: az SQL az egyetlen forrás, ez rövid index). Új bejegyzés: index-sor ide,
+a `## C-nn` részlet a részletfájl végére.

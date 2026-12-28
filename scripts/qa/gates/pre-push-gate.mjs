@@ -180,11 +180,13 @@ export async function freshMainStep({ gate, ctx }) {
 export async function runPrePushSteps({ gate, ctx, slice = false }) {
   const { exec, git, root, src, base, cfg, node } = ctx;
 
+  let clean = false;
   await gate.step('tiszta munkafa (nincs commitolatlan és nem követett fájl)', () => {
     const d = git.trackedDirty();
     // Review J7: a nem követett fájl a helyi tsc-t / tesztet zöldre viheti, miközben a commitban nincs benne → csak a CI bukna.
     const u = git.untracked();
-    if (!d.length && !u.length) return { status: STATUS.PASS };
+    clean = !d.length && !u.length;
+    if (clean) return { status: STATUS.PASS };
     return {
       status: STATUS.FAIL,
       note: `${d.length ? 'commitolatlan változás' : ''}${d.length && u.length ? ' + ' : ''}${u.length ? 'nem követett fájl (git add, .gitignore, vagy a scratchpadba vele)' : ''} — a bizonyíték a fej-commitra szól`,
@@ -207,6 +209,8 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
 
   const unitName = unit.mode === 'full' ? `teljes egységteszt (${unit.reason})` : `egységtesztek: ${unit.targeted} célzott + ${unit.guards} őr (a teljes készlet a CI-é)`;
   await gate.step(unitName, () => {
+    // C-103: a kapu itt már biztosan piros, a bizonyíték nem használható — a ~20 perces futás csak időveszteség volna.
+    if (!clean) return { status: STATUS.NOT_RUN, note: 'el sem indult: előbb tiszta munkafa kell (C-103)' };
     if (!existsSync(join(src, 'node_modules'))) return { status: STATUS.FAIL, note: 'nincs source/node_modules' };
     const targets = unit.mode === 'full' ? ['tests/*.test.ts'] : unit.files;
     if (!targets.length) return { status: STATUS.SKIP, note: 'nincs futtatandó egységteszt' };

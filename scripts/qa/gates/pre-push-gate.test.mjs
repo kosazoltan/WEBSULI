@@ -96,6 +96,21 @@ test('review J7 / J13: nem követett fájl → FAIL; scripts/qa változásnál a
   assert.ok(calls.some((c) => c.cmd === 'node' && c.args[0] === '--test'));
 });
 
+test('C-103: piszkos munkafánál a hosszú egységteszt el sem indul (NOT RUN), a kapu piros; tiszta fánál fut', async () => {
+  const tests = (calls) => calls.some((c) => c.cmd === 'node' && c.args.includes('--test-reporter=tap'));
+  for (const bad of [{ untracked: ['source/node_modules'] }, { dirty: [' M source/server/x.ts'] }]) {
+    const { ctx, gate, calls } = prePushFake({ changed: ['source/shared/kozos.ts'], ...bad });
+    await runPrePushSteps({ gate, ctx });
+    assert.equal(statusOf(gate, 'teljes egységteszt'), STATUS.NOT_RUN);
+    assert.equal(tests(calls), false);
+    assert.equal(gate.finish(), 1);
+  }
+  const clean = prePushFake({ changed: ['source/shared/kozos.ts'] });
+  await runPrePushSteps({ gate: clean.gate, ctx: clean.ctx });
+  assert.equal(statusOf(clean.gate, 'teljes egységteszt'), STATUS.PASS);
+  assert.equal(tests(clean.calls), true);
+});
+
 test('runPrePushSteps: native-arch az egyetlen bukás + bukó doctor:arch → KIVÉTEL, a kapu zöld marad (teljes ág: közös fájl változott)', async () => {
   // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A4, dokumentált változás): a teljes egységteszt csak visszaeséskor fut — itt egy
   // szelet-közös fájl (source/shared/) változása váltja ki.

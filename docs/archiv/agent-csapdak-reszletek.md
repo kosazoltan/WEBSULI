@@ -1319,3 +1319,33 @@ Forrás: J7b Tornádó útelágazás, vak ellenőrzés K1 (`source/tests/tornado
   utána fizetős vak kör.
 
 Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra-szintezes-vegrehajtas.md` 10–11. lépés). Rokon: C-SZL-1.
+
+## C-103 — A kapu 20 perc után bukott egy idegen fájl miatt (2026-12-28)
+- **Tünet:** gate:push ~20 perc futás után BUKOTT: gitignore-guard.test.ts + „nem követett fájl: source/node_modules”.
+- **Gyökérok:** a munkamásolat node_modules-a jelképes hivatkozás volt (a C-38 megszegése), és a kapu a piszkos munkafa ellenére végigfuttatta az egységteszteket.
+- **Megelőzés:** kapu csak saját `npm ci`-s, tiszta másolatból; indítás előtt `git status --short` üres; a kapu piszkos fánál a hosszú tesztet már el sem indítja.
+
+## C-104 — Szövegcsere után bukó böngészős teszt, újrakezdett kapu (2026-12-28)
+- **Tünet:** cégadat, illetve felirat cseréje után a legal-pages.spec.ts és korábban a withdrawals-admin.spec.ts a régi szöveget várta; a már futó kaput le kellett állítani.
+- **Gyökérok:** a régi értékre csak az egységtesztekben kerestem, és a kaput a böngészős eredmény megnézése előtt indítottam; a kapu böngészős tesztet nem futtat.
+- **Megelőzés:** csere ELŐTT `git grep -nF '<régi érték>' -- source` (a *.spec.ts is), az érintett spec-ek futtatása, és csak zöld eredmény után kapu.
+
+## C-105 — A beérkezett válasz észrevétlen maradt (2026-12-28)
+- **Tünet:** a könyvelő válaszát nem vettem észre: egyetlen levelezési szálat figyeltem, a válasz egy párhuzamos szálba, másik feladótól jött.
+- **Gyökérok:** a szál azonosítójára vártam, nem a tárgyra és a lehetséges válaszolókra; nem néztem meg, küldött-e a tulajdonos is levelet ugyanerről.
+- **Megelőzés:** válasz keresése tárgy + minden címzett szerint, az elküldött levelek között is; a felhasználó előtt csak ezután állítsuk, hogy nincs válasz.
+
+## C-106 — Mérés nélküli állítás a tulajdonosnak (2026-12-28)
+- **Tünet:** azt írtam, hogy a leckék szövegcseréje után a hangot újra kell készíteni; mérve csak 5 fejezetfilm veszett el.
+- **Gyökérok:** a következményt feltételeztem, a gyorsítótár kulcsát nem néztem meg.
+- **Megelőzés:** költséget vagy adatvesztést jelentő állítás előtt száraz futás a valódi adaton; tévedés után a leírt szöveg javítása is.
+
+## C-107 — A `git fetch --prune` eltüntette a távoli ágak helyi hivatkozásait (2026-12-28)
+- **Tünet:** `git fetch --prune` után a helyi origin/* hivatkozások a main kivételével eltűntek, ágak elvesztésének látszott.
+- **Gyökérok:** a klón fetch-beállítása csak a maint tartalmazta, a prune minden mást töröl.
+- **Megelőzés:** szűkített klónban nincs `--prune`; az ágak létét `git ls-remote --heads origin` mutatja.
+
+## C-108 — A gép állapotát az indítás ígérete után néztem meg (2026-12-28)
+- **Tünet:** az összevonó elindítását ígértem, de a képernyő zárolva volt, és a tulajdonos nem volt a gépnél; a várakozás feleslegesen fogyasztott.
+- **Gyökérok:** a zárolást, a jelenlétet és a kézi lépéseket nem ellenőriztem előre.
+- **Megelőzés:** gépen végzett munka előtt: elérhető-e, fel van-e oldva, ott van-e a tulajdonos; ha nem, egy üzenet és megállás, nincs várakozó hurok.
