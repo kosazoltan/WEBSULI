@@ -1,0 +1,65 @@
+/* Koppintós lecke (docs/specs/2026-12-28-tananyag-f18-kezdo-kor.md). Saját, világos színek: a gyerek képei sötét nézetben is ugyanúgy látszanak. */
+.tap-lesson { --ink: #1d2b4a; --paper: #fffdf6; --line: #d9cfb4; --blue: #2456b3; --green: #1c7a45; --sun: #ffd45c; --warm: #fff1c9; min-height: 100%; padding: 0.5rem 0.75rem 1.5rem; background: #eaf3ff; color: var(--ink); font-size: 1.125rem; }
+.tap-lesson button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tap-lesson button:focus-visible, .tap-lesson summary:focus-visible { outline: 4px solid var(--blue); outline-offset: 2px; }
+.tap-lesson h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; font-weight: 800; text-wrap: balance; }
+.tap-lesson h1:focus { outline: none; }
+.tap-bar { display: flex; justify-content: space-between; max-width: 44rem; margin: 0 auto 0.5rem; }
+.tap-round-button { display: grid; flex: none; place-items: center; width: 3rem; height: 3rem; border: 2px solid var(--blue); border-radius: 50%; background: #fff; }
+.tap-round-button svg { width: 1.5rem; height: 1.5rem; color: var(--blue); }
+.tap-card { display: flex; flex-direction: column; gap: 0.75rem; max-width: 44rem; margin: 0 auto; padding: 1rem; border: 2px solid var(--line); border-radius: 1.5rem; background: var(--paper); }
+.tap-prompt { margin: 0; font-size: 1.35rem !important; font-weight: 700 !important; line-height: 1.3; }
+.tap-ask { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.tap-go { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 4rem; padding: 0.5rem 1.5rem; border: 0; border-radius: 1.25rem; background: var(--blue); color: #fff !important; font-size: 1.35rem !important; font-weight: 800 !important; }
+.tap-rounds { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.tap-rounds button { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 4rem; padding: 0.5rem 0.75rem; border: 2px solid var(--line); border-radius: 1rem; background: #fff; text-align: left; font-weight: 700; }
+.tap-rounds button > span:nth-child(2) { flex: 1; }
+.tap-number { display: grid; flex: none; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--warm); font-weight: 800; }
+.tap-star { width: 2rem; height: 2rem; color: #8b8366; }
+[data-done] .tap-star, .tap-big-star { color: #a86f00; fill: var(--sun); }
+.tap-big-star { width: 7rem; height: 7rem; margin: 0 auto; }
+.tap-row { display: flex; gap: 0.75rem; }
+.tap-plain { flex: 1; min-height: 3.5rem; border: 2px solid var(--blue); border-radius: 1rem; background: #fff; font-weight: 700; }
+.tap-praise { margin: 0; font-size: 1.35rem; font-weight: 800; }
+.tap-parent { margin: 0; padding-top: 0.5rem; border-top: 2px solid var(--line); font-size: 1rem; }
+.tap-parent summary { min-height: 2.75rem; padding: 0.5rem 0; cursor: pointer; font-weight: 700; }
+.tap-parent p { margin: 0 0 0.5rem; }
+.tap-note { margin: 0; font-size: 1rem; }
+.tap-progress { display: flex; gap: 0.25rem; }
+.tap-progress span { flex: 1; height: 0.625rem; border-radius: 1rem; background: #dbe3f0; }
+.tap-progress span[data-on] { background: var(--green); }
+.tap-feedback { min-height: 1.6rem; margin: 0; font-weight: 700; }
+[data-phase="jo"] .tap-feedback { color: var(--green); }
+
+.tap-picture { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: 0.5rem; }
+.tap-picture[data-cols="1"] { grid-template-columns: minmax(0, 12rem); justify-content: center; }
+.tap-picture[data-cols="2"] { grid-template-columns: repeat(2, 1fr); }
+.tap-picture[data-cols="3"] { grid-template-columns: repeat(3, 1fr); gap: 0.375rem; }
+.tap-picture[data-many] { grid-template-columns: repeat(5, 1fr); gap: 0.25rem; }
+.tap-group { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 0.375rem; border: 3px solid var(--line); background: #fff; }
+.tap-group--tanyer { border-radius: 2.5rem; }
+.tap-group--doboz { border-color: #b98a52; border-radius: 0.375rem; background: #fbf0df; }
+.tap-group--lap { border-radius: 0.875rem; }
+.tap-group[data-lit] { border-color: var(--blue); background: var(--sun); }
+.tap-items { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.125rem; min-height: 1.5rem; max-width: 6rem; }
+.tap-items[data-wide] { max-width: 7.5rem; }
+.tap-items svg { width: 1.75rem; height: 1.75rem; }
+.tap-items[data-wide] svg, .tap-picture[data-many] .tap-items svg { width: 1.25rem; height: 1.25rem; }
+.tap-picture[data-many] .tap-items[data-wide] { gap: 1px; }
+.tap-picture[data-many] .tap-items[data-wide] svg { width: 0.875rem; height: 0.875rem; }
+.tap-picture[data-many] .tap-group { padding: 0.25rem 0.125rem; border-width: 2px; border-radius: 0.75rem; }
+.tap-sum { min-height: 1.6rem; font-weight: 800; }
+
+.tap-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.tap-options[data-count="3"]:not([data-pictures]) { grid-template-columns: repeat(3, 1fr); }
+.tap-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; min-width: 0; min-height: 4.5rem; padding: 0.5rem; border: 3px solid var(--blue); border-radius: 1.25rem; background: #fff; font-size: 1.6rem !important; font-weight: 800 !important; }
+.tap-option:disabled { border-color: #c3c9d6; border-style: dashed; color: #666f82; cursor: default; }
+.tap-option:disabled .tap-picture { opacity: 0.45; }
+.tap-option[data-right] { border-color: var(--green); background: #dcf5e5; }
+.tap-picture--small { width: 100%; grid-template-columns: repeat(auto-fit, minmax(3.25rem, 1fr)); gap: 0.25rem; }
+.tap-picture--small .tap-group { padding: 0.25rem; border-width: 2px; border-radius: 1.25rem; }
+.tap-picture--small .tap-items svg { width: 1.125rem; height: 1.125rem; }
+.tap-option span { overflow-wrap: anywhere; }
+@media (max-width: 23.5rem) { .tap-option { font-size: 1.35rem !important; } }
+@media (min-width: 48rem) { .tap-options[data-count="4"]:not([data-pictures]) { grid-template-columns: repeat(4, 1fr); } .tap-items svg { width: 2.125rem; height: 2.125rem; } }
+@media (prefers-reduced-motion: no-preference) { .tap-group { transition: background-color 0.25s, border-color 0.25s; } .tap-big-star { animation: tap-pop 0.5s ease-out; } @keyframes tap-pop { from { transform: scale(0.4) rotate(-40deg); } } }

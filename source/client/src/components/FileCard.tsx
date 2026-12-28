@@ -126,7 +126,7 @@ export default function FileCard({
           <ClassroomBadge classroom={classroom} warnMissing={isAdmin} className="max-w-full" />
           {/* V5.3: a soft type tag (was saturated red / maroon). */}
           <Badge variant={contentType === 'pdf' ? 'secondary' : 'default'} className="text-xs font-semibold">
-            {contentType === 'pdf' ? 'PDF' : 'HTML'}
+            {contentType === 'pdf' ? 'PDF' : contentType === 'kezdo' ? 'Koppintós' : 'HTML'}
           </Badge>
         </div>
       </CardHeader>

@@ -107,10 +107,11 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 ### Munkaszervezés, doksi, memória
 - **C-02** — A kanban CLI-t a WEBSULI gyökeréből futtasd; üres lista előtt nézd meg, melyik táblát nyitotta meg.
 - **C-05** — Tulajdonosi direktíva egy körben: repó-vezérlőfájl + projektmemória (+ globális CLAUDE.md, ha minden repóra szól).
-- **C-22** — Tulajdonosi vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcserénél szóhatáros keresés.
+- **C-22** — Vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcsere: szóhatáros keresés.
 - **C-105** — Levélválaszt tárgy és minden címzett szerint keress.
 - **C-106** — Költséget, adatvesztést csak mérés után állíts.
 - **C-108** — Gépi munka előtt: feloldva, ott a tulajdonos? Ha nem, állj meg.
+- **C-109** — Commit előtt `git status`: idegen fájl, link ne.
 
 - **C-SZL-2** — Generáláskor a nyers választ feldolgozás előtt kell menteni. Javítás után ellenőrizni kell a szóbankot.
 
@@ -118,4 +119,4 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 
 A bejegyzések teljes szövege: [`docs/archiv/agent-csapdak-reszletek.md`](archiv/agent-csapdak-reszletek.md)
 (MD-HIGIENIA, 2026-11-26: az SQL az egyetlen forrás, ez rövid index). Új bejegyzés: index-sor ide,
-a `## C-nn` részlet a részletfájl végére.
+a részlet oda.

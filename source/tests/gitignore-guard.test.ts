@@ -88,3 +88,8 @@ test("az ignore nem lő túl: a forrás és a doksi követett marad (#185)", () 
     assert.ok(!ignored(p), `követendő, de ignorált: ${p}`);
   }
 });
+
+// C-109: a munkamásolatban a függőségmappa hivatkozás is lehet; záró perjeles szabály arra nem illik, és a `git add -A` commitolná.
+test("a node_modules hivatkozásként is kizárt", () => {
+  assert.equal(ignored("source/node_modules"), true);
+});

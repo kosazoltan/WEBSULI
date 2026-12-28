@@ -21,6 +21,7 @@ import { workflowStore } from "./workflows/store";
 import { htmlBaselineHash } from "./improve/html-baseline";
 import { withSupportSkill } from "./studio/support-skills";
 import { WORKFLOW_STOPPED_MESSAGE } from "../shared/lesson-workflow";
+import { TAP_CONTENT_TYPE } from "../shared/tap-lesson";
 
 /**
  * Run the AI improvement in background and update the DATABASE record
@@ -611,6 +612,7 @@ export function registerImprovementRoutes(adminRouter: Router) {
         return res.status(404).json({ message: 'Fájl nem található' });
       }
 
+      if (originalFile.contentType === TAP_CONTENT_TYPE) return res.status(400).json({ message: 'A koppintós lecke itt nem javítható.' });
       if (mode && originalFile.contentType !== 'lesson') return res.status(400).json({ message: 'A gyakorlati bankjavítás csak Stúdió-leckén érhető el.' });
       const contentSizeKB = Buffer.byteLength(originalFile.content, 'utf8') / 1024;
       if (contentSizeKB > 500) {

@@ -116,6 +116,19 @@ describe("Előfizetés F1 — tartalomzár", () => {
     try { assert.deepEqual(await snapshot(), asPaid); } finally { await q(`UPDATE html_files SET access_level = 'paid' WHERE id LIKE 'paid-%'`); }
   });
 
+  it("F18: a koppintós lecke JSON-ja zárva nem megy ki, a keretútról pedig nyitva sem", async () => {
+    await q(`INSERT INTO html_files (id, title, content, content_type, classroom, access_level) VALUES ('tap-paid', 'Koppintós', $1, 'kezdo', 2, 'paid')`, [`{"${SECRET}":1}`]);
+    try {
+      const frame = await call("/dev/tap-paid");
+      assert.deepEqual([frame.status, frame.text.includes(SECRET), frame.text.includes("Nyisd meg újra a leckét!")], [200, false, true]);
+      const locked = (await call("/api/html-files/tap-paid")).json();
+      assert.deepEqual([locked.locked, locked.content, locked.title], [true, "", "Koppintós"]);
+      delete process.env.CONTENT_PAYWALL;
+      assert.equal((await call("/api/html-files/tap-paid")).text.includes(SECRET), true);
+      assert.equal((await call("/dev/tap-paid")).text.includes(SECRET), false);
+    } finally { await q(`DELETE FROM html_files WHERE id = 'tap-paid'`); }
+  });
+
   it("Z2: belépés nélkül egyetlen nem admin végpont sem adja ki a fizetős tartalmat; ellenpróba: kikapcsolva a bejárás megtalálja", async () => {
     const fill = (path: string, id: string) => path.replace(/:gameId/g, "tsunami-english").replace(/:[A-Za-z]+\??/g, id);
     const paths = [...new Set(routeInventory(app.app).filter((e) => e.method === "GET" && !isUnderAdminPrefix(e.path) && !e.path.includes("*"))

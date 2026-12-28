@@ -1,7 +1,7 @@
 import { useRoute, useLocation } from "wouter";
 import { ArrowLeft, Share2, Copy, Check, ExternalLink, RotateCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LockedMaterial } from "@/components/LockedMaterial";
@@ -19,6 +19,10 @@ import { useSpeechBridgeHost } from "@/lib/speech-bridge-host";
 import { materialHref, pickNextLesson } from "@/lib/next-lesson";
 import { LessonNextContext, type LessonNext } from "@/lesson-runtime/lessonNext";
 import { pdfPreviewRedirect } from "@/lib/preview-redirect";
+import { TAP_CONTENT_TYPE } from "@shared/tap-lesson";
+
+// F18: a koppintós lecke csak annak töltődik le, aki megnyitja.
+const TapLessonView = lazy(() => import("@/tap-lesson/TapLessonView").then((m) => ({ default: m.TapLessonView })));
 
 export default function Preview() {
   const [, params] = useRoute("/preview/:id");
@@ -53,7 +57,8 @@ export default function Preview() {
   const isPdf = material?.contentType === 'pdf';
   // LS-2: a strukturált lecke saját futtatót kap az iframe helyett.
   const isLesson = material?.contentType === 'lesson';
-  const lessonExpected = isLesson || (!material && listed?.contentType === 'lesson');
+  const isTap = material?.contentType === TAP_CONTENT_TYPE;
+  const lessonExpected = isLesson || isTap || (!material && listed?.contentType === 'lesson');
   // Review #275 (P1): hideg, közvetlen megnyitáskor a típus még ismeretlen — ilyenkor is a közös (semleges) lecke-töltő látszik,
   // nem a régi „Betöltés…”; csak az ismerten nem lecke anyag (HTML/PDF) kapja a régi töltőt.
   const showLessonLoader = isLesson || (!material && (!listed?.contentType || listed.contentType === 'lesson'));
@@ -195,7 +200,7 @@ export default function Preview() {
   if (material?.locked) return <LockedMaterial title={material.title} description={material.description} classroom={material.classroom} />;
 
   return (
-    <div className={isLesson ? "min-h-screen bg-background" : "h-screen supports-[height:100dvh]:h-dvh flex flex-col overflow-hidden bg-background"}>
+    <div className={isLesson || isTap ? "min-h-screen bg-background" : "h-screen supports-[height:100dvh]:h-dvh flex flex-col overflow-hidden bg-background"}>
       {/* The lesson owns sticky navigation; a fixed preview toolbar would cover its tabs. */}
       <div className="relative shrink-0 z-50 border-b bg-card/95 backdrop-blur">
         <div className="max-w-full mx-auto px-2 sm:px-4 tablet:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -239,7 +244,7 @@ export default function Preview() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => window.open(isLesson || ticket.ticket ? fullUrl : renderUrl, '_blank', 'noopener,noreferrer')}
+              onClick={() => window.open(isLesson || isTap || ticket.ticket ? fullUrl : renderUrl, '_blank', 'noopener,noreferrer')}
               data-testid="button-open-new-tab"
               className="shrink-0"
             >
@@ -283,13 +288,15 @@ export default function Preview() {
         </div>
       </div>
       {/* Responsive container - optimized for all screen sizes including Samsung Z Fold */}
-      <div className={isLesson ? "w-full" : "w-full flex-1 min-h-0"}>
+      <div className={isLesson || isTap ? "w-full" : "w-full flex-1 min-h-0"}>
         {isLoading ? (
           showLessonLoader ? <LessonLoading classroom={listed?.classroom} /> : (
           <div className="w-full h-full flex items-center justify-center py-20">
             <p className="text-muted-foreground">Betöltés…</p>
           </div>
           )
+        ) : isTap ? (
+          <Suspense fallback={<LessonLoading classroom={material?.classroom} />}><TapLessonView material={material!} /></Suspense>
         ) : isLesson ? (
           // LS-2: a strukturált lecke NEM iframe-ben fut. A tartalom a saját sémánk
           // szerinti JSON, amit a saját futtatónk renderel — így nincs idegen script,

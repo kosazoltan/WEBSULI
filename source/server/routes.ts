@@ -1,4 +1,5 @@
 import { withLessonTypography } from "../shared/lesson-typography";
+import { TAP_CONTENT_TYPE } from "../shared/tap-lesson";
 import { isAutomatedUserAgent } from "./lib/automated-agent";
 import { registerLessonFontAssets } from "./lesson-font-assets";
 import type { Express, Request, Response, NextFunction } from "express";
@@ -3174,6 +3175,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const file = await storage.getHtmlFile(req.params.id);
       if (!file) {
         return res.status(404).send("<html><body><h1>Fájl nem található</h1></body></html>");
+      }
+      // F18: a koppintós lecke JSON, a saját lejátszója nyitja meg; a nyers tartalom itt nem mehet ki (régi, gyorsítótárazott kliens is ide jöhet).
+      if (file.contentType === TAP_CONTENT_TYPE) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.type('html').send(`<!DOCTYPE html><html lang="hu"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;padding:2rem"><h1>Nyisd meg újra a leckét!</h1><p><a target="_top" href="${sanitizeText(getMaterialPreviewUrl(file.id))}">A tananyag megnyitása a WebSuliban</a></p></body></html>`);
       }
       // Előfizetés F1: a keret más eredeten fut (nincs munkamenet) — a fizetős anyaghoz jegy kell.
       const ticketQuery = contentPaywallEnabled() && file.accessLevel === 'paid' ? `?jegy=${encodeURIComponent(String(req.query.jegy ?? ''))}` : '';

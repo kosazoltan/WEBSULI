@@ -1349,3 +1349,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** az összevonó elindítását ígértem, de a képernyő zárolva volt, és a tulajdonos nem volt a gépnél; a várakozás feleslegesen fogyasztott.
 - **Gyökérok:** a zárolást, a jelenlétet és a kézi lépéseket nem ellenőriztem előre.
 - **Megelőzés:** gépen végzett munka előtt: elérhető-e, fel van-e oldva, ott van-e a tulajdonos; ha nem, egy üzenet és megállás, nincs várakozó hurok.
+
+## C-109 — A `git add -A` a függőség-hivatkozást is commitolta (2026-12-28)
+- **Tünet:** a commit után a fő másolat `source/node_modules` mappája eltűnt, a push előtti kapu négy lépése megbukott.
+- **Gyökérok:** a `.gitignore` csak a mappát zárta ki (`source/node_modules/`), a munkamásolatban álló hivatkozást nem; a fő másolatban az ágváltás a valódi mappa helyére tette a hivatkozást.
+- **Megelőzés:** a kizárás záró perjel nélkül áll, és teszt védi; commit előtt a `git status` teljes listáját el kell olvasni, a kihagyandó sor nem mehet át.

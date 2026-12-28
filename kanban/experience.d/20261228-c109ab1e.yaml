@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261228-c109ab1e"
+    status: rule
+    date: "2026-12-28"
+    observed: "C-109: a git add -A a függőség-hivatkozást is commitolta, és az ágváltás a fő másolat source/node_modules mappáját törölte"
+    fix: "a .gitignore sora záró perjel nélkül áll, teszt védi; a csomagok újratelepítve"
+    rule: "Commit előtt a git status minden sorát olvasd el; hivatkozás és idegen fájl nem kerülhet be."
