@@ -68,6 +68,8 @@ Spec, végrehajtási utasítás, javítás, fejlesztés vagy implementáció **f
   **Megerősítés (tulajdonosi utasítás, 2026-12-28, kötelező):** ugyanaz a hiba kétszer nem fordulhat elő. Munka előtt a feladathoz illő
   csapdákat el kell olvasni; minden hiba még ugyanabban a körben bekerül a csapdaindexbe, a `.hermes/projekt/TRAP.md` végére és egy
   `kanban/experience.d/` kártyára. Ha egy hiba megismétlődik, a leírt szabály kevés volt: kapu, teszt vagy kód akadályozza meg.
+  A keresés Claude Code-ban önműködő (`scripts/qa/hooks/trap-search.mjs`): hibánál a hasonló csapda, tömörítés után a szabály és a
+  még be nem írt hibák jelennek meg. Más ügynök hibánál kézzel keres a `TRAP.md`-ben és a részletfájlban.
 - **Windows fejlesztés: kizárólag x64.** A `source/` mappában gépenként `npm.cmd ci`; a `node_modules` másolása tilos. Gyanús natív hibánál `npm run doctor:arch`. A CI `native-arch` jobja x64-en ténylegesen betölti a natív kötéseket, tesztel és buildel.
 
 A mandátum a háromfázisú rend mindhárom fázisára és a kanban-jegyekre is vonatkozik

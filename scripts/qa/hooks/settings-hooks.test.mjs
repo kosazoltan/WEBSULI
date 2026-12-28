@@ -34,7 +34,13 @@ function bashPath() {
 }
 
 /** Hookonként a próba és az elvárt kimenet. */
-function probeFor({ command, matcher }) {
+function probeFor({ command, matcher, event }) {
+  // docs/specs/2026-12-28-auto-csapdakereses.md: csak szöveget ad, soha nem tilt.
+  if (/trap-search\.mjs/.test(command)) {
+    if (event === 'SessionStart') return { event, tool: '', input: {}, extra: { source: 'compact' }, expect: 'context' };
+    if (event === 'PostToolUse') return { event, tool: matcher, input: { command: 'npm test | tail' }, extra: { tool_response: { stdout: 'not ok 1 - proba' } }, expect: 'context' };
+    return { event, tool: matcher, input: { command: 'npm test' }, extra: { error: 'Exit code 1\nTypeError: proba: x' }, expect: 'context' };
+  }
   const tool = matcher.split('|')[0];
   if (/check-quality-gates\.mjs/.test(command)) return { tool, input: { command: 'git push origin proba' }, expect: 'deny' };
   if (/check-audit-ok\.mjs/.test(command)) return { tool, input: { command: 'git push origin proba' }, expect: 'deny' };
@@ -73,7 +79,7 @@ function runSettingsHook(bash, command, projectDir, cwd, probe, { substitute = f
   Object.assign(env, { WEBSULI_HOOK_GIT_TIMEOUT_MS: '120000', WEBSULI_HOOK_GH_TIMEOUT_MS: '120000', WEBSULI_HOOK_BUDGET_MS: '600000' });
   // A dokumentáció szerint a Claude Code a ${CLAUDE_PROJECT_DIR} helyőrzőt maga is behelyettesítheti; mindkét utat mérjük.
   const cmd = substitute ? command.split('${CLAUDE_PROJECT_DIR}').join(projectDir) : command;
-  const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: probe.tool, tool_input: probe.input, cwd });
+  const payload = JSON.stringify({ hook_event_name: probe.event ?? 'PreToolUse', tool_name: probe.tool, tool_input: probe.input, cwd, ...probe.extra });
   return spawnSync(bash, ['-c', cmd], { cwd, env, input: payload, encoding: 'utf8', timeout: 300_000, windowsHide: true });
 }
 
@@ -83,6 +89,7 @@ function verdict(r) {
   try { j = r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch { return `nem JSON kimenet: ${r.stdout.slice(0, 200)}`; }
   if (j?.hookSpecificOutput?.permissionDecision === 'deny') return 'deny';
   if (j?.systemMessage) return 'message';
+  if (j?.hookSpecificOutput?.additionalContext) return 'context';
   return 'átengedte';
 }
 
@@ -100,6 +107,11 @@ test('a kapu-hook a Bash- ÉS a PowerShell-eszközre is be van kötve, az időko
   const gate = hookEntries().filter((e) => e.event === 'PreToolUse' && /check-quality-gates\.mjs/.test(e.command));
   assert.deepEqual(gate.map((e) => e.matcher).sort(), ['Bash', 'PowerShell']);
   for (const e of gate) assert.ok(Number(e.hook.timeout) * 1000 > budgetMs + 5_000, `${e.matcher}: timeout ${e.hook.timeout} s, keret ${budgetMs} ms`);
+});
+
+test('a csapdakereső a hibára, a kimenetben jelzett bukásra és minden munkamenet-kezdésre be van kötve', () => {
+  const own = hookEntries().filter((e) => /trap-search\.mjs/.test(e.command)).map((e) => `${e.event}:${e.matcher}`).sort();
+  assert.deepEqual(own, ['PostToolUse:Bash', 'PostToolUse:PowerShell', 'PostToolUseFailure:Bash', 'PostToolUseFailure:PowerShell', 'SessionStart:']);
 });
 
 test('H1: a valódi settings minden hookja lefut és a várt döntést adja — gyökérből, source/-ből, mélyebb könyvtárból, munkafából', () => {
