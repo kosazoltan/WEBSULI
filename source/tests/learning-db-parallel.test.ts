@@ -70,7 +70,7 @@ test("freshDatabaseStatements: every file gets its own database cloned from the 
 
 test("coverage unchanged: the same 44 integration files run, each exactly once", () => {
   assert.equal(new Set(INTEGRATION_FILES).size, INTEGRATION_FILES.length);
-  assert.equal(INTEGRATION_FILES.length, 45);
+  assert.equal(INTEGRATION_FILES.length, 46);
   const onDisk = new Set(readdirSync(`${sourceDir}tests`).filter(f => f.endsWith(".integration.ts")).map(f => `tests/${f}`));
   for (const file of INTEGRATION_FILES) assert.ok(onDisk.has(file), file);
   // Not part of this suite before the change either (they have their own harnesses / no disposable-DB guard).
@@ -123,6 +123,7 @@ const MEASURED_FILE_SECONDS: Record<string, number> = {
   "tests/unsubscribe-db.integration.ts": 3.8, // added 2026-12-27: same box
   "tests/lesson-text-fix-db.integration.ts": 3.8, // added 2026-12-27: same box
   "tests/tap-lesson-db.integration.ts": 3.5, // added 2026-12-28: same box
+  "tests/hand-lesson-db.integration.ts": 3.5, // added 2026-12-28: same box
   "tests/log-retention-db.integration.ts": 3.5, // added 2026-12-27: same box
   "tests/lesson-clips-db.integration.ts": 3.5,
   "tests/lesson-skill-db.integration.ts": 3.1,

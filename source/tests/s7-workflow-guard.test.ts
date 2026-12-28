@@ -68,6 +68,8 @@ const ALLOWLIST: Record<string, Allowed> = {
   "unreferenced:runLessonTextFix@server/studio/lesson-text-fix.ts": { category: "cli-script", reason: "Tulajdonos által jóváhagyott, előre listázott szövegcsere közzétett leckén, modell nélkül: pontos egyezés, a javítási út kapui és teljes mentés egy tranzakcióban; csak a scripts/content-fix CLI hívja, a szerver nem." },
   // Spec 2026-12-28-tananyag-f18-kezdo-kor.
   "unreferenced:publishTapLesson@server/tap-lessons.ts": { category: "cli-script", reason: "Tulajdonos által jóváhagyott, kész koppintós lecke feltöltése parancssorból, modell nélkül: sémán és számellenőrzésen át, próbamóddal; a szerver nem hívja." },
+  // Spec 2026-12-28-tananyag-f19-kezi-lecke.
+  "unreferenced:publishHandLesson@server/studio/hand-lesson.ts": { category: "cli-script", reason: "Tulajdonos által jóváhagyott, kézzel írt lecke feltöltése parancssorból, modell nélkül: séma, feladatbank- és számellenőrzésen át, próbamóddal; a szerver nem hívja." },
   // ── Ütemezett, tartalmat nem érintő írás.
   "value:runScheduledPublishingCheck@server/scheduledPublishing.ts": { category: "scheduled", reason: "Ütemezett közzététel: csak a tulajdonos (user_id) áll be a láthatósághoz, a tartalom nem változik." },
   // Spec 2026-11-03-leckeborito-auto (tulajdonosi jóváhagyás): az indexből dinamikusan indított háttérfolyamat.

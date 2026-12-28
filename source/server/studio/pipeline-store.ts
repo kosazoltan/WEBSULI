@@ -54,6 +54,8 @@ export type PublishInput = {
   coverage: Coverage;
   newStudioVideo?: boolean;
   newStudioCode?: boolean;
+  /** F19: a kézi feltöltés nem értesíti a feliratkozókat. */
+  silent?: boolean;
   quizItems: InsertGameQuizItem[];
   /** EGYFUTAS-EVFOLYAM-KERES-KAPU (PR #881 review): the request named the grade — the legacy grade-0 category does not keep 0. */
   explicitClassroom?: boolean;
@@ -333,7 +335,7 @@ export async function createDrizzlePipelineStore(): Promise<PipelineStore> {
       getHtmlFilesCache().invalidate();
       // Spec 2026-10-22-uj-lecke-ertesito: az új lecke értesítője a commit UTÁN, nem blokkolva, csak élesben.
       // Review #365: az E2E szerver is NODE_ENV=production-nel fut — ott nincs valódi levél.
-      if (result.created && process.env.NODE_ENV === "production" && !isE2eMode()) {
+      if (result.created && !input.silent && process.env.NODE_ENV === "production" && !isE2eMode()) {
         void import("../daily-reminder").then(({ enqueueNewLessonNotification }) => enqueueNewLessonNotification({ htmlFileId: result.htmlFileId, title: input.title, classroom: input.classroom }))
           .catch((error: unknown) => logger.error("[NEW-LESSON] az értesítő indítása nem sikerült:", error instanceof Error ? error.name : "ismeretlen"));
       }
