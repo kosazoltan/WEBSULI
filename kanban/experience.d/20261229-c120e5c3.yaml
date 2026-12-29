@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c120e5c3"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-120: az ismert hibák keresése csak hiba után indult, és az összevonásra váró ágon állt"
+    fix: "keresés a feladat szövegével, szerkesztés előtt és befejezéskor is"
+    rule: "A terv előtt keresni kell az ismert hibák között; kész munkánál ki kell mondani, hol él már."

@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c119b7a1"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-119: egy videófilm 0,83–0,86 USD lett a mondott 0,66 helyett"
+    fix: "a kód a mért díjat naplózza, 1 USD fölött nem javít tovább"
+    rule: "Árat csak teljes, javításokkal együtt mért futásból szabad mondani."

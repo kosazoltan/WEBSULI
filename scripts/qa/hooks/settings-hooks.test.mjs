@@ -37,6 +37,9 @@ function bashPath() {
 function probeFor({ command, matcher, event }) {
   // docs/specs/2026-12-28-auto-csapdakereses.md: csak szöveget ad, soha nem tilt.
   if (/trap-search\.mjs/.test(command)) {
+    // docs/specs/2026-12-29-f25-csapda-inditaskor.md: a próbaprojektben nincs csapda, a találatot a trap-search.test.mjs méri.
+    if (event === 'UserPromptSubmit' || event === 'Stop') return { event, tool: '', input: {}, extra: { prompt: 'próba' }, expect: 'átengedte' };
+    if (event === 'PreToolUse') return { event, tool: 'Edit', input: { file_path: 'proba-fajl.ts' }, expect: 'átengedte' };
     if (event === 'SessionStart') return { event, tool: '', input: {}, extra: { source: 'compact' }, expect: 'context' };
     if (event === 'PostToolUse') return { event, tool: matcher, input: { command: 'npm test | tail' }, extra: { tool_response: { stdout: 'not ok 1 - proba' } }, expect: 'context' };
     return { event, tool: matcher, input: { command: 'npm test' }, extra: { error: 'Exit code 1\nTypeError: proba: x' }, expect: 'context' };
@@ -109,9 +112,9 @@ test('a kapu-hook a Bash- ÉS a PowerShell-eszközre is be van kötve, az időko
   for (const e of gate) assert.ok(Number(e.hook.timeout) * 1000 > budgetMs + 5_000, `${e.matcher}: timeout ${e.hook.timeout} s, keret ${budgetMs} ms`);
 });
 
-test('a csapdakereső a hibára, a kimenetben jelzett bukásra és minden munkamenet-kezdésre be van kötve', () => {
+test('a csapdakereső a hibára, a jelzett bukásra, a munkamenet és a feladat indítására, szerkesztés elé és a befejezésre be van kötve', () => {
   const own = hookEntries().filter((e) => /trap-search\.mjs/.test(e.command)).map((e) => `${e.event}:${e.matcher}`).sort();
-  assert.deepEqual(own, ['PostToolUse:Bash', 'PostToolUse:PowerShell', 'PostToolUseFailure:Bash', 'PostToolUseFailure:PowerShell', 'SessionStart:']);
+  assert.deepEqual(own, ['PostToolUse:Bash', 'PostToolUse:PowerShell', 'PostToolUseFailure:Bash', 'PostToolUseFailure:PowerShell', 'PreToolUse:Edit|Write', 'SessionStart:', 'Stop:', 'UserPromptSubmit:']);
 });
 
 test('H1: a valódi settings minden hookja lefut és a várt döntést adja — gyökérből, source/-ből, mélyebb könyvtárból, munkafából', () => {

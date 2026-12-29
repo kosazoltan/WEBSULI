@@ -1,12 +1,12 @@
 // docs/specs/2026-12-28-auto-csapdakereses.md K1–K6: önműködő csapdakeresés hibánál és tömörítés után.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { failureOf, headline, loadTraps, openErrors, readJournal, redact, respond, search } from './trap-search.mjs';
+import { failureOf, fileTraps, headline, loadTraps, openErrors, readJournal, redact, respond, search } from './trap-search.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const SCRIPT = fileURLToPath(new URL('./trap-search.mjs', import.meta.url));
@@ -95,4 +95,55 @@ test('K6: valódi folyamatként sem tilt: hibás bemenetre és hiányzó táblá
   for (const [input, dir] of [['nem json', root], ['', root], [JSON.stringify(fail('Exit code 1\nTypeError: a: b')), empty]]) assert.equal(run(input, dir).status, 0);
   assert.equal(run(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: 'a' } }), root).stdout, '');
   assert.ok(existsSync(join(root, '.gate/hiba-naplo.jsonl')));
+});
+
+// docs/specs/2026-12-29-f25-csapda-inditaskor.md: a keresés a feladat indításakor, szerkesztés előtt és befejezéskor is lefut.
+const ask = (prompt) => ({ hook_event_name: 'UserPromptSubmit', prompt, session_id: 's1' });
+test('F25-1: a feladat szövegére a tervezés előtt jön a korábbi hiba; idegen feladatra semmi', () => {
+  const root = project();
+  assert.match(respond(ask('Javítsd a zebracsík fordító csíkszélesség beállítását, hogy rendesen működjön'), root, NOW), /TERVBEN zárd ki[\s\S]*TRAP 2026-12-28[\s\S]*csikszelesseg/);
+  assert.equal(respond(ask('Írj egy verset a tavaszról, legyen benne napsütés, patak és madárdal'), root, NOW), null);
+  assert.match(respond(ask('Készülő videós kisfilm a leckéhez, server/lesson-clips.ts, napi keret és pótló'), repoRoot, NOW), /kisfilm/);
+});
+
+test('F25-2: a „folytasd” a git-ágból és az utolsó commitokból tudja, miről van szó', () => {
+  const root = project(), git = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', `user.email=t${'@'}p.hu`, ...a], { cwd: root, stdio: 'ignore' });
+  git('init', '-q', '-b', 'javitas/teknosindito'); git('add', '-A'); git('commit', '-q', '-m', 'fix: a TurtleLock feloldása');
+  assert.match(respond(ask('folytasd'), root, NOW), /kártya k1/);
+  assert.equal(respond(ask('folytasd'), mkdtempSync(join(tmpdir(), 'csapda-nemgit-')), NOW), null);
+});
+
+test('F25-3: szerkesztés előtt a fájl csapdái, munkamenetenként egyszer; csapdafájlnál és általános névnél csend', () => {
+  const root = project();
+  put(root, '.hermes/projekt/TRAP.md', `${readFileSync(join(root, '.hermes/projekt/TRAP.md'), 'utf8')}| 2026-12-20T08:00:00.000Z | a server/zebra-festo.ts kétszer számláz | dupla hívás | egyszeri zár | x | nincs |\n`);
+  const edit = (file_path, session_id = 's1') => respond({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path }, session_id }, root, NOW);
+  assert.match(edit('/x/source/server/zebra-festo.ts'), /zebra-festo\.ts[\s\S]*egyszeri zár/);
+  assert.equal(edit('/x/source/server/zebra-festo.ts'), null, 'másodszor csend');
+  assert.ok(edit('C:\\\\x\\\\server\\\\zebra-festo.ts', 's2'), 'új munkamenet, windowsos útvonal');
+  for (const f of ['/x/docs/agent-csapdak.md', '/x/index.ts', '/x/nagy-zebra-festo.ts.bak', undefined]) assert.equal(edit(f, 's3'), null, String(f));
+  assert.equal(fileTraps(loadTraps(root), '/x/zebra-festo.tsx').length, 0, 'hasonló név nem találat');
+});
+
+test('F25-4: be nem írt hibával egyszer visszaküld, rögzítés után és más munkamenetnél nem', () => {
+  const root = project(), stop = (extra = {}) => respond({ hook_event_name: 'Stop', session_id: 's1', ...extra }, root, NOW);
+  assert.equal(stop(), null);
+  respond(fail('Exit code 1\nKeyError: alma', 'npm test', { session_id: 's1' }), root, NOW - 60_000);
+  assert.equal(stop({ session_id: 's9' }), null);
+  assert.equal(stop({ stop_hook_active: true }), null, 'nem lehet végtelen kör');
+  assert.match(stop(), /nincs csapdába írva[\s\S]*KeyError: alma[\s\S]*TRAP\.md/);
+  assert.equal(stop(), null, 'ugyanazért csak egyszer');
+  respond(fail('Exit code 1\nRangeError: korte', 'npm test', { session_id: 's1' }), root, NOW - 30_000);
+  assert.match(stop(), /RangeError/, 'új hibánál újra');
+  put(root, '.hermes/projekt/TRAP.md', `${readFileSync(join(root, '.hermes/projekt/TRAP.md'), 'utf8')}| ${new Date(NOW - 1000).toISOString()} | rögzítve | ok | javítás | x | nincs |\n`);
+  respond(fail('Exit code 1\nTypeError: szilva: x', 'npm test', { session_id: 's1' }), root, NOW - 5000);
+  assert.equal(stop(), null);
+});
+
+test('F25-5: folyamatként a Stop visszaküldést ad, a kézi keresés sima szöveget', () => {
+  const root = project();
+  const run = (args, input = '') => spawnSync(process.execPath, [SCRIPT, ...args], { input, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  run([], JSON.stringify(fail('Exit code 1\nKeyError: alma', 'npm test', { session_id: 's1' })));
+  const out = JSON.parse(run([], JSON.stringify({ hook_event_name: 'Stop', session_id: 's1' })).stdout);
+  assert.deepEqual([out.decision, /KeyError/.test(out.reason)], ['block', true]);
+  assert.match(run(['--feladat', 'zebracsík', 'fordító', 'csíkszélesség', 'javítása', 'és', 'a', 'gyártás']).stdout, /^\[csapdák\] Ilyen feladatnál/);
 });

@@ -1384,3 +1384,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** a tulajdonosnak mondott 0,66 USD helyett 0,83–0,86 USD lett egy film.
 - **Gyökérok:** a becslés a hibátlan első futásra szólt; a képjavítás, a mozgásjavítás és az átnézések díja nem volt benne.
 - **Megelőzés:** árat csak teljes, javításokkal együtt mért futásból mondunk. A kód a mért díjat naplózza, 1 USD fölött nem javít tovább.
+
+## C-120 — A csapdakeresés csak hiba UTÁN segített, és nem is élt a tulajdonos gépén (2026-12-29)
+- **Tünet:** a tulajdonosnak másodszor kellett kérnie, hogy az ismert hibák már a feladat indításakor ki legyenek zárva.
+- **Gyökérok:** az első változat a hibaüzenetre épült, a feladat szövegére nem; a kész ág az összevonásra várt, és ezt nem mondtam meg neki.
+- **Megelőzés:** keresés a feladat szövegével, szerkesztés előtt és befejezéskor is. „Kész” helyett mindig ki kell mondani, hogy a változás hol él már: ágon, a fő ágon vagy a gépen.

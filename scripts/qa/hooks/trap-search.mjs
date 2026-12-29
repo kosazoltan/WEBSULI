@@ -1,10 +1,15 @@
 #!/usr/bin/env node
-// Önműködő csapdakeresés (docs/specs/2026-12-28-auto-csapdakereses.md). SOHA nem tilt: hibára is 0-val lép ki, csak kiegészítő szöveget ad.
+// Önműködő csapdakeresés (docs/specs/2026-12-28-auto-csapdakereses.md, 2026-12-29-f25-csapda-inditaskor.md). Parancsot és fájlírást SOHA nem tilt, hibára is 0-val lép ki.
+//  - UserPromptSubmit: a feladat szövegével keres, így a korábban elkövetett hiba még a tervezés előtt látszik.
+//  - PreToolUse (Edit, Write): a szerkesztendő fájl csapdái, munkamenetenként és fájlonként egyszer.
+//  - Stop: ha a munkamenetben be nem írt hiba maradt, EGYSZER visszaküldi az ügynököt a rögzítéshez.
+//  - Hook nélküli ügynöknek: `node scripts/qa/hooks/trap-search.mjs --feladat "a feladat szövege vagy a fájlok neve"`.
 //  - PostToolUseFailure (és a kimenetben jelzett bukásnál PostToolUse): a hibaszöveggel keres a rögzített csapdák között, a találatot az ügynök elé teszi,
 //    és a hibát a `.gate/hiba-naplo.jsonl` fájlba írja (nem verziókezelt).
 //  - SessionStart (tömörítés, folytatás, új munkamenet): a szabályt és a még csapdába nem írt hibákat adja vissza, így a tömörítés nem felejteti el.
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAX_HITS = 3, FIELD = 320, QUERY_CHARS = 2500, JOURNAL_MAX = 200, OPEN_SHOWN = 6, OPEN_HOURS = 72, REPEAT_MS = 30 * 60_000;
@@ -118,6 +123,44 @@ const statePath = (root, name) => join(root, '.gate', name);
 export function readJournal(root) {
   return read(statePath(root, 'hiba-naplo.jsonl')).split('\n').flatMap((l) => { try { const j = JSON.parse(l); return j?.at && j?.what ? [j] : []; } catch { return []; } });
 }
+/** Volt-e már a kulcs; ha nem, megjegyzi (nem verziókezelt, legfeljebb 600 sor). */
+function firstTime(root, key) {
+  const path = statePath(root, 'csapda-latott.txt'), seen = read(path).split('\n').filter(Boolean);
+  if (seen.includes(key)) return false;
+  mkdirSync(join(root, '.gate'), { recursive: true });
+  writeFileSync(path, `${[...seen.slice(-599), key].join('\n')}\n`);
+  return true;
+}
+/** Azok a csapdák, amelyek a fájlt név szerint említik; a legfrissebb elöl. Általános fájlnévnél a szülőmappa is kell. */
+export function fileTraps(traps, file, limit = MAX_HITS) {
+  const path = String(file ?? '').replace(/\\/g, '/'), name = basename(path), stem = name.replace(/\.[^.]+$/, '');
+  if (name.length < 5 || !/\.\w+$/.test(name)) return [];
+  const generic = /^(?:index|main|types|utils|package|README|config|routes|schema)$/i.test(stem), wanted = generic ? path.split('/').slice(-2).join('/') : name;
+  const bounded = new RegExp(`(?:^|[^\\w-])${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  const hits = traps.filter((t) => bounded.test(`${t.what} ${t.why} ${t.fix}`)).reverse().sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const kept = [];
+  for (const trap of hits) {
+    const words = new Set(tokens(trap.what));
+    if (kept.some((k) => [...words].filter((w) => k.words.has(w)).length >= 0.6 * Math.min(k.words.size, words.size))) continue;
+    kept.push({ trap, words });
+    if (kept.length === limit) break;
+  }
+  return kept;
+}
+const list = (hits) => hits.map(({ trap }) => `- ${trap.id}: ${clip(trap.what, FIELD)}${trap.why ? ` | Ok: ${clip(trap.why, FIELD)}` : ''} | Megoldás: ${clip(trap.fix, FIELD)}`);
+/** A feladathoz illő csapdák szövege, vagy null. */
+export function forTask(traps, text) {
+  const files = [...new Set(String(text).match(/[\w./\\-]+\.\w{2,5}\b/g) ?? [])].slice(0, 5).flatMap((f) => fileTraps(traps, f, 2));
+  const hits = [...files, ...search(traps, redact(text).slice(0, QUERY_CHARS), 5)].filter((h, i, all) => all.findIndex((x) => x.trap === h.trap) === i).slice(0, 5);
+  return hits.length ? ['[csapdák] Ilyen feladatnál korábban ezek a hibák történtek. Már a TERVBEN zárd ki őket, ne utólag javítsd:', ...list(hits)].join('\n') : null;
+}
+/** Rövid kérésnél („folytasd”) a feladat az ágból, az utolsó commitokból és a módosított fájlokból derül ki. */
+function currentWork(root) {
+  const git = (...args) => { try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 4000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  return [git('branch', '--show-current').replace(/[/-]/g, ' '), git('log', '-3', '--format=%s'), git('diff', '--name-only', 'HEAD')].join('\n').slice(0, QUERY_CHARS);
+}
+const isTrapFile = (f) => /(?:agent-csapdak[\w-]*|TRAP[\w-]*|TUDAS)\.md$|experience(?:\.d[\\/][^\\/]+)?\.yaml$/.test(String(f ?? ''));
+
 function writeJournal(root, entry) {
   mkdirSync(join(root, '.gate'), { recursive: true });
   const all = readJournal(root), last = all.findLast((e) => e.what === entry.what);
@@ -142,29 +185,48 @@ export function respond(p, root, now = Date.now()) {
     const traps = loadTraps(root), open = openErrors(root, traps, now).slice(0, OPEN_SHOWN);
     const latest = traps.filter((t) => t.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
     return [
-      `[csapdák] ${traps.length} rögzített csapda van. Hibánál a keresés magától lefut; feladat előtt a docs/agent-csapdak.md indexét olvasd el.`, HOW,
+      `[csapdák] ${traps.length} rögzített csapda van. Feladat indításakor, fájl szerkesztése előtt és hibánál a keresés magától lefut; feladat előtt a docs/agent-csapdak.md indexét is olvasd el.`, HOW,
       ...(open.length ? ['Még nincs csapdába írva (nézd át: valódi hiba volt-e):', ...open.map((e) => `- ${e.at.slice(0, 16)} ${e.what}`)] : []),
       ...(latest.length ? ['A legfrissebb csapdák:', ...latest.map((t) => `- ${clip(t.what, 110)} → ${clip(t.fix, 150)}`)] : []),
     ].join('\n');
   }
+  if (p.hook_event_name === 'UserPromptSubmit') {
+    const prompt = String(p.prompt ?? '');
+    return forTask(loadTraps(root, memoryDir), tokens(prompt).length < 6 ? `${prompt}\n${currentWork(root)}` : prompt);
+  }
+  if (p.hook_event_name === 'PreToolUse') {
+    const file = p.tool_input?.file_path;
+    if (!file || isTrapFile(file)) return null;
+    const hits = fileTraps(loadTraps(root), file);
+    if (!hits.length || !firstTime(root, `${p.session_id ?? '-'}:${String(file).replace(/\\/g, '/')}`)) return null;
+    return [`[csapdák] Ezzel a fájllal (${basename(String(file).replace(/\\/g, '/'))}) korábban ez a hiba történt, ne ismételd meg:`, ...list(hits)].join('\n');
+  }
+  if (p.hook_event_name === 'Stop') {
+    if (p.stop_hook_active) return null;
+    const open = openErrors(root, loadTraps(root), now).filter((e) => e.session && e.session === p.session_id).slice(0, OPEN_SHOWN);
+    if (!open.length || !firstTime(root, `stop:${p.session_id}:${open[0].at}`)) return null;
+    return ['[csapdák] Ebben a munkamenetben hiba történt, és még nincs csapdába írva. Mielőtt befejezed: ami valódi, új vagy ismétlődő hiba volt, azt rögzítsd; ami nem, arról egy mondatban írd le, miért nem.', ...open.map((e) => `- ${e.at.slice(0, 16)} ${e.what}`), HOW].join('\n');
+  }
   const failure = failureOf(p);
   if (!failure) return null;
   const query = redact(`${failure.error.slice(0, QUERY_CHARS)}\n${failure.command.slice(0, 400)}`);
-  writeJournal(root, { at: new Date(now).toISOString(), what: headline(failure.error), command: clip(redact(failure.command), 120) });
+  writeJournal(root, { at: new Date(now).toISOString(), what: headline(failure.error), command: clip(redact(failure.command), 120), ...(p.session_id ? { session: String(p.session_id) } : {}) });
   const hits = search(loadTraps(root, memoryDir), query);
   return hits.length
     ? ['[csapdák] Hasonló, már rögzített hiba. Előbb ezt nézd meg, ne próbálkozz újra vakon:',
-      ...hits.map(({ trap }) => `- ${trap.id}: ${clip(trap.what, FIELD)}${trap.why ? ` | Ok: ${clip(trap.why, FIELD)}` : ''} | Megoldás: ${clip(trap.fix, FIELD)}`), HOW].join('\n')
+      ...list(hits), HOW].join('\n')
     : `[csapdák] Ehhez nincs rögzített csapda. ${HOW}`;
 }
 
 const isMain = () => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (isMain()) {
   try {
-    const p = JSON.parse(readFileSync(0, 'utf8') || '{}');
+    const task = process.argv.indexOf('--feladat'), p = task > 0 ? { hook_event_name: 'UserPromptSubmit', prompt: process.argv.slice(task + 1).join(' ') } : JSON.parse(readFileSync(0, 'utf8') || '{}');
     const root = process.env.CLAUDE_PROJECT_DIR && existsSync(process.env.CLAUDE_PROJECT_DIR) ? process.env.CLAUDE_PROJECT_DIR : join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
     const text = respond(p, root);
-    if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: p.hook_event_name, additionalContext: text } }));
+    if (task > 0) process.stdout.write(`${text ?? '[csapdák] Ehhez a feladathoz nincs illő csapda.'}\n`);
+    else if (text && p.hook_event_name === 'Stop') process.stdout.write(JSON.stringify({ decision: 'block', reason: text }));
+    else if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: p.hook_event_name, additionalContext: text } }));
   } catch (error) {
     process.stderr.write(`[csapdák] a keresés kimaradt: ${error instanceof Error ? error.name : 'hiba'}\n`);
   }
