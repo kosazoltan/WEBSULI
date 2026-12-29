@@ -109,13 +109,13 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-05** — Tulajdonosi direktíva egy körben: repó-vezérlőfájl + projektmemória (+ globális CLAUDE.md, ha minden repóra szól).
 - **C-22** — Vizuális mintához privát Artifact vagy a repó Playwright-konfigja; fontcsere: szóhatáros keresés.
 - **C-105** — Levelet tárgy, címzett szerint keress.
-- **C-106** — Költség: mérés után.
+- **C-106** — Költség mérve.
 - **C-108** — Gépi munkánál ott a tulajdonos?
 - **C-109** — Commit előtt `git status`.
 - **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngészőlépés: 20 s.
 - **C-112** — Hang: `spokenHu`.
-- **C-113** — Mappás teszt is.
+- **C-113**, **C-114** — Kód oldja meg.
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 

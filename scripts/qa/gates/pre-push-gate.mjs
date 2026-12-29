@@ -211,6 +211,8 @@ export async function runPrePushSteps({ gate, ctx, slice = false }) {
   await gate.step(unitName, () => {
     // C-103: a kapu itt már biztosan piros, a bizonyíték nem használható — a ~20 perces futás csak időveszteség volna.
     if (!clean) return { status: STATUS.NOT_RUN, note: 'el sem indult: előbb tiszta munkafa kell (C-103)' };
+    // C-114: ugyanez áll minden korábbi piros lépésre (szóköz, ESLint, tsc) — a kapu piros marad, csak percek alatt derül ki.
+    if (gate.failed()) return { status: STATUS.NOT_RUN, note: 'el sem indult: előbb a fenti piros lépést kell javítani (C-114)' };
     if (!existsSync(join(src, 'node_modules'))) return { status: STATUS.FAIL, note: 'nincs source/node_modules' };
     const targets = unit.mode === 'full' ? ['tests/*.test.ts'] : unit.files;
     if (!targets.length) return { status: STATUS.SKIP, note: 'nincs futtatandó egységteszt' };

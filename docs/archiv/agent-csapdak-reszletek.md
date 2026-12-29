@@ -1374,3 +1374,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** a 20 perces kapu a legvégén bukott: a `clip-style.ts` új mintája régi iPhone-on hibás lett volna (`no-lookbehind-client`).
 - **Gyökérok:** a `touched-tests` csak azt a tesztet választotta, amelyik néven nevezi a fájlt; a teljes mappát bejáró őrök kimaradtak.
 - **Megelőzés:** a válogató minden `readdirSync`-es tesztet futtat (47 teszt, 51 mp). Kliensből elérhető fájlban (shared is) nincs regex-visszatekintés.
+
+## C-114 — A kapu piros gyors lépés után is végigfuttatta a hosszú tesztet (2026-12-29)
+- **Tünet:** egy napon belül kétszer derült ki 10–20 perccel később, hogy a kapu már az első percben piros volt (ESLint, sorvégi szóköz).
+- **Gyökérok:** csak a piszkos munkafa állította meg a hosszú egységtesztet (C-103), a többi piros lépés nem.
+- **Megelőzés:** bármely korábbi FAIL után a hosszú teszt `NOT RUN`, a kapu perceken belül pirossal zár.

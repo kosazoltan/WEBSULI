@@ -111,6 +111,15 @@ test('C-103: piszkos munkafánál a hosszú egységteszt el sem indul (NOT RUN),
   assert.equal(tests(clean.calls), true);
 });
 
+test('C-114: piros gyors lépés (szóköz-hiba) után a hosszú egységteszt el sem indul, a kapu piros', async () => {
+  const { ctx, gate, calls } = prePushFake({ changed: ['source/shared/kozos.ts'], respond: (cmd, args) => (cmd === 'git' && args.includes('--check') ? { code: 2, stdout: 'a.txt:1: trailing whitespace.' } : undefined) });
+  await runPrePushSteps({ gate, ctx });
+  assert.equal(statusOf(gate, 'git diff --check'), STATUS.FAIL);
+  assert.equal(statusOf(gate, 'teljes egységteszt'), STATUS.NOT_RUN);
+  assert.ok(!calls.some((c) => c.args.includes('--test-reporter=tap')));
+  assert.equal(gate.finish(), 1);
+});
+
 test('runPrePushSteps: native-arch az egyetlen bukás + bukó doctor:arch → KIVÉTEL, a kapu zöld marad (teljes ág: közös fájl változott)', async () => {
   // Terv docs/specs/2026-11-23-aranyos-kapuk.md (A4, dokumentált változás): a teljes egységteszt csak visszaeséskor fut — itt egy
   // szelet-közös fájl (source/shared/) változása váltja ki.

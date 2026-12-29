@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c114d2e6"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-114: a kapu első percében piros lépés csak 10-20 perc múlva derült ki"
+    fix: "bármely korábbi FAIL után a hosszú egységteszt el sem indul"
+    rule: "A kapu piros gyors lépésnél azonnal zár; a hosszú teszt csak tiszta előzmény után fut."
