@@ -111,7 +111,7 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-105** — Levélválaszt tárgy és címzettek szerint keress.
 - **C-106** — Költséget mérés után állíts.
 - **C-108** — Gépi munka előtt: ott a tulajdonos?
-- **C-109** — Commit előtt `git status`: idegen fájl, link ne.
+- **C-109** — Commit előtt `git status`.
 - **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngészőlépés: 20 s.
 - **C-112** — Hangnak `spokenHu` kell.
