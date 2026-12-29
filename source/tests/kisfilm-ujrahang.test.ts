@@ -33,7 +33,7 @@ function deps(tag: string, speech?: ClipDeps["speech"]): ClipDeps & { chats: num
     image: async () => { throw new Error("no image"); },
     check: async () => { throw new Error("no check"); },
     still: async () => { throw new Error("no still"); },
-    speech: speech ?? (async (text: string, _voice: unknown, opts?: { only?: string }) => { d.only.push(opts?.only); return Object.assign(Buffer.from(`${tag}:${text}`), { tts: "gemini" }); }),
+    speech: speech ?? (async (text: string, _voice: unknown, opts?: { only?: string }) => { d.only.push(opts?.only); return Object.assign(Buffer.from(`${tag}:${text}`), { tts: "openrouter-elevenlabs" }); }),
     hear: async (audio: Buffer) => audio.toString().replace(/^[a-z]+:/, ""),
     audioMs: () => 6200,
   } as ClipDeps & { chats: number; only: unknown[] };
@@ -50,14 +50,14 @@ async function novaClip() {
   return { input, clip: made.clip };
 }
 
-test("KISFILM-AOEDE-UJRAHANG: same script, new audio, no text call, every voice request is Gemini-only", async () => {
+test("KISFILM-AOEDE-UJRAHANG: same script, new audio, no text call, every voice request asks only the grade narrator", async () => {
   const { input, clip } = await novaClip();
   const d = deps("aoede");
   const r = await revoiceCodeClip(clip, input, clipBandFor(6), d, put);
   assert.ok("clip" in r, JSON.stringify((r as { problems?: unknown }).problems));
   assert.equal(d.chats, 0);
   assert.equal(r.stats.chats, 0);
-  assert.ok(d.only.length >= clip.steps.length && d.only.every((o) => o === "gemini"), JSON.stringify(d.only));
+  assert.ok(d.only.length >= clip.steps.length && d.only.every((o) => o === "openrouter-elevenlabs"), JSON.stringify(d.only));
   assert.deepEqual(r.clip.steps.map((s) => s.say), clip.steps.map((s) => s.say));
   assert.equal(r.clip.title, clip.title);
   assert.ok(r.clip.steps.every((s, i) => s.audio && s.audio !== clip.steps[i].audio), "every step gets new audio");
@@ -65,7 +65,7 @@ test("KISFILM-AOEDE-UJRAHANG: same script, new audio, no text call, every voice 
 
 test("KISFILM-AOEDE-UJRAHANG: a voice failure returns problems (the stored clip stays)", async () => {
   const { input, clip } = await novaClip();
-  const r = await revoiceCodeClip(clip, input, clipBandFor(6), deps("x", async () => { throw new Error("gemini-hang: HTTP 402"); }), put);
+  const r = await revoiceCodeClip(clip, input, clipBandFor(6), deps("x", async () => { throw new Error("openrouter-elevenlabs-hang: HTTP 402"); }), put);
   assert.ok("problems" in r);
   assert.match(r.problems.join(" "), /402/);
 });

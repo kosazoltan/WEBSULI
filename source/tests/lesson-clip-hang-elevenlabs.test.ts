@@ -6,7 +6,7 @@ import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
 import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipAltVoice, clipBandFor, clipVoiceForClassroom } from "../shared/clip-style";
 import { clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
-import { OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, clipTtsOrder, openRouterTtsBody } from "../server/lesson-clips-tts";
+import { OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody } from "../server/lesson-clips-tts";
 import { unifyVoice, type ClipDeps } from "../server/lesson-clips";
 import { codeClipCostUsd, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { mediaId } from "../server/lesson-clip-media";
@@ -35,8 +35,7 @@ function mp3(tag: string, frames = 40): Buffer {
   return Buffer.concat(Array.from({ length: frames }, () => frame));
 }
 const tagOf = (bytes: Buffer) => bytes.toString("latin1", 8, 40).split("\0")[0];
-const EL = { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova" };
-const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or-key", gemini: "gk", openAi: "ok", tts: EL, ...extra });
+const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or-key", openAi: "ok", ...extra });
 const isOrSpeech = (c: Call) => c.url === OPENROUTER_TTS_URL;
 
 test("voice by grade: 1–4 Vera, 5–12 Csaba, unknown / 0 / non-integer Csaba; the alternative is the other one", () => {
@@ -49,15 +48,6 @@ test("voice by grade: 1–4 Vera, 5–12 Csaba, unknown / 0 / non-integer Csaba;
   assert.equal(clipAltVoice(CLIP_VOICE_CSABA).name, "Vera");
 });
 
-test("order (KISFILM-AKCENTUS-HANGCSERE 12-12): default = native chain; openrouter-elevenlabs → own voice → other voice → direct ElevenLabs, never Gemini / OpenAI", () => {
-  const all = { gemini: true, openai: true, elevenlabs: true, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true };
-  assert.deepEqual(clipTtsOrder(undefined, all), ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "elevenlabs"]);
-  assert.deepEqual(clipTtsOrder(" OpenRouter-ElevenLabs ", all), ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "elevenlabs"]);
-  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", { gemini: true, openai: false, elevenlabs: false, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true }), ["openrouter-elevenlabs", "openrouter-elevenlabs-alt"]);
-  // the old three-key availability record (index.ts start-up log) still works
-  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", { gemini: true, openai: true, elevenlabs: false }), [], "no native narrator → no voice");
-});
-
 test("request body: the proven OpenRouter call (eleven-v4-turbo, our voice id, mp3)", () => {
   assert.equal(OPENROUTER_TTS_URL, "https://openrouter.ai/api/v1/audio/speech");
   assert.equal(OPENROUTER_TTS_MODEL, "elevenlabs/eleven-v4-turbo");
@@ -68,7 +58,7 @@ test("request body: the proven OpenRouter call (eleven-v4-turbo, our voice id, m
 test("the switch: first request is OpenRouter with the grade voice (Bearer key, no redirect); the result carries tts + usd by characters", async () => {
   await withFetch(() => new Response(mp3("CSABA"), { status: 200 }), async (calls) => {
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-    assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs", "openrouter-elevenlabs-alt"], "KISFILM-AKCENTUS-HANGCSERE: no Gemini / OpenAI");
+    assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "openrouter-mai"]);
     const text = "A HCl protont ad a víznek.";
     const out = await deps.speech!(text, CLIP_VOICE_CSABA) as Buffer & { tts?: string; usd?: number };
     assert.equal(tagOf(out), "CSABA");
@@ -83,7 +73,7 @@ test("the switch: first request is OpenRouter with the grade voice (Bearer key, 
   });
 });
 
-test("fallback chain: Csaba fails → Vera; both fail → NO voice (never Gemini / OpenAI, owner 12-12)", async () => {
+test("fallback chain: Csaba fails → Vera; every voice fails → NO voice (never Gemini / OpenAI, owner 12-12)", async () => {
   // Csaba 500 (×3 retries) → Vera answers
   await withFetch((c) => isOrSpeech(c) ? (c.body?.voice === CLIP_VOICE_CSABA.id ? new Response("x", { status: 500 }) : new Response(mp3("VERA"), { status: 200 })) : new Response("nem", { status: 500 }), async (calls) => {
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
@@ -97,7 +87,7 @@ test("fallback chain: Csaba fails → Vera; both fail → NO voice (never Gemini
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
     assert.equal(tagOf(await deps.speech!("Szia!", CLIP_VOICE_VERA)), "CSABA");
   });
-  // both ElevenLabs voices fail → the chapter gets no voice (it waits and is retried later); Gemini / OpenAI are never called
+  // every OpenRouter voice fails → the chapter gets no voice (it waits and is retried later); Gemini / OpenAI are never called
   await withFetch((c) => isOrSpeech(c) ? new Response("x", { status: 400 }) : c.url.includes("generativelanguage") || c.url.includes("api.openai.com") ? new Response(mp3("ACCENT"), { status: 200 }) : new Response("x", { status: 400 }), async (calls) => {
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
     await assert.rejects(deps.speech!("Szia!", CLIP_VOICE_CSABA));
@@ -174,13 +164,4 @@ test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba; grade
       assert.ok(Math.abs((withTts - withoutTts) - chars * 40 / 1e6) < 2e-4, `${withTts} ${withoutTts}`);
     }
   }
-});
-
-test("KISFILM-ELEVENLABS-KOLTSEG × KISFILM-HANG-TERMESZETES: LESSON_CLIP_TTS_FALLBACK=off keeps only the OpenRouter ElevenLabs narrator", () => {
-  const avail = { gemini: true, openai: true, elevenlabs: true, "openrouter-elevenlabs": true, "openrouter-elevenlabs-alt": true };
-  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", avail, false), ["openrouter-elevenlabs"], "no alt narrator, no Gemini / OpenAI fallback");
-  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", avail, true), ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "elevenlabs"]);
-  assert.deepEqual(clipTtsOrder("openrouter-elevenlabs", { ...avail, "openrouter-elevenlabs": false }, false), [], "unavailable primary → no voice at all");
-  const deps = clipProviders({ openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova", fallback: false } } as ClipKeys);
-  assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs"]);
 });

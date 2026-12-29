@@ -16,16 +16,27 @@ Olvasat a döntőbírónál: a táblázat Opus 5.5 sorában a döntőbíró is s
 Sonnet 5.6. A két szolgáltató így továbbra is különböző.
 
 ## Megszűnő modellek (forrás: developers.openai.com/api/docs/deprecations, 2026-12-29)
-- `gpt-4o-mini-tts`: 2027-01-06. Utódja nem a Speech végponton fut, ezért nem cserélhető névcserével. A tartalék szerepét az azonos
-  OpenRouter-útvonal másik mesélője már betölti; az idegen szavaknak saját anyanyelvi ElevenLabs-hangja van. Az OpenAI-hang kikerül.
-- `gpt-4o-transcribe`: 2027-02-26 → `gpt-transcribe` (`languages[]` a `language` helyett). Hangkapu; független marad a beszélő hangtól.
-- `whisper-1`: 2027-02-26 → `elevenlabs/scribe-v3` OpenRouteren (`verbose_json`, szóidő). Az utód `gpt-transcribe` nem ad szóidőt.
-  Hiba esetén a meglévő karakterarányos becslés marad.
+- `gpt-4o-mini-tts`: 2027-01-06. Utódja nem a Speech végponton fut, és nem garantálja a szó szerinti felolvasást. Kikerül.
+- `gpt-4o-transcribe`, `whisper-1`: 2027-02-26. Helyettük `elevenlabs/scribe-v3` (hangkapu és szóidő); a hangkapu tartaléka `openai/gpt-transcribe`.
 
-## Egyetlen hangútvonal
-- A Gemini-hang teljesen kikerül a kódból (élesben sosem szólt, a kulcs a kiválasztásban csak kockázat).
-- A közvetlen ElevenLabs-út is kikerül: ugyanazt a hangot adta volna másodszor, másik számlára. Marad az OpenRouter.
+## Egy útvonal, két hangszolgáltató (tulajdonosi döntés, 2026-12-29 14:26: tartalék nélkül nem maradhat hang)
+- Minden hang az OpenRouteren szól. Sorrend: az évfolyam mesélője (ElevenLabs) → a másik mesélő (ElevenLabs) → Microsoft MAI-Voice-2.1
+  magyar hangja (Csaba helyett Levente, Vera helyett Lilla). Idegen szó: ElevenLabs anyanyelvi hang → Microsoft anyanyelvi hang
+  (Olivia, Mia, Soleil). Idegen szöveget magyar hang továbbra sem olvas.
+- A Gemini-hang, az OpenAI-hang és a közvetlen ElevenLabs-út kikerül: egy mondat egy helyen fizetendő.
+- A `LESSON_CLIP_TTS_FALLBACK=off` a mesélő tartalékait kikapcsolja. Ha élesben így áll, a tartalékhoz törölni kell.
+- Az OpenRouter teljes leállása ellen ez nem véd: ilyenkor a fejezet vár, és a háttérfolyamat később újrapróbálja.
 - A már tárolt `gemini/…`, `openai/…`, `elevenlabs/…` hangcímkék olvashatók maradnak (régi filmek).
+
+## Mérés (2026-12-29, OpenRouter, a program saját `speechDistance` mértékével)
+| Felismerő | Hibátlan felvétel téves jelzése (12) | Átírt szó jelezve (12) | Kivágott hang jelezve (12) | Átlagár |
+|---|---|---|---|---|
+| scribe-v3 | 0 (a „4-gyel” = „néggyel” javítás után) | 10 | 6 | 0,00017 USD |
+| gpt-transcribe | 0 | 10 | 5 | 0,00028 USD |
+
+A két át nem ment átírás mindkettőnél ugyanaz (elírt betű, amelyet a felismerő helyesre javít). Szóidő: a scribe-v3 és a whisper-1 eltérésének
+mediánja 0,04 s. A Microsoft-hangok 15 idegen és 20 magyar mondatából minden érthető; a `en-US-Harper` az egyszavas „apple”-t kétszer
+mondta, ezért az angol tartalék Olivia. A hangok természetességét csak hallgató tudja megítélni.
 
 ## Megmaradó szabályok
 - A megkezdett gyártás (mentett beszélgetés, mentett forrásgyűjtés) új fizetős hívás nélkül folytatható.

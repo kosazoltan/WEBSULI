@@ -15,8 +15,8 @@ import { recordChapterVoice } from "./lesson-clips-voice";
 
 /**
  * KISFILM-KODBOL K3 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos kisfilm szerveres gyártása. A szövegmodell
- * (Astra, tartalék Opus) tanító forgatókönyvet ír a jelenet-DSL-ben (JSON, NEM kód), a validátor (`codeClipProblems`) ellenőrzi, bukásnál
- * javító kör; lépésenként Aoede-hang (tartalék Nova, egy kisfilm = egy hang), a lépés hossza a hangé, a szóidők (ha a szolgáltató
+ * (Opus, tartalék Astra) tanító forgatókönyvet ír a jelenet-DSL-ben (JSON, NEM kód), a validátor (`codeClipProblems`) ellenőrzi, bukásnál
+ * javító kör; lépésenként ElevenLabs-hang (egy kisfilm = egy hang), a lépés hossza a hangé, a szóidők (ha a szolgáltató
  * ad) a hang átiratából. Tárolás: JSON + hang — kép és MP4 nincs.
  */
 export type ClipGenMode = "video" | "code" | "hybrid";
@@ -47,8 +47,8 @@ export function codeChatReserveUsd(system = "", user = ""): number {
 }
 
 /**
- * Egységárak (USD, felső becslés): forgatókönyv-hívás (csak ha nincs usage.cost), hang (Gemini Aoede soronként), hangkapu
- * (gpt-4o-transcribe ~5 mp), szóidő (whisper-1 ~5 mp, 0,006 USD/perc).
+ * Egységárak (USD, felső becslés): forgatókönyv-hívás (csak ha nincs usage.cost), hang (hívásonként; a karakterdíj ezen felül), hangkapu
+ * (scribe-v3 ~5 mp), szóidő (scribe-v3 ~5 mp).
  */
 export const CODE_CLIP_UNIT_USD = { chat: codeChatReserveUsd(), speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
 type CodeClipDeps = ClipDeps & { revoiceBudgetUsd?: number; chatBudgetUsd?: number; canRepeatVoice?: (spentCredits: number) => boolean };
@@ -504,7 +504,7 @@ async function makeCodePass(input: CodeClipInput, band: DesignThemeId, deps: Cod
   const steps: Array<CodeClipStep & { tts?: string }> = draft.steps.map((s) => ({ ...s }));
   try {
     if (deps.speech) {
-      // Lépésenként párhuzamosan (legfeljebb CODE_TTS_PARALLEL; a szolgáltatói korlát — Gemini 2 — ezen belül is érvényes):
+      // Lépésenként párhuzamosan (legfeljebb CODE_TTS_PARALLEL; a szolgáltatói korlát — 2 — ezen belül is érvényes):
       // a fejezetek sorban mennek, a fejezeten belüli hangok nem várnak egymásra (mérve: sorosan ~150 s / fejezet).
       const speechDeps = lang ? nativeSegmentSpeech(deps.speech, deps, lang) : deps.speech;
       await inParallel(steps, CODE_TTS_PARALLEL, async (step) => {
@@ -602,10 +602,10 @@ export function codeClipDraftAnswer(clip: CodeClip): string {
 
 /**
  * KISFILM-AOEDE-UJRAHANG (mérve 12-01: a pótlás 43 kisfilmje a Nova-tartalékhangon készült, Gemini 402): a forgatókönyv marad,
- * CSAK a hang készül újra a megadott szolgáltatóval (alap: gemini → Aoede) a gyártás saját útján (hangkapu, egységesítés, tempó,
+ * CSAK a hang készül újra a megadott szolgáltatóval (alap: az évfolyam mesélője) a gyártás saját útján (hangkapu, egységesítés, tempó,
  * szóidők). A tárolt forgatókönyv olvasása ingyenes. Csak a 110 mp feletti hang utólagos rövidítése hív szövegmodellt.
  */
-export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, only = "gemini"): ReturnType<typeof makeChapterCodeClip> {
+export async function revoiceCodeClip(clip: CodeClip, input: CodeClipInput, band: DesignThemeId, deps: CodeClipDeps, putMedia: PutMedia, only = "openrouter-elevenlabs"): ReturnType<typeof makeChapterCodeClip> {
   const stats = emptyCodeStats();
   const speech = deps.speech;
   if (!speech) return { problems: ["hang: nincs hangszolgáltató"], stats };

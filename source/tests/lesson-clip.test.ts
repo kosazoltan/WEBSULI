@@ -7,7 +7,7 @@ import { CLIP_BAND_STYLE } from "../shared/clip-style";
 import { huNumberWords, spokenHu } from "../shared/hu-numbers";
 import { lessonClipMedia, lessonClips } from "../shared/schema";
 import { CLIP_MEDIA_CACHE_CONTROL, mediaId, mediaReply } from "../server/lesson-clip-media";
-import { CLIP_AUDIO_FORMAT, ELEVENLABS_PARALLEL, FFMPEG_ARGS, limiter, mp3DurationMs } from "../server/lesson-clips-providers";
+import { OPENROUTER_TTS_PARALLEL, FFMPEG_ARGS, limiter, mp3DurationMs } from "../server/lesson-clips-providers";
 
 // docs/specs/2026-11-10-fejezet-kisfilmek-v2.md — fejezetszöveg, forgatókönyv-kapuk, média, migrációk.
 
@@ -77,7 +77,7 @@ test("a számok magyar kiolvasása a hanghoz: egészek, tizedes törtek; a szöv
 });
 
 test("a hangkérések sorba állnak: egyszerre legfeljebb annyi fut, amennyit az előfizetés enged", async () => {
-  assert.ok(ELEVENLABS_PARALLEL < 3, "az előfizetés 3 egyidejű kérést enged (mérve) — alatta kell maradni");
+  assert.ok(OPENROUTER_TTS_PARALLEL < 3, "az előfizetés 3 egyidejű kérést enged (mérve) — alatta kell maradni");
   const queue = limiter(2);
   let running = 0, peak = 0;
   const results = await Promise.all(Array.from({ length: 7 }, (_, i) => queue(async () => { peak = Math.max(peak, ++running); await new Promise((r) => setTimeout(r, 5)); running--; return i; })));
@@ -165,7 +165,6 @@ test("az MP3 hossza a keretek megszámolásával — eltérő bitrátájú első
   const hundred = Buffer.concat([id3, frame(5, 208), ...Array.from({ length: 99 }, () => frame(9, 417))]); // az első keret 64 kbit/s-os
   assert.equal(mp3DurationMs(hundred), Math.round((100 * 1152 / 44100) * 1000));
   assert.equal(mp3DurationMs(Buffer.from("nem hang")), 0);
-  assert.equal(CLIP_AUDIO_FORMAT, "mp3_44100_128", "a jóváhagyott hangminőség");
 });
 
 test("a v2 kisfilm sémája a korosztály mondathosszát is ellenőrzi", () => {

@@ -4,7 +4,7 @@
  *
  * Használat: tsx scripts/clip-trial.ts <lecke.json> <fejezetindex> <kimeneti mappa>
  *   A lecke.json a `GET /api/lessons/by-file/:id` válasza. Kulcsok környezeti változóból: OPENROUTER_API_KEY (kötelező),
- *   ELEVENLABS_API_KEY, OPENAI_API_KEY, FFMPEG_PATH (elhagyhatók).
+ *   OPENAI_API_KEY, FFMPEG_PATH (elhagyhatók).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

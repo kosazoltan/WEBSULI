@@ -50,7 +50,7 @@ test("the three native voices are distinct and none is a Hungarian narrator", ()
 });
 
 test("providers: a German / French segment goes to OpenRouter with the native voice; the env override still wins", async () => {
-  const keys: ClipKeys = { openRouter: "or-key", openAi: "ok", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova" } };
+  const keys: ClipKeys = { openRouter: "or-key", openAi: "ok" };
   const realFetch = globalThis.fetch;
   const voices: unknown[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {

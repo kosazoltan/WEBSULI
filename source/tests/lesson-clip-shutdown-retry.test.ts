@@ -13,7 +13,7 @@ test("leállítás: a 429 utáni újrapróbára várakozás azonnal megszakad, �
   let calls = 0;
   globalThis.fetch = (async () => { calls++; return new Response("torlódás", { status: 429 }); }) as typeof fetch;
   try {
-    const deps = clipProviders({ openRouter: "k", elevenLabs: "e" });
+    const deps = clipProviders({ openRouter: "k" });
     const speech = deps.speech!("szöveg", CLIP_BAND_STYLE.adventure.voice);
     while (!calls) await new Promise((r) => setTimeout(r, 1));
     const started = Date.now();

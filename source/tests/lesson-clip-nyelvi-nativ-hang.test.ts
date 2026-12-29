@@ -8,7 +8,7 @@ import type { CodeClipDraft } from "../shared/clip-scene";
 import { codeClipSystemPrompt, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { heardDistance, speakChecked, unifyVoice, type ClipDeps } from "../server/lesson-clips";
 import { clipKeys, clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
-import { GEMINI_TTS_URL, MP3_CONCAT_ARGS, OPENAI_TTS_URL, OPENROUTER_TTS_URL } from "../server/lesson-clips-tts";
+import { MP3_CONCAT_ARGS, OPENROUTER_TTS_URL } from "../server/lesson-clips-tts";
 import { articulated } from "../server/lesson-clips-lang";
 
 // Spec: docs/specs/2026-12-03-kisfilm-nyelvi-nativ-hang.md (KISFILM-NYELVI-NATIV-HANG) — owner bug report 2026-12-03: in the
@@ -199,47 +199,39 @@ test("unifyVoice re-records a language step with its marks (the foreign segment 
   assert.deepEqual(texts, ["Ez [en]cat[/en]."]);
 });
 
-test("providers: the foreign chain is native-only — OpenRouter native voice → OpenAI English voice → (ElevenLabs key) — never Csaba / Vera / Gemini", async () => {
-  const keys: ClipKeys = { openRouter: "or-key", gemini: "gk", openAi: "ok", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova" } };
-  // 1) the native voice answers
+test("providers: a foreign segment is read only by the native voice — the second provider steps in when the first fails; never a Hungarian voice", async () => {
+  const keys: ClipKeys = { openRouter: "or-key", openAi: "ok" };
   await withFetch(() => new Response(new Uint8Array(mp3("N"))), async (calls) => {
-    const deps = clipProviders(keys);
-    const bytes = await deps.foreignSpeech!("apple.", EN);
+    const bytes = await clipProviders(keys).foreignSpeech!("apple.", EN) as Buffer & { usd?: number; tts?: string; ttsVoice?: string };
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, OPENROUTER_TTS_URL);
     assert.equal(calls[0].body?.voice, EN.nativeVoice!.id);
     assert.equal(calls[0].body?.input, "apple.");
-    assert.ok(bytes.length > 0 && typeof bytes.usd === "number");
+    assert.ok(Math.abs((bytes.usd ?? 0) - "apple.".length * 40 / 1e6) < 1e-12);
+    assert.deepEqual([bytes.tts, bytes.ttsVoice], ["openrouter-elevenlabs-native", EN.nativeVoice!.name]);
   });
-  // 2) the native voice fails → OpenAI with the English voice and English instructions
-  await withFetch((c) => (c.url === OPENROUTER_TTS_URL ? new Response("x", { status: 500 }) : new Response(new Uint8Array(mp3("O")))), async (calls) => {
-    const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
-    await deps.foreignSpeech!("Good morning.", EN);
-    const openAi = calls.filter((c) => c.url === OPENAI_TTS_URL);
-    assert.equal(openAi.length, 1);
-    assert.equal(openAi[0].body?.voice, EN.openAiVoice);
-    assert.doesNotMatch(String(openAi[0].body?.instructions), /magyar/i);
-    assert.match(String(openAi[0].body?.instructions), /English/);
+  // ElevenLabs down (error or an empty 200) → the second provider's native voice, with its own price
+  for (const down of [() => new Response("x", { status: 500 }), () => new Response(new Uint8Array(0))]) await withFetch((c) => c.body?.voice === EN.nativeVoice!.id ? down() : new Response(new Uint8Array(mp3("M"))), async (calls) => {
+    const bytes = await clipProviders(keys, {}, { retryWaitMs: 0 }).foreignSpeech!("Good morning.", EN) as Buffer & { usd?: number; tts?: string; ttsVoice?: string };
+    assert.deepEqual([bytes.tts, bytes.ttsVoice], ["openrouter-mai-native", "Olivia"]);
+    assert.deepEqual([calls.at(-1)!.body?.model, calls.at(-1)!.body?.voice], ["microsoft/mai-voice-2.1", "en-US-Olivia:MAI-Voice-2.1"]);
+    assert.ok(Math.abs((bytes.usd ?? 0) - "Good morning.".length * 22 / 1e6) < 1e-12);
   });
-  // 3) everything fails → an error, never a Hungarian voice and never Gemini
+  // both down → an error, never a Hungarian voice
   await withFetch(() => new Response("x", { status: 500 }), async (calls) => {
-    const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
-    await assert.rejects(() => deps.foreignSpeech!("Good morning.", EN));
-    assert.ok(calls.every((c) => c.url !== GEMINI_TTS_URL), "no Gemini");
-    assert.ok(calls.every((c) => !HU_VOICE_IDS.has(String(c.body?.voice))), "no Hungarian voice");
-    assert.ok(calls.every((c) => c.body?.voice !== "nova"), "not the Hungarian-instructed nova");
+    await assert.rejects(() => clipProviders(keys, {}, { retryWaitMs: 0 }).foreignSpeech!("Good morning.", EN));
+    assert.deepEqual([...new Set(calls.map((c) => c.body?.voice))], [EN.nativeVoice!.id, EN.backupVoice.id]);
+    assert.ok(calls.every((c) => c.url === OPENROUTER_TTS_URL && !HU_VOICE_IDS.has(String(c.body?.voice)) && !String(c.body?.voice).startsWith("hu-")));
+  });
+  // no ElevenLabs voice for the language → straight to the second provider
+  await withFetch(() => new Response(new Uint8Array(mp3("N"))), async (calls) => {
+    await clipProviders(keys).foreignSpeech!("apple.", { ...EN, nativeVoice: null });
+    assert.deepEqual(calls.map((c) => c.body?.voice), [EN.backupVoice.id]);
   });
 });
 
-test("providers: the direct ElevenLabs native fallback returns its credits and USD fee (character-cost header × unit price)", async () => {
-  const keys: ClipKeys = { openRouter: "or-key", elevenLabs: "ek", tts: { primary: "openrouter-elevenlabs", geminiVoice: "Aoede", openAiVoice: "nova", elevenLabsUsdPerCredit: 0.0003 } };
-  await withFetch((c) => (c.url.includes("elevenlabs.io") ? new Response(new Uint8Array(mp3("E")), { headers: { "character-cost": "100" } }) : new Response("x", { status: 500 })), async () => {
-    const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
-    const bytes = await deps.foreignSpeech!("Good morning.", EN) as Buffer & { credits?: number; usd?: number; tts?: string };
-    assert.equal(bytes.tts, "elevenlabs-native");
-    assert.equal(bytes.credits, 100);
-    assert.ok(Math.abs((bytes.usd ?? 0) - 0.03) < 1e-12);
-  });
+test("every foreign language has a second provider's voice of its own locale", () => {
+  for (const l of Object.values(CLIP_FOREIGN_LANGS)) assert.ok(l!.backupVoice.id.startsWith(`${l!.locale}-`), l!.locale);
 });
 
 test("native voice override from env, per language", () => {
@@ -268,10 +260,6 @@ test("mp3 join: foreign parts get atempo + pause before/after, everything resamp
   assert.equal(args.at(-1), "ki.mp3");
 });
 
-test("type: ClipForeignLang is exported for the providers", () => {
-  const l: ClipForeignLang = EN;
-  assert.ok(l.openAiInstructions.length > 20);
-});
 
 test("articulated: a closing mark; a lone English \"I\" is sent as \"i.\" (measured: \"I.\" was read as the numeral one)", () => {
   assert.equal(articulated("apple", "en"), "apple.");

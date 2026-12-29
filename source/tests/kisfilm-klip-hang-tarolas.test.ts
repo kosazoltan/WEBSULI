@@ -5,7 +5,7 @@ import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/code-clip";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, clipBandFor } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_VOICE_CSABA, clipBandFor } from "../shared/clip-style";
 import { clipVoiceSatisfies, formatClipVoice, OWNER_CHOSEN_VOICES, parseClipVoice } from "../shared/clip-voice";
 import { eligibleSections, makeAndStoreCodeClip, makeChapterClip, type ClipDeps, type ClipProducer, type ClipRow } from "../server/lesson-clips";
 import { makeChapterCodeClip } from "../server/lesson-clips-code";
@@ -37,8 +37,7 @@ test("clip voice label: format, parse, target check (single voice, mixed, native
   assert.equal(clipVoiceSatisfies("elevenlabs/Vera", { narrator: "elevenlabs/Vera", native: { en: "elevenlabs/Rachel" } }), false, "the native voice is missing");
 });
 
-// KISFILM-AKCENTUS-HANGCSERE (12-12): Gemini / OpenAI only by an explicit primary — this provider-mechanics test pins it.
-const keys = { openRouter: "or", gemini: "gk", openAi: "ok", tts: { primary: "gemini", geminiVoice: "Aoede", openAiVoice: "nova" } };
+const keys = { openRouter: "or" };
 function mp3(tag: string, frames = 40): Buffer {
   const frame = Buffer.alloc(417);
   frame.set([0xff, 0xfb, 0x90, 0x64]);
@@ -46,27 +45,18 @@ function mp3(tag: string, frames = 40): Buffer {
   return Buffer.concat(Array.from({ length: frames }, () => frame));
 }
 
-test("provider chain: the returned audio names the provider AND the voice (gemini/Aoede; fallback openai/nova)", async () => {
-  const VOICE = CLIP_BAND_STYLE[Object.keys(CLIP_BAND_STYLE)[0] as keyof typeof CLIP_BAND_STYLE].voice;
+test("provider chain: the returned audio names the provider AND the voice (the grade narrator; fallback: the other narrator)", async () => {
   const realFetch = globalThis.fetch;
-  let geminiDown = false;
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.includes("generativelanguage")) {
-      if (geminiDown) return new Response("{}", { status: 503 });
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/L16;codec=pcm;rate=24000", data: Buffer.alloc(4800, 1).toString("base64") } }] } }] }), { status: 200 });
-    }
-    return new Response(mp3("NOVA"), { status: 200 });
-  }) as typeof fetch;
+  let csabaDown = false;
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => csabaDown && JSON.parse(String(init?.body)).voice === CLIP_VOICE_CSABA.id
+    ? new Response("{}", { status: 400 }) : new Response(mp3("HANG"), { status: 200 })) as typeof fetch;
   try {
-    const deps = clipProviders(keys, {}, { toMp3: async () => mp3("GEMINI"), retryWaitMs: 0 });
-    const a = await deps.speech!("Szia!", VOICE) as Spoken;
-    assert.equal(a.tts, "gemini");
-    assert.equal(a.ttsVoice, "Aoede");
-    geminiDown = true;
-    const b = await deps.speech!("Szia!", VOICE) as Spoken;
-    assert.equal(b.tts, "openai");
-    assert.equal(b.ttsVoice, "nova");
+    const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
+    const a = await deps.speech!("Szia!", CLIP_VOICE_CSABA) as Spoken;
+    assert.deepEqual([a.tts, a.ttsVoice], ["openrouter-elevenlabs", "Csaba"]);
+    csabaDown = true;
+    const b = await deps.speech!("Szia!", CLIP_VOICE_CSABA) as Spoken;
+    assert.deepEqual([b.tts, b.ttsVoice], ["openrouter-elevenlabs-alt", "Vera"]);
   } finally { globalThis.fetch = realFetch; }
 });
 

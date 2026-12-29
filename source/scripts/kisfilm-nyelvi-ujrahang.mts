@@ -76,7 +76,6 @@ async function main(): Promise<void> {
   const keys = clipKeys();
   if (!keys) { console.error("Hiányzik az OPENROUTER_API_KEY."); process.exit(1); }
   // Owner decision 2026-12-02: the narrator is ElevenLabs via OpenRouter (Csaba / Vera) — pinned for this batch.
-  keys.tts = { ...(keys.tts ?? { geminiVoice: "Aoede", openAiVoice: "nova" }), primary: "openrouter-elevenlabs" };
   const deps = clipProviders(keys);
   const only = "openrouter-elevenlabs";
   let n = 0;

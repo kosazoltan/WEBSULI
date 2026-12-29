@@ -206,7 +206,7 @@ export type ClipDeps = {
   /** A tárolásra szánt kép (1280×720 WebP). */
   still(image: { bytes: Buffer; mime: string }): Promise<Buffer>;
   /**
-   * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "gemini", "openai"). `only`: csak ez a szolgáltató
+   * A hang; a visszaadott bájtok `tts` mezője a hangot adó szolgáltató neve (pl. "openrouter-elevenlabs"). `only`: csak ez a szolgáltató
    * (KISFILM-HANG-EGYSEG: vegyes hangú fejezet egységesítése).
    */
   /** `usd` / `credits`: the metered fee of a provider that bills per character (ElevenLabs, KISFILM-ELEVENLABS-KOLTSEG). */
@@ -443,7 +443,9 @@ const describe = clipLogDetail;
 
 /** Egy mondat hangja legfeljebb ennyiszer készül el, amíg a visszaírt szöveg betűre nem egyezik. */
 export const CLIP_SPEECH_ATTEMPTS = 3;
-const letters = (text: string) => spokenHu(text).normalize("NFC").toLocaleLowerCase("hu").replace(/[^\p{L}]/gu, "");
+const letters = (text: string) => spokenHu(text).normalize("NFC").toLocaleLowerCase("hu").replace(/[^\p{L}]/gu, "")
+  // A felismerő „4-gyel” alakja kiírva „négygyel”, a szövegben „néggyel”: ugyanaz a hang.
+  .replace(/gygy/g, "ggy");
 /**
  * A hangkapu mértéke: az elmondandó és a visszahallott szöveg szerkesztési távolsága, csak a betűkön (írásjel, szóköz, kis- és nagybetű
  * nem számít; az ékezet IGEN — mérve 2026-11-10: a hangmodell „síkság” helyett „síkség”-et mondott). A számjegyek mindkét oldalon
@@ -637,8 +639,8 @@ export async function narrationTempo(bytes: Buffer, deps: Pick<ClipDeps, "tempo"
 }
 
 /**
- * KISFILM-HANG-EGYSEG (tulajdonosi döntés): egy kisfilmben EGY narrátorhang szól. Ha egy jelenet hangja a fő szolgáltató (Gemini Aoede)
- * hibája miatt a tartalékból (OpenAI nova) jött, a fejezet MINDEN jelenete újra elkészül azon a tartalékhangon (a sorrendben
+ * KISFILM-HANG-EGYSEG (tulajdonosi döntés): egy kisfilmben EGY narrátorhang szól. Ha egy jelenet hangja az évfolyam mesélője
+ * hibája miatt a tartalék mesélőtől jött, a fejezet MINDEN jelenete újra elkészül azon a tartalékhangon (a sorrendben
  * leghátsó használt szolgáltatón). Ha az egységesítés egy jelenetnél nem sikerül, a régi hang marad (figyelmeztetéssel).
  */
 export async function unifyVoice(

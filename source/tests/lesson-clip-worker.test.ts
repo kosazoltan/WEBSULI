@@ -99,8 +99,7 @@ test("kapcsolók: vészfék, gyártás csak kapcsolóval és kulccsal; plafonok 
   assert.equal(clipMediaBudgetBytes({ LESSON_CLIP_MEDIA_MAX_MB: "50" }), 50 * 1024 * 1024);
   assert.equal(clipKeys({}), null);
   // docs/specs/2026-11-22-kisfilm-videomodell.md: a kulcsok mellett a mozgókép-modell és -felbontás is (alapérték: 2.0 Mini, 480p).
-  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", gemini: undefined, elevenLabs: "el", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p", tts: { primary: undefined, geminiVoice: "Aoede", openAiVoice: "nova" } });
-  assert.equal(clipKeys({ OPENROUTER_API_KEY: "or" })?.elevenLabs, undefined);
+  assert.deepEqual(clipKeys({ OPENROUTER_API_KEY: " or ", ELEVENLABS_API_KEY: "el", OPENAI_API_KEY: "oa", FFMPEG_PATH: "/opt/ffmpeg" }), { openRouter: "or", openAi: "oa", ffmpeg: "/opt/ffmpeg", videoModel: "bytedance/seedance-2.0-mini", videoResolution: "480p", tts: {} });
 });
 
 test("a forgatókönyvíró utasítása a korosztály profilját viszi: figura, mondathossz, szabályok", () => {
@@ -710,9 +709,8 @@ test("I/O-leltár: minden szolgáltatói választörzs bájtkorlátos — a korl
   const realFetch = globalThis.fetch;
   const image = { bytes: Buffer.from("x"), mime: "image/jpeg" };
   const cases: Array<{ name: string; limit: number; status: number; call: () => Promise<unknown> }> = [];
-  const full = clipProviders({ openRouter: "k", openAi: "o", elevenLabs: "e" }, testTransport);
-  // A közvetlen ElevenLabs felismerőt a közvetlen ElevenLabs elsődleges aktiválja.
-  const orOnly = clipProviders(clipKeys({ OPENROUTER_API_KEY: "k", ELEVENLABS_API_KEY: "e", LESSON_CLIP_TTS_PRIMARY: "elevenlabs" })!, testTransport);
+  const full = clipProviders({ openRouter: "k", openAi: "o" }, testTransport);
+  const orOnly = clipProviders(clipKeys({ OPENROUTER_API_KEY: "k" })!, testTransport);
   for (const status of [200, 500]) {
     cases.push(
       { name: "forgatókönyv", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => full.chat("s", "u") },
@@ -722,7 +720,7 @@ test("I/O-leltár: minden szolgáltatói választörzs bájtkorlátos — a korl
       { name: "mozgókép-beküldés", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => full.video!(image, "p", 5) },
       { name: "hang", limit: CLIP_RESPONSE_LIMITS.audio, status, call: () => full.speech!("szöveg", STYLE.voice) },
       { name: "hangkapu (OpenAI)", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => full.hear!(Buffer.from("x")) },
-      { name: "hangkapu (ElevenLabs)", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => orOnly.hear!(Buffer.from("x")) },
+      { name: "szóidő", limit: CLIP_RESPONSE_LIMITS.text, status, call: () => orOnly.timings!(Buffer.from("x")) },
     );
   }
   try {

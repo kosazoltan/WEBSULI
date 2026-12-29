@@ -15,29 +15,25 @@ export type ClipForeignLang = {
   /** Prompt examples of a marked word and phrase. */
   sample: string;
   greeting: string;
-  /** Native ElevenLabs voice (OpenRouter `elevenlabs/eleven-v4-turbo`); null: only the env override / the OpenAI fallback. */
+  /** Native ElevenLabs voice (OpenRouter `elevenlabs/eleven-v4-turbo`); null: only the env override. */
   nativeVoice: { id: string; name: string } | null;
-  /** OpenAI `gpt-4o-mini-tts` fallback voice — with native-language instructions, never the Hungarian narrator instruction. */
-  openAiVoice: string;
-  openAiInstructions: string;
+  /** Second provider's native voice (OpenRouter `microsoft/mai-voice-2.1`) when ElevenLabs is down. Measured 2026-12-29: Olivia, not
+   *  Harper, for en-US — Harper says a single word twice. */
+  backupVoice: { id: string; name: string };
   /** Articulated: the foreign segment is slowed by this atempo factor (the whole clip's ×1.05 narrator tempo comes on top). */
   tempo: number;
   /** Pause before and after a foreign segment, milliseconds. */
   gapMs: number;
 };
 
-const instructions = (language: string, locale: string) =>
-  `You are a native ${language} speaker (${locale}) reading a word or phrase for children who are learning ${language}. ` +
-  `Say it slowly and clearly, articulating every word, with natural native pronunciation. Do not add anything.`;
-
 export const CLIP_FOREIGN_LANGS: Readonly<Partial<Record<string, ClipForeignLang>>> = {
   // Jessica: ElevenLabs premade American English voice (young, warm, clear) — child-friendly, native en-US.
-  angol: { code: "en", locale: "en-US", nameHu: "angol", sample: "apple", greeting: "Good morning!", nativeVoice: { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica" }, openAiVoice: "coral", openAiInstructions: instructions("American English", "en-US"), tempo: 0.9, gapMs: 300 },
+  angol: { code: "en", locale: "en-US", nameHu: "angol", sample: "apple", greeting: "Good morning!", nativeVoice: { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica" }, backupVoice: { id: "en-US-Olivia:MAI-Voice-2.1", name: "Olivia" }, tempo: 0.9, gapMs: 300 },
   // KISFILM-NYELVI-DE-FR (owner form 2026-12-04 09:40): the account has no native German / French voice (measured: 11 Hungarian +
   // 21 English premade); public ElevenLabs library voices work via OpenRouter and directly without adding them to the account.
   // Lea: native de-DE (young, warm) — Anaïs: native fr-FR standard (instructor). Probe: D:/tmp/kisfilm-nyelvi/proba-defr/.
-  nemet: { code: "de", locale: "de-DE", nameHu: "német", sample: "Apfel", greeting: "Guten Morgen!", nativeVoice: { id: "pMrwpTuGOma7Nubxs5jo", name: "Lea" }, openAiVoice: "coral", openAiInstructions: instructions("German", "de-DE"), tempo: 0.9, gapMs: 300 },
-  francia: { code: "fr", locale: "fr-FR", nameHu: "francia", sample: "pomme", greeting: "Bonjour !", nativeVoice: { id: "5OnMHwgTFgvPVwE8jP6B", name: "Anaïs" }, openAiVoice: "coral", openAiInstructions: instructions("French", "fr-FR"), tempo: 0.9, gapMs: 300 },
+  nemet: { code: "de", locale: "de-DE", nameHu: "német", sample: "Apfel", greeting: "Guten Morgen!", nativeVoice: { id: "pMrwpTuGOma7Nubxs5jo", name: "Lea" }, backupVoice: { id: "de-DE-Mia:MAI-Voice-2.1", name: "Mia" }, tempo: 0.9, gapMs: 300 },
+  francia: { code: "fr", locale: "fr-FR", nameHu: "francia", sample: "pomme", greeting: "Bonjour !", nativeVoice: { id: "5OnMHwgTFgvPVwE8jP6B", name: "Anaïs" }, backupVoice: { id: "fr-FR-Soleil:MAI-Voice-2.1", name: "Soleil" }, tempo: 0.9, gapMs: 300 },
 };
 
 /** The foreign language of a lesson subject (catalog key by `subjectKeyOf`, deterministic), or null for every other subject. */

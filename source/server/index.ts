@@ -545,7 +545,7 @@ app.use((req, res, next) => {
           const swept = sweepStaleClipDirs();
           if (swept) log(`[lesson-clips] ${swept} félbemaradt munkamappa törölve`);
         } }));
-        if (mode === "auto") log(`[lesson-clips] a kisfilm-háttérgyártás elindult (hang: ${clipTtsOrder(keys.tts?.primary, { gemini: !!keys.gemini, openai: !!keys.openAi, elevenlabs: !!keys.elevenLabs }).join(" → ") || "tartalék"}, kép: ${keys.openAi ? "OpenAI" : "OpenRouter"})`);
+        if (mode === "auto") log(`[lesson-clips] a kisfilm-háttérgyártás elindult (hang: ${clipTtsOrder(keys.tts).join(" → ") || "nincs"}, kép: ${keys.openAi ? "OpenAI" : "OpenRouter"})`);
       }, (error) => logger.error("[STARTUP] A kisfilm-háttérfolyamat nem indult:", error));
 
       // #168 — az előző folyamat halálakor árván maradt one-step futások hibára
