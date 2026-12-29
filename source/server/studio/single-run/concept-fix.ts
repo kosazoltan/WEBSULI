@@ -1,6 +1,6 @@
 /**
  * Egyfutásos fogalomjavítás (docs/specs/2026-10-16-egy-futas.md, S4a): a gyenge fogalom célzott újraírása, a hozzá igazított
- * gyakorlóbank és a lektorálás EGY beszélgetésben (Opus 5.5 medium, tartalék GPT-6.1 Sol) — ugyanazokkal a determinisztikus
+ * gyakorlóbank és a lektorálás EGY beszélgetésben (Opus 5.6 low, tartalék GPT-6.3 Astra) — ugyanazokkal a determinisztikus
  * kapukkal, mint a korábbi többmodelles út (`checkConceptFixResult`, `assertRepairCandidate`, blokkoló lektori jegyzetnél nincs mentés).
  */
 import { and, asc, eq, inArray } from "drizzle-orm";

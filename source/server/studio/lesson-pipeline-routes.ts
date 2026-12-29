@@ -46,7 +46,7 @@ import type { ExtractorFile } from "./extractor";
 
 /*
  * docs/specs/2026-10-16-egy-futas.md (S4b): a tananyaggyártás egyetlen útja az egyfutásos motor (Opus 5.5 medium egy beszélgetésben,
- * tartalék GPT-6.1 Sol). A régi többmodelles lépésgép (drive / driveTracked, automatikus folytatás, helyreállító vezérlő) kivezetve:
+ * tartalék GPT-6.1 Sol; 2026-12-29 óta Opus 5.6 low, tartalék GPT-6.3 Astra). A régi többmodelles lépésgép (drive / driveTracked, automatikus folytatás, helyreállító vezérlő) kivezetve:
  * a megállt gyártás a piszkozatából nem folytatódik, hanem a mentett forrásból egyfutásosan újragyártható (`remakeAsSingleRun`).
  */
 

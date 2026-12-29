@@ -146,7 +146,8 @@ export function servableClips(lesson: Pick<Lesson, "sections">, rows: readonly C
 }
 
 export function usesCodeForLesson(lesson: ClipLesson, subject: string, mode: ClipGenMode): boolean {
-  return !lesson.studioVideo && (lesson.studioCode === true || chapterUsesCode(mode, subject));
+  // Kódos módban a korábban mozgóképre jelölt lecke is kódból kap kisfilmet (2026-12-29).
+  return mode === "code" || !lesson.studioVideo && (lesson.studioCode === true || chapterUsesCode(mode, subject));
 }
 
 const isFresh = (publishedAt: Date | null, now: Date) => !!publishedAt && now.getTime() - publishedAt.getTime() <= CLIP_FRESH_DAYS * 86_400_000;

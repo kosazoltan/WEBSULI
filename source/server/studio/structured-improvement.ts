@@ -102,7 +102,7 @@ export async function generateStructuredImprovement(fileId: string, instruction?
   const [material] = await db.select().from(htmlFiles).where(eq(htmlFiles.id, fileId));
   if (!material) throw new Error("Az eredeti tananyag metaadatai nem találhatók.");
   const source = await loadSource(row.mapId);
-  // docs/specs/2026-10-16-egy-futas.md (S4a/S4b): minden szerep EGY beszélgetésben (Opus 5.5 medium, tartalék GPT-6.1 Sol).
+  // docs/specs/2026-10-16-egy-futas.md (S4a/S4b): minden szerep EGY beszélgetésben (Opus 5.6 low, tartalék GPT-6.3 Astra).
   const conversationCall = await singleRunRepairCall();
   const call: RepairCall = (step, system, user, role = requireRoleForStep(step)) => conversationCall(step, system, user, role);
   // TG-P7b: a csak-bank javításnak nincs tanári utasítása (a tanítás érintetlen).

@@ -9,7 +9,7 @@ import { codeClipVariantFor } from "../shared/clip-variants";
 import { clipBandFor } from "../shared/clip-style";
 import { CLIP_PROMPT_VERSION } from "../shared/clip-style";
 import { makeAndStoreCodeClip, clipRssGrowthExceeded, CLIP_RSS_LIMIT_BYTES } from "../server/lesson-clips";
-import { CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
+import { usesCodeForLesson, CLIP_NARRATION_TEMPO, narrationTempo, clipTodo, runClipRound, servableClips, eligibleSections, type ClipDeps, type ClipLesson, type ClipRow, type ClipStore } from "../server/lesson-clips";
 import { codeChatReserveUsd, teachingVisualProblems, chapterUsesCode, clipGenerationMode, codeClipCostUsd, codeClipSystemPrompt, CODE_CLIP_VERSION, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { clipProviders, clipWordTimings } from "../server/lesson-clips-providers";
 import { mediaId } from "../server/lesson-clip-media";
@@ -59,11 +59,18 @@ function memoryStore(lessons: ClipLesson[], initial: ClipRow[] = []) {
   return { store, rows };
 }
 
-test("LESSON_CLIP_MODE: alap video; code / hybrid; hibrid módban az ábrás tárgyak kódból", () => {
-  assert.equal(clipGenerationMode({}), "video");
-  assert.equal(clipGenerationMode({ LESSON_CLIP_MODE: "code" }), "code");
-  assert.equal(clipGenerationMode({ LESSON_CLIP_MODE: " Hybrid " }), "hybrid");
-  assert.equal(clipGenerationMode({ LESSON_CLIP_MODE: "valami" }), "video");
+test("mozgókép csak LESSON_CLIP_VIDEO=on mellett indulhat; különben minden film kódból készül, a mozgóképre jelölt leckéé is", () => {
+  for (const LESSON_CLIP_MODE of [undefined, "video", "hybrid", "valami"]) assert.equal(clipGenerationMode({ LESSON_CLIP_MODE }), "code", String(LESSON_CLIP_MODE));
+  const lesson = { id: "x", publishedAt: null, json: null, studioVideo: true };
+  assert.equal(usesCodeForLesson(lesson, "Történelem", clipGenerationMode({ LESSON_CLIP_MODE: "video" })), true);
+  assert.equal(usesCodeForLesson(lesson, "Történelem", "hybrid"), false, "bekapcsolt mozgóképnél a jelölés él");
+});
+
+test("LESSON_CLIP_VIDEO=on: LESSON_CLIP_MODE alap video; code / hybrid; hibrid módban az ábrás tárgyak kódból", () => {
+  assert.equal(clipGenerationMode({ LESSON_CLIP_VIDEO: " ON " }), "video");
+  assert.equal(clipGenerationMode({ LESSON_CLIP_VIDEO: "on", LESSON_CLIP_MODE: "code" }), "code");
+  assert.equal(clipGenerationMode({ LESSON_CLIP_VIDEO: "on", LESSON_CLIP_MODE: " Hybrid " }), "hybrid");
+  assert.equal(clipGenerationMode({ LESSON_CLIP_VIDEO: "on", LESSON_CLIP_MODE: "valami" }), "video");
   assert.equal(chapterUsesCode("video", "Matematika"), false);
   assert.equal(chapterUsesCode("code", "Történelem"), true);
   assert.equal(chapterUsesCode("hybrid", "Matematika"), true);

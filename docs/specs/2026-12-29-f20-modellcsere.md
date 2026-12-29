@@ -38,6 +38,12 @@ A két át nem ment átírás mindkettőnél ugyanaz (elírt betű, amelyet a fe
 mediánja 0,04 s. A Microsoft-hangok 15 idegen és 20 magyar mondatából minden érthető; a `en-US-Harper` az egyszavas „apple”-t kétszer
 mondta, ezért az angol tartalék Olivia. A hangok természetességét csak hallgató tudja megítélni.
 
+## Kisfilm csak kódból (tulajdonosi döntés, 2026-12-29 14:59)
+Minden új kisfilm kódból készül, a szövegét Opus 5.6 írja (medium). A Seedance-gyártás áll; csak `LESSON_CLIP_VIDEO=on` indíthatja. A már
+kész mozgóképes filmek megmaradnak. Mérés: Seedance 2.0 mini 6 mp 0,21 USD, tartalmilag hibás (12 helyett 8 szelet). Kódos film szövege
+két fejezetre, három-három próbával: Opus 5.6 0,03–0,09, Gemini 4 Helium 0,03–0,05, GPT-6.3 Astra 0,03–0,06 USD; a 18-ból 18 elsőre átment
+a program ellenőrzésén. A hang fejezetenként kb. 0,03–0,05 USD.
+
 ## Megmaradó szabályok
 - A megkezdett gyártás (mentett beszélgetés, mentett forrásgyűjtés) új fizetős hívás nélkül folytatható.
 - A döntőbíró gyorsítótár-kulcsa verziót vált, a régi ítéletek nem öröklődnek.

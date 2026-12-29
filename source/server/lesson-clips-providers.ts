@@ -145,7 +145,7 @@ function providerUrl(raw: string): URL | null {
   try { const url = new URL(raw, OPENROUTER); return url.protocol === "https:" ? url : null; } catch { return null; }
 }
 /**
- * Felismerők az OpenRouteren át (mérve 2026-12-29, 36 magyar felvétel): a scribe-v3 a hibás felvételek közül 17-et jelzett a 24-ből, a
+ * Felismerők az OpenRouteren át (mérve 2026-12-29, 36 magyar felvétel): a scribe-v3 a hibás felvételek közül 16-ot jelzett a 24-ből, a
  * gpt-transcribe 15-öt, harmaddal drágábban. A hangkapu ezért a scribe-v3; kiesésekor a gpt-transcribe hallgatja vissza a hangot.
  * A szóidőt csak a scribe-v3 adja (a whisper-1 2027-02-26-án megszűnik).
  */

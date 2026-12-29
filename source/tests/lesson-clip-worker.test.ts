@@ -226,7 +226,15 @@ test("a kiszolgálás csak a kész, v2, a fejezet mostani címéhez és szöveg�
   assert.deepEqual(clipTodo(lesson, [row({ clip: { v: 1 } })]).map((t) => t.sectionIndex), [0, 1]);
 });
 
-test("a végső próba foglalása (claimed) alatt a végpont továbbra is pending: a kliens nem hagyja abba a lekérdezést", async () => {
+/** A mozgóképes gyártás szabályainak tesztjei: élesben 2026-12-29 óta csak ezzel a kapcsolóval futhat. */
+function videoFilmsOn(t: { after(fn: () => void): void }) {
+  const before = process.env.LESSON_CLIP_VIDEO;
+  process.env.LESSON_CLIP_VIDEO = "on";
+  t.after(() => { if (before === undefined) delete process.env.LESSON_CLIP_VIDEO; else process.env.LESSON_CLIP_VIDEO = before; });
+}
+
+test("a végső próba foglalása (claimed) alatt a végpont továbbra is pending: a kliens nem hagyja abba a lekérdezést", async (t) => {
+  videoFilmsOn(t);
   const { store, rows } = memoryStore([makeLesson("pub")]);
   const lesson = twoChapterLesson();
   const claim = (i: number, over: Record<string, unknown>) => { const e = eligibleSections(lesson)[i]; rows.push({ lessonId: "pub", sectionIndex: i, heading: e.heading, sourceHash: e.hash, status: "failed", attempts: 2, clip: { promptVersion: CLIP_PROMPT_VERSION, ...over }, model: "m", producer: "server" } as never); };
@@ -269,7 +277,8 @@ test("háttérkör: a friss lecke minden fejezete kisfilmet kap; a végpont kiad
   assert.equal(await runClipRound(store, deps, "off", OPTS), null);
 });
 
-test("sikertelen fejezet legfeljebb két körben próbálkozik; a megváltozott fejezet újragyártandó", async () => {
+test("sikertelen fejezet legfeljebb két körben próbálkozik; a megváltozott fejezet újragyártandó", async (t) => {
+  videoFilmsOn(t);
   const { store, rows } = memoryStore([makeLesson("pub")]);
   const bad = fakeDeps({ answers: ["{}"] });
   assert.deepEqual(await runClipRound(store, bad, "auto", OPTS), { made: 0, failed: 2, lessons: 1, videos: 0, stoppedByBudget: false, stoppedByMemory: false });
@@ -882,18 +891,18 @@ test("clipDbDate: a nyers execute() szöveges időbélyegét is dátummá alakí
   assert.equal(clipDbDate(undefined), null);
 });
 
-test("Korábban videóra jelölt Stúdió-lecke megtartja a videót a kódos alapmód mellett is", async () => {
+test("Korábban videóra jelölt Stúdió-lecke: bekapcsolt mozgóképnél videót kap, kódos módban (2026-12-29 óta az alap) kódos filmet", async () => {
   const fresh = { ...makeLesson("fresh"), studioVideo: true };
   for (const mode of ["video", "hybrid", "code"] as const) {
     assert.equal(usesCodeForLesson({ ...makeLesson("new"), studioCode: true }, "Irodalom", mode), true);
-    assert.equal(usesCodeForLesson({ ...fresh, studioCode: true }, "Irodalom", mode), false);
+    assert.equal(usesCodeForLesson({ ...fresh, studioCode: true }, "Irodalom", mode), mode === "code");
   }
   const existing = makeLesson("old");
   assert.equal(usesCodeForLesson(existing, "Matematika", "code"), true);
   assert.equal(usesCodeForLesson(existing, "Matematika", "hybrid"), true);
   assert.equal(usesCodeForLesson(fresh, "Matematika", "hybrid"), false);
   const { store, rows } = memoryStore([fresh]);
-  const opts = { ...OPTS, genMode: "code" as const };
+  const opts = { ...OPTS, genMode: "hybrid" as const };
   const deps = fakeDeps();
   const systems: string[] = [];
   const chat = deps.chat;

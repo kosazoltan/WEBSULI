@@ -20,8 +20,13 @@ import { recordChapterVoice } from "./lesson-clips-voice";
  * ad) a hang átiratából. Tárolás: JSON + hang — kép és MP4 nincs.
  */
 export type ClipGenMode = "video" | "code" | "hybrid";
-/** `LESSON_CLIP_MODE`: video (alap, a próbáig változatlan) | code | hybrid (ábrás tárgyak kódból, a többi videóval). */
+/**
+ * Tulajdonosi döntés 2026-12-29: minden új kisfilm kódból készül; a mozgóképes (Seedance) gyártás áll. Mérve: 6 mp mozgókép 0,21 USD, és
+ * 12 helyett 8 szeletet mutatott; a kódos film szövege 0,03–0,09 USD. A mozgókép csak külön kapcsolóval (`LESSON_CLIP_VIDEO=on`) indulhat —
+ * akkor a `LESSON_CLIP_MODE` dönt: video (alap) | code | hybrid (ábrás tárgyak kódból, a többi videóval).
+ */
 export function clipGenerationMode(env: Record<string, string | undefined> = process.env): ClipGenMode {
+  if (env.LESSON_CLIP_VIDEO?.trim().toLowerCase() !== "on") return "code";
   const v = (env.LESSON_CLIP_MODE ?? "").trim().toLowerCase();
   return v === "code" || v === "hybrid" ? v : "video";
 }
