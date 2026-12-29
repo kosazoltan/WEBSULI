@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c112f7b3"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-112: a hangmodell a mondatzáró számjegyet sorszámnak, a perjeles törtet osztásnak olvasta"
+    fix: "a spokenHu a törtet „három negyed” alakban írja ki; 20 mondat visszahallgatva jó"
+    rule: "Hangmodell csak spokenHu kimenetet kap, mérésben is; új hangot számos és törtes mondatokon mérünk."

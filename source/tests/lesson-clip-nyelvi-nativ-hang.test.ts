@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { CLIP_FOREIGN_LANGS, clipForeignLang, langSegments, markLangSpans, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
 import { spokenHu } from "../shared/hu-numbers";
-import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipBandFor } from "../shared/clip-style";
+import { CLIP_VOICE_CSABA, CLIP_VOICE_LILLA, CLIP_VOICE_VERA, clipBandFor } from "../shared/clip-style";
 import type { CodeClipDraft } from "../shared/clip-scene";
 import { codeClipSystemPrompt, makeChapterCodeClip } from "../server/lesson-clips-code";
 import { heardDistance, speakChecked, unifyVoice, type ClipDeps } from "../server/lesson-clips";
@@ -127,7 +127,7 @@ test("language lesson: Hungarian segments → Hungarian narrator (with spokenHu)
   assert.match(log.system[0], /\[en\]/, "the language prompt block");
   // the Hungarian narrator never gets an English segment or a mark
   for (const t of log.hu) { assert.doesNotMatch(t, /\[\/?en\]|apple|plays|football|Present Simple/i, t); }
-  assert.ok(log.huVoices.every((id) => id === CLIP_VOICE_CSABA.id), "grade 6 → Csaba for Hungarian");
+  assert.ok(log.huVoices.every((id) => id === CLIP_VOICE_LILLA.id), "a language lesson (humanities) → Lilla for Hungarian");
   // KISFILM-NYELVI-SZEGMENS-OSSZEVONAS: "[en]he[/en], [en]she[/en]" (only punctuation between) is ONE native call
   assert.deepEqual(log.foreign.map((f) => f.text).sort(), ["Present Simple.", "I play football.", "she plays.", "he, she.", "it.", "She plays tennis.", "Does she play?", "she play.", "She plays tennis.", "Present Simple."].sort());
   assert.ok(log.foreign.every((f) => f.locale === "en-US"));

@@ -5,7 +5,7 @@ import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/code-clip";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
-import { CLIP_BAND_STYLE, CLIP_VOICE_CSABA, clipBandFor } from "../shared/clip-style";
+import { CLIP_BAND_STYLE, CLIP_VOICE_BENCE, clipBandFor } from "../shared/clip-style";
 import { clipVoiceSatisfies, formatClipVoice, OWNER_CHOSEN_VOICES, parseClipVoice } from "../shared/clip-voice";
 import { eligibleSections, makeAndStoreCodeClip, makeChapterClip, type ClipDeps, type ClipProducer, type ClipRow } from "../server/lesson-clips";
 import { makeChapterCodeClip } from "../server/lesson-clips-code";
@@ -45,18 +45,18 @@ function mp3(tag: string, frames = 40): Buffer {
   return Buffer.concat(Array.from({ length: frames }, () => frame));
 }
 
-test("provider chain: the returned audio names the provider AND the voice (the grade narrator; fallback: the other narrator)", async () => {
+test("provider chain: the returned audio names the provider AND the voice (Microsoft Bence; fallback: ElevenLabs Csaba)", async () => {
   const realFetch = globalThis.fetch;
-  let csabaDown = false;
-  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => csabaDown && JSON.parse(String(init?.body)).voice === CLIP_VOICE_CSABA.id
+  let mainDown = false;
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => mainDown && JSON.parse(String(init?.body)).voice === CLIP_VOICE_BENCE.id
     ? new Response("{}", { status: 400 }) : new Response(mp3("HANG"), { status: 200 })) as typeof fetch;
   try {
     const deps = clipProviders(keys, {}, { retryWaitMs: 0 });
-    const a = await deps.speech!("Szia!", CLIP_VOICE_CSABA) as Spoken;
-    assert.deepEqual([a.tts, a.ttsVoice], ["openrouter-elevenlabs", "Csaba"]);
-    csabaDown = true;
-    const b = await deps.speech!("Szia!", CLIP_VOICE_CSABA) as Spoken;
-    assert.deepEqual([b.tts, b.ttsVoice], ["openrouter-elevenlabs-alt", "Vera"]);
+    const a = await deps.speech!("Szia!", CLIP_VOICE_BENCE) as Spoken;
+    assert.deepEqual([a.tts, a.ttsVoice], ["openrouter-mai", "Bence"]);
+    mainDown = true;
+    const b = await deps.speech!("Szia!", CLIP_VOICE_BENCE) as Spoken;
+    assert.deepEqual([b.tts, b.ttsVoice], ["openrouter-elevenlabs", "Csaba"]);
   } finally { globalThis.fetch = realFetch; }
 });
 

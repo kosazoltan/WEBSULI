@@ -11,8 +11,8 @@ import { logger } from "./lib/logger";
 import { openPublicResponse, type AddressLookup, type RawRequest, type RawResponse } from "./studio/safe-fetch";
 import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDetail, type ClipDeps } from "./lesson-clips";
 import type { ClipFrameVerdict } from "../shared/clip-style";
-import { clipAltVoice } from "../shared/clip-style";
-import { clipTtsOrder, clipTtsSettings, mp3Concat, maiNarrator, mp3Tempo, OPENROUTER_MAI_MODEL, OPENROUTER_MAI_USD_PER_MCHAR, OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
+import { elevenAltNarrator, elevenNarrator, maiNarrator } from "../shared/clip-style";
+import { clipTtsOrder, clipTtsSettings, mp3Concat, mp3Tempo, OPENROUTER_MAI_MODEL, OPENROUTER_MAI_USD_PER_MCHAR, OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
@@ -507,9 +507,9 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     return Object.assign(bytes, { usd: (text.length * usdPerMchar) / 1_000_000 });
   };
   const speakers: Record<ClipTtsName, { voice: (name: string) => string; speak: NonNullable<ClipDeps["speech"]> }> = {
-    "openrouter-elevenlabs": { voice: (name) => name, speak: openRouterSpeak((voice) => voice, "openrouter-elevenlabs-hang") },
-    "openrouter-elevenlabs-alt": { voice: (name) => (name === "Vera" ? "Csaba" : "Vera"), speak: openRouterSpeak((voice) => clipAltVoice(voice), "openrouter-elevenlabs-alt-hang") },
     "openrouter-mai": { voice: (name) => maiNarrator({ name }).name, speak: openRouterSpeak(maiNarrator, "openrouter-mai-hang", OPENROUTER_MAI_MODEL, OPENROUTER_MAI_USD_PER_MCHAR) },
+    "openrouter-elevenlabs": { voice: (name) => elevenNarrator({ name }).name, speak: openRouterSpeak(elevenNarrator, "openrouter-elevenlabs-hang") },
+    "openrouter-elevenlabs-alt": { voice: (name) => elevenAltNarrator({ name }).name, speak: openRouterSpeak(elevenAltNarrator, "openrouter-elevenlabs-alt-hang") },
   };
   const chain = clipTtsOrder(keys.tts).map((name) => ({ name, ...speakers[name] }));
   deps.ttsOrder = chain.map((step) => step.name);

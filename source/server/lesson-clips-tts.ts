@@ -4,33 +4,28 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 /**
- * Egyetlen hangútvonal, két szolgáltató (docs/specs/2026-12-29-f20-modellcsere.md): minden hang az OpenRouteren át szól. Elöl az évfolyam
- * mesélője (ElevenLabs), utána a másik mesélő (ElevenLabs), végül egy magyar anyanyelvi Microsoft-hang — így az ElevenLabs kiesésekor is
- * elkészül a kisfilm. A Gemini- és az OpenAI-hang, valamint a közvetlen ElevenLabs-út kivezetve: egy mondat egy helyen fizetendő.
+ * Egyetlen hangútvonal, két szolgáltató (docs/specs/2026-12-29-f20-modellcsere.md): minden hang az OpenRouteren át szól. Elöl a tantárgy
+ * mesélője (Microsoft: Bence vagy Lilla, 45%-kal olcsóbb), utána ugyanaz a nem az ElevenLabsnél (Csaba, Vera), végül a másik
+ * ElevenLabs-mesélő — így egy szolgáltató kiesésekor is elkészül a kisfilm. A Gemini- és az OpenAI-hang, valamint a közvetlen ElevenLabs-út kivezetve: egy mondat egy helyen fizetendő.
  */
 export type ClipTtsName = "openrouter-elevenlabs" | "openrouter-elevenlabs-alt" | "openrouter-mai";
-export const CLIP_TTS_ORDER: readonly ClipTtsName[] = ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "openrouter-mai"];
+export const CLIP_TTS_ORDER: readonly ClipTtsName[] = ["openrouter-mai", "openrouter-elevenlabs", "openrouter-elevenlabs-alt"];
 /** The proven OpenRouter call (D:/tmp/kisfilm-hang/work/gen.py, measured 2026-12-02): OpenAI-shaped body, mp3 bytes back, no word timings. */
 export const OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech";
 export const OPENROUTER_TTS_MODEL = "elevenlabs/eleven-v4-turbo";
 /** OpenRouter list price of Eleven v4 Turbo: 0.00004 USD / character = 40 USD per 1M characters (measured = list price). */
 export const OPENROUTER_TTS_USD_PER_MCHAR = 40;
-/** A második szolgáltató (Microsoft MAI-Voice-2.1): magyar, angol, német és francia anyanyelvi hangokkal; mérve 2026-12-29. */
+/** Az elsődleges szolgáltató (Microsoft MAI-Voice-2.1): magyar, angol, német és francia anyanyelvi hangokkal; mérve 2026-12-29. */
 export const OPENROUTER_MAI_MODEL = "microsoft/mai-voice-2.1";
 export const OPENROUTER_MAI_USD_PER_MCHAR = 22;
-/** Az évfolyam mesélőjéhez illő tartalék magyar hang (Csaba → Levente, Vera → Lilla). */
-export function maiNarrator(voice: { name: string }): { id: string; name: string } {
-  const name = voice.name === "Vera" ? "Lilla" : "Levente";
-  return { id: `hu-HU-${name}:MAI-Voice-2.1`, name };
-}
 export function openRouterTtsBody(text: string, voiceId: string, model: string = OPENROUTER_TTS_MODEL): string {
   return JSON.stringify({ model, input: text, voice: voiceId, response_format: "mp3" });
 }
 
 /**
- * `fallback: false` (`LESSON_CLIP_TTS_FALLBACK=off`): only the grade narrator speaks — a failing sentence fails the chapter instead of
+ * `fallback: false` (`LESSON_CLIP_TTS_FALLBACK=off`): only the primary narrator speaks — a failing sentence fails the chapter instead of
  * switching to another narrator. `primary: "off"` (`LESSON_CLIP_TTS_PRIMARY=off`): no server-side voice. Every other value
- * of the variable (also the retired gemini / openai / elevenlabs) means the grade narrator.
+ * of the variable (also the retired gemini / openai / elevenlabs) means the subject's narrator.
  */
 export type ClipTtsSettings = { primary?: "off"; fallback?: false };
 export function clipTtsSettings(env: Record<string, string | undefined> = process.env): ClipTtsSettings {

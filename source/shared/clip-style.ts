@@ -22,7 +22,7 @@ export type ClipBandStyle = {
     rules: readonly string[];
   };
   voice: {
-    /** ElevenLabs hangazonosító (tulajdonosi választás 2026-11-10: a kicsiknek Vera, a nagyoknak Csaba). */
+    /** A hang azonosítója a szolgáltatónál (Microsoft: `hu-HU-…`, ElevenLabs: 20 jel). */
     id: string;
     name: string;
     model: string;
@@ -40,6 +40,9 @@ export const CLIP_IMAGE_COMMON = "Wide 16:9 scene with calm empty space in the l
  */
 const VERA = { id: "xjlfQQ3ynqiEyRpArrT8", name: "Vera", model: "eleven_v4" } as const;
 const CSABA = { id: "TCjj4QxGBFJeq0ODYm1f", name: "Csaba", model: "eleven_flash_v2_5" } as const;
+/** Tulajdonosi döntés 2026-12-29: az alapértelmezett mesélő a Microsoft Bence (férfi) és Lilla (női); tartalékuk Csaba és Vera. */
+const BENCE = { id: "hu-HU-Bence:MAI-Voice-2.1", name: "Bence", model: "mai-voice-2.1" } as const;
+const LILLA = { id: "hu-HU-Lilla:MAI-Voice-2.1", name: "Lilla", model: "mai-voice-2.1" } as const;
 /** A nagyok közös képi nyelve: stilizált 2D rajzfilm, nem fotó (tulajdonosi irány 2026-11-10: minden korosztály rajzfilmszerű). */
 const FLAT_2D = "Clean modern stylized 2D animation illustration, flat shading with subtle gradients, crisp shapes, like a contemporary science explainer animation, not photographic, not childish.";
 
@@ -55,7 +58,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
         "Bodza, a kíváncsi sün kérdez vagy rácsodálkozik; a mesélő megszólítja a gyereket (te).", "A végén egy vidám, megerősítő mondat.",
       ],
     },
-    voice: VERA,
+    voice: LILLA,
     look: { radius: "28px", stroke: "5px", panel: "#FFFDF2", ink: "#174A39", accent: "#17865F", accent2: "#F2B705", font: "rounded", captionPx: 22 },
   },
   adventure: {
@@ -69,7 +72,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
         "Mondatonként egy új információ; a szakszó elhangzik és a képen megmutatkozik.", "A végén a szabály egy mondatban.",
       ],
     },
-    voice: VERA,
+    voice: LILLA,
     look: { radius: "20px", stroke: "4px", panel: "#FFF8EA", ink: "#703C1B", accent: "#C36A28", accent2: "#0B7C71", font: "rounded", captionPx: 19 },
   },
   studio: {
@@ -83,7 +86,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
         "Jelenség → magyarázat → szabály → egy példa a fejezetből.", "Nincs kabala, nincs mesei keret.",
       ],
     },
-    voice: CSABA,
+    voice: BENCE,
     look: { radius: "14px", stroke: "3px", panel: "#F7F6FF", ink: "#292F62", accent: "#5159A8", accent2: "#0B8F8A", font: "clean", captionPx: 17 },
   },
   laboratory: {
@@ -97,7 +100,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
         "A szakszavak pontosan úgy hangzanak el, ahogy a fejezetben állnak.", "A képlet szavakkal hangzik el, a jelölés az ábrán jelenik meg.",
       ],
     },
-    voice: CSABA,
+    voice: BENCE,
     look: { radius: "8px", stroke: "2px", panel: "#F4F9FF", ink: "#143B62", accent: "#226493", accent2: "#0B7480", font: "clean", captionPx: 16 },
   },
   future: {
@@ -111,7 +114,7 @@ export const CLIP_BAND_STYLE: Readonly<Record<DesignThemeId, ClipBandStyle>> = {
         "Állítás → indoklás → következmény; egy pontos példa a fejezetből.", "Nincs kabala, nincs mese.",
       ],
     },
-    voice: CSABA,
+    voice: BENCE,
     look: { radius: "6px", stroke: "2px", panel: "#132540", ink: "#EFF8FF", accent: "#0C929C", accent2: "#F5B841", font: "clean", captionPx: 16 },
   },
 };
@@ -120,20 +123,32 @@ export function clipBandFor(classroom: number): DesignThemeId {
   return designThemeForClassroom(classroom);
 }
 
-/** KISFILM-HANG-TERMESZETES: the two narrator voices (ElevenLabs ids — the OpenRouter route uses the same ids). */
-export const CLIP_VOICE_VERA: ClipBandStyle["voice"] = VERA;
-export const CLIP_VOICE_CSABA: ClipBandStyle["voice"] = CSABA;
+export type ClipNarrator = ClipBandStyle["voice"];
+export const CLIP_VOICE_VERA: ClipNarrator = VERA;
+export const CLIP_VOICE_CSABA: ClipNarrator = CSABA;
+export const CLIP_VOICE_BENCE: ClipNarrator = BENCE;
+export const CLIP_VOICE_LILLA: ClipNarrator = LILLA;
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Az összetett nevekben a humán jel dönt („Művészettörténet”, „Hon- és népismeret”), ezért ezt nézzük előbb. */
+const HUMANITIES = /magyar(?!orszag)|irodal|nyelv|olvas|iras|fogalmaz|helyesir|tortenel|tortenet|nepismeret|etika|erkolcs|hittan|vallas|filozof|pszichol|tarsadal|allampolg|angol|nemet|francia|spanyol|olasz|latin|english|german|french|enek|zene|muvesz|(?<!fold)rajz|vizual|drama|mozgokep|media|human/;
+const SCIENCES = /matek|matemat|math|szamtan|geometr|algebra|fizik|physic|kemi|chemi|biolog|foldrajz|geograf|termeszet|kornyezet|informat|digital|programoz|robot|technik|csillagasz|muszaki|real/;
 /**
- * Owner decision 2026-12-02: lower grades (1–4) hear Vera, upper grades (5–12) Csaba; an unknown / 0 / non-integer grade gets
- * Csaba. By GRADE, not by band: the `adventure` band spans grades 3–5, and grade 5 is upper school.
+ * A mesélő a tantárgyból (tulajdonosi kérés 2026-12-29): humántárgynál női hang (Lilla), reáltárgynál férfi hang (Bence). Be nem
+ * sorolható tárgynál a korábbi szabály marad: alsó tagozat (1–4.) női, a többi férfi.
  */
-export function clipVoiceForClassroom(classroom: number): ClipBandStyle["voice"] {
-  return Number.isInteger(classroom) && classroom >= 1 && classroom <= 4 ? VERA : CSABA;
+export function clipVoiceFor(subject: string, classroom: number): ClipNarrator {
+  const s = plain(subject ?? "").replace(/programozasi nyelv\p{L}*/gu, "programozas");
+  if (HUMANITIES.test(s)) return LILLA;
+  if (SCIENCES.test(s)) return BENCE;
+  return Number.isInteger(classroom) && classroom >= 1 && classroom <= 4 ? LILLA : BENCE;
 }
-/** The other narrator — each is the other's fallback. */
-export function clipAltVoice(voice: Pick<ClipBandStyle["voice"], "id">): ClipBandStyle["voice"] {
-  return voice.id === VERA.id ? CSABA : VERA;
-}
+const female = (voice: Pick<ClipNarrator, "name">) => voice.name === "Vera" || voice.name === "Lilla";
+/** Ugyanaz a nem a Microsoftnál (elsődleges), illetve az ElevenLabsnél (tartalék). */
+export const maiNarrator = (voice: Pick<ClipNarrator, "name">): ClipNarrator => (female(voice) ? LILLA : BENCE);
+export const elevenNarrator = (voice: Pick<ClipNarrator, "name">): ClipNarrator => (female(voice) ? VERA : CSABA);
+/** A végső tartalék: a másik ElevenLabs-mesélő. */
+export const elevenAltNarrator = (voice: Pick<ClipNarrator, "name">): ClipNarrator => (female(voice) ? CSABA : VERA);
 
 /**
  * Írásos tárgy a jelenetben (füzet, munkalap, tábla, könyv, képernyő…). Élő mérés (Render-napló 2026-11-26–28): a seedance-2.0-mini

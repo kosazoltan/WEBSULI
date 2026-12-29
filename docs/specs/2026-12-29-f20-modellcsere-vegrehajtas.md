@@ -7,4 +7,5 @@
 5. Besoroló, döntőbíró, hírlevél (Anthropic `web_search`). Teszt: `catalog-classify`, `arbiter`, hírlevél.
 6. Árak: `run-budget`, `usd-cap`, `content-review`. Teszt: `run-telemetry`, `usd-cap`.
 7. Hangok: Gemini, OpenAI-hang, közvetlen ElevenLabs ki; `scribe-v3` (tartalék `gpt-transcribe`) és a Microsoft-tartalékhang be. A szolgáltatófüggetlen szabályok (fizetési hiba megállít, egy film egy hang, türelmes újrapróba) tesztjei az OpenRouter-láncon futnak tovább.
-8. `touched-tests` → `gate:push` → külön ág feltöltése. Összevonás és élesítés külön tulajdonosi engedéllyel.
+8. Mesélőcsere: `clipVoiceFor(tárgy, évfolyam)`, Bence/Lilla elöl, Csaba/Vera tartalék; `spokenHu` a törtet névvel írja ki. Teszt: `lesson-clip-hang-*`, `hu-kimondas`.
+9. `touched-tests` → `gate:push` → külön ág feltöltése. Összevonás és élesítés külön tulajdonosi engedéllyel.

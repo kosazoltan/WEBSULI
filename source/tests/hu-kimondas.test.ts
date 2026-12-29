@@ -77,3 +77,10 @@ test("#754: the narration estimate counts the TRANSFORMED (spoken) length", () =
   assert.ok(spoken.includes("há-cé-el") && spoken.includes("kilométer per óra"), spoken);
   assert.equal(estimateNarrationMs(steps), 1080 + 78 * spoken.length);
 });
+
+test("tört: „3/4” → „három negyed” (a perjeles alakot a hangmodell „három per négy”-nek olvasta, mérve 2026-12-29)", () => {
+  for (const [written, spoken] of [["3/4 és 9/12", "három negyed és kilenc tizenketted"], ["18/24, 14/35", "tizennyolc huszonnegyed, tizennégy harmincötöd"], ["1/2 meg 2/5", "egy ketted meg két ötöd"],
+    ["3/4-nek a harmada", "három negyednek a harmada"], ["5/100, 7/20, 1/10, 1/1000", "öt század, hét huszad, egy tized, egy ezred"]]) assert.equal(spokenHu(written), spoken);
+  // nem tört: tanév, sebesség, nulla vagy egy nevező
+  for (const t of ["2026/27", "3/0", "3/1", "1/2/3"]) assert.doesNotMatch(spokenHu(t), /ketted|harmad|heted/, t);
+});

@@ -4,7 +4,7 @@ import {
   animateBlockIndexes, clip2Schema, clipDraftProblems, clipDraftSchema, clipSource, CLIP_IMAGE_WEAPON, CLIP_IMAGE_WRITING, type Clip2, type ClipDraft, type LessonClipsResponse,
 } from "../shared/lesson-clip";
 import { CLIP_BAND_STYLE, CLIP_FALLBACK_ALT, CLIP_FALLBACK_MOTION, CLIP_FALLBACK_SCENE, CLIP_PROMPT_VERSION, clipBandFor, clipImageFix, clipImagePrompt, type ClipBandStyle, type ClipFrameVerdict } from "../shared/clip-style";
-import { clipVoiceForClassroom } from "../shared/clip-style";
+import { clipVoiceFor } from "../shared/clip-style";
 import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
 import { hasLangMarks, langSegments, type ClipForeignLang } from "../shared/clip-lang";
@@ -538,8 +538,8 @@ export async function makeChapterClip(input: ClipInput, band: DesignThemeId, dep
   let draftCalls = 0;
   const written = await writeDraft(input, band, { chat: (system, user) => { draftCalls++; return deps.chat(system, user); } });
   if ("problems" in written) return { problems: [...written.problems, `(${draftCalls} szöveghívás)`] };
-  // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
-  const voice = clipVoiceForClassroom(input.classroom);
+  // KISFILM-HANG-TERMESZETES: the narrator comes from the subject (humanities: Lilla, sciences: Bence), not from the band.
+  const voice = clipVoiceFor(input.subject, input.classroom);
   const stats: ChapterStats = { images: 0, imageRetries: 0, imageCalls: 0, imageRewrites: 0, imageFallbacks: 0, audio: 0, audioRetries: 0, audioImperfect: 0, videos: 0, videoFailures: 0, videoSeconds: 0, bytes: 0, chats: draftCalls, checks: 0, speeches: 0 };
   const put: PutMedia = async (kind, mime, bytes) => { stats.bytes += bytes.length; return putMedia(kind, mime, bytes); };
   // Egy jelenet hibájakor a testvérjelenetek a következő lépésük előtt leállnak (nem költenek, nem írnak médiát), és a fejezet csak

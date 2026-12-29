@@ -20,8 +20,12 @@ Sonnet 5.6. A két szolgáltató így továbbra is különböző.
 - `gpt-4o-transcribe`, `whisper-1`: 2027-02-26. Helyettük `elevenlabs/scribe-v3` (hangkapu és szóidő); a hangkapu tartaléka `openai/gpt-transcribe`.
 
 ## Egy útvonal, két hangszolgáltató (tulajdonosi döntés, 2026-12-29 14:26: tartalék nélkül nem maradhat hang)
-- Minden hang az OpenRouteren szól. Sorrend: az évfolyam mesélője (ElevenLabs) → a másik mesélő (ElevenLabs) → Microsoft MAI-Voice-2.1
-  magyar hangja (Csaba helyett Levente, Vera helyett Lilla). Idegen szó: ElevenLabs anyanyelvi hang → Microsoft anyanyelvi hang
+- Minden hang az OpenRouteren szól. Tulajdonosi döntés 15:44: az alapértelmezett mesélő a Microsoft Bence (férfi) és Lilla (női),
+  tartalékuk az ElevenLabs Csaba, illetve Vera; végső tartalék a másik ElevenLabs-mesélő.
+- A mesélőt a tantárgy dönti el, nem az évfolyam: humántárgy → Lilla, reáltárgy → Bence; be nem sorolható tárgynál 1–4. osztályban
+  Lilla, különben Bence. A már kész filmek hangja nem változik.
+- Mért díj ugyanarra a mondatra (81 karakter): Microsoft 0,001782 USD, ElevenLabs 0,00324 USD (−45%).
+- Idegen szó: ElevenLabs anyanyelvi hang → Microsoft anyanyelvi hang
   (Olivia, Mia, Soleil). Idegen szöveget magyar hang továbbra sem olvas.
 - A Gemini-hang, az OpenAI-hang és a közvetlen ElevenLabs-út kikerül: egy mondat egy helyen fizetendő.
 - A `LESSON_CLIP_TTS_FALLBACK=off` a mesélő tartalékait kikapcsolja. Ha élesben így áll, a tartalékhoz törölni kell.

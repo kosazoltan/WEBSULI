@@ -11,7 +11,7 @@
  * separate owner decision, 12-03 / 12-05). A narrator re-voicer never replaces these voices; `openrouter-elevenlabs/…` is the same
  * ElevenLabs voice through OpenRouter (KISFILM-HANG-TERMESZETES).
  */
-export const OWNER_CHOSEN_VOICES: readonly string[] = ["elevenlabs/Vera", "elevenlabs/Csaba", "openrouter-elevenlabs/Vera", "openrouter-elevenlabs/Csaba"];
+export const OWNER_CHOSEN_VOICES: readonly string[] = ["elevenlabs/Vera", "elevenlabs/Csaba", "openrouter-elevenlabs/Vera", "openrouter-elevenlabs/Csaba", "openrouter-mai/Bence", "openrouter-mai/Lilla"];
 
 /** Column width of `lesson_clips.voice` (migrations/0052). */
 export const CLIP_VOICE_MAX = 160;

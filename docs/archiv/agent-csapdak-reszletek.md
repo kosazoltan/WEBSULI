@@ -1364,3 +1364,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** négy kisfilm felvétele 600 másodpercig állt; a tulajdonos közben „?”-lel kérdezett rá, mi történik.
 - **Gyökérok:** a böngészős lépések (kattintás, várakozás) saját időkorlát nélkül futottak, ezért a hiányzó gombra a teszt teljes idejéig vártak; a terhelés 0,07 volt, tehát nem dolgozott, csak várt.
 - **Megelőzés:** új böngészős felvételnél először EGY eset fut, lépésenként legfeljebb 20 s-os korláttal és hibaképpel; a többi csak utána. Öt percnél hosszabb munka előtt a tulajdonos kap egy sort arról, mi fut és meddig.
+
+## C-112 — A hangmodell félreolvassa a számjegyet és a perjeles törtet (2026-12-29)
+- **Tünet:** „5 meg 0, az 5.” → „az ötödik”; „3/4” kiírva „három/négy” → „három per négy”, „három pár négy”. Mindkét Microsoft-hangnál.
+- **Gyökérok:** a mondatzáró pont előtti számjegy sorszámnak számít; a `spokenHu` a törtet perjellel írta ki. A mérőprogram a nyers szöveget küldte, nem azt, amit az éles út küld.
+- **Megelőzés:** hangmodell csak `spokenHu` kimenetet kap (mérésben is); a tört neve „három negyed”. Új hangot számos, törtes, képletes mondatokon mérünk, visszahallgatással.

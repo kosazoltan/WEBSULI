@@ -27,6 +27,28 @@ export function huNumberWords(n: number): string {
   return head + (thousands && rest && n > 2000 ? "-" : "") + (rest ? below1000(rest) : "");
 }
 
+/** A nevező neve: „negyed”, „tizenketted”, „huszonnegyed”, „harmincötöd” (2–1000). */
+const DENOM_ONES = ["", "egyed", "ketted", "harmad", "negyed", "ötöd", "hatod", "heted", "nyolcad", "kilenced"];
+const DENOM_TENS = ["", "tized", "huszad", "harmincad", "negyvened", "ötvened", "hatvanad", "hetvened", "nyolcvanad", "kilencvened"];
+function denominatorHu(n: number): string {
+  if (n === 1000) return "ezred";
+  const rest = n % 100, ones = rest % 10;
+  if (!rest) return below1000(n) + "ad";
+  if (ones) return below1000(n - ones).replace(/tíz$/, "tizen").replace(/húsz$/, "huszon") + DENOM_ONES[ones];
+  return below1000(n - rest) + DENOM_TENS[rest / 10];
+}
+/**
+ * „3/4” → „három negyed”, „3/4-nek” → „három negyednek”. A perjeles alakot („három/négy”) a hangmodell bizonytalanul olvassa (mérve 2026-12-29:
+ * „három per négy”, „három pár négy”). Csak valódi tört: a számláló legfeljebb háromjegyű, így a „2026/27” tanév változatlan.
+ */
+function fractionsHu(text: string): string {
+  return text.replace(/(?<![\d/.,])(\d{1,3})\/(\d{1,4})(?:-(\p{L}+))?(?![\d/]|[.,]\d)/gu, (match, a: string, b: string, suffix: string | undefined) => {
+    const d = Number(b);
+    if (d < 2 || d > 1000 || /^0./.test(a) || b.startsWith("0")) return match;
+    return `${huNumberWords(Number(a)).replace(/kettő$/, "két")} ${joinSuffix(denominatorHu(d), suffix)}`;
+  });
+}
+
 const FRACTION = ["", "tized", "század", "ezred"];
 /** A szöveg számjegyei szavakkal: egészek és (legfeljebb három tizedesjegyű) tizedes törtek; a többi változatlan. */
 function numbersHu(text: string): string {
@@ -113,5 +135,5 @@ export function spokenHu(text: string): string {
   return spokenHuPlain(text);
 }
 function spokenHuPlain(text: string): string {
-  return numbersHu(minusHu(unitsHu(chemistryHu(text))));
+  return numbersHu(fractionsHu(minusHu(unitsHu(chemistryHu(text)))));
 }

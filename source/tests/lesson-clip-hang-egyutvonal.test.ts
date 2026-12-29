@@ -1,13 +1,13 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA } from "../shared/clip-style";
+import { CLIP_VOICE_BENCE, CLIP_VOICE_CSABA, CLIP_VOICE_LILLA, CLIP_VOICE_VERA } from "../shared/clip-style";
 import { ClipAbortError, speechDistance } from "../server/lesson-clips";
 import { clipKeys, clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
 import { CLIP_TTS_ORDER, clipTtsOrder, clipTtsSettings, mp3Tempo } from "../server/lesson-clips-tts";
 import { logger } from "../server/lib/logger";
 
-// docs/specs/2026-12-29-f20-modellcsere.md: egyetlen hangútvonal (ElevenLabs az OpenRouteren át). A korábbi Gemini / OpenAI hangokra írt
+// docs/specs/2026-12-29-f20-modellcsere.md: egyetlen hangútvonal (Microsoft, majd ElevenLabs, az OpenRouteren át). A korábbi Gemini / OpenAI hangokra írt
 // szolgáltatófüggetlen szabályok (fizetési hiba, türelmes újrapróba, üres válasz, átirányítás, leállítás) itt a mostani láncon futnak.
 type Call = { url: string; init?: RequestInit; body: Record<string, unknown> | null };
 async function withFetch<T>(reply: (call: Call) => Response, run: (calls: Call[]) => Promise<T>): Promise<T> {
@@ -28,14 +28,14 @@ function mp3(tag: string, frames = 40): Buffer {
 }
 const tagOf = (bytes: Buffer) => bytes.toString("latin1", 8, 40).split("\0")[0];
 const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or", openAi: "ok", ...extra });
-const isCsaba = (c: Call) => c.body?.voice === CLIP_VOICE_CSABA.id;
+const isBence = (c: Call) => c.body?.voice === CLIP_VOICE_BENCE.id;
 const SPEECH = "https://openrouter.ai/api/v1/audio/speech";
 
-test("sorrend: mindig az évfolyam mesélője, majd a másik mesélő, végül a másik szolgáltató; a kivezetett szolgáltatók neve nem változtat rajta", () => {
-  assert.deepEqual([...CLIP_TTS_ORDER], ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "openrouter-mai"]);
+test("sorrend: Microsoft, azonos nemű ElevenLabs-mesélő, végül a másik; a kivezetett szolgáltatók neve nem változtat rajta", () => {
+  assert.deepEqual([...CLIP_TTS_ORDER], ["openrouter-mai", "openrouter-elevenlabs", "openrouter-elevenlabs-alt"]);
   for (const primary of [undefined, "", "gemini", " OpenAI ", "elevenlabs", "openrouter-elevenlabs", "openrouter-elevenlabs-alt", "valami"]) {
     assert.deepEqual(clipTtsOrder(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: primary })), CLIP_TTS_ORDER, String(primary));
-    assert.deepEqual(clipTtsOrder(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: primary, LESSON_CLIP_TTS_FALLBACK: "off" })), ["openrouter-elevenlabs"], String(primary));
+    assert.deepEqual(clipTtsOrder(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: primary, LESSON_CLIP_TTS_FALLBACK: "off" })), ["openrouter-mai"], String(primary));
   }
   assert.deepEqual(clipTtsOrder(clipTtsSettings({ LESSON_CLIP_TTS_PRIMARY: " OFF " })), []);
   assert.equal(clipProviders(keys({ tts: { primary: "off" } })).speech, undefined, "kikapcsolva nincs szerveroldali hang");
@@ -52,25 +52,25 @@ test("a Gemini- és a közvetlen ElevenLabs-kulcs akkor sem kerül használatba,
   });
 });
 
-test("átmeneti hiba (503 / 429) → legfeljebb három próba ugyanazon a hangon, utána a másik mesélő; átirányítást egyik sem követ", async () => {
-  for (const status of [503, 429]) await withFetch((c) => isCsaba(c) ? new Response("{}", { status }) : new Response(mp3("VERA")), async (calls) => {
-    const out = await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", CLIP_VOICE_CSABA) as Buffer & { tts?: string; ttsVoice?: string };
-    assert.equal(tagOf(out), "VERA");
-    assert.deepEqual([out.tts, out.ttsVoice], ["openrouter-elevenlabs-alt", "Vera"]);
-    assert.deepEqual(calls.map(isCsaba), [true, true, true, false]);
+test("átmeneti hiba (503 / 429) → legfeljebb három próba ugyanazon a hangon, utána a tartalék mesélő; átirányítást egyik sem követ", async () => {
+  for (const status of [503, 429]) await withFetch((c) => isBence(c) ? new Response("{}", { status }) : new Response(mp3("CSABA")), async (calls) => {
+    const out = await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", CLIP_VOICE_BENCE) as Buffer & { tts?: string; ttsVoice?: string };
+    assert.equal(tagOf(out), "CSABA");
+    assert.deepEqual([out.tts, out.ttsVoice], ["openrouter-elevenlabs", "Csaba"]);
+    assert.deepEqual(calls.map(isBence), [true, true, true, false]);
     for (const c of calls) assert.equal(c.init?.redirect, "error");
   });
 });
 
-test("üres 200-as válasz nem hang → a másik mesélő; tartalék nélkül a mondat elbukik", async () => {
-  const reply = (c: Call) => new Response(isCsaba(c) ? new Uint8Array(0) : mp3("VERA"));
+test("üres 200-as válasz nem hang → a tartalék mesélő; tartalék nélkül a mondat elbukik", async () => {
+  const reply = (c: Call) => new Response(isBence(c) ? new Uint8Array(0) : mp3("CSABA"));
   await withFetch(reply, async () => {
-    assert.equal(tagOf(await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", CLIP_VOICE_CSABA)), "VERA");
+    assert.equal(tagOf(await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", CLIP_VOICE_BENCE)), "CSABA");
   });
   await withFetch(reply, async (calls) => {
     const deps = clipProviders(keys({ tts: { fallback: false } }), {}, { retryWaitMs: 0 });
-    assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs"]);
-    await assert.rejects(deps.speech!("Szia!", CLIP_VOICE_CSABA), /üres/);
+    assert.deepEqual(deps.ttsOrder, ["openrouter-mai"]);
+    await assert.rejects(deps.speech!("Szia!", CLIP_VOICE_BENCE), /üres/);
     assert.equal(calls.length, 1);
   });
 });
@@ -83,17 +83,17 @@ test("KISFILM-HANG-402: billingAbort → a futás megáll, a másik hang nem hí
   });
 });
 
-test("KISFILM-HANG-402: billingAbort nélkül szolgáltatónként egy hangos riasztás, utána a másik mesélő szól", async () => {
+test("KISFILM-HANG-402: billingAbort nélkül szolgáltatónként egy hangos riasztás, utána a tartalék mesélő szól", async () => {
   const errors = mock.method(logger, "error", () => undefined);
   try {
-    await withFetch((c) => isCsaba(c) ? new Response("{}", { status: 402 }) : new Response(mp3("VERA")), async () => {
+    await withFetch((c) => isBence(c) ? new Response("{}", { status: 402 }) : new Response(mp3("CSABA")), async () => {
       const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-      assert.equal(tagOf(await deps.speech!("Szia!", CLIP_VOICE_CSABA)), "VERA");
-      await deps.speech!("Még egy mondat.", CLIP_VOICE_CSABA);
+      assert.equal(tagOf(await deps.speech!("Szia!", CLIP_VOICE_BENCE)), "CSABA");
+      await deps.speech!("Még egy mondat.", CLIP_VOICE_BENCE);
     });
     const alerts = errors.mock.calls.filter((c) => String(c.arguments[0]).includes("FIZETÉSI HIBA"));
     assert.equal(alerts.length, 1);
-    assert.match(String(alerts[0].arguments[0]), /openrouter-elevenlabs.*402/);
+    assert.match(String(alerts[0].arguments[0]), /openrouter-mai.*402/);
   } finally { errors.mock.restore(); }
 });
 
@@ -103,13 +103,13 @@ test("KISFILM-HANG-402: the clip backfill asks for billingAbort and names the re
   assert.match(src, /outcome\.problems\?\.\[0\]/);
 });
 
-test("az ElevenLabs teljes kiesésekor a Microsoft magyar hangja szól, a saját díjával: Csaba → Levente, Vera → Lilla", async () => {
-  for (const [voice, name] of [[CLIP_VOICE_CSABA, "Levente"], [CLIP_VOICE_VERA, "Lilla"]] as const) {
-    await withFetch((c) => c.body?.model === "elevenlabs/eleven-v4-turbo" ? new Response("{}", { status: 503 }) : new Response(mp3("MAI")), async (calls) => {
+test("a Microsoft teljes kiesésekor az ElevenLabs azonos nemű mesélője szól, a saját díjával: Bence → Csaba, Lilla → Vera", async () => {
+  for (const [voice, back] of [[CLIP_VOICE_BENCE, CLIP_VOICE_CSABA], [CLIP_VOICE_LILLA, CLIP_VOICE_VERA]] as const) {
+    await withFetch((c) => c.body?.model === "microsoft/mai-voice-2.1" ? new Response("{}", { status: 503 }) : new Response(mp3("EL")), async (calls) => {
       const out = await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", voice) as Buffer & { tts?: string; ttsVoice?: string; usd?: number };
-      assert.deepEqual([tagOf(out), out.tts, out.ttsVoice], ["MAI", "openrouter-mai", name]);
-      assert.deepEqual([calls.at(-1)!.body?.model, calls.at(-1)!.body?.voice], ["microsoft/mai-voice-2.1", `hu-HU-${name}:MAI-Voice-2.1`]);
-      assert.ok(Math.abs((out.usd ?? 0) - "Szia!".length * 22 / 1e6) < 1e-12);
+      assert.deepEqual([tagOf(out), out.tts, out.ttsVoice], ["EL", "openrouter-elevenlabs", back.name]);
+      assert.deepEqual([calls.at(-1)!.body?.model, calls.at(-1)!.body?.voice], ["elevenlabs/eleven-v4-turbo", back.id]);
+      assert.ok(Math.abs((out.usd ?? 0) - "Szia!".length * 40 / 1e6) < 1e-12);
     });
   }
 });

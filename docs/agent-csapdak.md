@@ -23,8 +23,8 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-63** — A kötelező ellenőrzés (E2E is) nem alku tárgya; megkerülés csak tulajdonosi engedéllyel.
 - **C-70** — Mutációs ellenpróba előtt commit vagy másolat; visszaállítás után `cmp` — ne `git checkout <fájl>` commitolatlan munkán.
 - **C-103** — Kapu csak saját `npm ci`-s, tiszta másolatból.
-- **C-104** — Szövegcsere előtt `git grep -nF` a régire, a `*.spec.ts`-ben is.
-- **C-107** — Szűkített klónban nincs `--prune`; ágak: `git ls-remote --heads`.
+- **C-104** — Szövegcsere előtt `git grep -nF` a régire, `*.spec.ts` is.
+- **C-107** — Szűk klónban nincs `--prune`; ágak: `git ls-remote`.
 
 ### Shell, Windows, eszközök
 - **C-01** — A `node_modules` gépenként települ (`npm.cmd ci`), másolni tilos; gyanús natív hibánál `npm run doctor:arch`.
@@ -114,6 +114,7 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-109** — Commit előtt `git status`: idegen fájl, link ne.
 - **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngészőlépés: 20 s.
+- **C-112** — Hangnak `spokenHu` kell.
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 

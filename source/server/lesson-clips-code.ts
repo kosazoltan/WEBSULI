@@ -1,6 +1,6 @@
 import { visualItems, codeClipDraftSchema, codeClipMaxMs, codeClipProblems, codeClipSayLengthProblems, codeClipSchema, CODE_CLIP_LIMITS, CODE_CLIP_ROLES, type CodeClip, type CodeClipDraft, type CodeClipRole, type CodeClipStep } from "../shared/clip-scene";
 import { codeClipFamily, codeClipVariantFor, type ClipFamily } from "../shared/clip-variants";
-import { clipVoiceForClassroom } from "../shared/clip-style";
+import { clipVoiceFor } from "../shared/clip-style";
 import { OPENROUTER_TTS_USD_PER_MCHAR } from "./lesson-clips-tts";
 import { spokenHu } from "../shared/hu-numbers";
 import { clipForeignLang, markLangSpans, parseLangMarks, type ClipForeignLang } from "../shared/clip-lang";
@@ -497,8 +497,8 @@ async function makeCodePass(input: CodeClipInput, band: DesignThemeId, deps: Cod
     }
   }
   const variant = codeClipVariantFor(input.lessonId, input.sectionIndex, family, input.theme);
-  // KISFILM-HANG-TERMESZETES: the narrator comes from the lesson grade (1–4 Vera, otherwise Csaba), not from the band.
-  const voice = clipVoiceForClassroom(input.classroom);
+  // KISFILM-HANG-TERMESZETES: the narrator comes from the subject (humanities: Lilla, sciences: Bence), not from the band.
+  const voice = clipVoiceFor(input.subject, input.classroom);
   // KISFILM-NYELVI-NATIV-HANG: a language lesson speaks its marked foreign segments with the native voice (other lessons unchanged).
   const narration = (s: { say: string }) => (lang ? markLangSpans(s.say, (s as CodeClipStep).langSpans) : s.say);
   // A hangok előbb csak memóriában (tartalomcímzett azonosítóval) gyűlnek; a médiatárba csak a VÉGLEGES (tempózott, egységesített)

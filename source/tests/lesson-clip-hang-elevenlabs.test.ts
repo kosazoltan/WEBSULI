@@ -4,7 +4,7 @@ import { fusionFixture } from "../shared/fixtures/lesson-fusion";
 import { FIXTURE_DRAFT_PLAY, FIXTURE_DRAFT_STUDIO, FIXTURE_SOURCE_PLAY, FIXTURE_SOURCE_STUDIO } from "../shared/fixtures/code-clip";
 import { lessonSchema } from "../shared/lesson-schema";
 import { clipSource } from "../shared/lesson-clip";
-import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipAltVoice, clipBandFor, clipVoiceForClassroom } from "../shared/clip-style";
+import { CLIP_VOICE_BENCE, CLIP_VOICE_CSABA, CLIP_VOICE_LILLA, CLIP_VOICE_VERA, clipBandFor, clipVoiceFor, elevenAltNarrator, elevenNarrator, maiNarrator } from "../shared/clip-style";
 import { clipProviders, type ClipKeys } from "../server/lesson-clips-providers";
 import { OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody } from "../server/lesson-clips-tts";
 import { unifyVoice, type ClipDeps } from "../server/lesson-clips";
@@ -38,14 +38,17 @@ const tagOf = (bytes: Buffer) => bytes.toString("latin1", 8, 40).split("\0")[0];
 const keys = (extra: Partial<ClipKeys> = {}): ClipKeys => ({ openRouter: "or-key", openAi: "ok", ...extra });
 const isOrSpeech = (c: Call) => c.url === OPENROUTER_TTS_URL;
 
-test("voice by grade: 1–4 Vera, 5–12 Csaba, unknown / 0 / non-integer Csaba; the alternative is the other one", () => {
+test("a mesélő a tantárgyból: humán → Lilla, reál → Bence; be nem sorolható tárgynál alsóban Lilla, különben Bence", () => {
   assert.equal(CLIP_VOICE_VERA.id, "xjlfQQ3ynqiEyRpArrT8");
   assert.equal(CLIP_VOICE_CSABA.id, "TCjj4QxGBFJeq0ODYm1f");
-  for (const g of [1, 2, 3, 4]) assert.equal(clipVoiceForClassroom(g).name, "Vera", String(g));
-  for (const g of [5, 6, 8, 9, 12]) assert.equal(clipVoiceForClassroom(g).name, "Csaba", String(g));
-  for (const g of [0, -1, 4.5, Number.NaN, undefined]) assert.equal(clipVoiceForClassroom(g as number).name, "Csaba", String(g));
-  assert.equal(clipAltVoice(CLIP_VOICE_VERA).name, "Csaba");
-  assert.equal(clipAltVoice(CLIP_VOICE_CSABA).name, "Vera");
+  for (const s of ["Magyar nyelv és irodalom", "Magyar nyelvtan", "Történelem", "Angol nyelv", "Német", "Etika", "Ének-zene", "Vizuális kultúra", "Rajz", "tarsadalmi-ismeretek", "Hon- és népismeret", "Művészettörténet"])
+    for (const g of [2, 6, 11]) assert.equal(clipVoiceFor(s, g).name, "Lilla", `${s} ${g}`);
+  for (const s of ["Matematika", "Fizika", "Kémia", "Biológia", "Földrajz", "Magyarország földrajza", "Természetismeret", "környezetismeret", "Digitális kultúra", "Informatika", "Programozási nyelvek", "Technika és tervezés"])
+    for (const g of [2, 6, 11]) assert.equal(clipVoiceFor(s, g).name, "Bence", `${s} ${g}`);
+  for (const [g, name] of [[1, "Lilla"], [4, "Lilla"], [5, "Bence"], [12, "Bence"], [0, "Bence"], [Number.NaN, "Bence"]] as const) assert.equal(clipVoiceFor("Osztályfőnöki", g).name, name, String(g));
+  // A tartalék azonos nemű; a végső tartalék a másik ElevenLabs-mesélő.
+  for (const [v, chain] of [[CLIP_VOICE_BENCE, ["Bence", "Csaba", "Vera"]], [CLIP_VOICE_LILLA, ["Lilla", "Vera", "Csaba"]], [CLIP_VOICE_CSABA, ["Bence", "Csaba", "Vera"]], [CLIP_VOICE_VERA, ["Lilla", "Vera", "Csaba"]]] as const)
+    assert.deepEqual([maiNarrator(v).name, elevenNarrator(v).name, elevenAltNarrator(v).name], [...chain]);
 });
 
 test("request body: the proven OpenRouter call (eleven-v4-turbo, our voice id, mp3)", () => {
@@ -55,43 +58,34 @@ test("request body: the proven OpenRouter call (eleven-v4-turbo, our voice id, m
   assert.equal(OPENROUTER_TTS_USD_PER_MCHAR, 40);
 });
 
-test("the switch: first request is OpenRouter with the grade voice (Bearer key, no redirect); the result carries tts + usd by characters", async () => {
-  await withFetch(() => new Response(mp3("CSABA"), { status: 200 }), async (calls) => {
+test("az első kérés a Microsoft-mesélőé (Bearer kulcs, átirányítás nélkül); az eredmény a szolgáltatót és a karakterdíjat hordozza", async () => {
+  await withFetch(() => new Response(mp3("BENCE"), { status: 200 }), async (calls) => {
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-    assert.deepEqual(deps.ttsOrder, ["openrouter-elevenlabs", "openrouter-elevenlabs-alt", "openrouter-mai"]);
+    assert.deepEqual(deps.ttsOrder, ["openrouter-mai", "openrouter-elevenlabs", "openrouter-elevenlabs-alt"]);
     const text = "A HCl protont ad a víznek.";
-    const out = await deps.speech!(text, CLIP_VOICE_CSABA) as Buffer & { tts?: string; usd?: number };
-    assert.equal(tagOf(out), "CSABA");
-    assert.equal(out.tts, "openrouter-elevenlabs");
-    assert.equal(calls.length, 1);
+    const out = await deps.speech!(text, CLIP_VOICE_BENCE) as Buffer & { tts?: string; usd?: number };
+    assert.deepEqual([tagOf(out), out.tts, calls.length], ["BENCE", "openrouter-mai", 1]);
     assert.ok(isOrSpeech(calls[0]));
-    assert.equal(calls[0].body?.voice, CLIP_VOICE_CSABA.id);
-    assert.equal(calls[0].body?.model, "elevenlabs/eleven-v4-turbo");
+    assert.deepEqual([calls[0].body?.voice, calls[0].body?.model], ["hu-HU-Bence:MAI-Voice-2.1", "microsoft/mai-voice-2.1"]);
     assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer or-key");
     assert.equal(calls[0].init?.redirect, "error");
-    assert.ok(Math.abs((out.usd ?? 0) - text.length * 40 / 1e6) < 1e-12, String(out.usd));
+    assert.ok(Math.abs((out.usd ?? 0) - text.length * 22 / 1e6) < 1e-12, String(out.usd));
   });
 });
 
-test("fallback chain: Csaba fails → Vera; every voice fails → NO voice (never Gemini / OpenAI, owner 12-12)", async () => {
-  // Csaba 500 (×3 retries) → Vera answers
-  await withFetch((c) => isOrSpeech(c) ? (c.body?.voice === CLIP_VOICE_CSABA.id ? new Response("x", { status: 500 }) : new Response(mp3("VERA"), { status: 200 })) : new Response("nem", { status: 500 }), async (calls) => {
-    const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-    const out = await deps.speech!("Szia!", CLIP_VOICE_CSABA) as Buffer & { tts?: string };
-    assert.equal(tagOf(out), "VERA");
-    assert.equal(out.tts, "openrouter-elevenlabs-alt");
-    assert.ok(calls.some((c) => isOrSpeech(c) && c.body?.voice === CLIP_VOICE_VERA.id));
+test("fallback chain: Bence fails → Csaba → Vera, Lilla fails → Vera; every voice fails → NO voice (never Gemini / OpenAI, owner 12-12)", async () => {
+  const fallsTo = async (down: string[], from: typeof CLIP_VOICE_BENCE, id: string, tts: string) => withFetch((c) => down.includes(String(c.body?.voice)) ? new Response("x", { status: 500 }) : new Response(mp3("OK"), { status: 200 }), async (calls) => {
+    const out = await clipProviders(keys(), {}, { retryWaitMs: 0 }).speech!("Szia!", from) as Buffer & { tts?: string };
+    assert.deepEqual([calls.at(-1)!.body?.voice, out.tts], [id, tts]);
   });
-  // Vera is the grade voice for a lower-grade film: its alternative is Csaba
-  await withFetch((c) => isOrSpeech(c) && c.body?.voice === CLIP_VOICE_CSABA.id ? new Response(mp3("CSABA"), { status: 200 }) : new Response("x", { status: 400 }), async () => {
-    const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-    assert.equal(tagOf(await deps.speech!("Szia!", CLIP_VOICE_VERA)), "CSABA");
-  });
+  await fallsTo([CLIP_VOICE_BENCE.id], CLIP_VOICE_BENCE, CLIP_VOICE_CSABA.id, "openrouter-elevenlabs");
+  await fallsTo([CLIP_VOICE_BENCE.id, CLIP_VOICE_CSABA.id], CLIP_VOICE_BENCE, CLIP_VOICE_VERA.id, "openrouter-elevenlabs-alt");
+  await fallsTo([CLIP_VOICE_LILLA.id], CLIP_VOICE_LILLA, CLIP_VOICE_VERA.id, "openrouter-elevenlabs");
   // every OpenRouter voice fails → the chapter gets no voice (it waits and is retried later); Gemini / OpenAI are never called
-  await withFetch((c) => isOrSpeech(c) ? new Response("x", { status: 400 }) : c.url.includes("generativelanguage") || c.url.includes("api.openai.com") ? new Response(mp3("ACCENT"), { status: 200 }) : new Response("x", { status: 400 }), async (calls) => {
+  await withFetch(() => new Response("x", { status: 400 }), async (calls) => {
     const deps = clipProviders(keys(), {}, { retryWaitMs: 0 });
-    await assert.rejects(deps.speech!("Szia!", CLIP_VOICE_CSABA));
-    assert.ok(!calls.some((c) => c.url.includes("generativelanguage") || c.url.includes("api.openai.com")), "no accented provider call");
+    await assert.rejects(deps.speech!("Szia!", CLIP_VOICE_BENCE));
+    assert.ok(calls.length === 3 && calls.every(isOrSpeech), "no accented provider call");
   });
 });
 
@@ -140,8 +134,8 @@ function lessonFor(classroom: number) {
   return lessonSchema.parse(l);
 }
 
-test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba; grade 3 → Vera), cost by characters", async () => {
-  for (const [grade, name] of [[5, "Csaba"], [3, "Vera"], [7, "Csaba"]] as const) {
+test("code clip: the voice comes from the SUBJECT (maths → Bence, history → Lilla), cost by characters", async () => {
+  for (const [grade, name, subject] of [[5, "Bence", "Matematika"], [3, "Bence", "Matematika"], [7, "Lilla", "Történelem"]] as const) {
     const l = lessonFor(grade);
     const voices: string[] = [];
     const texts: string[] = [];
@@ -152,7 +146,7 @@ test("code clip: the voice comes from the lesson GRADE (grade 5 → Csaba; grade
       hear: async () => "",
       audioMs: () => 6200,
     };
-    const r = await makeChapterCodeClip({ title: l.title, subject: l.subject, classroom: grade, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(grade), { ...deps, hear: undefined }, async (_k, _m, b) => mediaId(b));
+    const r = await makeChapterCodeClip({ title: l.title, subject, classroom: grade, heading: l.sections[0].heading, source: clipSource(l, 0)!, animateIndexes: [], lessonId: "x", sectionIndex: 0 }, clipBandFor(grade), { ...deps, hear: undefined }, async (_k, _m, b) => mediaId(b));
     assert.ok("clip" in r, JSON.stringify("problems" in r ? r.problems : null));
     assert.ok(voices.length > 0 && voices.every((v) => v === name), `${grade}: ${voices.join(",")}`);
     if ("clip" in r) {
