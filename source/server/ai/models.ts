@@ -1,17 +1,23 @@
 /**
  * A modell-útválasztás egyetlen helye (LS-0d).
  *
- * A tananyaggyártó lánc elsődleges modellje GPT-6.3 Astra, egyetlen tartaléka Claude Opus 5.5. Mindkettő medium.
+ * A tananyaggyártó lánc elsődleges modellje Claude Opus 5.6 (low), egyetlen tartaléka GPT-6.3 Astra (medium).
  */
 
 import { logger } from "../lib/logger";
 import { assertAllowedLanguageModel, BlockedModelError, isBlockedLanguageModel } from "./model-guard";
 
-/** A tananyaggyártás modellpárja (docs/specs/2026-12-16-tananyag-astra.md). */
-export const LESSON_MODELS = { primary: "gpt-6.3-astra", fallback: "claude-opus-5-5" } as const;
-export const LESSON_ROUTER_MODELS = ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"] as const;
+/** A tananyaggyártás modellpárja (docs/specs/2026-12-29-f20-modellcsere.md). */
+export const LESSON_MODELS = { primary: "claude-opus-5-6", fallback: "gpt-6.3-astra" } as const;
+/** Az erőfeszítés a szerephez kötött: az elsődleges low, a tartalék medium. */
+export const LESSON_EFFORT = { primary: "low", fallback: "medium" } as const;
+export function lessonEffortForModel(model: string): "low" | "medium" {
+  return model === LESSON_MODELS.primary ? LESSON_EFFORT.primary : LESSON_EFFORT.fallback;
+}
+/** Borítók és kisfilmek szövege OpenRouteren, mindkettő medium. */
+export const LESSON_ROUTER_MODELS = ["anthropic/claude-opus-5.6", "openai/gpt-6.3-astra"] as const;
 /** A tanulói válaszviták döntőbírója külön szolgáltatás. */
-export const ARBITER_MODELS = { primary: "claude-opus-5-5", fallback: "gpt-6.1-sol" } as const;
+export const ARBITER_MODELS = { primary: "gpt-6.3-astra", fallback: "claude-sonnet-5-6" } as const;
 
 /**
  * Spec 2026-09-30 (U6, C11): modellenkénti kimeneti plafon a hosszkorlát utáni EGYSZERI nagyobb kerethez. Ismeretlen modellnél nincs
@@ -21,6 +27,8 @@ const MAX_OUTPUT_BY_MODEL: Record<string, number> = {
   "gpt-6-3-astra": 128_000,
   "gpt-6-1-sol": 128_000,
   "claude-opus-5-5": 128_000,
+  "claude-opus-5-6": 128_000,
+  "claude-sonnet-5-6": 128_000,
 };
 export function maxOutputForModel(modelId: string): number | undefined {
   const key = modelId.replace(/^[^/]+\//, "").replace(/\./g, "-").toLowerCase();
@@ -29,19 +37,18 @@ export function maxOutputForModel(modelId: string): number | undefined {
 
 /**
  * Tulajdonosi döntés 2026-10-14 (docs/specs/2026-10-14-ellentetes-csalad-tartalek.md): minden OpenAI GPT elsődleges tartaléka
- * az Anthropic Opus 5.5, minden Anthropic elsődlegesé az OpenAI GPT-6.3 Astra — mindkettő medium efforttal.
+ * az Anthropic Opus, minden Anthropic elsődlegesé az OpenAI GPT-6.3 Astra. Az effort a modell szerepéé (`lessonEffortForModel`).
  */
 export const CROSS_FAMILY_FALLBACK: Readonly<Record<"openai" | "anthropic", string>> = {
-  openai: LESSON_MODELS.fallback,
-  anthropic: LESSON_MODELS.primary,
+  openai: LESSON_MODELS.primary,
+  anthropic: LESSON_MODELS.fallback,
 };
-export const CROSS_FAMILY_FALLBACK_EFFORT = "medium" as const;
 /** Az elsődleges modell ellentétes családú tartaléka; OpenAI/Anthropic családon kívül `undefined`. */
 export function crossFamilyFallback(model: string): string | undefined {
   const family = modelFamily(model);
   return family === "openai" || family === "anthropic" ? CROSS_FAMILY_FALLBACK[family] : undefined;
 }
-/** A tartalékhívás effortja: az ellentétes családú tartalék medium; minden más modellnél nincs felülírás. */
+/** Az ellentétes családú pár tagja-e; minden más modellnél nincs effort-felülírás. */
 export function isCrossFamilyFallbackModel(model: string): boolean {
   return Object.values(CROSS_FAMILY_FALLBACK).includes(model);
 }
@@ -76,23 +83,16 @@ export type LegacyTask = keyof typeof LEGACY_MODELS;
  * Verified live 2026-09-04, because the two vendors spell this differently and guessing
  * would have produced a 400 in production:
  *
- *  - OpenAI (`gpt-6.3-astra`): top-level `reasoning_effort: "medium"`.
- *  - Anthropic (`claude-opus-5-5`): `output_config: { effort: "medium" }`. The older
+ *  - OpenAI (`gpt-6.3-astra`): top-level `reasoning_effort`.
+ *  - Anthropic (`claude-opus-5-6`): `output_config: { effort }`. The older
  *    `thinking: {type:"enabled"}` shape is rejected by this model — the API itself
  *    replied "use thinking.type.adaptive and output_config.effort".
  *
- * Medium everywhere: these are long structured-HTML jobs where low effort degrades the
- * output and high effort mostly buys latency.
+ * Owner decision 2026-12-29: the primary (Opus 5.6) runs at low, the fallback (Astra) at medium —
+ * call `effortFor(task, model)` with the model actually used.
  */
-export const TASK_EFFORT: Partial<Record<LegacyTask, "low" | "medium" | "high">> = {
-  improve: "medium",
-  quizGenerator: "medium",
-  webResearch: "medium",
-};
-
-/** Effort for a task, or undefined when the task/model takes none. */
-export function effortFor(task: LegacyTask): "low" | "medium" | "high" | undefined {
-  return TASK_EFFORT[task];
+export function effortFor(_task: LegacyTask, model: string): "low" | "medium" {
+  return lessonEffortForModel(model);
 }
 
 /** Prefixes retained in old environment overrides also route directly. */
@@ -112,16 +112,16 @@ export function keyNameForModel(modelId: string): string {
 /**
  * Which API key each legacy task needs.
  *
- * Explicit rather than inferred from the model id: `gpt-6.1-sol` obviously means OpenAI
+ * Explicit rather than inferred from the model id: `claude-…` obviously means Anthropic
  * today, but the mapping is what a readiness check reports to an admin, and a guess
  * there is worse than no check. Measured 2026-09-04: production had none of these set,
  * and every route built its SDK client anyway — the first admin click got a raw vendor
  * error instead of "nincs API kulcs".
  */
 const TASK_KEYS: Record<LegacyTask, "openai" | "anthropic"> = {
-  improve: "openai",
-  quizGenerator: "openai",
-  webResearch: "openai",
+  improve: "anthropic",
+  quizGenerator: "anthropic",
+  webResearch: "anthropic",
 };
 
 export const AI_KEY_NAMES = {

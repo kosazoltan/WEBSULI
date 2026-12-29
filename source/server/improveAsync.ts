@@ -186,7 +186,7 @@ ${originalFile.content}
     if (!MODEL_CHAIN.length) throw new Error("AI API kulcs nincs beállítva.");
     let currentModelIndex = Math.min(opts.startModelIndex ?? 0, MODEL_CHAIN.length - 1);
     const createProvider = (modelIndex: number) => createStudioProvider(MODEL_CHAIN[modelIndex], 900000, 64000, {
-      reasoningEffort: effortFor("improve"), chatReasoningEffort: true,
+      reasoningEffort: effortFor("improve", MODEL_CHAIN[modelIndex]), chatReasoningEffort: true,
     });
     let improveProvider = createProvider(currentModelIndex);
 

@@ -8,13 +8,13 @@ import { join } from "node:path";
 import { anthropicClient, LessonConversation, openAIClient, type ModelClient, type ModelReply } from "../server/studio/single-run/conversation";
 import { installUsdCap, replyCostUsd, usdCapFromEnv, UsdCapError } from "../scripts/lib/usd-cap";
 
-const opus = (usage: ModelReply["usage"]): ModelReply => ({ text: "ok", model: "claude-opus-5-5", truncated: false, usage });
+const opus = (usage: ModelReply["usage"]): ModelReply => ({ text: "ok", model: "claude-opus-5-6", truncated: false, usage });
 
-test("replyCostUsd: a gyorsítótár-írás külön, 2× bemeneti áron (ttl 1h) — a P7C Talaj mért számlálója 5,12 USD", () => {
+test("replyCostUsd: a gyorsítótár-írás külön, 2× bemeneti áron (ttl 1h) — a P7C Talaj mért tokenjei Opus 5.6 áron 5,07 USD", () => {
   // 50 hívás összesítve: input 642388 (ebből cached 255095, cacheWrite 387093), output 96005.
   const usd = replyCostUsd(opus({ input: 642388, cachedInput: 255095, cacheWrite: 387093, output: 96005 }));
-  assert.equal(Math.round(usd * 100) / 100, 5.12);
-  assert.equal(replyCostUsd({ text: "", model: "claude-opus-5-5", truncated: false }), 0);
+  assert.equal(Math.round(usd * 100) / 100, 5.07);
+  assert.equal(replyCostUsd({ text: "", model: "claude-opus-5-6", truncated: false }), 0);
   const gpt = replyCostUsd({ text: "", model: "gpt-6.1-sol", truncated: false, usage: { input: 1_000_000, cachedInput: 500_000, output: 100_000 } });
   assert.equal(Math.round(gpt * 1000) / 1000, 1 + 0.1 + 1);
 });
@@ -63,7 +63,7 @@ test("usdCapFromEnv: WEBSULI_USD_CAP pozitív szám; hiányzik → alapérték; 
 
 function fakeClient(calls: { n: number }): ModelClient {
   // Each reply: 100k cache-write tokens + 10k output = 0.8 + 0.2 = 1.0 USD.
-  return { model: "claude-opus-5-5", complete: async () => { calls.n++; return opus({ input: 100_000, cacheWrite: 100_000, output: 10_000 }); } } as unknown as ModelClient;
+  return { model: "claude-opus-5-6", complete: async () => { calls.n++; return opus({ input: 100_000, cacheWrite: 100_000, output: 10_000 }); } } as unknown as ModelClient;
 }
 
 test("installUsdCap: a plafon elérése után a következő hívás NEM indul; a főkönyv minden hívás után íródik", async () => {

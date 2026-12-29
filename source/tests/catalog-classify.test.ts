@@ -72,7 +72,7 @@ test("pilot-lelet: a `{\"answer\": {...}}` burok determinisztikusan kibontva; a 
   // Spec-változás 2026-10-14 (docs/specs/2026-10-14-forras-besorolo-openai-luna.md, tulajdonosi döntés): OpenRouter helyett
   // közvetlen OpenAI — Luna az első, a 6.1 Sol a független második vélemény, a 6 Sol a döntő. A három modell továbbra is különböző.
   // Spec-változás 2026-10-16 (docs/specs/2026-10-16-egy-futas.md, S4a, tulajdonosi döntés): csak Opus 5.5 és GPT-6.1 Sol marad.
-  assert.deepEqual([...CLASSIFIER_MODELS], ["gpt-6.1-sol", "claude-opus-5-5"]);
+  assert.deepEqual([...CLASSIFIER_MODELS], ["claude-sonnet-5-6", "gpt-6.3-astra"]);
 });
 
 test("bemenet: a tétel-minta a lecke egészéből (eleje, közepe, vége), a fejezetcímek egyediek", () => {

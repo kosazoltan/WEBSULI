@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages";
-import { crossFamilyFallback, effortFor, resolveLegacyModel } from "../ai/models";
+import { effortFor, LESSON_MODELS, resolveLegacyModel } from "../ai/models";
 import { studioModelReady } from "../ai/studio-provider";
 import { logger } from "../lib/logger";
 import { WorkflowConflict, workflowFence, workflowMode, workflowCheckpoint, workflowSavedCheckpoint, savedWorkflowResult, type WorkflowRecord, workflowSkillPrompt, workflowValidationFailure } from "../workflows/engine";
@@ -38,7 +38,7 @@ export const webResearchTurnKey = (input: WebResearchChatRequest, repairAttempts
 type ResearchTurn = { final: Anthropic.Message; content: string; sources: WebSource[] };
 /** A régebbi futások modellazonosítója csak a mentett források visszaolvasásához kell. */
 function savedGptSources(input: WebResearchChatRequest, record?: WorkflowRecord) {
-  for (const model of [resolveLegacyModel("webResearch"), "gpt-6.1-sol"]) {
+  for (const model of [LESSON_MODELS.fallback, "gpt-6.1-sol"]) {
     const key = gptGatherCheckpointInput(input, model);
     const sources = record
       ? savedWorkflowResult<FetchedTeachingSource[]>(record, "web-gather-gpt", key)
@@ -54,33 +54,30 @@ export function hasSavedResearchTurn(record: WorkflowRecord, input: WebResearchC
     && ["end_turn", "pause_turn"].includes(turn.final.stop_reason ?? "");
 }
 
-/** Elsődleges a GPT-keresés védett letöltéssel. A mentett Claude-fordulót új keresés nélkül folytatjuk. */
+/**
+ * Elsődleges a Claude-keresés (web_search + web_fetch), tartalék a GPT-keresés védett letöltéssel (tulajdonosi döntés 2026-12-29).
+ * A mentett GPT-forrás és a mentett Claude-forduló új fizetős keresés nélkül folytatódik.
+ */
 export async function gatherWebSources(input: WebResearchChatRequest, observer: Pick<ResearchObserver, "signal" | "onEvent" | "onCandidate">): Promise<{ downloaded: FetchedTeachingSource[]; topicSeed: string }> {
   const primary = resolveLegacyModel("webResearch");
-  const fallback = crossFamilyFallback(primary);
+  const fallback = LESSON_MODELS.fallback;
   const savedGpt = savedGptSources(input);
   if (savedGpt?.length) return { downloaded: savedGpt, topicSeed: gptGatherRequest(input).topicSeed };
   observer.signal?.throwIfAborted();
-  const gatherFallback = async (model: string) => {
-    const gathered = await gatherWebSourcesClaude(input, observer, model);
+  try {
+    const gathered = await gatherWebSourcesClaude(input, observer, primary);
     const downloaded = await enrichWithVisuals(gathered.downloaded, gathered.searched ?? [], { signal: observer.signal }).catch(() => gathered.downloaded);
     return { downloaded, topicSeed: gathered.topicSeed };
-  };
-  if (fallback && studioModelReady(fallback) && workflowSavedCheckpoint<ResearchTurn>("web-provider-turn", webResearchTurnKey(input))) {
-    return gatherFallback(fallback);
-  }
-  try {
-    const downloaded = await gatherWebSourcesGpt(input, { model: primary, signal: observer.signal, onEvent: observer.onEvent });
-    return { downloaded, topicSeed: gptGatherRequest(input).topicSeed };
   } catch (error) {
     // Review #222: elveszett workflow-lease (WorkflowConflict) nem modellhiba — nincs fizetős tartalékhívás.
     if (error instanceof WorkflowConflict) throw error;
-    if (observer.signal?.aborted || !fallback || !studioModelReady(fallback)) throw error;
+    if (observer.signal?.aborted || !studioModelReady(fallback)) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     logger.warn(`[WEB-RESEARCH] A forrásgyűjtés (${primary}) hibázott — ${reason.slice(0, 200)} → tartalék: ${fallback}`);
     observer.onEvent({ type: "status", message: `A forrásgyűjtés elsődleges modellje hibázott — tartalék: ${fallback}…` });
     try {
-      return await gatherFallback(fallback);
+      const downloaded = await gatherWebSourcesGpt(input, { model: fallback, signal: observer.signal, onEvent: observer.onEvent });
+      return { downloaded, topicSeed: gptGatherRequest(input).topicSeed };
     } catch (fallbackError) {
       if (fallbackError instanceof WorkflowConflict) throw fallbackError;
       if (observer.signal?.aborted) throw error;
@@ -146,7 +143,7 @@ async function gatherWebSourcesClaude(input: WebResearchChatRequest, { signal, o
       const stream = anthropic.messages.stream(
         {
           model,
-          output_config: { effort: effortFor("webResearch") },
+          output_config: { effort: effortFor("webResearch", model) },
           max_tokens: MAX_TOKENS,
           // Spec 2026-10-03-gpt61-sol-kv-cache: statikus rész (skill + feladat + workflow-skill) töréspontos blokkban, a kérés
           // (évfolyam, cím, mag) utána; a kérés-szintű töréspont a pause_turn-folytatásokban a letöltött oldalakat is cache-eli.

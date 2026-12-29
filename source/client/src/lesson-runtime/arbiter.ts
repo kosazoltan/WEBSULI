@@ -9,7 +9,7 @@ import type { AnswerScore } from "@shared/lesson-experience-score";
 export type ArbiterSource = { kind: "lesson"; htmlFileId: string } | { kind: "html"; materialId: string };
 export type ArbiterResult = AnswerScore & { source: "pontozó" | "döntőbíró" | "gyorsítótár" };
 
-// Review #258: a szerver modellenként 30 s-ot enged (Opus 5.5, majd tartalék GPT-6.1 Sol) — a kliens a teljes láncot kivárja.
+// Review #258: a szerver modellenként 30 s-ot enged (elsődleges, majd tartalék) — a kliens a teljes láncot kivárja.
 const TIMEOUT_MS = 70_000;
 const PARALLEL = 3;
 

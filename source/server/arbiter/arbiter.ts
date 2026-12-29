@@ -8,9 +8,9 @@ import type { OpenTask } from "../../shared/lesson-experience";
 import { isShortComplete, normalizeAnswerV2, type AnswerScore } from "../../shared/lesson-experience-score";
 
 // Review #258 (P2): a modellváltás (GPT → Opus) a gyorsítótár-kulcsot is érvényteleníti — a régi ítéletek nem öröklődnek.
-export const ARBITER_VERSION = "arbiter-3";
-// Tulajdonosi döntés 2026-10-16 (docs/specs/2026-10-16-egy-futas.md, C): a szöveges válaszok helyességéről Opus 5.5 (medium) dönt,
-// akadályoztatása esetén GPT-6.1 Sol (medium). Ha mindkettő kiesik, a determinisztikus ítélet marad.
+export const ARBITER_VERSION = "arbiter-4";
+// Tulajdonosi döntés 2026-12-29 (docs/specs/2026-12-29-f20-modellcsere.md): a szöveges válaszok helyességéről GPT-6.3 Astra (medium)
+// dönt, akadályoztatása esetén Claude Sonnet 5.6 (medium). Ha mindkettő kiesik, a determinisztikus ítélet marad.
 export const ARBITER_MODEL = ARBITER_MODELS.primary;
 export const ARBITER_FALLBACK_MODEL = ARBITER_MODELS.fallback;
 /** Tulajdonosi döntés 2026-10-15: napi 2000 fizetett döntőbíró-hívás összesen. */

@@ -7,11 +7,11 @@ import type { RunTelemetry } from "./run-telemetry";
  */
 
 /**
- * USD per million tokens (Opus 5.5: input 4, output 20; a cache read costs 10% of the input price; a cache write 200% — review #757:
+ * USD per million tokens (Opus 5.6: input 4, output 20; a cache read costs 0.20; a cache write 200% — review #757:
  * the one-pass client writes with `ttl: "1h"` (`single-run/conversation.ts`), the 1-hour write is 2× input, not the 5-minute 1.25×). Old telemetry has no `cacheWrite`: its cache writes are priced as plain input (a lower bound —
  * `runCostUsdUpper` gives the upper bound with every uncached input token priced as a cache write).
  */
-export const PRICE_PER_MTOK = { input: 4, cached: 0.4, cacheWrite: 8, output: 20 } as const;
+export const PRICE_PER_MTOK = { input: 4, cached: 0.2, cacheWrite: 8, output: 20 } as const;
 
 const finite = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
 

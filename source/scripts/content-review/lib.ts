@@ -3,7 +3,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { astraCostUsd } from "../../shared/astra-price";
-import { LESSON_MODELS } from "../../server/ai/models";
+import { LESSON_EFFORT, LESSON_MODELS } from "../../server/ai/models";
 
 export const CATEGORIES = ["fact", "math", "answer-key", "spelling", "grammar"] as const;
 export type Category = typeof CATEGORIES[number];
@@ -172,51 +172,47 @@ export function costUsd(model: string, usage: Usage): number {
   const prompt = usage.input_tokens + cacheRead + cacheWrite;
   let inPrice: number; let outPrice: number;
   if (model.startsWith("claude-haiku-5-5")) { const long = prompt > 100_000; inPrice = long ? 0.5 : 0.1; outPrice = long ? 2.5 : 0.5; }
-  else if (model.startsWith("claude-opus-5-5")) { inPrice = 4; outPrice = 20; }
+  else if (model.startsWith("claude-opus-5-5") || model === "claude-opus-5-6") { inPrice = 4; outPrice = 20; }
   else throw new Error(`Ismeretlen modell ára: ${model}`);
-  return (usage.input_tokens * inPrice + cacheRead * inPrice * 0.1 + cacheWrite * inPrice * 1.25 + usage.output_tokens * outPrice) / 1_000_000;
+  return (usage.input_tokens * inPrice + cacheRead * inPrice * (model === "claude-opus-5-6" ? 0.05 : 0.1) + cacheWrite * inPrice * 1.25 + usage.output_tokens * outPrice) / 1_000_000;
 }
 
 type ReviewClients = {
-  primary?: (request: OpenAI.Responses.ResponseCreateParamsNonStreaming) => Promise<{ status?: string; output_text: string; usage?: Usage | null }>;
-  fallback?: (request: Anthropic.MessageStreamParams) => Promise<{ content: { type: string; text?: string }[]; usage: Usage }>;
+  primary?: (request: Anthropic.MessageStreamParams) => Promise<{ content: { type: string; text?: string }[]; usage: Usage }>;
+  fallback?: (request: OpenAI.Responses.ResponseCreateParamsNonStreaming) => Promise<{ status?: string; output_text: string; usage?: Usage | null }>;
 };
 
+/** Elsődleges az Anthropic (Opus, low), tartalék az OpenAI (Astra, medium). A tartalék előtt a keret újra ellenőrzött. */
 export async function reviewCall(clients: ReviewClients, checkBudget: () => void, system: string, user: string, schema: Record<string, unknown>, recordCost?: (cost: number) => void) {
   const input = wellFormed(user);
-  let primaryCost = 0;
   if (clients.primary) {
     checkBudget();
-    const reply = await clients.primary({
-      model: LESSON_MODELS.primary, instructions: system, input, store: false,
-      max_output_tokens: 16_000, reasoning: { effort: "medium" },
-      text: { format: { type: "json_schema", name: "review", strict: true, schema } },
-    }).catch(error => {
+    const msg = await clients.primary({
+      model: LESSON_MODELS.primary, max_tokens: 16_000, system, messages: [{ role: "user", content: input }],
+      thinking: { type: "adaptive" }, output_config: { effort: LESSON_EFFORT.primary, format: { type: "json_schema", schema } },
+    } as Anthropic.MessageStreamParams).catch(error => {
       if (!clients.fallback || error?.name === "AbortError") throw error;
       return null;
     });
-    if (reply) {
-      // The SDK may resolve a failed response. Charge reported usage before checking the fallback budget.
-      if (reply.usage) {
-        primaryCost = costUsd(LESSON_MODELS.primary, reply.usage);
-        recordCost?.(primaryCost);
-      }
-      if (reply.status !== "failed") {
-        if (!reply.usage) throw new Error("Hiányzik az OpenAI tokenelszámolása");
-        return { text: reply.output_text, cost: primaryCost };
-      }
-      if (!clients.fallback) throw new Error("Az Astra-hívás sikertelen, nincs beállított tartalék.");
+    if (msg) {
+      const cost = costUsd(LESSON_MODELS.primary, msg.usage);
+      recordCost?.(cost);
+      return { text: msg.content.filter(b => b.type === "text").map(b => b.text).join(""), cost };
     }
   }
-  if (!clients.fallback) throw new Error("OPENAI_API_KEY vagy ANTHROPIC_API_KEY szükséges");
+  if (!clients.fallback) throw new Error("ANTHROPIC_API_KEY vagy OPENAI_API_KEY szükséges");
   checkBudget();
-  const msg = await clients.fallback({
-    model: LESSON_MODELS.fallback, max_tokens: 16_000, system, messages: [{ role: "user", content: input }],
-    thinking: { type: "adaptive" }, output_config: { effort: "medium", format: { type: "json_schema", schema } },
-  } as Anthropic.MessageStreamParams);
-  const fallbackCost = costUsd(LESSON_MODELS.fallback, msg.usage);
-  recordCost?.(fallbackCost);
-  return { text: msg.content.filter(b => b.type === "text").map(b => b.text).join(""), cost: primaryCost + fallbackCost };
+  const reply = await clients.fallback({
+    model: LESSON_MODELS.fallback, instructions: system, input, store: false,
+    max_output_tokens: 16_000, reasoning: { effort: LESSON_EFFORT.fallback },
+    text: { format: { type: "json_schema", name: "review", strict: true, schema } },
+  });
+  // The SDK may resolve a failed response. Record its reported usage before rejecting it.
+  const cost = reply.usage ? costUsd(LESSON_MODELS.fallback, reply.usage) : 0;
+  if (reply.usage) recordCost?.(cost);
+  if (reply.status === "failed") throw new Error("A tartalék Astra-hívás sikertelen.");
+  if (!reply.usage) throw new Error("Hiányzik az OpenAI tokenelszámolása");
+  return { text: reply.output_text, cost };
 }
 
 /** Tolerant JSON extraction from a model reply (optionally fenced). */

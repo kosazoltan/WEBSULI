@@ -26,8 +26,8 @@ if (!openaiKey && !anthropicKey) throw new Error("OPENAI_API_KEY vagy ANTHROPIC_
 const openai = openaiKey ? new OpenAI({ apiKey: openaiKey, baseURL: "https://api.openai.com/v1" }) : undefined;
 const anthropic = anthropicKey ? new Anthropic({ apiKey: anthropicKey, baseURL: "https://api.anthropic.com" }) : undefined;
 const clients: Parameters<typeof reviewCall>[0] = {
-  primary: openai ? req => openai.responses.create(req) : undefined,
-  fallback: anthropic ? req => anthropic.messages.stream(req).finalMessage() : undefined,
+  primary: anthropic ? req => anthropic.messages.stream(req).finalMessage() : undefined,
+  fallback: openai ? req => openai.responses.create(req) : undefined,
 };
 let spent = 0;
 

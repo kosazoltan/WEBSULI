@@ -1,21 +1,20 @@
 /**
  * Egyfutásos tananyaggyártás — a beszélgetés-réteg (docs/specs/2026-10-16-egy-futas.md, A; végrehajtás: S2).
  *
- * Tulajdonosi döntés 2026-10-16: a tananyagot EGY modell készíti el, EGY üzenetfolyamban — GPT-6.3 Astra (medium effort). Ha az Astra nem
- * elérhető, Claude Opus 5.5 (medium), amely a teljes eddigi beszélgetéssel egyedül viszi tovább. Nincs ügynökök közötti átadás: minden forduló
+ * Tulajdonosi döntés 2026-10-16: a tananyagot EGY modell készíti el, EGY üzenetfolyamban — Claude Opus 5.6 (low effort). Ha az Opus nem
+ * elérhető, GPT-6.3 Astra (medium), amely a teljes eddigi beszélgetéssel egyedül viszi tovább. Nincs ügynökök közötti átadás: minden forduló
  * ugyanahhoz a beszélgetéshez fűződik, a korábbi fordulók a szolgáltató prompt-gyorsítótárából jönnek.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { claudeSourceBlock } from "../source-block";
-import { LESSON_MODELS } from "../../ai/models";
+import { LESSON_MODELS, lessonEffortForModel } from "../../ai/models";
 import type { ExtractorFile } from "../extractor";
 
 export const SINGLE_RUN_PRIMARY_MODEL = LESSON_MODELS.primary;
 export const SINGLE_RUN_FALLBACK_MODEL = LESSON_MODELS.fallback;
-export const SINGLE_RUN_EFFORT = "medium" as const;
 /**
- * Egy forduló kimeneti kerete = a modellek plafonja (Opus 5.5 és GPT-6.3 Astra: 128 000, `server/ai/models.ts`). Csak a ténylegesen generált
+ * Egy forduló kimeneti kerete = a modellek plafonja (Opus 5.6 és GPT-6.3 Astra: 128 000, `server/ai/models.ts`). Csak a ténylegesen generált
  * token fizetendő, a levágás viszont a már kifizetett kimenetet eldobja és újragenerálást kér — spec 2026-10-20-bank-kimeneti-keret
  * (mért: job be3bd5d2, a 64 000-es keretnél levágott bankcsomag). A tömörséget a bank szerződésének kimeneti kerete kéri előre.
  */
@@ -59,12 +58,12 @@ type AnthropicLike = { messages: { stream(params: Anthropic.MessageStreamParams,
 import { wellFormed } from "../../../shared/well-formed";
 export { wellFormed };
 
-/** Spec 2026-11-02-ellenorzes-effort-ab: az ellenőrzés-állomás efforja kapcsolható; minden más a SINGLE_RUN_EFFORT-on marad. */
+/** Spec 2026-11-02-ellenorzes-effort-ab: az ellenőrzés-állomás efforja kapcsolható; megadás nélkül a modell szerepéé (`lessonEffortForModel`). */
 export type SingleRunEffort = "low" | "medium";
 
-/** Claude Opus 5.5: natív, többfordulós üzenetek (szöveg + forrás tartalomblokk), streamelve, adaptív gondolkodással, medium efforttal. */
+/** Claude Opus 5.6 (elsődleges): natív, többfordulós üzenetek (szöveg + forrás tartalomblokk), streamelve, adaptív gondolkodással, low efforttal. */
 export function anthropicClient(opts: { apiKey?: string; model?: string; client?: AnthropicLike; effort?: SingleRunEffort } = {}): ModelClient {
-  const model = opts.model ?? LESSON_MODELS.fallback;
+  const model = opts.model ?? LESSON_MODELS.primary;
   const client: AnthropicLike = opts.client ?? new Anthropic({ apiKey: opts.apiKey, timeout: SINGLE_RUN_TIMEOUT_MS, maxRetries: 0 });
   return {
     model,
@@ -87,7 +86,7 @@ export function anthropicClient(opts: { apiKey?: string; model?: string; client?
         system: [{ type: "text", text: wellFormed(system), cache_control: { type: "ephemeral", ttl: "1h" } }],
         messages,
         thinking: { type: "adaptive" },
-        output_config: { effort: opts.effort ?? SINGLE_RUN_EFFORT },
+        output_config: { effort: opts.effort ?? lessonEffortForModel(model) },
         cache_control: { type: "ephemeral", ttl: "1h" },
       } as Anthropic.MessageStreamParams, { signal });
       const msg = await stream.finalMessage();
@@ -101,9 +100,9 @@ export function anthropicClient(opts: { apiKey?: string; model?: string; client?
 
 type OpenAILike = { responses: { create(params: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ output_text?: string; status?: string; incomplete_details?: { reason?: string } | null; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_12h_tokens?: number } } } }> } };
 
-/** GPT-6.3 Astra (elsődleges): Responses API, medium effort, a teljes beszélgetés (szöveg + forrás) minden fordulóban. */
+/** GPT-6.3 Astra (tartalék): Responses API, medium effort, a teljes beszélgetés (szöveg + forrás) minden fordulóban. */
 export function openAIClient(opts: { apiKey?: string; model?: string; client?: OpenAILike; effort?: SingleRunEffort } = {}): ModelClient {
-  const model = opts.model ?? LESSON_MODELS.primary;
+  const model = opts.model ?? LESSON_MODELS.fallback;
   const client: OpenAILike = opts.client ?? (new OpenAI({ apiKey: opts.apiKey, timeout: SINGLE_RUN_TIMEOUT_MS, maxRetries: 0 }) as unknown as OpenAILike);
   return {
     model,
@@ -115,7 +114,7 @@ export function openAIClient(opts: { apiKey?: string; model?: string; client?: O
           if (!isBinarySource(b.file)) return { type: "input_text", text: wellFormed(sourceAsText(b.file)) };
           return b.file.kind === "image" ? { type: "input_image", image_url: b.file.content } : { type: "input_file", filename: wellFormed(b.file.name), file_data: b.file.content };
         }) });
-      const response = await client.responses.create({ model, instructions: wellFormed(system), input, store: false, max_output_tokens: SINGLE_RUN_MAX_TOKENS, reasoning: { effort: opts.effort ?? SINGLE_RUN_EFFORT } }, { signal });
+      const response = await client.responses.create({ model, instructions: wellFormed(system), input, store: false, max_output_tokens: SINGLE_RUN_MAX_TOKENS, reasoning: { effort: opts.effort ?? lessonEffortForModel(model) } }, { signal });
       // Review #259: csak a `completed` (és a csonka `incomplete`) eredmény válasz — a `failed` / `cancelled` hiba, nem üres forduló.
       if (response.status && response.status !== "completed" && response.status !== "incomplete") {
         throw Object.assign(new Error(`A tartalék modell válasza ${response.status} állapotú.`), { status: 502 });
@@ -147,7 +146,7 @@ export class LessonConversation {
     private readonly opts: { attempts?: number; onFallback?: (reason: string) => void; onUsage?: (reply: ModelReply) => void; state?: ConversationState } = {},
   ) {
     const start = opts.state?.switchedToFallback ? fallback : primary ?? fallback;
-    if (!start) throw new Error("Nincs beállított modell az egyfutásos gyártáshoz (GPT-6.3 Astra / Opus 5.5 kulcs hiányzik).");
+    if (!start) throw new Error("Nincs beállított modell az egyfutásos gyártáshoz (Opus 5.6 / GPT-6.3 Astra kulcs hiányzik).");
     this.current = start;
     this.switched = start === fallback && fallback !== primary;
     this.turns = opts.state ? structuredClone(opts.state.turns) : [];
@@ -204,16 +203,16 @@ export class LessonConversation {
   }
 }
 
-/** Az éles beszélgetés a környezet kulcsaival: GPT-6.3 Astra elsődleges, Opus 5.5 tartalék (kulcs nélküli modell kimarad). */
+/** Az éles beszélgetés a környezet kulcsaival: Opus 5.6 elsődleges, GPT-6.3 Astra tartalék (kulcs nélküli modell kimarad). */
 export function createLessonConversation(system: string, opts: ConstructorParameters<typeof LessonConversation>[3] & { effort?: SingleRunEffort } = {}, env: NodeJS.ProcessEnv = process.env): LessonConversation {
   // Review #259: az üres / csak szóközös kulcs hiányzó kulcs (mint a studio-provider.ts-ben).
   const key = (...values: Array<string | undefined>) => values.map((v) => v?.trim()).find((v) => !!v);
   const anthropicKey = key(env.AI_INTEGRATIONS_ANTHROPIC_API_KEY);
   const openaiKey = key(env.AI_INTEGRATIONS_OPENAI_API_KEY, env.OPENAI_API_KEY);
   const { effort, ...convOpts } = opts;
-  // A régi mentés tartaléka az OpenAI volt. A jelző csak az új Opus tartalékra marad érvényes.
-  if (convOpts.state?.model === "gpt-6.1-sol" && convOpts.state.switchedToFallback) {
+  // A régi mentések tartaléka más modell volt (Opus 5.5, korábban Sol). A jelző csak a mostani tartalékra marad érvényes.
+  if (convOpts.state?.switchedToFallback && convOpts.state.model !== LESSON_MODELS.fallback) {
     convOpts.state = { ...convOpts.state, switchedToFallback: false };
   }
-  return new LessonConversation(system, openaiKey ? openAIClient({ apiKey: openaiKey, ...(effort ? { effort } : {}) }) : null, anthropicKey ? anthropicClient({ apiKey: anthropicKey, ...(effort ? { effort } : {}) }) : null, convOpts);
+  return new LessonConversation(system, anthropicKey ? anthropicClient({ apiKey: anthropicKey, ...(effort ? { effort } : {}) }) : null, openaiKey ? openAIClient({ apiKey: openaiKey, ...(effort ? { effort } : {}) }) : null, convOpts);
 }

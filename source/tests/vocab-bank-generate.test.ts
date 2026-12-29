@@ -23,9 +23,9 @@ test("futáskorlát: a napló-összeg + a legrosszabb hívás nem lépheti át a
   assert.throws(() => ledgerTotal(ledger));
 });
 
-test("a szóbank és a vak megoldás közös Astra → Opus útvonala medium, a keret mindkét árat védi", () => {
+test("a szóbank és a vak megoldás közös Opus → Astra útvonala medium, a keret mindkét árat védi", () => {
   const request = vocabRequest("rendszer", "kérés", 1000);
-  assert.deepEqual(request.models, ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"]);
+  assert.deepEqual(request.models, ["anthropic/claude-opus-5.6", "openai/gpt-6.3-astra"]);
   assert.deepEqual(request.reasoning, { effort: "medium" });
   assert.equal(request.max_tokens, 1000);
   assert.ok(!("temperature" in request));

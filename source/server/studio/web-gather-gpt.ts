@@ -1,4 +1,4 @@
-import { CROSS_FAMILY_FALLBACK_EFFORT } from "../ai/models";
+import { lessonEffortForModel } from "../ai/models";
 import { studioConnection } from "../ai/studio-provider";
 import { createHash } from "node:crypto";
 import { ATTACHMENT_BLOCK_MARKER, visualAttachments, type WebResearchAttachments } from "../../shared/web-research-attachments";
@@ -9,7 +9,7 @@ import { isTeachingContent, sourceIsErrorPage, TEACHING_SOURCE_FILTER, type Fetc
 import { webResearchGatherParts, type WebResearchChatRequest, type WebResearchEvent } from "./web-research-agent";
 
 /**
- * Az elsődleges modell a Responses API `web_search` eszközével keres (az OpenAI keresője NEM ad oldalszöveget), a WEBSULI szerver a talált oldalakat
+ * A tartalékmodell (GPT) a Responses API `web_search` eszközével keres (az OpenAI keresője NEM ad oldalszöveget), a WEBSULI szerver a talált oldalakat
  * védetten tölti le (`safe-fetch`), és ugyanazt a szűrőt alkalmazza, mint a Claude-út: hibaoldal kiszűrve, és csak tanítható szöveg
  * (`classifyTeachingSource`: ≥ 600 karakter folyó szöveg, nem tanterv / katalógus / linklista) — kivétel a valódi képi / szkennelt
  * forrás (kép, képes dokumentum, szövegréteg nélküli PDF), amelyet a látó út olvas. Csak-meta találatnál egy célzott újrakeresés.
@@ -141,7 +141,7 @@ export const openAiWebSearch: GptSearch = async ({ model, system, user, attachme
   const client = new OpenAI({ apiKey: connection.apiKey, baseURL: connection.baseURL, timeout: 300_000, maxRetries: 1 });
   const response = await client.responses.create({
     model: connection.model,
-    reasoning: { effort: CROSS_FAMILY_FALLBACK_EFFORT },
+    reasoning: { effort: lessonEffortForModel(model) },
     tools: [{ type: "web_search", search_context_size: "high", user_location: { type: "approximate", country: "HU" } }],
     include: ["web_search_call.action.sources"],
     instructions: system,

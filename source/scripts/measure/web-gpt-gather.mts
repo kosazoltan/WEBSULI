@@ -1,4 +1,4 @@
-// Spec 2026-10-15-tartalek-b4-webgyujtes (C4): a webes forrásgyűjtés GPT-6.3 Astra elsődleges modelljének élő mérése 3 témán.
+// Spec 2026-10-15-tartalek-b4-webgyujtes (C4): a webes forrásgyűjtés GPT-6.3 Astra (2026-12-29 óta tartalék) útjának élő mérése 3 témán.
 // Valódi keresés (OpenAI Responses web_search) + védett letöltés. Oldalszöveg NEM kerül a kimenetbe, csak statisztika.
 // Futtatás (source/ mappából): npx tsx scripts/measure/web-gpt-gather.mts [kimenet.json]
 import "dotenv/config";
@@ -20,7 +20,7 @@ for (const topic of TOPICS) {
   const failureKinds: Record<string, number> = {};
   try {
     const sources = await gatherWebSourcesGpt(topic as never, {
-      model: LESSON_MODELS.primary,
+      model: LESSON_MODELS.fallback,
       search: async (req) => {
         const r = await openAiWebSearch(req);
         inputTokens = r.usage?.input_tokens ?? 0; outputTokens = r.usage?.output_tokens ?? 0;
@@ -42,4 +42,4 @@ for (const topic of TOPICS) {
   console.log(JSON.stringify(results.at(-1)));
 }
 const out = process.argv[2];
-if (out) writeFileSync(out, JSON.stringify({ measuredAt: new Date().toISOString(), model: LESSON_MODELS.primary, reasoningEffort: "medium", tool: "web_search (high, HU)", results }, null, 2) + "\n");
+if (out) writeFileSync(out, JSON.stringify({ measuredAt: new Date().toISOString(), model: LESSON_MODELS.fallback, reasoningEffort: "medium", tool: "web_search (high, HU)", results }, null, 2) + "\n");

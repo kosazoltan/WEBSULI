@@ -4,7 +4,7 @@ import { clipProviders, CLIP_CHAT_MAX_TOKENS, CLIP_TEXT_MODEL } from "../server/
 import { openRouterDeps, COVER_TEXT_MODEL } from "../server/lesson-covers";
 import { auditChat } from "../scripts/kisfilm-nyelvi-audit.mts";
 
-const models = ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"];
+const models = ["anthropic/claude-opus-5.6", "openai/gpt-6.3-astra"];
 const content = JSON.stringify({ text: false, unsafe: false, matches: true });
 
 function captureChat(t: import("node:test").TestContext, replyModel: string) {

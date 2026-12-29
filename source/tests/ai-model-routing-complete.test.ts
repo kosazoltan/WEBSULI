@@ -88,8 +88,8 @@ test("a render.yaml deklarálja mind a három AI-kulcsot", () => {
 test("az okosítás modelljei a models.ts-ből jönnek", () => {
   assert.ok(Array.isArray(LEGACY_MODELS.improve), "az improve egy sorrendezett lista");
   assert.ok(LEGACY_MODELS.improve.length >= 2, "van tartalék modell is");
-  // 2026-12-16. GPT-6.3 Astra az elsődleges, Opus 5.5 a tartalék.
-  assert.equal(LEGACY_MODELS.improve[0], "gpt-6.3-astra");
+  // 2026-12-29. Opus 5.6 az elsődleges, GPT-6.3 Astra a tartalék.
+  assert.equal(LEGACY_MODELS.improve[0], "claude-opus-5-6");
 });
 
 test("az okosítás tartalék modellje MÁS szolgáltatónál van", () => {
@@ -103,9 +103,9 @@ test("az okosítás tartalék modellje MÁS szolgáltatónál van", () => {
     providerForModel(fallback),
     "a tartaléknak másik szolgáltatót kell hívnia",
   );
-  assert.equal(providerForModel(fallback), "anthropic");
+  assert.equal(providerForModel(fallback), "openai");
   // A tartalék az ellenkező modellcsaládból származik.
-  assert.equal(fallback, "claude-opus-5-5");
+  assert.equal(fallback, "gpt-6.3-astra");
 });
 
 test("nincs elavult modell-generáció a routingban", () => {
@@ -143,39 +143,38 @@ test("minden legacy feladat megmondja, melyik kulcs kell hozzá", () => {
     );
   }
 
-  assert.equal(requiredKeyFor("improve"), "AI_INTEGRATIONS_OPENAI_API_KEY");
-  assert.equal(requiredKeyFor("quizGenerator"), "AI_INTEGRATIONS_OPENAI_API_KEY");
+  assert.equal(requiredKeyFor("improve"), "AI_INTEGRATIONS_ANTHROPIC_API_KEY");
+  assert.equal(requiredKeyFor("quizGenerator"), "AI_INTEGRATIONS_ANTHROPIC_API_KEY");
 });
 
-test("a korábbi környezeti modellnév nem írja felül az Astrát", () => {
-  // Tulajdonosi modellváltás 2026-10-03: a gpt-5.6-sol helyett gpt-6.1-sol (saját OpenAI-kulcs).
-  assert.equal(resolveLegacyModel("quizGenerator", {}), "gpt-6.3-astra");
+test("a korábbi környezeti modellnév nem írja felül az Opust", () => {
+  assert.equal(resolveLegacyModel("quizGenerator", {}), "claude-opus-5-6");
   assert.equal(
     resolveLegacyModel("quizGenerator", { LEGACY_MODEL_QUIZ_GENERATOR: "gpt-5.6-luna" }),
-    "gpt-6.3-astra",
+    "claude-opus-5-6",
   );
   // Üres felülírás nem számít felülírásnak.
   assert.equal(
     resolveLegacyModel("quizGenerator", { LEGACY_MODEL_QUIZ_GENERATOR: "  " }),
-    "gpt-6.3-astra",
+    "claude-opus-5-6",
   );
 });
 
-test("a hosszú generáló feladatok medium reasoning efforttal futnak", () => {
+test("a hosszú generáló feladatok elsődlegese low, tartaléka medium efforttal fut", () => {
   // A két szolgáltató MÁSKÉNT nevezi ezt a paramétert; a route-ok a megfelelő alakot
   // küldik (OpenAI: reasoning_effort, Anthropic: output_config.effort) — mindkettő
   // élő hívással igazolva 2026-09-04.
   for (const task of ["improve", "quizGenerator"] as LegacyTask[]) {
-    assert.equal(effortFor(task), "medium", `${task} effortja nem medium`);
+    assert.equal(effortFor(task, LEGACY_MODELS.improve[0]), "low", `${task} elsődlegese`);
+    assert.equal(effortFor(task, LEGACY_MODELS.improve[1]), "medium", `${task} tartaléka`);
   }
 });
 
-test("a webes tananyag-ügynök GPT-6.3 Astra medium efforton fut", () => {
-  // 2026-12-16. GPT-6.3 Astra az elsődleges, Opus 5.5 a tartalék.
-  assert.equal(resolveLegacyModel("webResearch"), "gpt-6.3-astra");
-  assert.equal(effortFor("webResearch"), "medium");
-  assert.equal(providerForModel(LEGACY_MODELS.webResearch), "openai");
-  assert.equal(requiredKeyFor("webResearch"), "AI_INTEGRATIONS_OPENAI_API_KEY");
+test("a webes tananyag-ügynök Claude Opus 5.6 low efforton fut", () => {
+  assert.equal(resolveLegacyModel("webResearch"), "claude-opus-5-6");
+  assert.equal(effortFor("webResearch", LEGACY_MODELS.webResearch), "low");
+  assert.equal(providerForModel(LEGACY_MODELS.webResearch), "anthropic");
+  assert.equal(requiredKeyFor("webResearch"), "AI_INTEGRATIONS_ANTHROPIC_API_KEY");
   // S4b (docs/specs/2026-10-16-egy-futas.md): a webes HTML-út saját szerzőmodellje (resolveWebResearchAuthorModel) megszűnt — a webes
   // gyártás az egyfutásos motoron megy.
 });
@@ -204,13 +203,13 @@ test("aiKeyStatus megnevezi, mely funkciók esnek ki egy hiányzó kulcs miatt",
   const status = aiKeyStatus({ AI_INTEGRATIONS_OPENAI_API_KEY: "x" });
 
   assert.ok(
-    status.anthropic.blockedFeatures.includes("tananyaggyártás (tartalék)"),
-    "a hiányzó Anthropic kulcs mellett nincs Opus tartalék",
+    status.anthropic.blockedFeatures.includes("tananyaggyártás (elsődleges)"),
+    "a hiányzó Anthropic kulcs mellett nincs elsődleges Opus",
   );
   assert.ok(status.openai.blockedFeatures.length === 0, "a beállított kulcs semmit nem blokkol");
 });
 
-test("Opus tartalékkal az elsődleges kulcs hiánya nem blokkolja a tananyag feladatait", () => {
-  const { openai } = aiKeyStatus({ AI_INTEGRATIONS_ANTHROPIC_API_KEY: "test" });
-  assert.deepEqual(openai.blockedFeatures, ["tananyaggyártás (elsődleges)"]);
+test("Astra tartalékkal az elsődleges kulcs hiánya nem blokkolja a tananyag feladatait", () => {
+  assert.deepEqual(aiKeyStatus({ AI_INTEGRATIONS_OPENAI_API_KEY: "test" }).anthropic.blockedFeatures, ["tananyaggyártás (elsődleges)"]);
+  assert.deepEqual(aiKeyStatus({ AI_INTEGRATIONS_ANTHROPIC_API_KEY: "test" }).openai.blockedFeatures, ["tananyaggyártás (tartalék)"]);
 });

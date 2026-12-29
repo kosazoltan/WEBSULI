@@ -54,7 +54,7 @@ import { roleSkillBlock } from "../role-skills";
 import { WorkflowConflict, WorkflowWaiting, workflowPhase, workflowResource, workflowSkillPrompt } from "../../workflows/engine";
 import type { PromptRole } from "../../../shared/instruction-bundles/roles";
 import type { ExtractorFile } from "../extractor";
-import { SINGLE_RUN_EFFORT, wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
+import { wellFormed, type LessonConversation, type SingleRunEffort, type TurnBlock } from "./conversation";
 import { TelemetryRecorder, telemetryOf, timed, type RunVisuals } from "./telemetry";
 import { catalogPoolFor, catalogQueryOf, catalogS6Enabled, planningContextBlock, poolMatches, type CatalogMapLike } from "../../catalog/s6-context";
 import { catalogVerbatimPaths, type CatalogPool } from "../../catalog/retrieval";
@@ -229,11 +229,6 @@ export function coveragePatchedLesson(base: Lesson, json: unknown, concepts: Map
   return { lesson: checked.success && checkAnimatorResult(base, checked.data).ok ? withVarietyMarker(checked.data, false) : null, rejected: patched.rejected };
 }
 
-/** Az ellenőrző fordulók azonos effortot kapnak a gyártással, a régi A/B kapcsolótól függetlenül. */
-export function checkEffort(_env: NodeJS.ProcessEnv = process.env): SingleRunEffort {
-  return SINGLE_RUN_EFFORT;
-}
-
 /** Az állomás-futtató függősége: a beszélgetés, a napló és (ha van) a telemetria gyűjtője. */
 export type StationDeps = Pick<SingleRunDeps, "conversation" | "log" | "sourceVisuals" | "visualsValidator"> & { telemetry?: TelemetryRecorder;
   /** Spec 2026-10-16-gyartas-haladas: a javító forduló a felületnek is jelzés (az állomás neve, a forduló sorszáma 1-től). */
@@ -370,7 +365,7 @@ export function freshBankCall(fresh: (system: string) => LessonConversation, tel
 function freshJsonCall(fresh: SingleRunDeps["fresh"], label: string, telemetry?: TelemetryRecorder) {
   return async (system: string, user: string): Promise<unknown> => {
     // Hívásonként új beszélgetés: az ellenőr csak ezt a kérést látja (nincs korábbi kulcs / rubrika a kontextusban).
-    const reply = await timed(telemetry, "ellenőrzés", () => fresh(freshSystemPrompt("check"), { effort: checkEffort() }).send([text(`${label}\n${system}\n\n${user}`)]), { fresh: true });
+    const reply = await timed(telemetry, "ellenőrzés", () => fresh(freshSystemPrompt("check")).send([text(`${label}\n${system}\n\n${user}`)]), { fresh: true });
     if (reply.truncated) throw new Error("A válasz elérte a kimeneti keretet és levágódott.");
     return parseModelJson(reply.text).json;
   };

@@ -102,18 +102,18 @@ test("gatherWebSourcesGpt: a keresés URL-jeiből a Claude-úttal azonos szabál
   }), /egy oldal sem volt letölthető/);
 });
 
-test("gatherWebSources: az Astra hibájánál (külső megszakítás és kulcs nélkül nem) az Opus tartalék gyűjt", () => {
+test("gatherWebSources: az Opus hibájánál (külső megszakítás és kulcs nélkül nem) az Astra tartalék gyűjt", () => {
   const src = readFileSync(new URL("../server/studio/web-research-runner.ts", import.meta.url), "utf8");
-  assert.match(src, /const gathered = await gatherWebSourcesClaude\(input, observer, model\);/);
+  assert.match(src, /const gathered = await gatherWebSourcesClaude\(input, observer, primary\);/);
   // Review #593: a sikeres Claude-gyűjtés is megkapja a vizuális kiegészítést (hibatűrően).
   assert.ok(src.includes("await enrichWithVisuals(gathered.downloaded, gathered.searched ?? [], { signal: observer.signal }).catch(() => gathered.downloaded)"));
   // Review #222: a lease-hiba (WorkflowConflict) nem indít tartalékot; a kulcs és a külső megszakítás feltétele marad.
-  assert.match(src, /if \(error instanceof WorkflowConflict\) throw error;\s*if \(observer\.signal\?\.aborted \|\| !fallback \|\| !studioModelReady\(fallback\)\) throw error;/);
+  assert.match(src, /if \(error instanceof WorkflowConflict\) throw error;\s*if \(observer\.signal\?\.aborted \|\| !studioModelReady\(fallback\)\) throw error;/);
   assert.match(src, /if \(error instanceof WebResearchFailure \|\| error instanceof WorkflowConflict\) throw error;/, "a Claude-út nem fedi el a lease-hibát");
-  assert.match(src, /gatherWebSourcesGpt\(input, \{ model: primary, signal: observer\.signal, onEvent: observer\.onEvent \}\)/);
+  assert.match(src, /gatherWebSourcesGpt\(input, \{ model: fallback, signal: observer\.signal, onEvent: observer\.onEvent \}\)/);
 });
 
-test("a webes keresés az Astrától az Opusra vált, a leállítás viszont nem indít hívást", async t => {
+test("a webes keresés az Opustól az Astrára vált, a leállítás viszont nem indít hívást", async t => {
   const { gatherWebSources } = await import("../server/studio/web-research-runner");
   for (const key of ["AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_ANTHROPIC_API_KEY"]) {
     const before = process.env[key];
@@ -129,9 +129,9 @@ test("a webes keresés az Astrától az Opusra vált, a leállítás viszont nem
   await assert.rejects(gatherWebSources(input, { onEvent: () => undefined, signal: AbortSignal.abort() }));
   assert.equal(bodies.length, 0);
   await assert.rejects(gatherWebSources(input, { onEvent: () => undefined }));
-  assert.deepEqual(bodies.map(b => b.model), ["gpt-6.3-astra", "claude-opus-5-5"]);
-  assert.deepEqual(bodies[0].reasoning, { effort: "medium" });
-  assert.deepEqual(bodies[1].output_config, { effort: "medium" });
+  assert.deepEqual(bodies.map(b => b.model), ["claude-opus-5-6", "gpt-6.3-astra"]);
+  assert.deepEqual(bodies[0].output_config, { effort: "low" });
+  assert.deepEqual(bodies[1].reasoning, { effort: "medium" });
 });
 
 // ---------------- Review #222 ----------------

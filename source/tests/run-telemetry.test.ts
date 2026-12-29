@@ -10,7 +10,7 @@ test("J3: a gyűjtő állomásonként és a friss hívásokra összead; a tartal
   const rec = new TelemetryRecorder(null, () => now);
   rec.record("tananyag", { model: "gpt-6.3-astra", usage: { input: 1000, cachedInput: 800, output: 50 } }, 1200);
   rec.record("tananyag", { model: "gpt-6.3-astra", usage: { input: 1100, cachedInput: 900, output: 60 } }, 800, { fix: true });
-  rec.record("gyakorlóbank", { model: "claude-opus-5-5", usage: { input: 500, output: 40 } }, 300, { fresh: true });
+  rec.record("gyakorlóbank", { model: "claude-opus-5-6", usage: { input: 500, output: 40 } }, 300, { fresh: true });
   rec.gates.quizBlindRemoved += 2;
   now = 6000;
   const t = rec.snapshot("gpt-6.3-astra");
@@ -44,10 +44,10 @@ test("J3/J5: folytatásnál a mentett telemetria folytatódik (idő, számok, ka
 
 test("J3: a JobMonitor nézete — összegzés, állomás-sorok, csak a megtörtént kapuesemények", () => {
   const rec = new TelemetryRecorder(null, () => 0);
-  rec.record("lektorálás", { model: "gpt-6.3-astra", usage: { input: 2_500_000, cachedInput: 2_000_000, output: 12_000 } }, 61_000, { fresh: true });
+  rec.record("lektorálás", { model: "claude-opus-5-6", usage: { input: 2_500_000, cachedInput: 2_000_000, output: 12_000 } }, 61_000, { fresh: true });
   rec.gates.lengthOverBudget = true;
-  const v = telemetryView(rec.snapshot("gpt-6.3-astra"));
-  assert.match(v.summary, /gpt-6.3-astra · 0 s · 1 forduló \(1 friss\) · bemenet 2\.50 M \(80% gyorsítótárból\) · kimenet 12 e/);
+  const v = telemetryView(rec.snapshot("claude-opus-5-6"));
+  assert.match(v.summary, /claude-opus-5-6 · 0 s · 1 forduló \(1 friss\) · bemenet 2\.50 M \(80% gyorsítótárból\) · kimenet 12 e/);
   assert.deepEqual(v.rows, [{ station: "lektorálás", turns: "1", input: "2.50 M", cachedPct: "80%", output: "12 e", time: "61 s" }]);
   assert.deepEqual(v.gates, ["A Tananyag lap a szókeret fölött maradt"]);
 });
@@ -112,9 +112,9 @@ test("A futási keret hívásonként árazza az Astrát, az Opust és a folytato
   assert.equal(runCostUsd(first), 0.112);
   assert.equal(trialBudgetVerdict(first, 0.10).state, "stop");
   const resumed = new TelemetryRecorder(first);
-  resumed.record("terv", { model: "claude-opus-5-5", usage: { input: 4000, output: 2000 } }, 1);
+  resumed.record("terv", { model: "claude-opus-5-6", usage: { input: 4000, output: 2000 } }, 1);
   resumed.record("terv", { model: "gpt-6.3-astra", usage: { input: 270_000, output: 1000 } }, 1);
-  const mixed = resumed.snapshot("claude-opus-5-5");
+  const mixed = resumed.snapshot("claude-opus-5-6");
   assert.equal(runCostUsd(mixed).toFixed(3), "2.368");
   assert.equal(runCostUsdUpper(mixed).toFixed(3), "2.384");
   assert.equal(runCostUsd(first), 0.112);

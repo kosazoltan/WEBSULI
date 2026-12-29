@@ -142,7 +142,7 @@ test("review #241: a döntőbíró effortja (medium) az OpenAI chat-úton tényl
     body = JSON.parse(String(init?.body));
     return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "{}" }, finish_reason: "stop" }] }), { headers: { "Content-Type": "application/json" } });
   });
-  await createStudioStepProvider("gpt-6.1-sol", "arbiter").chat([{ role: "user", content: "x" }]);
+  await createStudioStepProvider("gpt-6.3-astra", "arbiter").chat([{ role: "user", content: "x" }]);
   assert.equal(body?.reasoning_effort, "medium");
 });
 
@@ -150,16 +150,16 @@ test("review #241: a döntőbíró effortja (medium) az OpenAI chat-úton tényl
 test("döntőbíró: elsődleges Opus 5.5, hibánál GPT-6.1 Sol; mindkét hibánál a hiba továbbmegy", async () => {
   const { callArbiterModels } = await import("../server/arbiter/routes");
   const { ARBITER_MODEL, ARBITER_FALLBACK_MODEL } = await import("../server/arbiter/arbiter");
-  assert.equal(ARBITER_MODEL, "claude-opus-5-5");
-  assert.equal(ARBITER_FALLBACK_MODEL, "gpt-6.1-sol");
+  assert.equal(ARBITER_MODEL, "gpt-6.3-astra");
+  assert.equal(ARBITER_FALLBACK_MODEL, "claude-sonnet-5-6");
   const calls: string[] = [];
   const ok = await callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); return { state: "ok", reason: m }; });
-  assert.deepEqual(ok.model, "claude-opus-5-5"); assert.deepEqual(calls, ["claude-opus-5-5"]);
+  assert.deepEqual(ok.model, "gpt-6.3-astra"); assert.deepEqual(calls, ["gpt-6.3-astra"]);
   calls.length = 0;
-  const fb = await callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); if (m === "claude-opus-5-5") throw new Error("529 overloaded"); return { state: "ok", reason: m }; });
-  assert.equal(fb.model, "gpt-6.1-sol"); assert.deepEqual(calls, ["claude-opus-5-5", "gpt-6.1-sol"]);
-  const notReady = await callArbiterModels("s", "u", (m) => m !== "claude-opus-5-5", async (m) => ({ state: "ok", reason: m }));
-  assert.equal(notReady.model, "gpt-6.1-sol", "kulcs nélküli elsődlegesnél a tartalék");
+  const fb = await callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); if (m === "gpt-6.3-astra") throw new Error("529 overloaded"); return { state: "ok", reason: m }; });
+  assert.equal(fb.model, "claude-sonnet-5-6"); assert.deepEqual(calls, ["gpt-6.3-astra", "claude-sonnet-5-6"]);
+  const notReady = await callArbiterModels("s", "u", (m) => m !== "gpt-6.3-astra", async (m) => ({ state: "ok", reason: m }));
+  assert.equal(notReady.model, "claude-sonnet-5-6", "kulcs nélküli elsődlegesnél a tartalék");
   await assert.rejects(callArbiterModels("s", "u", () => true, async () => { throw new Error("down"); }), /down/);
 });
 
@@ -167,25 +167,25 @@ test("döntőbíró: a gyorsítótárba a ténylegesen ítélő (tartalék) mode
   const puts: Array<{ model?: string }> = [];
   const deps: ArbiterDeps = {
     cacheGet: async () => null, cachePut: async (_k, v) => { puts.push(v); }, reserveDailyCall: async () => true,
-    callModel: async () => ({ json: { state: "ok", reason: "Ugyanazt mondja más szavakkal." }, model: "gpt-6.1-sol" }),
+    callModel: async () => ({ json: { state: "ok", reason: "Ugyanazt mondja más szavakkal." }, model: "claude-sonnet-5-6" }),
   };
   const judged = await judgeOpenAnswer({ task, teaching: "", answer: "Egészen más megfogalmazás a tartalék modell ellenőrzéséhez" }, deps);
   assert.equal(judged.state, "ok");
-  assert.equal(puts[0]?.model, "gpt-6.1-sol");
+  assert.equal(puts[0]?.model, "claude-sonnet-5-6");
 });
 
 // Review #258: sémahibás elsődleges válasz → tartalék; a tartalék külön napi keretet foglal (elfogyott keretnél nincs hívás); új cache-verzió.
 test("döntőbíró-lánc: séma-ellenőrzés modellenként és a tartalék keretfoglalása", async () => {
   const { callArbiterModels } = await import("../server/arbiter/routes");
   const { ARBITER_VERSION } = await import("../server/arbiter/arbiter");
-  assert.equal(ARBITER_VERSION, "arbiter-3", "a modellváltás érvényteleníti a régi gyorsítótárat");
+  assert.equal(ARBITER_VERSION, "arbiter-4", "a modellváltás érvényteleníti a régi gyorsítótárat");
   const calls: string[] = [];
-  const invalidPrimary = await callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); return m === "claude-opus-5-5" ? { state: "talán" } : { state: "ok", reason: "jó" }; }, async () => true);
-  assert.equal(invalidPrimary.model, "gpt-6.1-sol");
-  assert.deepEqual(calls, ["claude-opus-5-5", "gpt-6.1-sol"]);
+  const invalidPrimary = await callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); return m === "gpt-6.3-astra" ? { state: "talán" } : { state: "ok", reason: "jó" }; }, async () => true);
+  assert.equal(invalidPrimary.model, "claude-sonnet-5-6");
+  assert.deepEqual(calls, ["gpt-6.3-astra", "claude-sonnet-5-6"]);
   calls.length = 0;
   await assert.rejects(callArbiterModels("s", "u", () => true, async (m) => { calls.push(m); throw new Error("down"); }, async () => false), /down/);
-  assert.deepEqual(calls, ["claude-opus-5-5"], "elfogyott keretnél a tartalék nem hívódik");
+  assert.deepEqual(calls, ["gpt-6.3-astra"], "elfogyott keretnél a tartalék nem hívódik");
 });
 
 // S7b (TGM terv): a „tömör, de teljes” válasz (minWords alatt, minden kötelező fogalom megvan) fél pontja a döntőbírótól sem emelkedik.
@@ -200,5 +200,5 @@ test("S7b: tömör + döntőbíró „ok” → 0,5 (a pont nem emelkedik); nem 
   assert.equal(combineVerdicts(partial, { state: "ok", reason: "helyes" }, "döntőbíró").score, 1);
   assert.deepEqual(combineVerdicts(concise, null, "döntőbíró"), { ...concise, source: "pontozó" });
   const { ARBITER_VERSION } = await import("../server/arbiter/arbiter");
-  assert.equal(ARBITER_VERSION, "arbiter-3", "a gyorsítótár-kulcs változik — a régi ítéletek nem érvényesülnek");
+  assert.equal(ARBITER_VERSION, "arbiter-4", "a gyorsítótár-kulcs változik — a régi ítéletek nem érvényesülnek");
 });

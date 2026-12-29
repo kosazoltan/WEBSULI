@@ -113,7 +113,7 @@ studioRouter.get("/ai-status", async (_req: Request, res: Response) => {
         task,
         model,
         fallbacks: [LESSON_MODELS.fallback],
-        effort: effortFor(task) ?? null,
+        effort: effortFor(task, model),
         requiredKey: requiredKeyFor(task),
         ready: keys[providerForModel(model)].configured || keys[providerForModel(LESSON_MODELS.fallback)].configured,
       };

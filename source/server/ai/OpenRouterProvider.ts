@@ -1,5 +1,8 @@
 import OpenAI from 'openai';
 import { LESSON_ROUTER_MODELS } from './models';
+
+/** A gondolkodó tananyagpár egyik tagja sem fogad `temperature` mezőt. */
+const isLessonRouterModel = (model: string) => (LESSON_ROUTER_MODELS as readonly string[]).includes(model);
 import {
   IAIProvider,
   AIMessage,
@@ -78,7 +81,7 @@ export class OpenRouterProvider implements IAIProvider {
 
   /**
    * A kért effort a `reasoning.effort` mezőben. docs/specs/2026-10-16-egy-futas.md (S4b): a modellenkénti útválasztó tábla (a kivezetett tesztíró-modellé) megszűnt; az
-   * OpenRouter már csak a GPT-6.1 Sol kvóta-tartalék útja.
+   * OpenRouter már csak az OpenAI-modellek kvóta-tartalék útja.
    */
   private routingFields(): Record<string, unknown> {
     return this.reasoningEffort ? { reasoning: { effort: this.reasoningEffort } } : {};
@@ -123,7 +126,7 @@ export class OpenRouterProvider implements IAIProvider {
           ...(outputBudget ? { max_completion_tokens: outputBudget } : {}),
           ...this.routingFields(),
           ...(this.jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
-          ...(this.model === LESSON_ROUTER_MODELS[0] ? {} : { temperature: 0.7 }),
+          ...(isLessonRouterModel(this.model) ? {} : { temperature: 0.7 }),
         },
         { signal }
       );
@@ -167,7 +170,7 @@ export class OpenRouterProvider implements IAIProvider {
           ...(outputBudget ? { max_completion_tokens: outputBudget } : {}),
           ...this.routingFields(),
           ...(this.jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
-          ...(this.model === LESSON_ROUTER_MODELS[0] ? {} : { temperature: 0.7 }),
+          ...(isLessonRouterModel(this.model) ? {} : { temperature: 0.7 }),
           stream: true,
           stream_options: { include_usage: true },
         },
@@ -211,7 +214,7 @@ export class OpenRouterProvider implements IAIProvider {
           model: this.model,
           messages: messages.map(msg => ({ role: msg.role, content: msg.content })),
           ...(this.maxTokens ? { max_completion_tokens: this.maxTokens } : {}),
-          ...(this.model === LESSON_ROUTER_MODELS[0] ? this.routingFields() : { temperature: 0.7 }),
+          ...(isLessonRouterModel(this.model) ? this.routingFields() : { temperature: 0.7 }),
           stream: true,
         },
         { signal }

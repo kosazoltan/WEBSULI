@@ -49,7 +49,7 @@ export async function loadArbiterTask(source: ArbiterBody["source"], taskId: str
   } catch { return null; }
 }
 
-/** Az éles függőségek: DB-gyorsítótár, atomi napi keret, GPT-6.1 Sol. */
+/** Az éles függőségek: DB-gyorsítótár, atomi napi keret, GPT-6.3 Astra / Sonnet 5.6. */
 export const liveArbiterDeps: ArbiterDeps = {
   async cacheGet(key) {
     const [row] = await db.select({ state: arbiterVerdicts.state, reason: arbiterVerdicts.reason }).from(arbiterVerdicts).where(eq(arbiterVerdicts.cacheKey, key)).limit(1);
@@ -65,7 +65,7 @@ export const liveArbiterDeps: ArbiterDeps = {
     return (rows as unknown[]).length > 0;
   },
   async callModel(system, user) {
-    // docs/specs/2026-10-16-egy-futas.md (C): Opus 5.5 medium, akadályoztatásakor GPT-6.1 Sol medium.
+    // Tulajdonosi döntés 2026-12-29: GPT-6.3 Astra medium, akadályoztatásakor Sonnet 5.6 medium.
     return callArbiterModels(system, user, (model) => studioModelReady(model),
       async (model) => (await callStepModel(createStudioStepProvider(model, "arbiter"), { step: "lektor", policy: "arbiter", role: "arbiter", model, system: withSupportSkill("arbiter", system), user })).json,
       // Review #258 (P1): a tartalék második fizetett hívás — külön napi keretfoglalás; elfogyott keretnél nincs új hívás.

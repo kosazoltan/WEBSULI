@@ -13,10 +13,10 @@ const station = (input: number, cached: number, output: number): StationTelemetr
 const telemetry = (stations: Record<string, ReturnType<typeof station>>) => ({ version: 1 as const, model: "m", fallback: false, models: ["m"], totalMs: 0, stations, fresh: { calls: 0, input: 0, cached: 0, output: 0 }, gates: {} });
 
 test("K1: a futás költsége az állomások tokenjeiből (a gyorsítótárból olvasott bemenet olcsóbb); régi / hiányzó telemetria → 0", () => {
-  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.4, cacheWrite: 8, output: 20 });
-  // tananyag: 1 M bemenet, ebből 0,5 M gyorsítótárból, 0,1 M kimenet → 0,5·4 + 0,5·0,4 + 0,1·20 = 4,2 USD; lektor: 0,2 M + 0,05 M → 0,8 + 1 = 1,8 USD.
+  assert.deepEqual(PRICE_PER_MTOK, { input: 4, cached: 0.2, cacheWrite: 8, output: 20 });
+  // tananyag: 1 M bemenet, ebből 0,5 M gyorsítótárból, 0,1 M kimenet → 0,5·4 + 0,5·0,2 + 0,1·20 = 4,1 USD; lektor: 0,2 M + 0,05 M → 0,8 + 1 = 1,8 USD.
   const t = telemetry({ tananyag: station(1_000_000, 500_000, 100_000), lektor: station(200_000, 0, 50_000) });
-  assert.equal(Math.round(runCostUsd(t) * 1e6) / 1e6, 6);
+  assert.equal(Math.round(runCostUsd(t) * 1e6) / 1e6, 5.9);
   assert.equal(runCostUsd(null), 0);
   assert.equal(runCostUsd({} as never), 0, "állomások nélkül 0");
   assert.equal(runCostUsd(telemetry({ x: station(Number.NaN, 0, 0) })), 0, "nem véges szám nem számít");
@@ -24,8 +24,8 @@ test("K1: a futás költsége az állomások tokenjeiből (a gyorsítótárból 
   const written = { ...station(1_000_000, 0, 0), cacheWrite: 1_000_000 };
   assert.equal(Math.round(runCostUsd(telemetry({ a: written })) * 1e6) / 1e6, 8);
   assert.equal(Math.round(runCostUsd(telemetry({ a: station(1_000_000, 0, 0) })) * 1e6) / 1e6, 4, "mező nélkül alapáron (alsó becslés)");
-  assert.equal(Math.round(runCostUsdUpper(telemetry({ a: station(1_000_000, 400_000, 0) })) * 1e6) / 1e6, 4.96, "felső becslés: 0,6 M írás · 8 + 0,4 M olvasás · 0,4");
-  assert.equal(Math.round(runCostUsd(telemetry({ a: { ...station(100, 50, 0), cacheWrite: 999 } })) * 1e9) / 1e9, (50 * 8 + 50 * 0.4) / 1e6, "az írás nem lehet több a nem olvasott bemenetnél");
+  assert.equal(Math.round(runCostUsdUpper(telemetry({ a: station(1_000_000, 400_000, 0) })) * 1e6) / 1e6, 4.88, "felső becslés: 0,6 M írás · 8 + 0,4 M olvasás · 0,2");
+  assert.equal(Math.round(runCostUsd(telemetry({ a: { ...station(100, 50, 0), cacheWrite: 999 } })) * 1e9) / 1e9, (50 * 8 + 50 * 0.2) / 1e6, "az írás nem lehet több a nem olvasott bemenetnél");
   const rec = new TelemetryRecorder(null, () => 0);
   rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 200, output: 10, cacheWrite: 300 } }, 5);
   rec.record("tananyag", { model: "m", usage: { input: 1000, cachedInput: 900, output: 10, cacheWrite: 0 } }, 5);

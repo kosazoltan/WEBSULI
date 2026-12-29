@@ -28,7 +28,7 @@ export function canonicalArticleUrl(url: string): string {
     return `${u.protocol}//${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, "")}`;
   } catch { return url; }
 }
-export const NEWSLETTER_MODEL = "gpt-6.1-sol";
+export const NEWSLETTER_MODEL = "claude-sonnet-5-6";
 export const NEWSLETTER_LIMITS_S2 = { candidates: 8, downloads: 6, minChars: 600, excerptChars: 1500, materials: 60, teaser: 450, question: 160, recentDays: 60, attempts: 3 } as const;
 
 export type ArticlePick = { url: string; title: string; teaser: string; question: string; materialId: string | null };
@@ -117,32 +117,50 @@ export async function pickArticle(input: { interests: string[]; grade: number; r
   return validatePick(await deps.choose(chooseRequest({ ...input, articles })), articles, input.materials);
 }
 
-/** Az éles függőségek: OpenAI Responses (GPT-6.1 Sol, medium), web_search az engedélyezett domainekre; védett letöltés. */
+type AnthropicMessage = { stop_reason?: string | null; content: ReadonlyArray<{ type: string; text?: string; content?: unknown }> };
+
+/** A Claude-keresés címei: előbb a válaszban felsorolt (kiválasztott) címek, utána a keresési találatok; https, egyedi. */
+export function newsletterCandidates(messages: readonly AnthropicMessage[], clean: (output: Array<{ content?: Array<{ annotations: Array<{ type: string; url: string }> }>; action?: { sources: Array<{ url: string }> } }>) => string[]): string[] {
+  const blocks = messages.flatMap((m) => m.content);
+  const listed = blocks.flatMap((b) => (b.type === "text" ? b.text?.match(/https:\/\/[^\s<>()[\]"'„”]+/g) ?? [] : [])).map((u) => u.replace(/[.,;:!?*]+$/, ""));
+  const found = blocks.flatMap((b) => (b.type === "web_search_tool_result" && Array.isArray(b.content) ? (b.content as Array<{ url?: unknown }>).flatMap((r) => (typeof r.url === "string" ? [r.url] : [])) : []));
+  return clean([{ content: [{ annotations: listed.map((url) => ({ type: "url_citation", url })) }] }, { action: { sources: found.map((url) => ({ url })) } }]);
+}
+
+/** Egy keresés legfeljebb ennyi keresőhívást indíthat (0,01 USD / hívás), és ennyiszer folytatható a szolgáltató szünete után. */
+const NEWSLETTER_SEARCH = { maxUses: 4, continuations: 2, maxTokens: 16_000 } as const;
+
+/** Az éles függőségek: Claude Sonnet 5.6 (medium), web_search az engedélyezett domainekre; védett letöltés. */
 export async function liveNewsletterDeps(): Promise<NewsletterDeps> {
-  const OpenAI = (await import("openai")).default;
+  const Anthropic = (await import("@anthropic-ai/sdk")).default;
   const { studioConnection } = await import("./ai/studio-provider");
   const { candidateUrls } = await import("./studio/web-gather-gpt");
   const { fetchPublicPage } = await import("./studio/safe-fetch");
   const connection = studioConnection(NEWSLETTER_MODEL);
-  const client = new OpenAI({ apiKey: connection.apiKey, baseURL: connection.baseURL, timeout: 300_000, maxRetries: 1 });
+  const client = new Anthropic({ apiKey: connection.apiKey, timeout: 300_000, maxRetries: 1 });
+  const base = { model: connection.model, max_tokens: NEWSLETTER_SEARCH.maxTokens, thinking: { type: "adaptive" as const }, output_config: { effort: "medium" as const } };
   return {
     async search({ interests, grade }) {
-      const response = await client.responses.create({
-        model: connection.model,
-        reasoning: { effort: "medium" },
-        tools: [{ type: "web_search", search_context_size: "medium", user_location: { type: "approximate", country: "HU" }, filters: { allowed_domains: [...NEWSLETTER_DOMAINS] } }],
-        include: ["web_search_call.action.sources"],
-        instructions: "Magyar nyelvű, gyerekeknek is érdekes, ismeretterjesztő cikkeket keresel. Sorold fel a legjobb 6–8 különböző cikket (cím + URL). Szöveget ne írj.",
-        input: `Érdeklődés: ${interests.join(", ")}. A tanuló ${grade}. osztályos. Lehetőleg friss, érdekes, korának megfelelő cikkek (nem napi politika, nem háborús hír).`,
-        store: false,
-      } as never) as unknown as { output: Parameters<typeof candidateUrls>[0] };
-      return candidateUrls(response.output);
+      const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [{ role: "user", content: `Érdeklődés: ${interests.join(", ")}. A tanuló ${grade}. osztályos. Lehetőleg friss, érdekes, korának megfelelő cikkek (nem napi politika, nem háborús hír).` }];
+      const replies: AnthropicMessage[] = [];
+      for (let turn = 0; turn <= NEWSLETTER_SEARCH.continuations; turn++) {
+        const reply = await client.messages.create({
+          ...base,
+          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: NEWSLETTER_SEARCH.maxUses, allowed_callers: ["direct"], allowed_domains: [...NEWSLETTER_DOMAINS], user_location: { type: "approximate", country: "HU" } }],
+          system: "Magyar nyelvű, gyerekeknek is érdekes, ismeretterjesztő cikkeket keresel. Sorold fel a legjobb 6–8 különböző cikket (cím + URL). Szöveget ne írj.",
+          messages,
+        } as never) as unknown as AnthropicMessage;
+        replies.push(reply);
+        if (reply.stop_reason !== "pause_turn") break;
+        messages.push({ role: "assistant", content: reply.content });
+      }
+      return newsletterCandidates(replies, candidateUrls);
     },
     // Review #313: minden átirányítási cél is az engedélyezett forráslistán kell legyen, a kérés előtt.
     download: (url) => fetchPublicPage(url, { allowUrl: (u) => isAllowedArticleUrl(u.href) }),
     async choose({ system, user }) {
-      const response = await client.responses.create({ model: connection.model, reasoning: { effort: "medium" }, instructions: system, input: user, store: false } as never) as unknown as { output_text?: string };
-      const text = response.output_text ?? "";
+      const reply = await client.messages.create({ ...base, system, messages: [{ role: "user", content: user }] } as never) as unknown as AnthropicMessage;
+      const text = reply.content.map((b) => (b.type === "text" ? b.text ?? "" : "")).join("");
       const start = text.indexOf("{");
       const end = text.lastIndexOf("}");
       return start >= 0 && end > start ? JSON.parse(text.slice(start, end + 1)) : null;

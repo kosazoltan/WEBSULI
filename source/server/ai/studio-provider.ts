@@ -1,7 +1,7 @@
 import { OpenAIProvider } from "./OpenAIProvider";
 import { OpenRouterProvider } from "./OpenRouterProvider";
 import { ClaudeProvider } from "./ClaudeProvider";
-import { AI_KEY_NAMES, aiKeyStatus, CROSS_FAMILY_FALLBACK_EFFORT, LESSON_MODELS, isCrossFamilyFallbackModel, keyNameForModel, providerForModel } from "./models";
+import { AI_KEY_NAMES, aiKeyStatus, LESSON_MODELS, lessonEffortForModel, isCrossFamilyFallbackModel, keyNameForModel, providerForModel } from "./models";
 import { AIProviderQuotaError, isQuotaExhausted, type AIMessage, type AIProviderConfig, type AIResponse, type AIStreamChunk, type ChatCallOptions, type IAIProvider } from "./AIProvider";
 import { logger } from "../lib/logger";
 import { recordQuotaFailover } from "./quota-failover-log";
@@ -217,7 +217,7 @@ export const STUDIO_STEP_POLICY: Readonly<Record<string, StepPolicy>> = {
   // Spec 2026-10-05-s9 (terv-ellenőrzés): az orkesztrátor saját szabálya — rövid elemzés + javító prompt, JSON-mód, stream.
   orchestrator: { timeoutMs: 120_000, maxTokens: 4_000, reasoningEffort: "low", jsonMode: true },
   // Tételgyár T7.1: a döntőbíró egy rövid ítélet a gyerek válaszáról — a gyerek vár rá, ezért rövid határidő; a gondolkodással együtt 4k elég.
-  // Tulajdonosi döntés 2026-10-16: medium effort (Opus 5.5 / GPT-6.1 Sol); a gondolkodás miatt bővebb időkeret.
+  // Tulajdonosi döntés 2026-10-16: medium effort (2026-12-29 óta GPT-6.3 Astra / Sonnet 5.6); a gondolkodás miatt bővebb időkeret.
   // Review #258: modellenként 30 s — az elsődleges + tartalék lánc (60 s) a kliens 70 s-os keretén belül marad.
   arbiter: { timeoutMs: 30_000, maxTokens: 8_000, reasoningEffort: "medium", jsonMode: true, chatEffort: true },
 };
@@ -241,13 +241,13 @@ export function stepStreamIdleMs(step: string): number | undefined {
 }
 
 /**
- * Tulajdonosi döntés 2026-10-14 (ellentétes családú tartalék): a tartalékhívás effortja medium, a lépés szabályzatától
+ * Tulajdonosi döntés 2026-12-29: a tananyagpár effortja a modell szerepéé (elsődleges low, tartalék medium), a lépés szabályzatától
  * függetlenül; az OpenAI chat-úton is ténylegesen elküldve (`chatReasoningEffort`). Csak az ellentétes családú tartalékmodellre.
  */
 export function crossFamilyFallbackOptions(model: string, fallback: boolean | undefined): Pick<AIProviderConfig, "reasoningEffort" | "chatReasoningEffort"> {
   if (!fallback) return {};
   if (!isCrossFamilyFallbackModel(model)) return {};
-  return { reasoningEffort: CROSS_FAMILY_FALLBACK_EFFORT, ...(providerForModel(model) === "openai" ? { chatReasoningEffort: true } : {}) };
+  return { reasoningEffort: lessonEffortForModel(model), ...(providerForModel(model) === "openai" ? { chatReasoningEffort: true } : {}) };
 }
 
 /** Review gets its own bounded request, not three hidden 180-second attempts. */
@@ -262,8 +262,8 @@ export function createStudioStepProvider(model: string, step?: string, opts: { f
       // használt token kerül pénzbe, így a nagyobb keret a kis leckéknél nem drágít.
       // Tulajdonosi döntés 2026-10-05: a lektor OpenAI-n (gpt-6.1-sol / gpt-5.6-terra) is a Responses API-n fut, medium efforttal.
       ...(vendor === "xai" || vendor === "openai" ? { apiMode: "responses", reasoningEffort: "medium" } : {}),
-      // Tulajdonosi döntés 2026-10-14: az Anthropic tag (Opus 5.5) medium.
-      ...(vendor === "anthropic" ? { reasoningEffort: CROSS_FAMILY_FALLBACK_EFFORT } : {}),
+      // Tulajdonosi döntés 2026-12-29: az elsődleges Opus 5.6 low, minden más tag medium.
+      ...(vendor === "anthropic" ? { reasoningEffort: lessonEffortForModel(model) } : {}),
     });
   }
   const policy = step ? STUDIO_STEP_POLICY[step] : undefined;

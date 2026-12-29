@@ -79,7 +79,7 @@ export class TelemetryRecorder {
     if (cacheWrite > 0) s.cacheWrite = (s.cacheWrite ?? 0) + cacheWrite;
     if (opts.fresh) { this.freshTotals.calls++; this.freshTotals.input += input; this.freshTotals.cached += cached; this.freshTotals.output += output; }
     // A hosszú kontextus díja hívásonként dől el, egy állomás modellváltást is tartalmazhat.
-    if (reply.model === LESSON_MODELS.primary) {
+    if (reply.model === "gpt-6.3-astra") {
       const usd = astraCostUsd(input, cached, output, cacheWrite, reply.usage?.cacheWrite12h);
       this.usageCost.usd += usd;
       this.usageCost.upperUsd += usd;

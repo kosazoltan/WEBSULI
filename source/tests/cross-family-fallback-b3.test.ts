@@ -2,7 +2,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createStudioProvider } from "../server/ai/studio-provider";
-import { LEGACY_MODELS } from "../server/ai/models";
+import { effortFor, LEGACY_MODELS } from "../server/ai/models";
 
 /*
  * Spec 2026-10-14-tartalek-b-szelet (B3a, tulajdonosi döntés): HTML-modernizálás és kvízgenerátor ellentétes családú tartaléka
@@ -15,13 +15,13 @@ function withEnv(t: TestContext, values: Record<string, string>) {
   t.after(() => { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 }
 
-test("a HTML-modernizálás Astra és Opus streamChat kérése is medium effortot küld", async t => {
-  assert.deepEqual([...LEGACY_MODELS.improve], ["gpt-6.3-astra", "claude-opus-5-5"]);
+test("a HTML-modernizálás streamChat kérése: Opus low, Astra medium", async t => {
+  assert.deepEqual([...LEGACY_MODELS.improve], ["claude-opus-5-6", "gpt-6.3-astra"]);
   withEnv(t, { AI_INTEGRATIONS_OPENAI_API_KEY: "test-placeholder", AI_INTEGRATIONS_ANTHROPIC_API_KEY: "test-placeholder", OPENROUTER_API_KEY: "" });
   const bodies: Record<string, unknown>[] = [];
   t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body)));
-    if (bodies.at(-1)?.model === "claude-opus-5-5") {
+    if (bodies.at(-1)?.model === "claude-opus-5-6") {
       const delta = { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "<html>" } };
       return new Response(`event: content_block_delta\ndata: ${JSON.stringify(delta)}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
     }
@@ -32,7 +32,7 @@ test("a HTML-modernizálás Astra és Opus streamChat kérése is medium efforto
   for (const model of [...LEGACY_MODELS.improve, "openai/gpt-6.3-astra"]) {
     const provider = model.startsWith("openai/")
       ? new OpenRouterProvider({ model, apiKey: "test-placeholder", reasoningEffort: "medium" })
-      : createStudioProvider(model, 900000, 64000, { reasoningEffort: "medium", chatReasoningEffort: true });
+      : createStudioProvider(model, 900000, 64000, { reasoningEffort: effortFor("improve", model), chatReasoningEffort: true });
     const chunks = [];
     for await (const chunk of provider.streamChat([{ role: "user", content: "x" }])) chunks.push(chunk);
     assert.deepEqual(chunks[0], { type: "content_delta", content: "<html>" });
@@ -40,14 +40,14 @@ test("a HTML-modernizálás Astra és Opus streamChat kérése is medium efforto
   assert.deepEqual(bodies.map(b => b.model), [...LEGACY_MODELS.improve, "openai/gpt-6.3-astra"]);
   assert.deepEqual(bodies[2].reasoning, { effort: "medium" });
   assert.equal("temperature" in bodies[2], false);
-  assert.equal(bodies[0].reasoning_effort, "medium");
-  assert.deepEqual(bodies[1].output_config, { effort: "medium" });
-  assert.deepEqual(bodies[1].cache_control, { type: "ephemeral" });
+  assert.deepEqual(bodies[0].output_config, { effort: "low" });
+  assert.equal(bodies[1].reasoning_effort, "medium");
+  assert.deepEqual(bodies[0].cache_control, { type: "ephemeral" });
   const improve = readFileSync(new URL("../server/improveAsync.ts", import.meta.url), "utf8");
-  assert.ok(improve.includes('reasoningEffort: effortFor("improve"), chatReasoningEffort: true'));
+  assert.ok(improve.includes('reasoningEffort: effortFor("improve", MODEL_CHAIN[modelIndex]), chatReasoningEffort: true'));
 });
 
-test("kvíz: az Astra hibás kimenete és hiányzó kulcsa esetén az Opus válaszol", async t => {
+test("kvíz: az Opus hibás kimenete és hiányzó kulcsa esetén az Astra válaszol", async t => {
   const { requestQuizItems } = await import("../server/gameQuizGeneratorService");
   withEnv(t, { AI_INTEGRATIONS_OPENAI_API_KEY: "test-placeholder", OPENAI_API_KEY: "", AI_INTEGRATIONS_ANTHROPIC_API_KEY: "test-placeholder", OPENROUTER_API_KEY: "" });
   const bodies: Record<string, unknown>[] = [];
@@ -55,15 +55,15 @@ test("kvíz: az Astra hibás kimenete és hiányzó kulcsa esetén az Opus vála
     const body = JSON.parse(String(init?.body));
     bodies.push(body);
     return Response.json(body.model === "gpt-6.3-astra"
-      ? { choices: [{ message: { content: "[]" }, finish_reason: "stop" }] }
-      : { content: [{ type: "thinking" }, { type: "text", text: '[{"q":"K?"}]' }], stop_reason: "end_turn" });
+      ? { choices: [{ message: { content: '[{"q":"K?"}]' }, finish_reason: "stop" }] }
+      : { content: [{ type: "thinking" }, { type: "text", text: "[]" }], stop_reason: "end_turn" });
   });
   assert.deepEqual(await requestQuizItems("teszt", 4096), [{ q: "K?" }]);
-  process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "";
+  process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY = "";
   assert.deepEqual(await requestQuizItems("teszt", 4096), [{ q: "K?" }]);
-  assert.deepEqual(bodies.map(b => b.model), ["gpt-6.3-astra", "claude-opus-5-5", "claude-opus-5-5"]);
-  assert.equal(bodies[0].reasoning_effort, "medium");
-  assert.deepEqual(bodies[1].output_config, { effort: "medium" });
+  assert.deepEqual(bodies.map(b => b.model), ["claude-opus-5-6", "gpt-6.3-astra", "gpt-6.3-astra"]);
+  assert.deepEqual(bodies[0].output_config, { effort: "low" });
+  assert.equal(bodies[1].reasoning_effort, "medium");
 });
 
 // Review #219: futtatott teszt (nem forrás-minta) — a tartalék-határon belül a szolgáltatói ÉS a kimeneti hiba is.

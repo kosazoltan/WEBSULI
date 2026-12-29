@@ -157,7 +157,7 @@ export function routeCost(inputBound: number, maxTokens: number, rows: PriceRow[
     const input = Number(row?.pricing?.prompt), output = Number(row?.pricing?.completion);
     if (![input, output].every(x => Number.isFinite(x) && x > 0)) throw new Error(`Hiányzó vagy hibás ár: ${model}`);
     const cost = worstCaseCost(inputBound, maxTokens, { prompt: input, completion: output });
-    return model === LESSON_ROUTER_MODELS[0] ? Math.max(cost, astraCostUsd(inputBound, 0, maxTokens)) : cost;
+    return model === "openai/gpt-6.3-astra" ? Math.max(cost, astraCostUsd(inputBound, 0, maxTokens)) : cost;
   }));
 }
 

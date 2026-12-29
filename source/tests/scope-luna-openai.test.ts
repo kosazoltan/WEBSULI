@@ -13,11 +13,11 @@ import { CLASSIFIER_MODELS } from "../server/catalog/classify";
 
 // S4b (docs/specs/2026-10-16-egy-futas.md): a különálló tantárgy-felismerő lépés (STUDIO_STEPS "scope", resolveStudioModel, studioModelMap, callScopeModel) kivezetve — két esete törölve.
 
-test("E4: a besoroló két különböző modell egyezése (GPT-6.1 Sol + Opus 5.5), közvetlen szolgáltatókon", () => {
-  // Spec-változás 2026-10-16 (docs/specs/2026-10-16-egy-futas.md, S4a, tulajdonosi döntés): csak Opus 5.5 és GPT-6.1 Sol marad. A harmadik döntő megszűnt: eltérő tantárgynál a lecke emberi átnézésre megy.
-  assert.deepEqual([...CLASSIFIER_MODELS], ["gpt-6.1-sol", "claude-opus-5-5"]);
+test("E4: a besoroló két különböző modell egyezése (Sonnet 5.6 + GPT-6.3 Astra), közvetlen szolgáltatókon", () => {
+  // Spec-változás 2026-10-16 (docs/specs/2026-10-16-egy-futas.md, S4a, tulajdonosi döntés): két független modell; 2026-12-29 óta Sonnet 5.6 és GPT-6.3 Astra. A harmadik döntő megszűnt: eltérő tantárgynál a lecke emberi átnézésre megy.
+  assert.deepEqual([...CLASSIFIER_MODELS], ["claude-sonnet-5-6", "gpt-6.3-astra"]);
   assert.equal(new Set(CLASSIFIER_MODELS).size, CLASSIFIER_MODELS.length, "a konszenzushoz különböző modellek kellenek");
-  assert.deepEqual(CLASSIFIER_MODELS.map((m) => providerForModel(m)), ["openai", "anthropic"], "közvetlen szolgáltatók, nem OpenRouter");
+  assert.deepEqual(CLASSIFIER_MODELS.map((m) => providerForModel(m)), ["anthropic", "openai"], "közvetlen szolgáltatók, nem OpenRouter");
 });
 
 test("review #209: a katalógus-besoroló a MÉRT high effort szabályzaton fut, nem a topicFocus (low) szabályzaton", () => {

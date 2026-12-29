@@ -240,29 +240,18 @@ Generálj pontosan ${n} db kvíz-tételt a fenti tananyag legfontosabb tudásmag
 export async function requestQuizItems(userPrompt: string, maxTokens: number): Promise<unknown[]> {
   await workflowFence(db);
   const { primary, fallback } = LESSON_MODELS;
-  const effort = effortFor("quizGenerator");
   return quizItemsWithFallback(
     async () => {
-      const provider = createStudioProvider(primary, 90_000, maxTokens, { reasoningEffort: effort, chatReasoningEffort: true });
-      const response = await provider.chat([
-        { role: "system", content: withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT) },
-        { role: "user", content: userPrompt },
-      ]);
-      if (response.finishReason === "length") throw new Error("Az elsődleges modell válasza elérte a hosszkorlátot.");
-      return response.content ?? "";
-    },
-    studioModelReady(fallback) ? async () => {
-      await workflowFence(db);
       const client = new Anthropic({
         apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
         baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL || undefined,
         timeout: 90_000,
       });
       const response = await client.messages.create({
-        model: fallback,
+        model: primary,
         max_tokens: maxTokens,
         thinking: { type: "adaptive" },
-        output_config: { effort },
+        output_config: { effort: effortFor("quizGenerator", primary) },
         system: cachedSystem(withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT)),
         messages: [{ role: "user", content: userPrompt }],
       });
@@ -270,6 +259,16 @@ export async function requestQuizItems(userPrompt: string, maxTokens: number): P
       const block = response.content.find(part => part.type === "text");
       if (!block) throw new Error("Claude nem adott szöveges választ.");
       return block.text;
+    },
+    studioModelReady(fallback) ? async () => {
+      await workflowFence(db);
+      const provider = createStudioProvider(fallback, 90_000, maxTokens, { reasoningEffort: effortFor("quizGenerator", fallback), chatReasoningEffort: true });
+      const response = await provider.chat([
+        { role: "system", content: withSupportSkill("quiz-generator", GAME_QUIZ_SYSTEM_PROMPT) },
+        { role: "user", content: userPrompt },
+      ]);
+      if (response.finishReason === "length") throw new Error("A tartalékmodell válasza elérte a hosszkorlátot.");
+      return response.content ?? "";
     } : undefined,
     (error) => logger.warn(`[QUIZ-GEN] ${primary} hibázott (${error instanceof Error ? error.message.slice(0, 200) : String(error)}) → tartalék: ${fallback}`),
   );
