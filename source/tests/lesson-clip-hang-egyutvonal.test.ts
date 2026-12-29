@@ -9,7 +9,7 @@ import { logger } from "../server/lib/logger";
 
 // docs/specs/2026-12-29-f20-modellcsere.md: egyetlen hangútvonal (ElevenLabs az OpenRouteren át). A korábbi Gemini / OpenAI hangokra írt
 // szolgáltatófüggetlen szabályok (fizetési hiba, türelmes újrapróba, üres válasz, átirányítás, leállítás) itt a mostani láncon futnak.
-type Call = { url: string; init?: RequestInit; body: Record<string, any> | null };
+type Call = { url: string; init?: RequestInit; body: Record<string, unknown> | null };
 async function withFetch<T>(reply: (call: Call) => Response, run: (calls: Call[]) => Promise<T>): Promise<T> {
   const calls: Call[] = [];
   const spy = mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {

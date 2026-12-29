@@ -18,7 +18,7 @@ test("a keresés csak az engedélyezett domaineken fut, a szünet után folytat�
   const before = process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY;
   process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY = "test-placeholder";
   t.after(() => { if (before === undefined) delete process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY; else process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY = before; });
-  const bodies: Array<Record<string, any>> = [];
+  const bodies: Array<{ model: string; system: string; tools?: Array<{ allowed_domains: string[] }>; messages: Array<{ role: string }>; output_config: unknown }> = [];
   const replies = [
     { stop_reason: "pause_turn", content: [{ type: "web_search_tool_result", tool_use_id: "s", content: [{ type: "web_search_result", url: "https://ng.hu/1" }] }] },
     { stop_reason: "end_turn", content: [{ type: "text", text: "https://ng.hu/2" }] },
@@ -30,8 +30,8 @@ test("a keresés csak az engedélyezett domaineken fut, a szünet után folytat�
   assert.deepEqual(await deps.choose({ system: "S", user: "U" }), { url: "https://ng.hu/2" });
   assert.deepEqual(bodies.map((b) => b.model), [NEWSLETTER_MODEL, NEWSLETTER_MODEL, NEWSLETTER_MODEL]);
   assert.equal(NEWSLETTER_MODEL, "claude-sonnet-5-6");
-  assert.deepEqual(bodies[0].tools[0].allowed_domains, [...NEWSLETTER_DOMAINS]);
-  assert.deepEqual(bodies[1].messages.map((m: { role: string }) => m.role), ["user", "assistant"]);
+  assert.deepEqual(bodies[0].tools?.[0]?.allowed_domains, [...NEWSLETTER_DOMAINS]);
+  assert.deepEqual(bodies[1].messages.map((m) => m.role), ["user", "assistant"]);
   assert.equal(bodies[2].tools, undefined);
   for (const b of bodies) assert.match(b.system, /Skill: hírlevél-szerkesztő/);
   for (const b of bodies) { assert.deepEqual(b.output_config, { effort: "medium" }); assert.equal("temperature" in b, false); }

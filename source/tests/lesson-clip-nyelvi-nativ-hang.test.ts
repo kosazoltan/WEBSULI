@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { CLIP_FOREIGN_LANGS, clipForeignLang, langSegments, markLangSpans, parseLangMarks, stripLangMarks, type ClipForeignLang } from "../shared/clip-lang";
+import { CLIP_FOREIGN_LANGS, clipForeignLang, langSegments, markLangSpans, parseLangMarks, stripLangMarks } from "../shared/clip-lang";
 import { spokenHu } from "../shared/hu-numbers";
 import { CLIP_VOICE_CSABA, CLIP_VOICE_VERA, clipBandFor } from "../shared/clip-style";
 import type { CodeClipDraft } from "../shared/clip-scene";

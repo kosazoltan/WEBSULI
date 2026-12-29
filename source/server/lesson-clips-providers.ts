@@ -13,7 +13,6 @@ import { CLIP_RSS_LIMIT_BYTES, CLIP_VIDEO_MAX_BYTES, ClipAbortError, clipLogDeta
 import type { ClipFrameVerdict } from "../shared/clip-style";
 import { clipAltVoice } from "../shared/clip-style";
 import { clipTtsOrder, clipTtsSettings, mp3Concat, maiNarrator, mp3Tempo, OPENROUTER_MAI_MODEL, OPENROUTER_MAI_USD_PER_MCHAR, OPENROUTER_TTS_MODEL, OPENROUTER_TTS_URL, OPENROUTER_TTS_USD_PER_MCHAR, openRouterTtsBody, type ClipTtsName, type ClipTtsSettings } from "./lesson-clips-tts";
-import type { ClipForeignLang } from "../shared/clip-lang";
 
 /**
  * A szolgáltatói `job.error` naplózható része (#529 vak kör 1–2 L1): KIZÁRÓLAG a tételesen engedélyezett hibakódok egyike; minden más
