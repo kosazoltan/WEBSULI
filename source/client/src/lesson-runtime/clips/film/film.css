@@ -1,0 +1,12 @@
+/* F21: a jelenet-film lejátszója. Keskeny kijelzőn a szöveg a kép alatt áll (nem takar), szélesen a kép alsó, szabad sávjában. */
+.clip-film { position: relative; }
+.film-stage { width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 150px); overflow: hidden; background: #0c1622; cursor: pointer; }
+.film-stage svg { display: block; width: 100%; height: 100%; }
+.film-caption { margin: 0; padding: 8px 14px; min-height: 4.4em; text-align: center; color: #fff; font: 600 16px/1.35 Inter, system-ui, sans-serif; }
+.film-caption[hidden] { display: none; }
+@media (min-width: 700px) {
+  .film-caption { position: relative; height: 0; min-height: 0; padding: 0; z-index: 1; }
+  .film-caption span { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: 90%; padding: .35em .8em; border-radius: 10px; background: rgba(8, 14, 24, .82); font-size: clamp(16px, 2vw, 21px); }
+}
+@media (max-width: 699px) { .film-stage { max-height: calc(100dvh - 230px); } }
+@media (max-width: 430px) { .clip-film .clip-controls { gap: 6px; } .clip-film .clip-dots { gap: 4px; } .clip-film .clip-dots span { width: 6px; height: 6px; } }

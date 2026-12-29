@@ -83,6 +83,7 @@
   width: 100px; height: 75px; flex: none; border-radius: 10px; object-fit: cover;
   background: rgba(0, 0, 0, .08);
 }
+.clip-banner-film { display: grid; place-items: center; background: linear-gradient(135deg, #8fd3f4, #ffe29a 60%, #f29e4c); color: #17324a; }
 .clip-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .clip-banner-title { font-weight: 500; font-size: .8125rem; overflow-wrap: anywhere; }
 .clip-banner-play {

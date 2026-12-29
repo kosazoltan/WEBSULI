@@ -2,6 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useSta
 import { Clapperboard, Play } from "lucide-react";
 import { clipMediaUrl, type LessonClipsResponse } from "@shared/lesson-clip";
 import { isCodeClip } from "@shared/clip-scene";
+import { isFilmClip } from "@shared/film-scene";
 import { clipVariantById } from "@shared/clip-variants";
 import type { Section } from "@shared/lesson-schema";
 import { ttsAudioUrl } from "@shared/speech-fallback";
@@ -13,6 +14,8 @@ import "./lesson-clips.css";
 
 /** KISFILM-KODBOL K2: a kódos kisfilm lejátszója (és vele a `three`) külön csomagrész — a leckeoldal nem nő tőle. */
 const CodeClipPlayer = lazy(() => import("./code/CodeClipPlayer"));
+/** F21: a jelenet-film lejátszója külön csomagrész, a `three` nélkül. */
+const FilmPlayer = lazy(() => import("./film/FilmPlayer"));
 
 /**
  * A lecke kisfilmjeinek közös állapota: a fejezetcím melletti gomb és a „Kisfilmek lejátszása” gomb ugyanazt a lejátszót nyitja.
@@ -49,6 +52,9 @@ export function ClipProvider({ lessonId, headings, sections, preset, children }:
     {session && current?.kind === "code" && <Suspense fallback={<div className="clip-overlay" data-testid="clip-loading" role="status"><span className="clip-pending">Kisfilm betöltése…</span></div>}>
       <CodeClipPlayer key={session.run} playlist={current.items} audio={session.audio} onClose={close} onDone={more ? advance : undefined} />
     </Suspense>}
+    {session && current?.kind === "film" && <Suspense fallback={<div className="clip-overlay" data-testid="clip-loading" role="status"><span className="clip-pending">Kisfilm betöltése…</span></div>}>
+      <FilmPlayer key={session.run} playlist={current.items} audio={session.audio} onClose={close} onDone={more ? advance : undefined} />
+    </Suspense>}
   </ClipContext.Provider>;
 }
 
@@ -79,12 +85,13 @@ export function ClipChapterBanner({ sectionIndex }: { sectionIndex: number }) {
   const clips = useContext(ClipContext);
   const clip = clips?.clips.get(sectionIndex);
   if (!clip) return null;
-  const first = isCodeClip(clip) ? undefined : clip.shots[0]?.image;
+  const first = isCodeClip(clip) || isFilmClip(clip) ? undefined : clip.shots[0]?.image;
   // A kódos kisfilm előnézete a változat színeiből (kép nincs).
   const pal = isCodeClip(clip) ? clipVariantById(clip.variant)?.palette : undefined;
   return <button type="button" className="clip-chapter-banner" data-testid={`clip-banner-${sectionIndex}`} aria-label={`Kisfilm a fejezethez: ${clip.title}`} onClick={() => clips!.open([sectionIndex])}>
     {first && <img className="clip-banner-thumb" src={clipMediaUrl(first)} alt="" aria-hidden loading="lazy" decoding="async" />}
     {pal && <span className="clip-banner-thumb" aria-hidden data-testid="clip-banner-code" style={{ background: `linear-gradient(135deg, ${pal.sky[0]}, ${pal.sky[1]} 60%, ${pal.accent})` }} />}
+    {isFilmClip(clip) && <span className="clip-banner-thumb clip-banner-film" aria-hidden data-testid="clip-banner-film"><Clapperboard size={30} /></span>}
     <span className="clip-banner-text">
       <strong>🎬 Nézd meg a fejezet kisfilmjét!</strong>
       <span className="clip-banner-title">{clip.title}</span>

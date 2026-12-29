@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DESIGN_THEME_IDS } from "./lesson-design";
 import { CLIP_FORBIDDEN_TEXT, CLIP_SELF_INTRO, clip2Schema, numbersOf } from "./lesson-clip";
 import { CLIP_FAMILIES, clipVariantById, type ClipFamily } from "./clip-variants";
+import { filmClipSchema } from "./film-scene";
 
 /**
  * KISFILM-KODBOL K1 (docs/specs/2026-11-30-kisfilm-kodbol.md): a kódos (Three.js) kisfilm jelenet-DSL-je — a modell kimenete és
@@ -104,8 +105,8 @@ export function codeClipMaxMs(_clip: { steps: ReadonlyArray<{ langSpans?: Readon
   return CODE_CLIP_LIMITS.totalMs;
 }
 
-/** Kiszolgált kisfilm: v2 (videós) vagy v3 (kódos). A kliens és a szerver ugyanezzel szűr. */
-export const servedClipSchema = z.union([clip2Schema, codeClipSchema]);
+/** Kiszolgált kisfilm: v2 (videós), v3 (kódos ábra) vagy v4 (jelenet-film, F21). A kliens és a szerver ugyanezzel szűr. */
+export const servedClipSchema = z.union([clip2Schema, codeClipSchema, filmClipSchema]);
 export const isCodeClip = (clip: { v: number }): clip is CodeClip => clip.v === 3;
 
 const VISUAL_ROLE: Partial<Record<CodeVisual["kind"], CodeClipRole>> = { title: "hook", recap: "recap", mistake: "mistake" };

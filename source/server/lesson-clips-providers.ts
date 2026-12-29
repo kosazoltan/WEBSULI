@@ -426,6 +426,8 @@ export type ClipTtsOptions = {
 };
 
 export const CLIP_CHAT_MAX_TOKENS = 8000;
+/** F21, mérve 2026-12-29: egy rendezői lépés 7–15 ezer kimeneti token, 54–115 mp. */
+export const FILM_MAX_TOKENS = 30_000, FILM_TIMEOUT_MS = 280_000;
 export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
@@ -437,8 +439,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(90_000), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void, timeoutMs = 90_000): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(timeoutMs), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
     const reply = providerJson<{ usage?: { cost?: unknown }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text);
     // A hibás vagy üres forgatókönyv is lehet fizetős. A nulla érvényes díj.
@@ -452,6 +454,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
     // A forgatókönyv és a képkapu ugyanazt az effortot kapja, külön kimeneti kerettel.
     chat: (system, user, reportCost?: (usd: number) => void) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, reportCost),
+    direct: (system, user, opts) => orChat(system, opts.images?.length ? [{ type: "text", text: user }, ...opts.images.map((bytes) => ({ type: "image_url", image_url: { url: dataUrl({ bytes, mime: "image/jpeg" }) } }))] : user, FILM_MAX_TOKENS, opts.reportCost, FILM_TIMEOUT_MS),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -602,7 +605,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     if (shutdown.signal.aborted) throw new ClipAbortError("a szerver leáll");
     try { return await fn(...args); } catch (error) { if (shutdown.signal.aborted && !(error instanceof ClipAbortError)) throw new ClipAbortError("a szerver leáll"); throw error; }
   };
-  deps.chat = guarded(deps.chat); deps.image = guarded(deps.image); deps.check = guarded(deps.check); deps.still = guarded(deps.still);
+  deps.chat = guarded(deps.chat); deps.direct = guarded(deps.direct!); deps.image = guarded(deps.image); deps.check = guarded(deps.check); deps.still = guarded(deps.still);
   if (deps.video) deps.video = guarded(deps.video);
   if (deps.speech) deps.speech = guarded(deps.speech);
   if (deps.hear) deps.hear = guarded(deps.hear);

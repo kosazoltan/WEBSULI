@@ -1,17 +1,22 @@
 import type { Clip2 } from "@shared/lesson-clip";
 import { isCodeClip, type CodeClip } from "@shared/clip-scene";
+import { isFilmClip, type FilmClip } from "@shared/film-scene";
 import type { Section } from "@shared/lesson-schema";
 
-/** KISFILM-KODBOL K2: a lejátszási lista egymás utáni, azonos fajtájú szakaszai (vegyes leckében videós és kódos kisfilmek). */
-export type ClipItem = { sectionIndex: number; heading: string; clip: Clip2 | CodeClip; section?: Section };
-export type ClipRun = { kind: "v2"; items: Array<ClipItem & { clip: Clip2 }> } | { kind: "code"; items: Array<{ sectionIndex: number; heading: string; clip: CodeClip }> };
+/** KISFILM-KODBOL K2: a lejátszási lista egymás utáni, azonos fajtájú szakaszai (vegyes leckében videós, kódos és jelenet-filmek). */
+export type ClipItem = { sectionIndex: number; heading: string; clip: Clip2 | CodeClip | FilmClip; section?: Section };
+type Entry<C> = { sectionIndex: number; heading: string; clip: C };
+export type ClipRun = { kind: "v2"; items: Array<ClipItem & { clip: Clip2 }> } | { kind: "code"; items: Array<Entry<CodeClip>> } | { kind: "film"; items: Array<Entry<FilmClip>> };
 
 export function clipRuns(items: readonly ClipItem[]): ClipRun[] {
   const runs: ClipRun[] = [];
   for (const it of items) {
-    const last = runs[runs.length - 1];
-    if (isCodeClip(it.clip)) {
-      const entry = { sectionIndex: it.sectionIndex, heading: it.heading, clip: it.clip };
+    const last = runs[runs.length - 1], place = { sectionIndex: it.sectionIndex, heading: it.heading };
+    if (isFilmClip(it.clip)) {
+      const entry = { ...place, clip: it.clip };
+      if (last?.kind === "film") last.items.push(entry); else runs.push({ kind: "film", items: [entry] });
+    } else if (isCodeClip(it.clip)) {
+      const entry = { ...place, clip: it.clip };
       if (last?.kind === "code") last.items.push(entry); else runs.push({ kind: "code", items: [entry] });
     } else {
       const entry = { ...it, clip: it.clip };
@@ -22,4 +27,4 @@ export function clipRuns(items: readonly ClipItem[]): ClipRun[] {
 }
 
 /** A lista első elmondott sora (a hangelem a gombnyomásban indul — iOS). */
-export const firstLine = (clip: Clip2 | CodeClip) => (isCodeClip(clip) ? clip.steps[0] : clip.scenes[0]);
+export const firstLine = (clip: ClipItem["clip"]) => (isFilmClip(clip) || isCodeClip(clip) ? clip.steps[0] : clip.scenes[0]);
