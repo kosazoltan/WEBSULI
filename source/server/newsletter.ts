@@ -136,6 +136,7 @@ export async function liveNewsletterDeps(): Promise<NewsletterDeps> {
   const { studioConnection } = await import("./ai/studio-provider");
   const { candidateUrls } = await import("./studio/web-gather-gpt");
   const { fetchPublicPage } = await import("./studio/safe-fetch");
+  const { withSupportSkill } = await import("./studio/support-skills");
   const connection = studioConnection(NEWSLETTER_MODEL);
   const client = new Anthropic({ apiKey: connection.apiKey, timeout: 300_000, maxRetries: 1 });
   const base = { model: connection.model, max_tokens: NEWSLETTER_SEARCH.maxTokens, thinking: { type: "adaptive" as const }, output_config: { effort: "medium" as const } };
@@ -147,7 +148,7 @@ export async function liveNewsletterDeps(): Promise<NewsletterDeps> {
         const reply = await client.messages.create({
           ...base,
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: NEWSLETTER_SEARCH.maxUses, allowed_callers: ["direct"], allowed_domains: [...NEWSLETTER_DOMAINS], user_location: { type: "approximate", country: "HU" } }],
-          system: "Magyar nyelvű, gyerekeknek is érdekes, ismeretterjesztő cikkeket keresel. Sorold fel a legjobb 6–8 különböző cikket (cím + URL). Szöveget ne írj.",
+          system: withSupportSkill("newsletter", "Magyar nyelvű, gyerekeknek is érdekes, ismeretterjesztő cikkeket keresel. Sorold fel a legjobb 6–8 különböző cikket (cím + URL). Szöveget ne írj."),
           messages,
         } as never) as unknown as AnthropicMessage;
         replies.push(reply);
@@ -159,7 +160,7 @@ export async function liveNewsletterDeps(): Promise<NewsletterDeps> {
     // Review #313: minden átirányítási cél is az engedélyezett forráslistán kell legyen, a kérés előtt.
     download: (url) => fetchPublicPage(url, { allowUrl: (u) => isAllowedArticleUrl(u.href) }),
     async choose({ system, user }) {
-      const reply = await client.messages.create({ ...base, system, messages: [{ role: "user", content: user }] } as never) as unknown as AnthropicMessage;
+      const reply = await client.messages.create({ ...base, system: withSupportSkill("newsletter", system), messages: [{ role: "user", content: user }] } as never) as unknown as AnthropicMessage;
       const text = reply.content.map((b) => (b.type === "text" ? b.text ?? "" : "")).join("");
       const start = text.indexOf("{");
       const end = text.lastIndexOf("}");

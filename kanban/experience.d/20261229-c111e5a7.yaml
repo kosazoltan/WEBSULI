@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c111e5a7"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-111: négy kisfilm böngészős felvétele 10 percig némán várt egy hiányzó gombra"
+    fix: "a lépések 20 másodperces korlátot és hibaképet kaptak; az ok egy perc alatt látszott"
+    rule: "Új böngészős felvételnél először egy eset fut, lépésenként legfeljebb 20 s korláttal; 5 percnél hosszabb munka előtt szólj."

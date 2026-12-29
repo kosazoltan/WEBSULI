@@ -1359,3 +1359,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** a `/dev/:id` útvonal bővítése után a kapu az `automated-agent.test.ts` hibájával állt meg; előtte minden célzott teszt zöld volt.
 - **Gyökérok:** a teszt a `server/routes.ts` szövegének 3000 karakteres szeletét olvassa, nem importálja; a módosított fájlhoz tartozó teszteket csak emlékezetből válogattam össze.
 - **Megelőzés:** kapu előtt `node scripts/qa/touched-tests.mjs <alap>`: a módosított, az importáló és a forrást olvasó teszteket magától megtalálja. A tesztet nem lazítjuk, a kódot rövidítjük.
+
+## C-111 — Időkorlát nélküli várakozás némán elvitt tíz percet (2026-12-29)
+- **Tünet:** négy kisfilm felvétele 600 másodpercig állt; a tulajdonos közben „?”-lel kérdezett rá, mi történik.
+- **Gyökérok:** a böngészős lépések (kattintás, várakozás) saját időkorlát nélkül futottak, ezért a hiányzó gombra a teszt teljes idejéig vártak; a terhelés 0,07 volt, tehát nem dolgozott, csak várt.
+- **Megelőzés:** új böngészős felvételnél először EGY eset fut, lépésenként legfeljebb 20 s-os korláttal és hibaképpel; a többi csak utána. Öt percnél hosszabb munka előtt a tulajdonos kap egy sort arról, mi fut és meddig.

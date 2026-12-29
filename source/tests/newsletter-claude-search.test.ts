@@ -33,5 +33,6 @@ test("a keresés csak az engedélyezett domaineken fut, a szünet után folytat�
   assert.deepEqual(bodies[0].tools[0].allowed_domains, [...NEWSLETTER_DOMAINS]);
   assert.deepEqual(bodies[1].messages.map((m: { role: string }) => m.role), ["user", "assistant"]);
   assert.equal(bodies[2].tools, undefined);
+  for (const b of bodies) assert.match(b.system, /Skill: hírlevél-szerkesztő/);
   for (const b of bodies) { assert.deepEqual(b.output_config, { effort: "medium" }); assert.equal("temperature" in b, false); }
 });
