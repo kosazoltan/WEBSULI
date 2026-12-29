@@ -20,7 +20,7 @@ const input = { title: "Törtek", subject: "Matematika", classroom: 6, heading: 
 const OK = '{"bad":[]}', bad = (scene: number) => JSON.stringify({ bad: [{ scene, why: "rossz", fix: `FIX${scene}` }] });
 type Log = { asks: Array<{ user: string; images: number }>; images: Array<{ prompt: string; reference: boolean }>; videos: Array<{ prompt: string; key: boolean }>; stored: string[] };
 const log = (): Log => ({ asks: [], images: [], videos: [], stored: [] });
-function deps(answers: string[], l: Log, over: { video?: (n: number) => Buffer | null | Error; frames?: number } = {}): ClipDeps {
+function deps(answers: string[], l: Log, over: { video?: (n: number) => Buffer | null | undefined | Error; frames?: number } = {}): ClipDeps {
   const none = async (): Promise<never> => { throw new Error("nem hívható"); };
   return {
     direct: async (_s, user, o) => { l.asks.push({ user, images: o.images?.length ?? 0 }); o.reportCost?.(0.05); const a = answers[l.asks.length - 1]; if (a === undefined) throw new Error("nincs több válasz"); return a; },

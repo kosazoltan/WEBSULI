@@ -1389,3 +1389,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** a tulajdonosnak másodszor kellett kérnie, hogy az ismert hibák már a feladat indításakor ki legyenek zárva.
 - **Gyökérok:** az első változat a hibaüzenetre épült, a feladat szövegére nem; a kész ág az összevonásra várt, és ezt nem mondtam meg neki.
 - **Megelőzés:** keresés a feladat szövegével, szerkesztés előtt és befejezéskor is. „Kész” helyett mindig ki kell mondani, hogy a változás hol él már: ágon, a fő ágon vagy a gépen.
+
+## C-121 — A gyors tesztválogató nem jelezte a tesztfájl típushibáját (2026-12-29)
+- **Tünet:** a `touched-tests` zöld volt, a kapu a `check:test` lépésen bukott (`lesson-movies.test.ts`).
+- **Gyökérok:** a `tsx` típusellenőrzés nélkül futtat, a sima `tsc` pedig a teszteket kihagyja.
+- **Megelőzés:** TypeScript-változásnál a `touched-tests` mindkét típusellenőrzést lefuttatja a tesztek előtt.

@@ -115,7 +115,7 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-110** — Kapu előtt `scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngésző: 20 s.
 - **C-112** — Hang: spokenHu.
-- **C-113**, **C-114**, **C-119**, **C-120** — Kód védi.
+- **C-113**, **C-114**, **C-119**–**C-121** — Kód védi.
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 

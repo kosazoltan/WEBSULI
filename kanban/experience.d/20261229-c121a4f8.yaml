@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c121a4f8"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-121: a gyors tesztválogató nem jelezte a tesztfájl típushibáját, a kapu bukott"
+    fix: "a touched-tests mindkét típusellenőrzést lefuttatja"
+    rule: "Kapu előtt az alkalmazás és a tesztek típusellenőrzése is kell."
