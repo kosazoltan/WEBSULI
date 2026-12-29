@@ -1,7 +1,7 @@
 # Ügynök-csapdakatalógus — WEBSULI
 
-Mért hibák: **tünet → gyökérok → megelőzés**. Új hiba ugyanabban a körben ide kerül. Törölni csak akkor szabad, ha a
-gyökérokot kód vagy kapu szünteti meg; ezt jelölni kell.
+Mért hibák: **tünet → gyökérok → megelőzés**. Új hiba ugyanabban a körben ide kerül. Törölni csak kóddal vagy
+kapuval megszüntetett gyökéroknál szabad, jelölve.
 
 ## Index (tematikus)
 
@@ -9,10 +9,10 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 (`grep -n "^## C-nn" docs/archiv/agent-csapdak-reszletek.md`). Az azonosítók nem változnak. Új bejegyzéshez ide is kell egy sor.
 
 ### Git, PR, CI, review
-- **C-03** — Session elején `git status --short` + kanban `list`; az untracked spec / `-vegrehajtas.md` félbehagyott munka: befejezni.
+- **C-03** — Session elején `git status --short` + kanban `list`; az untracked spec félbehagyott munka: befejezni.
 - **C-06** — Git-identitás hiányában parancsonként `git -c user.name=… -c user.email=… commit`; tartós beállítás a tulajdonosé.
 - **C-08** — Ágváltás után név szerinti `git add <fájlok>`, nem `git add -A`; commit előtt `git diff --cached --stat`.
-- **C-10** — Review-javítás közben az auto-merge kikapcsolva; „kész” előtt tartalom szerint ellenőrizni, hogy a javítás a mainen van.
+- **C-10** — Review-javítás közben az auto-merge kikapcsolva; „kész” előtt ellenőrizni, hogy a javítás a mainen van.
 - **C-14** — Rebase / cherry-pick is `-c user.name/email`-lel; félbemaradt picknél `git commit -C <sha>`, majd `--continue`.
 - **C-17** — Összevonás előtt a review-botok eredményét is meg kell várni és megválaszolni, nem csak a CI-t.
 - **C-37** — Az ELSŐ commit a végrehajtási fájl saját állapotsora; a kód utána; push előtt `three-phase-check.mjs`.
@@ -112,9 +112,9 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-106** — Költség mérve.
 - **C-108** — Gépi munkánál ott a tulajdonos?
 - **C-109** — Commit előtt `git status`.
-- **C-110** — Kapu előtt `scripts/qa/touched-tests.mjs`.
-- **C-111** — Böngésző: 20 s.
-- **C-112** — Hang: spokenHu.
+- **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`; ha piros, nincs commit és kapu.
+- **C-111** — Böngészőlépés: 20 s.
+- **C-112** — Hang: `spokenHu`.
 - **C-113**, **C-114**, **C-119**–**C-121** — Kód védi.
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
