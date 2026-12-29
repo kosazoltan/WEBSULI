@@ -1369,3 +1369,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** „5 meg 0, az 5.” → „az ötödik”; „3/4” kiírva „három/négy” → „három per négy”, „három pár négy”. Mindkét Microsoft-hangnál.
 - **Gyökérok:** a mondatzáró pont előtti számjegy sorszámnak számít; a `spokenHu` a törtet perjellel írta ki. A mérőprogram a nyers szöveget küldte, nem azt, amit az éles út küld.
 - **Megelőzés:** hangmodell csak `spokenHu` kimenetet kap (mérésben is); a tört neve „három negyed”. Új hangot számos, törtes, képletes mondatokon mérünk, visszahallgatással.
+
+## C-113 — A gyors tesztválogató kihagyta a mappát bejáró tesztet (2026-12-29)
+- **Tünet:** a 20 perces kapu a legvégén bukott: a `clip-style.ts` új mintája régi iPhone-on hibás lett volna (`no-lookbehind-client`).
+- **Gyökérok:** a `touched-tests` csak azt a tesztet választotta, amelyik néven nevezi a fájlt; a teljes mappát bejáró őrök kimaradtak.
+- **Megelőzés:** a válogató minden `readdirSync`-es tesztet futtat (47 teszt, 51 mp). Kliensből elérhető fájlban (shared is) nincs regex-visszatekintés.

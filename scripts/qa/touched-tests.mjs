@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * A módosított fájlokhoz tartozó egységtesztek gyors futtatása a 20 perces kapu ELŐTT (docs/specs/2026-12-28-erintett-tesztek.md, C-110).
- * Tartozik hozzá az a teszt, amelyik maga módosult, importálja a módosított fájlt, vagy a forrását szövegként olvassa.
+ * Tartozik hozzá az a teszt, amelyik maga módosult, importálja a módosított fájlt, vagy a forrását szövegként olvassa — és minden
+ * mappát bejáró teszt (`readdirSync`): az nem nevezi meg a fájlt, mégis bukhat rajta (C-113, mérve: 47 teszt, 51 mp).
  * Használat a repó gyökeréből: node scripts/qa/touched-tests.mjs [alap] [--lista]   (alap: HEAD~1; a munkafa módosításai is számítanak)
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -19,7 +20,7 @@ export function touchedTests(changed, tests) {
     const path = f.replace(/^source\//, "").replace(/^client\/src\//, ""), bare = path.replace(/\.[cm]?[jt]sx?$/, "");
     return new RegExp(`(?:^|[/"'\`@.])${escape(path)}(?=["'\`])|/${escape(bare)}(?:\\.js)?["'\`]`, "m");
   });
-  return Object.keys(tests).filter((name) => files.some((f) => f.endsWith(`/tests/${name}`)) || needles.some((n) => n.test(tests[name]))).sort();
+  return Object.keys(tests).filter((name) => (files.length > 0 && /\breaddirSync\(/.test(tests[name])) || files.some((f) => f.endsWith(`/tests/${name}`)) || needles.some((n) => n.test(tests[name]))).sort();
 }
 
 function main() {

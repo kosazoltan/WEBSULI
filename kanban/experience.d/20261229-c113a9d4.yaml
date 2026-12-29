@@ -1,0 +1,8 @@
+# zaro-hurok tapasztalat-kártya (observed → fixed → rule); kártyánként külön fájl — LANC-NINCSUJ-JELOLO
+cards:
+  - id: "20261229-c113a9d4"
+    status: rule
+    date: "2026-12-29"
+    observed: "C-113: a gyors tesztválogató kihagyta a mappát bejáró őrtesztet, a kapu 20 perc után bukott"
+    fix: "a touched-tests minden readdirSync-es tesztet futtat; a regex-visszatekintés kikerült"
+    rule: "Kapu előtt a mappát bejáró tesztek is futnak; kliensből elérhető fájlban nincs regex-visszatekintés."

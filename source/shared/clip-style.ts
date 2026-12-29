@@ -131,14 +131,14 @@ export const CLIP_VOICE_LILLA: ClipNarrator = LILLA;
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Az összetett nevekben a humán jel dönt („Művészettörténet”, „Hon- és népismeret”), ezért ezt nézzük előbb. */
-const HUMANITIES = /magyar(?!orszag)|irodal|nyelv|olvas|iras|fogalmaz|helyesir|tortenel|tortenet|nepismeret|etika|erkolcs|hittan|vallas|filozof|pszichol|tarsadal|allampolg|angol|nemet|francia|spanyol|olasz|latin|english|german|french|enek|zene|muvesz|(?<!fold)rajz|vizual|drama|mozgokep|media|human/;
-const SCIENCES = /matek|matemat|math|szamtan|geometr|algebra|fizik|physic|kemi|chemi|biolog|foldrajz|geograf|termeszet|kornyezet|informat|digital|programoz|robot|technik|csillagasz|muszaki|real/;
+const HUMANITIES = /magyar(?!orszag)|irodal|nyelv|olvas|iras|fogalmaz|helyesir|tortenel|tortenet|nepismeret|etika|erkolcs|hittan|vallas|filozof|pszichol|tarsadal|allampolg|angol|nemet|francia|spanyol|olasz|latin|english|german|french|enek|zene|muvesz|rajz|vizual|drama|mozgokep|media|human/;
+const SCIENCES = /matek|matemat|math|szamtan|geometr|algebra|fizik|physic|kemi|chemi|biolog|geograf|termeszet|kornyezet|informat|digital|programoz|robot|technik|csillagasz|muszaki|real/;
 /**
  * A mesélő a tantárgyból (tulajdonosi kérés 2026-12-29): humántárgynál női hang (Lilla), reáltárgynál férfi hang (Bence). Be nem
  * sorolható tárgynál a korábbi szabály marad: alsó tagozat (1–4.) női, a többi férfi.
  */
 export function clipVoiceFor(subject: string, classroom: number): ClipNarrator {
-  const s = plain(subject ?? "").replace(/programozasi nyelv\p{L}*/gu, "programozas");
+  const s = plain(subject ?? "").replace(/programozasi nyelv\p{L}*/gu, "programozas").replace("foldrajz", "geografia");
   if (HUMANITIES.test(s)) return LILLA;
   if (SCIENCES.test(s)) return BENCE;
   return Number.isInteger(classroom) && classroom >= 1 && classroom <= 4 ? LILLA : BENCE;
