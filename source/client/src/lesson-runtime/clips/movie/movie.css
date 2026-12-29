@@ -1,0 +1,16 @@
+/* F24: a vegyes videófilm lejátszója. A mondat a kép alatt áll (nem takar), a pontos felirat a kép bal alsó sarkában. */
+.movie-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 210px); overflow: hidden; background: #0c1622; cursor: pointer; container-type: size; }
+.movie-scene, .movie-shot, .movie-film { position: absolute; inset: 0; width: 100%; height: 100%; }
+.movie-scene { animation: movie-in .35s ease-out both; }
+.movie-shot, .movie-film { object-fit: cover; }
+.movie-shot[data-still="true"] { animation: movie-zoom 7s ease-in-out both; }
+.movie-shot[data-still="true"][data-camera="out"] { animation-direction: reverse; }
+.movie-stage[data-paused="true"] * { animation-play-state: paused !important; }
+.movie-label { position: absolute; left: 3.5cqw; bottom: 3.5cqw; margin: 0; max-width: 88cqw; padding: .3em .75em; border-radius: .4em; background: rgba(12, 22, 34, .86); color: #ffe9b8; font: 800 max(15px, 3.4cqw)/1.25 Inter, system-ui, sans-serif; animation: movie-label .45s .5s ease-out both; }
+.movie-caption { margin: 0; padding: 10px 14px; min-height: 3.6em; display: grid; place-items: center; text-align: center; color: #fff; font: 600 clamp(16px, 1.9vw, 20px)/1.35 Inter, system-ui, sans-serif; }
+.movie-caption[hidden] { display: none; }
+@keyframes movie-in { from { opacity: 0; } }
+@keyframes movie-label { from { opacity: 0; transform: translateY(.6em); } }
+@keyframes movie-zoom { from { transform: scale(1); } to { transform: scale(1.09); } }
+@media (max-width: 430px) { .clip-movie .clip-controls { gap: 6px; } .clip-movie .clip-dots { gap: 4px; } .clip-movie .clip-dots span { width: 6px; height: 6px; } }
+@media (prefers-reduced-motion: reduce) { .movie-scene, .movie-shot, .movie-label { animation: none !important; } }

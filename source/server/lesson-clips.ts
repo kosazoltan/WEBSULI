@@ -9,7 +9,7 @@ import type { DesignThemeId } from "../shared/lesson-design";
 import { spokenHu } from "../shared/hu-numbers";
 import { hasLangMarks, langSegments, type ClipForeignLang } from "../shared/clip-lang";
 import { servedClipSchema } from "../shared/clip-scene";
-import { filmsEnabled, makeChapterFilm } from "./lesson-films";
+import { makeChapterMovie, moviesEnabled } from "./lesson-movies";
 import { logger } from "./lib/logger";
 import { chapterUsesCode, clipGenerationMode, codeChatReserveUsd, codeClipCostUsd, CODE_CLIP_VERSION, makeChapterCodeClip, type ClipGenMode } from "./lesson-clips-code";
 import { redactCredentials } from "./lib/error-sanitize";
@@ -199,12 +199,24 @@ export async function lessonClipsResponse(store: ClipStore, lessonId: string, mo
   return { clips: servableClips(parsed, rows), pending: mode === "auto" && isFresh(lesson.publishedAt, now) && (claimedInFlight || clipTodo(parsed, rows, usesCodeForLesson(lesson, parsed.subject, clipGenerationMode())).length > 0) };
 }
 
+/** `key`: a mozgalmas kulcsjelenet (Mischief 2, 768p), különben a legolcsóbb szint (Mischief 1, 480p). */
+export type MovieMedia = {
+  image(prompt: string, reference?: Buffer): Promise<{ bytes: Buffer; usd: number }>;
+  /** Átkódolt, hang nélküli mp4; null: nem tárolható. */
+  video(image: Buffer, prompt: string, key: boolean): Promise<{ bytes: Buffer | null; usd: number }>;
+  /** Két képkocka (eleje, vége) az ellenőrzéshez; üres, ha nem olvasható. */
+  frames(video: Buffer): Promise<Buffer[]>;
+  /** Kisebb jpeg a képellenőrnek (a kép mérete az ellenőrzés ára). */
+  small(image: Buffer): Promise<Buffer>;
+};
 /** A külső szolgáltatók. A `speech` és a `video` hiányozhat (nincs kulcs): a kisfilm akkor is elkészül (tartalék hang, állókép). */
 export type ClipDeps = {
   chat(system: string, user: string, reportCost?: (usd: number) => void): Promise<string>;
-  /** F21: hosszú rendezői válasz (szereplők, mozdulatok), igény szerint képekkel; hiányában jelenet-film nem készül. */
+  /** F24: a rendező és a képi ellenőr válasza, igény szerint képekkel; hiányában videófilm nem készül. */
   direct?: (system: string, user: string, opts: { images?: readonly Buffer[]; reportCost?: (usd: number) => void }) => Promise<string>;
   image(prompt: string): Promise<{ bytes: Buffer; mime: string }>;
+  /** F24: a vegyes videófilm képe, mozgóképe (két árszint) és ellenőrző képkockái, a mért díjjal. */
+  movie?: MovieMedia;
   /** A kezdőkép minőségkapuja: szöveg / nem biztonságos / nem a jelenet → `ok: false`; a jelzők a célzott újrapróbához. */
   check(image: { bytes: Buffer; mime: string }, scene: string, reportCost?: (usd: number) => void): Promise<ClipFrameVerdict>;
   /** A tárolásra szánt kép (1280×720 WebP). */
@@ -762,10 +774,10 @@ export async function runClipRound(store: ClipStore, deps: ClipDeps, mode: ClipM
 export type CodeClipOutcome = { status: "ready" | "failed" | "abort"; usd: number; credits?: number; variant?: string; steps?: number; ms?: number; problems?: string[];
   /** KISFILM-KLIP-HANG-TAROLAS: the stored narrating voice of a ready chapter (also lands in the backfill ledger). */
   voice?: string | null };
-/** F21, tulajdonosi döntés 2026-12-29: csak az új tananyag kap jelenet-filmet; amelyik leckének már van régi kisfilmje, az a régi formában marad. */
+/** Tulajdonosi döntés 2026-12-29: csak az új tananyag kap videófilmet (F24); amelyik leckének már van régi kisfilmje, az a régi formában marad. */
 export const lessonGetsFilms = (rows: readonly Pick<ClipRow, "status" | "clip">[]): boolean => {
   const ready = rows.filter((r) => r.status === "ready");
-  return !ready.length || ready.some((r) => (r.clip as { v?: unknown } | null)?.v === 4);
+  return !ready.length || ready.some((r) => (r.clip as { v?: unknown } | null)?.v === 5);
 };
 /**
  * KISFILM-KODBOL K3: egy fejezet kódos kisfilmje és a sora (kész / sikertelen). A pótló szkript (scripts/kisfilm-kod-potlas.mts) is
@@ -779,17 +791,17 @@ export async function makeAndStoreCodeClip(store: Pick<ClipStore, "upsert" | "pu
   let result: Awaited<ReturnType<typeof makeChapterCodeClip>>;
   let filmUsd = 0;
   try {
-    // F21: az első próbálkozás jelenet-film; ha nem sikerül, ugyanebben a körben az ábrás kisfilm készül — a fejezet nem marad film nélkül.
+    // F24: az első próbálkozás vegyes videófilm; ha nem sikerül, ugyanebben a körben az ábrás kisfilm készül — a fejezet nem marad film nélkül.
     if (job.film && job.attempts <= 1) {
-      const film = await makeChapterFilm({ title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [] }, job.band, deps, store.putMedia);
+      const film = await makeChapterMovie({ title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [] }, job.band, deps, store.putMedia);
       filmUsd = codeClipCostUsd(film.stats);
       const place = `${job.lessonId} / ${section.sectionIndex + 1}. fejezet`;
       if ("clip" in film) {
-        await store.upsert({ ...base, model: `film:${job.textModel ?? "text"}`, status: "ready", clip: film.clip, voice: film.voice });
-        logger.info(`[lesson-films] kész: ${place} — ${film.clip.steps.length} mondat, ${film.clip.cast.length} szereplő, ${Math.round(film.stats.ms / 100) / 10} mp, ${film.stats.chats} rendezői hívás, ${film.stats.speeches} hang (${film.stats.audioRetries} újrapróba); költség ≈${filmUsd} USD`);
-        return { status: "ready", usd: filmUsd, variant: "film", steps: film.clip.steps.length, ms: film.stats.ms, voice: film.voice };
+        await store.upsert({ ...base, model: `movie:${job.textModel ?? "text"}`, status: "ready", clip: film.clip, voice: film.voice });
+        logger.info(`[lesson-movies] kész: ${place} — ${film.clip.steps.length} jelenet (${film.clip.steps.filter((x) => x.video).length} mozgókép), ${Math.round(film.stats.ms / 100) / 10} mp, ${film.stats.chats} modellhívás, ${Math.round(film.stats.bytes / 1024)} kB; költség ≈${filmUsd} USD (szöveg ${(film.stats.chatUsd ?? 0).toFixed(3)}, kép és mozgókép ${(film.stats.mediaUsd ?? 0).toFixed(3)})`);
+        return { status: "ready", usd: filmUsd, variant: "movie", steps: film.clip.steps.length, ms: film.stats.ms, voice: film.voice };
       }
-      logger.warn(`[lesson-films] nem készült el, ábrás kisfilm következik (${place}, ≈${filmUsd} USD): ${film.problems.join(" | ").slice(0, 400)}`);
+      logger.warn(`[lesson-movies] nem készült el, ábrás kisfilm következik (${place}, ≈${filmUsd} USD): ${film.problems.join(" | ").slice(0, 400)}`);
     }
     const theme = (lesson as { experience?: { theme?: string } }).experience?.theme;
     result = await makeChapterCodeClip({ title: lesson.title, subject: lesson.subject, classroom: lesson.classroom, heading: section.heading, source: section.source, animateIndexes: [], lessonId: job.lessonId, sectionIndex: section.sectionIndex, theme }, job.band, deps, store.putMedia);
@@ -841,7 +853,7 @@ export function startLessonClipWorker(store: ClipStore, makeDeps: () => { deps: 
   started = true;
   const { deps, model, textModel, maintenance, rss } = makeDeps();
   // FLAKE-KISFILM-RSS: a memóriamérés befecskendezhető (teszt); élesben a folyamat valódi RSS-e.
-  const opts = { dailyLimit: clipDailyLimit(env), mediaBudgetBytes: clipMediaBudgetBytes(env), model, rss: rss ?? (() => process.memoryUsage().rss), shouldStop: () => stopping, genMode: clipGenerationMode(env), textModel, film: filmsEnabled(env) };
+  const opts = { dailyLimit: clipDailyLimit(env), mediaBudgetBytes: clipMediaBudgetBytes(env), model, rss: rss ?? (() => process.memoryUsage().rss), shouldStop: () => stopping, genMode: clipGenerationMode(env), textModel, film: moviesEnabled(env) };
   let running = false;
   const run = async () => {
     if (running || stopping) return;

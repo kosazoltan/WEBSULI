@@ -1,7 +1,7 @@
 import { LESSON_ROUTER_MODELS } from "./ai/models";
 import { execFile } from "node:child_process";
 import { createWriteStream, readdirSync, rmSync, statSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { tmpdir } from "node:os";
@@ -398,6 +398,26 @@ export async function downloadAndShrink(download: () => Promise<Response>, ffmpe
   }
 }
 
+/** F24: képkockák a kész mozgóképből az ellenőrzéshez (640 px, jpeg). Hiba esetén üres: az ellenőrzés kimarad, a film nem. */
+export async function videoFrames(video: Buffer, seconds: readonly number[], ffmpeg = "ffmpeg", exec: ExecLike = realExec): Promise<Buffer[]> {
+  const dir = await mkdtemp(path.join(tmpdir(), `${CLIP_TMP_PREFIX}${process.pid}-`));
+  activeDirs.add(dir);
+  try {
+    const input = path.join(dir, "in.mp4");
+    await writeFile(input, video);
+    const out: Buffer[] = [];
+    for (const [i, at] of seconds.entries()) {
+      const output = path.join(dir, `${i}.jpg`);
+      await ffmpegQueue(() => new Promise<void>((resolve, reject) => { exec(ffmpeg, ["-y", "-v", "error", "-threads", "1", "-protocol_whitelist", "file", "-ss", String(at), "-i", input, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", output], { timeout: 30_000, killSignal: "SIGKILL" }, (error) => (error ? reject(error) : resolve())); }));
+      out.push(await readFile(output));
+    }
+    return out;
+  } catch (error) {
+    logger.warn(`[lesson-movies] a mozgókép képkockái nem olvashatók: ${clipLogDetail(error).slice(0, 160)}`);
+    return [];
+  } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); activeDirs.delete(dir); }
+}
+
 /**
  * A kezdőkép minőségkapujának ítélete. Mért 2026-11-28 (Render-napló): egy kisfilm-fejezet „nincs válasz” ítélettel bukott —
  * a kapumodell válasza üres / csonka (nem JSON) volt, ez nem a kép hibája. Olvashatatlan válasznál a kérdés egyszer megismétlődik;
@@ -426,8 +446,18 @@ export type ClipTtsOptions = {
 };
 
 export const CLIP_CHAT_MAX_TOKENS = 8000;
-/** F21, mérve 2026-12-29: egy rendezői lépés 7–15 ezer kimeneti token, 54–115 mp. */
-export const FILM_MAX_TOKENS = 30_000, FILM_TIMEOUT_MS = 280_000;
+/** F24: a forgatókönyv kb. 2–4 ezer kimeneti token (mérve 2026-12-29); a keret a gondolkodási tokeneket is fedi. */
+export const MOVIE_MAX_TOKENS = 16_000, MOVIE_TIMEOUT_MS = 180_000;
+/**
+ * F24 — a vegyes videófilm modelljei (tulajdonosi döntés 2026-12-29: „legyen a vegyes verzió”). USD / másodperc az OpenRouter árlistája
+ * szerint; a tényleges díjat a szolgáltató közli, ez a tartalék. Mindkettő 5 másodperces klipet ad.
+ */
+export const MOVIE_IMAGE = { model: "openai/gpt-image-2.5-flare", usd: 0.017 } as const;
+export const MOVIE_VIDEO = {
+  key: { model: "tbc/mischief-2", resolution: "768p", usdPerSecond: 0.02 },
+  plain: { model: "tbc/mischief-1", resolution: "480p", usdPerSecond: 0.005 },
+} as const;
+export const MOVIE_VIDEO_SECONDS = 5;
 export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {}, ttsOpt: ClipTtsOptions = {}): ClipDeps {
   // #529 vak kör 1 L1 (hibaosztály): a hibába — és így a naplóba — csak a saját lépésnév és a HTTP-státusz kerül; a nyers szolgáltatói
   // törzs (benne aláírt cím, hozzáférési adat, visszhangzott kérés) soha.
@@ -439,8 +469,8 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   const orHeaders = { Authorization: `Bearer ${keys.openRouter}`, "Content-Type": "application/json", "HTTP-Referer": "https://websuli.vip", "X-Title": "WebSuli lesson clips" };
   const dataUrl = (image: { bytes: Buffer; mime: string }) => `data:${image.mime};base64,${image.bytes.toString("base64")}`;
-  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void, timeoutMs = 90_000): Promise<string> => {
-    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(timeoutMs), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort: "medium" }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
+  const orChat = async (system: string, content: unknown, maxTokens: number, reportCost?: (usd: number) => void, timeoutMs = 90_000, effort: "low" | "medium" = "medium"): Promise<string> => {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, { method: "POST", headers: orHeaders, signal: signal(timeoutMs), body: JSON.stringify({ models: LESSON_ROUTER_MODELS, reasoning: { effort }, max_tokens: maxTokens, ...(reportCost ? { usage: { include: true } } : {}), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
     const text = await bodyText("forgatókönyv", res);
     const reply = providerJson<{ usage?: { cost?: unknown }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>("forgatókönyv", text);
     // A hibás vagy üres forgatókönyv is lehet fizetős. A nulla érvényes díj.
@@ -450,11 +480,33 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     if (choice?.finish_reason === "length") logger.warn("[lesson-clips] a modellválasz csonkolódott (finish_reason=length)");
     return typeof choice?.message?.content === "string" ? choice.message.content : "";
   };
+  /** Egy mozgókép a kérés beadásától az átkódolt mp4-ig; `cost`: a szolgáltató közölt díja. */
+  const makeVideo = async (kind: { model: string; resolution: string }, image: { bytes: Buffer; mime: string }, prompt: string, seconds: number): Promise<{ bytes: Buffer | null; cost?: number }> => {
+    const submit = await fetch(`${OPENROUTER}/videos`, { method: "POST", headers: orHeaders, signal: signal(120_000), body: JSON.stringify({ model: kind.model, prompt, duration: seconds, resolution: kind.resolution, aspect_ratio: "16:9", generate_audio: false, frame_images: [{ type: "image_url", image_url: { url: dataUrl(image) }, frame_type: "first_frame" }] }) });
+    const submitted = await bodyText("mozgókép", submit);
+    let job = providerJson<{ status?: string; polling_url?: string; unsigned_urls?: string[]; error?: unknown; usage?: { cost?: number } }>("mozgókép", submitted);
+    // A hitelesített lekérdezés csak a szolgáltató saját HTTPS-originjére mehet (vak kör L8).
+    const pollingUrl = job.polling_url ? providerUrl(job.polling_url) : null;
+    if (!pollingUrl || pollingUrl.origin !== OPENROUTER_ORIGIN) throw new Error("mozgókép: a válaszban nincs (vagy idegen) lekérdezési cím");
+    const deadline = Date.now() + VIDEO_TIMEOUT_MS;
+    while (!["completed", "failed", "cancelled", "expired"].includes(job.status ?? "")) {
+      if (Date.now() > deadline) throw new Error("mozgókép: időtúllépés");
+      await pause(VIDEO_POLL_MS);
+      const poll = await safeProviderFetch(pollingUrl, { headers: orHeaders, signal: signal(60_000) }, { sameOrigin: true, transport });
+      if (poll.ok) job = providerJson("mozgókép", await readLimitedText(poll, POLL_LIMIT));
+      else await poll.body?.cancel().catch(() => undefined);
+    }
+    if (job.status !== "completed" || !job.unsigned_urls?.[0]) throw new Error(`mozgókép: ${job.status}${providerErrorCode(job.error)}`);
+    // Letöltés csak HTTPS-ről; a kulcs csak a szolgáltató saját originjére megy, idegen (CDN) címre kulcs nélkül (vak kör L8).
+    const url = providerUrl(job.unsigned_urls[0]);
+    if (!url) throw new Error("mozgókép: a letöltési cím nem HTTPS");
+    return { cost: job.usage?.cost, bytes: await downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg) };
+  };
   const deps: ClipDeps = {
     // Spec 9e: a 2500-as keret a 9. osztályos forgatókönyvet kétszer csonkolta (finish_reason=length) — a kisfilm emiatt nem készült el.
     // A forgatókönyv és a képkapu ugyanazt az effortot kapja, külön kimeneti kerettel.
     chat: (system, user, reportCost?: (usd: number) => void) => orChat(system, user, CLIP_CHAT_MAX_TOKENS, reportCost),
-    direct: (system, user, opts) => orChat(system, opts.images?.length ? [{ type: "text", text: user }, ...opts.images.map((bytes) => ({ type: "image_url", image_url: { url: dataUrl({ bytes, mime: "image/jpeg" }) } }))] : user, FILM_MAX_TOKENS, opts.reportCost, FILM_TIMEOUT_MS),
+    direct: (system, user, opts) => orChat(system, opts.images?.length ? [{ type: "text", text: user }, ...opts.images.map((bytes) => ({ type: "image_url", image_url: { url: dataUrl({ bytes, mime: "image/jpeg" }) } }))] : user, MOVIE_MAX_TOKENS, opts.reportCost, MOVIE_TIMEOUT_MS, "low"),
     async image(prompt) {
       if (keys.openAi) {
         const res = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", signal: signal(120_000), headers: { Authorization: `Bearer ${keys.openAi}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: CLIP_IMAGE_MODEL_OPENAI, prompt, size: "1280x720", quality: "medium", output_format: "jpeg", n: 1 }) });
@@ -475,25 +527,21 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
     still: (image) => sharp(image.bytes).resize(1280, 720, { fit: "cover" }).webp({ quality: 74 }).toBuffer(),
     audioMs: mp3DurationMs,
     async video(image, prompt, seconds) {
-      const submit = await fetch(`${OPENROUTER}/videos`, { method: "POST", headers: orHeaders, signal: signal(120_000), body: JSON.stringify({ model: keys.videoModel ?? CLIP_VIDEO_MODEL_DEFAULT, prompt, duration: seconds, resolution: keys.videoResolution ?? CLIP_VIDEO_RESOLUTION_DEFAULT, aspect_ratio: "16:9", generate_audio: false, frame_images: [{ type: "image_url", image_url: { url: dataUrl(image) }, frame_type: "first_frame" }] }) });
-      const submitted = await bodyText("mozgókép", submit);
-      let job = providerJson<{ status?: string; polling_url?: string; unsigned_urls?: string[]; error?: unknown }>("mozgókép", submitted);
-      // A hitelesített lekérdezés csak a szolgáltató saját HTTPS-originjére mehet (vak kör L8).
-      const pollingUrl = job.polling_url ? providerUrl(job.polling_url) : null;
-      if (!pollingUrl || pollingUrl.origin !== OPENROUTER_ORIGIN) throw new Error("mozgókép: a válaszban nincs (vagy idegen) lekérdezési cím");
-      const deadline = Date.now() + VIDEO_TIMEOUT_MS;
-      while (!["completed", "failed", "cancelled", "expired"].includes(job.status ?? "")) {
-        if (Date.now() > deadline) throw new Error("mozgókép: időtúllépés");
-        await pause(VIDEO_POLL_MS);
-        const poll = await safeProviderFetch(pollingUrl, { headers: orHeaders, signal: signal(60_000) }, { sameOrigin: true, transport });
-        if (poll.ok) job = providerJson("mozgókép", await readLimitedText(poll, POLL_LIMIT));
-        else await poll.body?.cancel().catch(() => undefined);
-      }
-      if (job.status !== "completed" || !job.unsigned_urls?.[0]) throw new Error(`mozgókép: ${job.status}${providerErrorCode(job.error)}`);
-      // Letöltés csak HTTPS-ről; a kulcs csak a szolgáltató saját originjére megy, idegen (CDN) címre kulcs nélkül (vak kör L8).
-      const url = providerUrl(job.unsigned_urls[0]);
-      if (!url) throw new Error("mozgókép: a letöltési cím nem HTTPS");
-      return downloadAndShrink(() => safeProviderFetch(url, { headers: { Authorization: orHeaders.Authorization }, signal: signal(180_000) }, { sameOrigin: false, transport }), keys.ffmpeg);
+      return (await makeVideo({ model: keys.videoModel ?? CLIP_VIDEO_MODEL_DEFAULT, resolution: keys.videoResolution ?? CLIP_VIDEO_RESOLUTION_DEFAULT }, image, prompt, seconds)).bytes;
+    },
+    movie: {
+      async image(prompt, reference) {
+        const res = await fetch(`${OPENROUTER}/images`, { method: "POST", headers: orHeaders, signal: signal(120_000), body: JSON.stringify({ model: MOVIE_IMAGE.model, prompt, aspect_ratio: "16:9", quality: "medium", n: 1, ...(reference ? { input_references: [{ type: "image_url", image_url: { url: dataUrl({ bytes: reference, mime: "image/jpeg" }) } }] } : {}) }) });
+        const reply = providerJson<{ data?: Array<{ b64_json?: string }>; usage?: { cost?: number } }>("kép", await bodyText("kép", res, CLIP_RESPONSE_LIMITS.image)), b64 = reply.data?.[0]?.b64_json;
+        if (!b64) throw new Error("kép: üres válasz");
+        return { bytes: await sharp(Buffer.from(b64, "base64")).resize(1280, 720, { fit: "cover" }).jpeg({ quality: 90 }).toBuffer(), usd: reply.usage?.cost ?? MOVIE_IMAGE.usd };
+      },
+      async video(image, prompt, key) {
+        const tier = MOVIE_VIDEO[key ? "key" : "plain"], made = await makeVideo(tier, { bytes: image, mime: "image/jpeg" }, prompt, MOVIE_VIDEO_SECONDS);
+        return { bytes: made.bytes, usd: made.cost ?? tier.usdPerSecond * MOVIE_VIDEO_SECONDS };
+      },
+      frames: (video) => videoFrames(video, [0.9, 4.3], keys.ffmpeg),
+      small: (image) => sharp(image).resize(640, 360, { fit: "cover" }).jpeg({ quality: 85 }).toBuffer(),
     },
   };
   const retryWaitMs = ttsOpt.retryWaitMs ?? 2500;
@@ -607,6 +655,7 @@ export function clipProviders(keys: ClipKeys, transport: ProviderTransport = {},
   };
   deps.chat = guarded(deps.chat); deps.direct = guarded(deps.direct!); deps.image = guarded(deps.image); deps.check = guarded(deps.check); deps.still = guarded(deps.still);
   if (deps.video) deps.video = guarded(deps.video);
+  if (deps.movie) deps.movie = { ...deps.movie, image: guarded(deps.movie.image), video: guarded(deps.movie.video) };
   if (deps.speech) deps.speech = guarded(deps.speech);
   if (deps.hear) deps.hear = guarded(deps.hear);
   // KISFILM-KODBOL K3: tempó-igazítás (ffmpeg atempo) a 75 mp-es kódos kisfilmhez.

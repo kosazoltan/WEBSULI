@@ -58,14 +58,16 @@ export function codeChatReserveUsd(system = "", user = ""): number {
 export const CODE_CLIP_UNIT_USD = { chat: codeChatReserveUsd(), speech: 0.002, hear: 0.0005, timing: 0.0005 } as const;
 type CodeClipDeps = ClipDeps & { revoiceBudgetUsd?: number; chatBudgetUsd?: number; canRepeatVoice?: (spentCredits: number) => boolean };
 /** `ttsUsd` / `ttsCredits`: the metered fee of per-character providers (ElevenLabs), summed over every voice call (KISFILM-ELEVENLABS-KOLTSEG). */
-export type CodeChapterStats = { chats: number; chatUsd?: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number; ttsCredits?: number };
+export type CodeChapterStats = { chats: number; chatUsd?: number; speeches: number; hears: number; timings: number; audio: number; audioRetries: number; audioImperfect: number; bytes: number; ms: number; tempo?: number; ttsUsd?: number; ttsCredits?: number;
+  /** F24: a vegyes videófilm képeinek és mozgóképeinek mért díja. */
+  mediaUsd?: number };
 /** A hang célhossza és a legnagyobb gyorsítás (fölötte a kisfilm sikertelen, a javító kör rövidebb szöveget kér). */
 export const CODE_CLIP_TARGET_MS = 73_000;
 export const CODE_CLIP_MAX_TEMPO = 1.18;
 /** KISFILM-ELEVENLABS-KOLTSEG: the metered voice fee (`ttsUsd`) comes on top of the flat per-call estimate (kept as an upper bound). */
-export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "chatUsd" | "speeches" | "hears" | "timings" | "ttsUsd">): number {
+export function codeClipCostUsd(s: Pick<CodeChapterStats, "chats" | "chatUsd" | "speeches" | "hears" | "timings" | "ttsUsd" | "mediaUsd">): number {
   const u = CODE_CLIP_UNIT_USD;
-  return Math.round(((s.chatUsd ?? s.chats * u.chat) + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing + (s.ttsUsd ?? 0)) * 10000) / 10000;
+  return Math.round(((s.chatUsd ?? s.chats * u.chat) + s.speeches * u.speech + s.hears * u.hear + s.timings * u.timing + (s.ttsUsd ?? 0) + (s.mediaUsd ?? 0)) * 10000) / 10000;
 }
 
 const VISUALS = `- {"kind":"title","text":"<≤70>","kicker":"<≤40, elhagyható: a kérdés röviden>"} — CSAK a hook lépésben (ott kötelező).
@@ -394,14 +396,14 @@ ${bad.map((i, k) => `${k + 1}. (${i + 1}. lépés) ${markLangSpans(draft.steps[i
 
 /** Egy fejezeten belül ennyi lépés hangja készül egyszerre. */
 export const CODE_TTS_PARALLEL = 3;
-async function inParallel<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+export async function inParallel<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0, failure: unknown = null;
   const lane = async () => { while (next < items.length && !failure) { const item = items[next++]; try { await work(item); } catch (error) { if (!failure || (error instanceof ClipAbortError && !(failure instanceof ClipAbortError))) failure = error; } } };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
   if (failure) throw failure;
 }
 
-/** Egy elmondott lépés: a kódos kisfilm (v3) és a jelenet-film (v4) közös része. */
+/** Egy elmondott lépés: a kódos kisfilm (v3) és a vegyes videófilm (v5) közös része. */
 export type NarratedStep = Pick<CodeClipStep, "say" | "langSpans" | "audio" | "ms" | "words"> & { tts?: string };
 /** A lépések hangja a közös úton: hangkapu, szóidők, egységes mesélő, tempó. A `steps` elemeit helyben tölti ki; a hang még memóriában van. */
 export async function narrateSteps(steps: NarratedStep[], input: Pick<ClipInput, "subject" | "classroom">, lang: ClipForeignLang | null, deps: ClipDeps, stats: CodeChapterStats): Promise<{ audioBytes: Map<string, Buffer> } | { problems: string[] }> {

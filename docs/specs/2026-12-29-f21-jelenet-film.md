@@ -1,5 +1,7 @@
 # F21 — Jelenet-film: valódi rajzfilm a fejezetekhez
 
+> Leváltva: F24 (`2026-12-29-f24-videofilm.md`). Az automata eredmény nem érte el a minták színvonalát.
+
 ## Tulajdonosi döntések (2026-12-29)
 - A kisfilm „ne csak egy PPT-re hasonló felsorolás legyen, hanem valóban film”: informatív, érdekes, figyelemfelkeltő és tanít.
 - A két mintafilm („Ki kapott több pitét?”, „Az elveszett ezres”) elfogadva: „teljesen tökéletesek”.

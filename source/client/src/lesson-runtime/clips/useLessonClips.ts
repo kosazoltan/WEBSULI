@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { learnerHeaders } from "@/lib/learnerProfile";
 import type { Clip2, LessonClipsResponse } from "@shared/lesson-clip";
 import { servedClipSchema, type CodeClip } from "@shared/clip-scene";
-import type { FilmClip } from "@shared/film-scene";
+import type { MovieClip } from "@shared/lesson-movie";
 
 /**
  * A lecke kész kisfilmjei (spec 2026-11-10-fejezet-kisfilmek-v2). Amíg a szerver szerint készül még kisfilm (`pending`), 20 mp-enként
@@ -11,7 +11,7 @@ import type { FilmClip } from "@shared/film-scene";
  */
 export const CLIP_POLL_MS = 20_000;
 export const CLIP_POLL_MAX_MS = 30 * 60_000;
-export type AnyClip = Clip2 | CodeClip | FilmClip;
+export type AnyClip = Clip2 | CodeClip | MovieClip;
 export type LessonClipsState = { clips: ReadonlyMap<number, AnyClip>; pending: boolean };
 const EMPTY: LessonClipsState = { clips: new Map(), pending: false };
 

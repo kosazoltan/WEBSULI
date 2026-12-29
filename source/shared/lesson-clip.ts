@@ -5,7 +5,7 @@ import { isGoalCardText } from "./lesson-block-label";
 import { DESIGN_THEME_IDS, type DesignThemeId } from "./lesson-design";
 import { CLIP_BAND_STYLE } from "./clip-style";
 import type { CodeClip } from "./clip-scene";
-import type { FilmClip } from "./film-scene";
+import type { MovieClip } from "./lesson-movie";
 
 /**
  * Spec docs/specs/2026-11-10-fejezet-kisfilmek-v2.md: a fejezet kisfilmje három rétegben — rajzolt, mozgó jelenetek (kezdőkép + némított
@@ -62,7 +62,7 @@ export type ClipOverlay = z.infer<typeof clipOverlaySchema>;
 export type Clip2Scene = z.infer<typeof clip2SceneSchema>;
 export type Clip2 = z.infer<typeof clip2Schema>;
 /** A végpont válasza: v2 (videós) vagy v3 (kódos, KISFILM-KODBOL) kisfilm fejezetenként. */
-export type LessonClipsResponse = { clips: Array<{ sectionIndex: number; clip: Clip2 | CodeClip | FilmClip }>; pending: boolean };
+export type LessonClipsResponse = { clips: Array<{ sectionIndex: number; clip: Clip2 | CodeClip | MovieClip }>; pending: boolean };
 
 /** A tárolt kép / hang / mozgókép azonos eredetű címe (tartalomcímzett, ezért korlátlanul gyorsítótárazható). */
 export const clipMediaUrl = (id: string): string => `/api/lesson-clips/media/${id}`;

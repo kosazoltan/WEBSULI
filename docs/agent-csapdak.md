@@ -112,10 +112,10 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-106** — Költség mérve.
 - **C-108** — Gépi munkánál ott a tulajdonos?
 - **C-109** — Commit előtt `git status`.
-- **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
+- **C-110** — Kapu előtt `scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngészőlépés: 20 s.
 - **C-112** — Hang: `spokenHu`.
-- **C-113**, **C-114** — Kód oldja meg.
+- **C-113**, **C-114**, **C-119** — Kód védi.
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 

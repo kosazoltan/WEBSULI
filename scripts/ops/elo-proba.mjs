@@ -111,7 +111,7 @@ async function checkMedia(lessons, fetchImpl) {
     if (!Array.isArray(data?.clips) || typeof data.pending !== 'boolean') throw new ProbeError(1, 'Hibás fejezetlista');
     for (const entry of data.clips) {
       const clip = entry?.clip;
-      const scenes = clip?.v === 3 ? clip.steps : clip?.v === 2 ? clip.scenes : null;
+      const scenes = clip?.v === 3 || clip?.v === 5 ? clip.steps : clip?.v === 2 ? clip.scenes : null;
       if (!Array.isArray(scenes) || !scenes.length) throw new ProbeError(1, 'Hibás kisfilm');
       const scene = scenes.find((s) => s?.video || s?.audio);
       if (!scene) continue;

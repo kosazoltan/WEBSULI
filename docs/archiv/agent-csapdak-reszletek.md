@@ -1379,3 +1379,8 @@ Forrás: `feat/szoletra-a1-bank` (végrehajtás: `docs/specs/2026-11-22-szoletra
 - **Tünet:** egy napon belül kétszer derült ki 10–20 perccel később, hogy a kapu már az első percben piros volt (ESLint, sorvégi szóköz).
 - **Gyökérok:** csak a piszkos munkafa állította meg a hosszú egységtesztet (C-103), a többi piros lépés nem.
 - **Megelőzés:** bármely korábbi FAIL után a hosszú teszt `NOT RUN`, a kapu perceken belül pirossal zár.
+
+## C-119 — A filmár becsléséből kimaradt az ellenőrzés és az újrafelvétel (2026-12-29)
+- **Tünet:** a tulajdonosnak mondott 0,66 USD helyett 0,83–0,86 USD lett egy film.
+- **Gyökérok:** a becslés a hibátlan első futásra szólt; a képjavítás, a mozgásjavítás és az átnézések díja nem volt benne.
+- **Megelőzés:** árat csak teljes, javításokkal együtt mért futásból mondunk. A kód a mért díjat naplózza, 1 USD fölött nem javít tovább.
