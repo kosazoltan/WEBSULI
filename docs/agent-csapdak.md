@@ -114,8 +114,8 @@ Elég az indexet beolvasni; részlet csak a feladathoz illő azonosítónál
 - **C-109** — Commit előtt `git status`.
 - **C-110** — Kapu előtt `node scripts/qa/touched-tests.mjs`.
 - **C-111** — Böngészőlépés: 20 s.
-- **C-112** — Hangnak `spokenHu`.
-- **C-113** — C-110: mappás is.
+- **C-112** — Hang: `spokenHu`.
+- **C-113** — C-110: mappás
 
 - **C-SZL-2** — Generáláskor a nyers választ előbb mentsd; javítás után ellenőrizd a szóbankot.
 
